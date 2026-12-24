@@ -384,7 +384,6 @@ func (a *App) closeTab(id tabs.TabID) {
 	a.forgetTab(id)
 	delete(a.tabOrigin, id)
 	a.dropUser(id)
-	delete(a.queries, id)
 	if f := a.searches[id]; f != nil {
 		f.reset()
 	}

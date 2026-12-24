@@ -1,0 +1,98 @@
+package app
+
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/ZiyuZ/PiliFlow/internal/dev"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+const searchBarWidth = 760
+
+func (a *App) searchHeader(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[bool], suggestions *ui.Signal[[]string], selected *ui.Signal[int], submit, dismiss func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(18, theme.PagePadX, 22), s.Shrink(0),
+		s.When(compact.Get, s.Padding(14, theme.PagePadX, 10))).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(searchBarWidth), s.Height(58), s.Align(s.Center), s.Gap(10), s.Padding(6, 6, 6, 18),
+			s.Radius(18), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
+			s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Color: p.BadgeBg.Alpha(.06)}),
+			s.FocusWithin(s.BorderColor(p.Accent), s.Shadow(s.BoxShadow{Y: 4, Blur: 18, Color: p.Accent.Alpha(.16)})),
+			s.When(compact.Get, s.Height(46), s.Radius(14), s.Padding(4, 4, 4, 14))).Children(func() {
+			ui.Icon(w.Search).Style(s.Size(21), s.TextColor(p.TextMuted))
+			field := ui.TextInputBase(input).Search().AutoComplete(ui.AutoCompleteList).
+				Placeholder("搜索视频、UP 主，或粘贴 B 站链接、BV 号").OnSubmit(submit)
+			field.OnTextKey(func(k ui.TextKey) bool {
+				list := suggestions.Peek()
+				if k.Mods != 0 || len(list) == 0 {
+					return false
+				}
+				switch k.Key {
+				case ui.KeyEscape:
+					dismiss()
+				case ui.KeyDown:
+					selected.Set((selected.Peek() + 1) % len(list))
+				case ui.KeyUp:
+					i := selected.Peek()
+					if i <= 0 {
+						i = len(list)
+					}
+					selected.Set(i - 1)
+				default:
+					return false
+				}
+				return true
+			})
+			field.AutoFocus().Label("搜索视频或 UP 主").Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Overflow(s.Clip), s.FontSize(16), s.TextColor(p.Text), s.When(compact.Get, s.FontSize(15)))
+			ui.Shortcut(ui.Ctrl, ui.KeyK, func() {
+				field.Focus()
+				field.SetTextSelection(0, utf8.RuneCountInString(input.Peek()))
+			})
+			ui.Show(func() bool { return input.Get() == "" }, func() {
+				ui.Text("Ctrl K").Style(theme.Micro, s.TextColor(p.TextMuted), s.Padding(3, 7), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
+			})
+			ui.Show(func() bool { return input.Get() != "" }, func() {
+				w.IconButton(w.X, "清除搜索", func() { input.Set(""); field.Focus() }, s.Size(28), s.Radius(theme.RadiusPill), s.TextColor(p.TextMuted))
+			})
+			if dev.Enabled() {
+				w.IconButton(w.FolderOpen, "打开本地视频…", a.openFile, s.Size(30), s.TextColor(p.TextMuted))
+			}
+			ui.ButtonBase().OnClick(submit).Style(s.Width(92), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
+				s.Cursor(s.CursorPointer), s.Radius(12), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover)),
+				s.When(compact.Get, s.Width(78), s.Radius(10))).Children(func() {
+				ui.Text(func() string {
+					q := strings.TrimSpace(input.Get())
+					if q != "" && !keyword(q) {
+						return "打开"
+					}
+					return "搜索"
+				}).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.OnAccent))
+			})
+		})
+	})
+}
+
+func searchSuggestions(p theme.Palette, list []string, selected *ui.Signal[int], choose func(string)) {
+	ui.Column().Style(s.AlignSelf(s.Center), s.Width(s.Fill), s.MaxWidth(searchBarWidth), s.Background(p.Surface),
+		s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Padding(6), s.MarginBottom(18)).Children(func() {
+		for i, q := range list {
+			active := func() bool { return selected.Get() == i }
+			row := ui.ButtonBase().Label(q).OnClick(func() { choose(q) }).Style(s.Width(s.Fill), s.Height(38), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
+				s.Hover(s.Background(p.SurfaceHover)), s.When(active, s.Background(p.AccentSoft)))
+			row.Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(12), s.Padding(0, 12)).Children(func() {
+					ui.Icon(w.Search).Style(s.Size(16), s.TextColor(p.TextMuted))
+					ui.Text(q).Style(theme.Body, s.TextColor(p.Text), s.MaxLines(1), s.MinWidth(0), s.Grow(1))
+					ui.Text("Enter").Style(theme.Micro, s.TextColor(p.AccentText), s.Opacity(0), s.When(active, s.Opacity(1)))
+				})
+			})
+			ui.Watch(active, func(on, _ bool) {
+				if on {
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+				}
+			})
+		}
+	})
+}

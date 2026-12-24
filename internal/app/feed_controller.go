@@ -15,7 +15,7 @@ type feedController struct {
 	favoritesCount         *ui.Signal[int]
 	folderRequest          context.CancelFunc
 	feeds                  map[tabs.BrowseSection]*feed
-	searches               map[tabs.TabID]*feed
+	searches               map[tabs.TabID]*searchTab
 	users                  map[tabs.TabID]*userSpaceState
 	freshIdx               int
 	dynamicFilter          *ui.Signal[int]
@@ -34,7 +34,6 @@ type feedController struct {
 	hot                    *ui.Signal[[]string]
 	hotSession             context.Context
 	searchHistory          *ui.Signal[[]string]
-	queries                map[tabs.TabID]string
 	stopDynamicPoll        context.CancelFunc
 	category               *ui.Signal[int]
 	liveFeed, followedLive *feed
@@ -43,7 +42,7 @@ type feedController struct {
 func newFeedController() feedController {
 	return feedController{
 		favoritesCount:    ui.NewSignal(-1),
-		queries:           make(map[tabs.TabID]string),
+		searches:          make(map[tabs.TabID]*searchTab),
 		category:          ui.NewSignal(0),
 		dismissedBVIDs:    make(map[string]bool),
 		filterVersion:     ui.NewSignal(0),

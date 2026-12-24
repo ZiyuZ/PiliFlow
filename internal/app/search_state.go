@@ -55,7 +55,8 @@ func (a *App) loadHotSearch() {
 				return
 			}
 			if err != nil {
-				a.toast(friendlyError(err))
+				// Discovery still offers categories when trending is unavailable.
+				a.hotSession = nil
 				return
 			}
 			list := make([]string, 0, len(rows))
@@ -71,51 +72,6 @@ func (a *App) loadHotSearch() {
 			a.hot.Set(list)
 		})
 	}()
-}
-
-func searchChips(list []string, choose func(string), rank bool) {
-	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
-		for i, q := range list {
-			label := q
-			if rank {
-				label = fmt.Sprintf("%d  %s", i+1, q)
-			}
-			ui.Button(label).OnClick(func() { choose(q) }).Style(s.Radius(theme.RadiusPill), s.MaxWidth(320))
-		}
-	})
-}
-
-func (a *App) searchDiscovery(p theme.Palette, choose func(string)) {
-	ui.OnCleanup(ui.Current().After(0, a.loadHotSearch))
-	ui.Dynamic(func() {
-		history := a.searchHistory.Get()
-		if len(history) == 0 {
-			return
-		}
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			ui.Text("搜索历史").Style(theme.SectionTitle, s.TextColor(p.Text))
-			ui.Spacer()
-			ui.Button("清空").OnClick(confirmAction(p, "清空搜索历史", "将删除此设备保存的全部搜索词。", a.clearQueries))
-		})
-		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
-			for _, q := range history {
-				ui.Row().Style(s.Background(p.Surface), s.Radius(theme.RadiusPill), s.Align(s.Center), s.Padding(2, 6)).Children(func() {
-					ui.ButtonBase().Label(q).OnClick(func() { choose(q) }).Style(s.Cursor(s.CursorPointer), s.Padding(4, 6), s.MaxWidth(250), s.TextColor(p.Text)).Children(func() { ui.Text(q).Style(theme.Body, s.MaxLines(1)) })
-					w.IconButton(w.X, "删除搜索词 "+q, func() { a.forgetQuery(q) }, s.Size(22), s.TextColor(p.TextMuted))
-				})
-			}
-		})
-	})
-	ui.Dynamic(func() {
-		list := a.hot.Get()
-		if len(list) == 0 {
-			ui.Text("热门分区").Style(theme.SectionTitle, s.TextColor(p.Text))
-			searchChips(categories[1:5], choose, false)
-			return
-		}
-		ui.Text("全站热搜").Style(theme.SectionTitle, s.TextColor(p.Text))
-		searchChips(list[:min(10, len(list))], choose, true)
-	})
 }
 
 func (a *App) autocomplete() (func(), *ui.Signal[[]string], func(string)) {
@@ -147,7 +103,7 @@ func (a *App) autocomplete() (func(), *ui.Signal[[]string], func(string)) {
 					return
 				}
 				if err != nil {
-					a.toast("搜索建议加载失败 · " + friendlyError(err))
+					// Suggestions are optional. Enter still submits the query.
 					return
 				}
 				items.Set(rows)
@@ -167,40 +123,73 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 		a.filterSearch(f, d.query, users, opts)
 	}
 	retry := func() { refresh(d.userTab, d.options) }
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14)).Children(func() {
-		tab := 0
-		if d.userTab {
-			tab = 1
+	reset := func() { refresh(false, bili.SearchOptions{}) }
+	filtered := d.options.Duration != 0 || d.options.TID != 0
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline), s.MarginBottom(18)).Children(func() {
+		for i, label := range []string{"视频", "UP 主"} {
+			users := i == 1
+			tab := ui.ButtonBase().Label(label).Style(s.Height(48), s.Padding(0, 12), s.Align(s.Center), s.Justify(s.Center),
+				s.TextColor(p.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
+			if users == d.userTab {
+				tab.Style(s.TextColor(p.Text), s.BorderWidth(0, 0, 3, 0), s.BorderColor(p.Accent), s.PaddingTop(3))
+			} else {
+				tab.OnClick(func() { refresh(users, d.options) })
+			}
+			tab.Children(func() { ui.Text(label).Style(s.FontSize(16), s.FontWeight(600)) })
 		}
-		w.SegmentedControl(p, []string{"视频", "UP 主"}, func() int { return tab }, func(i int) { refresh(i == 1, d.options) }, 160)
-		ui.Text("搜索结果 · "+d.query).Style(theme.SectionTitle, s.TextColor(p.Text), s.MaxLines(1), s.MinWidth(0), s.Shrink(1))
+		if !d.userTab {
+			ui.Spacer()
+			searchFilters(p, d.options, width, func(opts bili.SearchOptions) { refresh(false, opts) })
+			if filtered || d.options.Order != "" {
+				w.IconButton(w.RotateCcw, "重置筛选", reset, s.TextColor(p.TextMuted))
+			}
+		}
 	})
 	if d.userTab {
 		a.userResults(p, d, width, retry)
 		return
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10), s.Align(s.Center)).Children(func() {
-		orders := []string{"", "pubdate", "click", "dm", "stow"}
-		w.SegmentedControl(p, []string{"综合", "最新发布", "最多播放", "最多弹幕", "最多收藏"}, func() int { return slices.Index(orders, d.options.Order) }, func(i int) { opts := d.options; opts.Order = orders[i]; refresh(false, opts) }, 400)
-		durations := []string{"全部时长", "10 分钟以内", "10–30 分钟", "30–60 分钟", "60 分钟以上"}
-		duration := ui.NewSignal(durations[d.options.Duration])
-		ui.Select(duration, durations).Label("时长筛选").Style(s.Width(136)).OnChange(func() {
-			opts := d.options
-			opts.Duration = slices.Index(durations, duration.Peek())
-			refresh(false, opts)
-		})
-		regions := append([]string{"全部分区"}, slices.Sorted(maps.Keys(bili.RegionIDs))...)
-		current := regions[0]
-		for _, r := range regions {
-			if bili.RegionIDs[r] == d.options.TID {
-				current = r
-				break
-			}
+	if !d.loading && len(d.items) == 0 && d.errText == "" {
+		if filtered {
+			w.StateCard(p, w.Search, "没有符合筛选条件的视频", "可以放宽时长或分区限制。", "清除筛选", reset)
+		} else {
+			w.StateCard(p, w.Search, "没有找到相关视频", "试试其他关键词，或切换到 UP 主。", "", nil)
 		}
-		region := ui.NewSignal(current)
-		ui.Select(region, regions).Label("分区筛选").Style(s.Width(118)).OnChange(func() { opts := d.options; opts.TID = bili.RegionIDs[region.Peek()]; refresh(false, opts) })
-	})
+		return
+	}
 	a.liveGrid(p, filter.ScopeSearch, "", d, width, retry)
+}
+
+func searchFilters(p theme.Palette, options bili.SearchOptions, width func() float32, apply func(bili.SearchOptions)) {
+	orders := []string{"", "pubdate", "click", "dm", "stow"}
+	labels := []string{"综合", "最新发布", "最多播放", "最多弹幕", "最多收藏"}
+	order := max(0, slices.Index(orders, options.Order))
+	choose := func(i int) { opts := options; opts.Order = orders[i]; apply(opts) }
+	ui.DynamicOn(func() bool { return width() >= 940 }, func(wide bool) {
+		if wide {
+			w.SegmentedControl(p, labels, func() int { return order }, choose, 400)
+			return
+		}
+		sig := ui.NewSignal(labels[order])
+		ui.Select(sig, labels).Label("排序方式").Style(s.Width(120)).OnChange(func() { choose(slices.Index(labels, sig.Peek())) })
+	})
+	durations := []string{"全部时长", "10 分钟以内", "10–30 分钟", "30–60 分钟", "60 分钟以上"}
+	duration := ui.NewSignal(durations[options.Duration])
+	ui.Select(duration, durations).Label("时长筛选").Style(s.Width(136)).OnChange(func() {
+		opts := options
+		opts.Duration = slices.Index(durations, duration.Peek())
+		apply(opts)
+	})
+	regions := append([]string{"全部分区"}, slices.Sorted(maps.Keys(bili.RegionIDs))...)
+	current := regions[0]
+	for _, r := range regions {
+		if bili.RegionIDs[r] == options.TID {
+			current = r
+			break
+		}
+	}
+	region := ui.NewSignal(current)
+	ui.Select(region, regions).Label("分区筛选").Style(s.Width(118)).OnChange(func() { opts := options; opts.TID = bili.RegionIDs[region.Peek()]; apply(opts) })
 }
 
 func (a *App) userResults(p theme.Palette, d *feedData, width func() float32, retry func()) {
@@ -219,10 +208,7 @@ func (a *App) userResults(p theme.Palette, d *feedData, width func() float32, re
 		return
 	}
 	ui.Box().Style(s.Width(s.Fill), s.Gap(14), s.Columns(func() s.TrackList {
-		cols := 2
-		if width() < 580 {
-			cols = 1
-		}
+		cols := max(1, int(width()/340))
 		return s.Repeat(cols, s.Fr(1))
 	})).Children(func() {
 		for _, u := range d.users {

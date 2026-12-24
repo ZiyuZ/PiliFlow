@@ -78,7 +78,7 @@ type feedData struct {
 }
 
 func (d *feedData) hasItems() bool {
-	return d != nil && (len(d.items) > 0 || len(d.posts) > 0 || len(d.rooms) > 0)
+	return d != nil && (len(d.items) > 0 || len(d.posts) > 0 || len(d.rooms) > 0 || len(d.users) > 0)
 }
 
 type feed struct {
@@ -165,7 +165,6 @@ func (a *App) SetBili(client *bili.Client, dispatch func(func())) {
 	a.toast = func(string) {}
 	a.session, a.stopSession = context.WithCancel(context.Background())
 	a.feeds = make(map[tabs.BrowseSection]*feed)
-	a.searches = make(map[tabs.TabID]*feed)
 	for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
 		a.feeds[sec] = newFeed()
 	}
@@ -230,16 +229,21 @@ func (a *App) liveGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 			return
 		}
 		ui.Dynamic(func() {
+			shown := 0
 			for i, item := range d.items {
 				v, c := snapshot(item), liveCard(item)
 				if a.blockedIn(scope, v) {
 					continue
 				}
+				shown++
 				if compact {
 					a.videoRow(p, sec, i, v, c)
 				} else {
 					a.renderSectionCard(p, v, c, sec)
 				}
+			}
+			if scope == filter.ScopeSearch && shown == 0 {
+				ui.Text("视频已全部过滤").Style(theme.Body, s.TextColor(p.TextMuted))
 			}
 		})
 	})

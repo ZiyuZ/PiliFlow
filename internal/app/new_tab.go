@@ -78,16 +78,25 @@ func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card,
 	}).PopoverMenu(a.sectionMenu(v, sec))
 }
 
-func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
-	placeholder := "搜索视频、UP 主，粘贴 B 站链接 / BV 号…"
-	emptyHint := "没有匹配的视频。链接或视频编号可按回车打开。"
-	if dev.Enabled() {
-		placeholder = "搜索视频、UP 主，粘贴 B 站链接 / BV 号，或本地路径…"
-		emptyHint = "没有匹配的视频。链接、视频编号或本地路径可按回车打开。"
+// A search lives for the lifetime of its tab. Suggestions belong to the
+// mounted editor and stop when the user navigates away.
+type searchTab struct {
+	*feed
+	input  *ui.Signal[string]
+	scroll *ui.ScrollState
+}
+
+func (a *App) searchTab(id tabs.TabID) *searchTab {
+	if a.searches[id] == nil {
+		a.searches[id] = &searchTab{feed: newFeed(), input: ui.NewSignal(""), scroll: ui.NewScrollState()}
 	}
-	input := ui.NewSignal(a.queries[id])
+	return a.searches[id]
+}
+
+func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
+	tab := a.searchTab(id)
+	input, scroll := tab.input, tab.scroll
 	var results *feed
-	scroll := ui.NewScrollState()
 	more := func() {
 		d := results.state.Peek()
 		if !canAppend(d) {
@@ -98,114 +107,107 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		a.request(results, next, a.searchPage, nil)
 	}
 	if a.bili != nil {
-		results = a.searches[id]
-		if results == nil {
-			results = newFeed()
-			a.searches[id] = results
-		}
+		results = tab.feed
 		watchScrollBottom(scroll, results, more)
 		ui.OnCleanup(func() {
-			if results.cancel != nil && !results.state.Peek().loadingMore {
+			// A link may open a player. Never do that after leaving this tab.
+			if d := results.state.Peek(); results.cancel != nil && d != nil && !keyword(d.query) {
 				results.reset()
 			}
 		})
 	}
+	compact := ui.NewSignal(results != nil && results.state.Peek() != nil)
 	stopSuggest, suggestions, suggest := a.autocomplete()
 	ui.OnCleanup(stopSuggest)
-	ui.Watch(input.Get, func(q, _ string) {
-		a.queries[id] = q
+	selected := ui.NewSignal(-1)
+	dismiss := func() {
 		stopSuggest()
+		selected.Set(-1)
+		suggestions.Set(nil)
+	}
+	ui.Watch(input.Get, func(q, _ string) {
+		q = strings.TrimSpace(q)
+		dismiss()
+		scroll.ScrollTo(0, 0)
+		if q == "" {
+			compact.Set(false)
+		}
 		if results != nil {
-			if d := results.state.Peek(); d != nil && d.query != strings.TrimSpace(q) {
+			if d := results.state.Peek(); d != nil {
+				if d.query == q {
+					return
+				}
 				results.reset()
 			}
-			if results.state.Peek() == nil {
-				suggest(strings.TrimSpace(q))
-			}
+			suggest(q)
 		}
 	})
-	submit := func() {
-		stopSuggest()
-		suggestions.Set(nil)
-		q := strings.TrimSpace(input.Peek())
+	choose := func(q string) {
+		dismiss()
+		q = strings.TrimSpace(q)
 		if q == "" {
 			return
 		}
+		input.Set(q)
 		scroll.ScrollTo(0, 0)
 		a.search(id, results, q)
+		compact.Set(results != nil && results.state.Peek() != nil)
 	}
-	choose := func(q string) { input.Set(q); submit() }
-	page := ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(40, theme.PagePadX))
+	submit := func() {
+		list := suggestions.Peek()
+		if i := selected.Peek(); i >= 0 && i < len(list) {
+			choose(list[i])
+			return
+		}
+		choose(input.Peek())
+	}
+
+	page := ui.Column().Style(s.Size(s.Fill))
 	size := page.Size()
-	width := func() float32 { return min(840, size.Get().Width-2*theme.PagePadX) }
-	page.Children(func() {
-		ui.Column().Style(s.MaxWidth(840), s.Width(s.Fill), s.AlignSelf(s.Center), s.Gap(18)).Children(func() {
-			ui.Text("PiliFlow").Style(theme.PageTitle, s.TextColor(p.Text))
-			ui.Text("搜索感兴趣的内容，或直接打开视频").Style(theme.Body, s.TextColor(p.TextMuted))
-			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-				ui.TextInput(input).Placeholder(placeholder).OnSubmit(submit).AutoFocus().Style(s.Grow(1), s.MinWidth(0))
-				actionButton(ui.PrimaryButton(""), w.Search, "打开 / 搜索").OnClick(submit)
-			})
-			ui.Dynamic(func() {
-				list := suggestions.Get()
-				if len(list) > 0 {
-					searchChips(list, choose, false)
-				}
-			})
-			if dev.Enabled() {
-				actionButton(ui.Button(""), w.FolderOpen, "打开本地视频…").OnClick(a.openFile)
+	// The first layout may clamp the old offset before the responsive grid
+	// has measured its rows. Restore once the viewport has a size.
+	if y := ui.Untrack(scroll.Y); y > 0 && tab.state.Peek() != nil {
+		ui.Watch(func() bool { return size.Get().Width > 0 }, func(ready, _ bool) {
+			if ready && y > 0 {
+				scroll.ScrollTo(0, y)
+				y = 0
 			}
-			if results != nil {
+		})
+	}
+	width := func() float32 { return a.effectiveContentWidth(size.Get().Width - 2*theme.PagePadX) }
+	page.Children(func() {
+		a.searchHeader(p, input, compact, suggestions, selected, submit, dismiss)
+		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(0, theme.PagePadX, 32)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() {
+				ui.Dynamic(func() {
+					list := suggestions.Get()
+					if len(list) != 0 {
+						searchSuggestions(p, list, selected, choose)
+					}
+				})
+				if results == nil {
+					ui.DynamicOn(input.Get, func(q string) {
+						if strings.TrimSpace(q) == "" {
+							a.searchDiscovery(p, choose)
+						} else {
+							a.previewSearch(p, q, width)
+						}
+					})
+					return
+				}
 				ui.DynamicOn(results.state.Get, func(d *feedData) {
 					if d == nil {
 						a.searchDiscovery(p, choose)
-						a.discovery(p)
 						return
 					}
 					if keyword(d.query) {
 						a.resultView(p, results, d, width, scroll)
+					} else if d.loading {
+						ui.Text("正在解析链接…").Style(theme.Body, s.TextColor(p.TextMuted), s.AlignSelf(s.Center), s.MarginTop(24))
 					} else {
 						a.liveGrid(p, filter.ScopeSearch, "", d, width, submit)
 					}
 					pageFooter(p, d, more)
-				})
-				return
-			}
-			ui.DynamicOn(input.Get, func(q string) {
-				q = strings.ToLower(strings.TrimSpace(q))
-				var items []tabs.VideoSnapshot
-				title := "搜索结果"
-				if q == "" {
-					a.searchDiscovery(p, choose)
-					title = "最近观看"
-					items = a.recentSearchVideos()
-					if len(items) == 0 {
-						title = "热门推荐"
-						for _, f := range rankedFilms()[:3] {
-							items = append(items, f.snapshot())
-						}
-					}
-				} else {
-					for _, f := range catalog {
-						if strings.Contains(strings.ToLower(strings.Join([]string{f.title, f.author, f.caption, categories[f.category]}, " ")), q) {
-							items = append(items, f.snapshot())
-						}
-					}
-				}
-				if len(items) == 0 {
-					ui.Text(emptyHint).Style(theme.Caption, s.TextColor(p.TextMuted))
-					return
-				}
-				ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
-				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(theme.CardGap), s.Align(s.Start)).Children(func() {
-					for _, v := range items {
-						ui.Show(func() bool {
-							if q != "" {
-								return !a.blockedIn(filter.ScopeSearch, v)
-							}
-							return title != "热门推荐" || !a.blocked(v)
-						}, func() { a.videoCard(p, v) })
-					}
 				})
 			})
 		})
@@ -224,29 +226,6 @@ func (a *App) recentSearchVideos() []tabs.VideoSnapshot {
 		}
 	}
 	return items
-}
-
-func (a *App) discovery(p theme.Palette) {
-	title := "最近观看"
-	items := a.recentSearchVideos()
-	if len(items) == 0 {
-		title = "热门推荐"
-		if home := a.feeds[tabs.SectionHome].state.Peek(); home != nil {
-			for _, item := range home.items[:min(6, len(home.items))] {
-				items = append(items, snapshot(item))
-			}
-		}
-	}
-	if len(items) == 0 {
-		w.StateCard(p, w.Search, "发现视频", "点击热门分区开始探索，或粘贴 BV 号、av 号直达视频。", "", nil)
-		return
-	}
-	ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
-	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(theme.CardGap), s.Align(s.Start)).Children(func() {
-		for _, v := range items {
-			ui.Show(func() bool { return title != "热门推荐" || !a.blocked(v) }, func() { a.videoCard(p, v) })
-		}
-	})
 }
 
 var (

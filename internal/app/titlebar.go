@@ -103,7 +103,15 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 				list := m.Tabs.Get()
 				out := make([]label, 0, len(list))
 				for _, t := range list[1:] {
-					out = append(out, label{t.ID, t.Title, t.Kind == tabs.KindUser})
+					title := t.Title
+					// Keep search terms out of the persisted session and link targets
+					// out of the tab strip.
+					if t.Kind == tabs.KindNewTab {
+						if d := a.searchTab(t.ID).state.Get(); d != nil && keyword(d.query) {
+							title = "搜索 · " + d.query
+						}
+					}
+					out = append(out, label{t.ID, title, t.Kind == tabs.KindUser})
 				}
 				return out
 			}, func(l label) tabs.TabID { return l.id }, func(l label) {

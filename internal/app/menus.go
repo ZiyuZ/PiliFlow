@@ -96,11 +96,6 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 			delete(a.searches, key)
 		}
 	}
-	for key := range a.queries {
-		if _, ok := a.tabs.TabByID(key); !ok {
-			delete(a.queries, key)
-		}
-	}
 	if playing != "" && a.tabs.PlayingID.Peek() == "" {
 		a.endPlayback()
 		a.closePip()
