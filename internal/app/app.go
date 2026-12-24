@@ -25,6 +25,9 @@ type App struct {
 	users         map[tabs.TabID]*userSpaceState
 	live          *ui.Signal[*playback]
 	onlineState
+	dynamicUnread          *ui.Signal[int]
+	dynamicBaseline        string
+	scheduleSessionSave    func()
 	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
@@ -51,6 +54,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
 	a := &App{auth: ui.NewSignal(AuthSnapshot{Status: AuthGuest}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a.dynamicUnread = ui.NewSignal(0)
 	a.followVersion = make(map[int64]uint64)
 	a.followPending = make(map[int64]bool)
 	a.users = make(map[tabs.TabID]*userSpaceState)
@@ -197,6 +201,9 @@ func (a *App) jump(sec tabs.BrowseSection) {
 	}
 	a.remember()
 	a.tabs.JumpToBrowse(sec)
+	if sec == tabs.SectionDynamic && a.auth.Peek().IsSignedIn() && a.dynamicUnread.Peek() > 0 {
+		a.refreshDynamic()
+	}
 	if a.tabs.PlayingID.Peek() != "" {
 		a.background()
 	}

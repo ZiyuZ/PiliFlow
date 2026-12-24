@@ -124,15 +124,15 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
 					choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
 					toggle("鼠标移至右边缘自动呼出抽屉", "移开后自动收起，按 D 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
-					settingSelect(a, "控制栏自动隐藏", "播放时鼠标停止移动后的等待时间", []string{"1.5 秒", "2.5 秒", "4 秒", "6 秒", "不自动隐藏"}, []float64{1.5, 2.5, 4, 6, 0}, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
+					settingSlider(a, p, "控制栏自动隐藏", "播放时鼠标停止移动后的等待时间，设为 0 表示不自动隐藏", w.SliderInputOptions{Max: 15, Step: .5, Decimals: 1, Unit: "秒", ZeroLabel: "不自动隐藏"}, 1, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
 					managed("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", func(disabled bool) {
 						segments([]string{"液态玻璃", "毛玻璃", "纯净"}, []string{"liquid", "frosted", "plain"}, func(c *store.Config) *string { return &c.Player.OverlayMaterial }, disabled, "plain")
 					})
 				})
 			case 3:
 				group("画面手势与步进", func() {
-					settingSteps(a, p, "快进 / 快退步进", "用于方向键和分区双击", []string{"5 秒", "10 秒", "15 秒", "30 秒"}, []int{5, 10, 15, 30}, func(c *store.Config) *int { return &c.Player.SeekStepSec })
-					settingSteps(a, p, "滚轮音量步进", "用于滚轮和上下方向键", []string{"2%", "5%", "10%"}, []int{2, 5, 10}, func(c *store.Config) *int { return &c.Player.VolumeStepPct })
+					settingSlider(a, p, "快进 / 快退步进", "用于方向键和分区双击", w.SliderInputOptions{Min: 1, Max: 60, Step: 1, Unit: "秒"}, 1, func(c *store.Config) *int { return &c.Player.SeekStepSec })
+					settingSlider(a, p, "滚轮音量步进", "用于滚轮和上下方向键", w.SliderInputOptions{Min: 1, Max: 20, Step: 1, Unit: "%"}, 1, func(c *store.Config) *int { return &c.Player.VolumeStepPct })
 					toggle("单击画面切换播放/暂停", "仅在视频画面上生效", func(c *store.Config) *bool { return &c.Player.ClickTogglePlay })
 					toggle("分区双击（左退 / 中全屏 / 右进）", "按画面宽度三等分", func(c *store.Config) *bool { return &c.Player.DoubleClickZones })
 					toggle("画布拖动（左右进退 / 右侧调音量）", "松开后跳转至预览位置", func(c *store.Config) *bool { return &c.Player.DragGestures })
@@ -164,22 +164,12 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			case 5:
 				group("显示", func() {
 					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
-					w.SettingsRow("弹幕不透明度", "调整弹幕文字的可见度", func() {
-						levels := []float64{.6, .85, 1}
-						w.SegmentedControl(p, []string{"60%", "85%", "100%"}, func() int { return max(0, slices.Index(levels, a.cfg.Get().Player.DanmakuOpacity)) }, func(i int) { a.change(func(c *store.Config) { c.Player.DanmakuOpacity = levels[i] }) }, 210)
-					})
-
-					w.SettingsRow("字号", "弹幕文字大小", func() {
-						sizes := []int{18, 22, 26, 30}
-						w.SegmentedControl(p, []string{"18", "22", "26", "30"}, func() int { return slices.Index(sizes, a.cfg.Get().Player.DanmakuFontSize) }, func(i int) { a.change(func(c *store.Config) { c.Player.DanmakuFontSize = sizes[i] }) }, 240)
-					})
+					settingSlider(a, p, "弹幕不透明度", "调整弹幕文字的可见度", w.SliderInputOptions{Min: 10, Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuOpacity })
+					settingSlider(a, p, "字号", "弹幕文字大小", w.SliderInputOptions{Min: 12, Max: 48, Step: 1, Unit: "px"}, 1, func(c *store.Config) *int { return &c.Player.DanmakuFontSize })
 					toggle("粗体", "加粗弹幕文字", func(c *store.Config) *bool { return &c.Player.DanmakuBold })
 					choice("文字描边", "浅色画面推荐使用描边", []string{"描边", "阴影", "无"}, []string{"stroke", "shadow", "none"}, func(c *store.Config) *string { return &c.Player.DanmakuOutline })
-					choice("滚动速度", "横穿画面用时分别为 10、7.5、5.5 秒", []string{"慢", "正常", "快"}, []string{"slow", "normal", "fast"}, func(c *store.Config) *string { return &c.Player.DanmakuSpeed })
-					w.SettingsRow("显示区域", "占视频画面高度的比例", func() {
-						areas := []float64{.25, .5, .75, 1}
-						w.SegmentedControl(p, []string{"25%", "50%", "75%", "100%"}, func() int { return slices.Index(areas, a.cfg.Get().Player.DanmakuArea) }, func(i int) { a.change(func(c *store.Config) { c.Player.DanmakuArea = areas[i] }) }, 260)
-					})
+					settingSlider(a, p, "滚动速度", "数值越大弹幕越快（1.0× 为默认速度）", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
+					settingSlider(a, p, "显示区域", "占视频画面高度的比例", w.SliderInputOptions{Min: 10, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuArea })
 				})
 				group("屏蔽", func() {
 					toggle("屏蔽顶部弹幕", "隐藏顶部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockTop })
@@ -285,10 +275,11 @@ func settingSelect[T comparable](a *App, title, desc string, names []string, val
 	})
 }
 
-func settingSteps(a *App, p theme.Palette, title, desc string, names []string, values []int, field func(*store.Config) *int) {
-	w.SettingsRow(title, desc, func() {
-		w.SegmentedControl(p, names, func() int { c := a.cfg.Get(); return max(0, slices.Index(values, *field(&c))) }, func(i int) { a.change(func(c *store.Config) { *field(c) = values[i] }) }, float32(len(names)*65))
-	})
+func settingSlider[T int | float64](a *App, p theme.Palette, title, desc string, opts w.SliderInputOptions, factor float64, field func(*store.Config) *T) {
+	opts.Label = title
+	opts.Value = func() float64 { c := a.cfg.Get(); return float64(*field(&c)) * factor }
+	opts.OnChange = func(v float64) { a.change(func(c *store.Config) { *field(c) = T(v / factor) }) }
+	w.SettingsRow(title, desc, func() { w.SliderInput(p, opts) })
 }
 
 func (a *App) accentSettings(p theme.Palette) {

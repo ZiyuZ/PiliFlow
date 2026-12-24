@@ -2,6 +2,9 @@ package ui
 
 import (
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
@@ -64,8 +67,60 @@ func SegmentedAuto(p theme.Palette, sig *ui.Signal[int], labels []string) *ui.Ch
 	return seg
 }
 
+type SliderInputOptions struct {
+	Label          string
+	Min, Max, Step float64
+	Value          func() float64
+	OnChange       func(float64)
+	Unit           string
+	Decimals       int
+	ZeroLabel      string
+	Width          float32
+}
+
+// SliderInput snaps dragging to Step, but accepts typed values to Decimals.
+func SliderInput(p theme.Palette, opts SliderInputOptions) {
+	if opts.Width <= 0 {
+		opts.Width = 160
+	}
+	precision := math.Pow10(opts.Decimals)
+	round := func(v float64) float64 { return math.Round(max(opts.Min, min(opts.Max, v))*precision) / precision }
+	format := func(v float64) string { return strconv.FormatFloat(round(v), 'f', -1, 64) }
+	value := ui.NewSignal(ui.Untrack(opts.Value))
+	input := ui.NewSignal(format(value.Peek()))
+	syncValue := func(v float64) { value.Set(v); input.Set(format(v)) }
+	ui.Watch(opts.Value, func(v, _ float64) { syncValue(v) })
+	change := func(v float64) {
+		v = round(v)
+		syncValue(v)
+		if v != round(ui.Untrack(opts.Value)) {
+			opts.OnChange(v)
+		}
+	}
+	commit := func() {
+		v, err := strconv.ParseFloat(strings.TrimSpace(input.Peek()), 64)
+		if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
+			syncValue(ui.Untrack(opts.Value))
+			return
+		}
+		// When zero disables the setting, the first step is its minimum enabled value.
+		if opts.ZeroLabel != "" && opts.Min == 0 && v > 0 && v < opts.Step {
+			v = math.Round(v/opts.Step) * opts.Step
+		}
+		change(v)
+	}
+	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.StepSlider(value, opts.Min, opts.Max, opts.Step).Label(opts.Label).Style(s.Width(s.Length(opts.Width))).OnChange(func() { change(value.Peek()) })
+		field := ui.TextInput(input).OnSubmit(commit).Label(opts.Label+"数值").OnFocusLeave(commit).Style(theme.Body, theme.Tabular, s.Width(58), s.Height(30), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.Text), s.Hover(s.BorderColor(p.TextMuted)), s.Focused(s.BorderColor(p.Accent)))
+		if opts.ZeroLabel != "" {
+			field.Tooltip("0 · " + opts.ZeroLabel)
+		}
+		ui.Text(opts.Unit).Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(20))
+	})
+}
+
 func SettingsRow(title, desc string, control func()) {
-	ui.Row().Style(s.Height(48), s.Padding(0, 16), s.Gap(12)).Children(func() {
+	ui.Row().Style(s.MinHeight(48), s.Align(s.Center), s.Padding(0, 16), s.Gap(12)).Children(func() {
 		ui.Text(title).Tooltip(desc).Style(theme.Body, s.FontWeight(500))
 		ui.Spacer()
 		control()

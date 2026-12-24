@@ -8,10 +8,11 @@ import (
 )
 
 type SessionSnapshot struct {
-	Tabs          []SessionTab       `json:"tabs"`
-	ActiveID      string             `json:"active_id"`
-	BrowseSection string             `json:"browse_section"`
-	BrowseScroll  map[string]float32 `json:"browse_scroll"`
+	Tabs            []SessionTab       `json:"tabs"`
+	ActiveID        string             `json:"active_id"`
+	BrowseSection   string             `json:"browse_section"`
+	BrowseScroll    map[string]float32 `json:"browse_scroll"`
+	DynamicBaseline string             `json:"dynamic_baseline,omitempty"`
 }
 
 // SessionTab deliberately excludes playback sources and temporary cover URLs.

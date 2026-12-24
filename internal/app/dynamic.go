@@ -1,11 +1,12 @@
 package app
 
 import (
-	"github.com/ZiyuZ/PiliFlow/internal/bili"
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
@@ -46,15 +47,33 @@ func avatar(name string, p theme.Palette) {
 	})
 }
 
+func (a *App) refreshDynamic() {
+	if scroll := a.scroll[tabs.SectionDynamic]; scroll != nil {
+		scroll.ScrollTo(0, 0)
+	}
+	a.reload(tabs.SectionDynamic)
+}
+
 func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 	filter := ui.NewSignal(0)
 	centered := s.Of(s.Width(s.Fill), s.MaxWidth(760), s.AlignSelf(s.Center))
 	ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Padding(0, theme.PagePadX), s.Justify(s.Center)).Children(func() {
-			ui.Row().Style(centered, s.Gap(10)).Children(func() {
+			ui.Row().Style(centered, s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text("动态").Style(theme.PageTitle, s.PaddingRight(12))
 				w.SegmentedAuto(p, filter, []string{"全部", "视频投稿", "图文动态", "专栏转发"}).Label("动态类型").OnChange(func() { scroll.ScrollTo(0, 0) })
 				ui.Spacer()
+				if a.bili != nil {
+					ui.DynamicOn(a.dynamicUnread.Get, func(n int) {
+						if n > 0 {
+							label := fmt.Sprintf("有 %d 条新动态 · 刷新", n)
+							ui.ButtonBase().Label(label).OnClick(a.refreshDynamic).Style(s.Height(28), s.Padding(0, 10), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Align(s.Center)).Children(func() {
+								ui.Text(label).Style(theme.Caption, theme.Tabular, s.FontWeight(600), s.TextColor(p.AccentText))
+							})
+						}
+					})
+					w.IconButton(w.RefreshCw, "刷新", a.refreshDynamic, s.Size(30), s.TextColor(p.TextSecondary))
+				}
 				ui.PrimaryButton("").Label("连播动态视频").OnClick(a.startDynamicQueue).Style(s.Padding(7, 12), s.Gap(6), s.Radius(theme.RadiusSM), s.Background(p.Accent), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentHover))).Children(func() {
 					ui.Icon(w.Play).Style(s.Size(16), s.TextColor(p.OnAccent))
 					ui.Text("连播动态视频").Style(theme.Body, s.FontWeight(600), s.TextColor(p.OnAccent))

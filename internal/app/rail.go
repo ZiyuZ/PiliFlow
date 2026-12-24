@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"unicode/utf8"
 
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
@@ -50,7 +51,29 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 					s.When(active,
 						s.Opacity(1)),
 					ui.Animate(ui.Untrack(theme.TransitionTab)))
-				w.IconButton(info.icon, info.title, func() { a.jump(sec) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+				ui.Box().Style(s.Size(38)).Children(func() {
+					w.IconButton(info.icon, info.title, func() { a.jump(sec) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+					if sec == tabs.SectionDynamic {
+						ui.DynamicOn(func() int {
+							if a.auth.Get().IsSignedIn() {
+								return a.dynamicUnread.Get()
+							}
+							return 0
+						}, func(n int) {
+							if n <= 0 {
+								return
+							}
+							label := fmt.Sprintf("%d", n)
+							if n > 99 {
+								label = "99+"
+							}
+							passive := func(float32, float32, ui.Rect) bool { return false }
+							ui.Box().HitTest(passive).Style(s.Position(s.Absolute), s.Top(-2), s.Right(4), s.MinWidth(16), s.Height(16), s.Padding(0, 4), s.Radius(theme.RadiusPill), s.Background(p.Accent), s.BorderWidth(1.5), s.BorderColor(p.RailBg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								ui.Text(label).HitTest(passive).Style(s.FontSize(10), s.FontWeight(700), theme.Tabular, s.TextColor(p.OnAccent))
+							})
+						})
+					}
+				})
 			})
 		}
 		for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionDynamic, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {

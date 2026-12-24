@@ -17,15 +17,16 @@ import (
 )
 
 type onlineState struct {
-	bili        *bili.Client
-	post        func(func())
-	toast       func(string)
-	session     context.Context
-	stopSession context.CancelFunc
-	lastWrite   <-chan struct{}
-	feeds       map[tabs.BrowseSection]*feed
-	searches    map[tabs.TabID]*feed
-	freshIdx    int
+	bili            *bili.Client
+	post            func(func())
+	toast           func(string)
+	stopDynamicPoll context.CancelFunc
+	session         context.Context
+	stopSession     context.CancelFunc
+	lastWrite       <-chan struct{}
+	feeds           map[tabs.BrowseSection]*feed
+	searches        map[tabs.TabID]*feed
+	freshIdx        int
 }
 
 type feedData struct {
@@ -122,6 +123,7 @@ func (a *App) reload(sec tabs.BrowseSection) { a.loadFeed(sec, 0, false) }
 func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 	f := a.feeds[sec]
 	var data feedData
+	var baseline string
 	if more && !canAppend(f.state.Peek()) {
 		return
 	}
@@ -180,13 +182,14 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 			}
 			rows, err = c.FavVideos(ctx, d.folderID, page)
 		case tabs.SectionDynamic:
-			posts, next, hasMore, e := c.DynamicFeed(ctx, d.offset)
+			dynamic, e := c.DynamicFeedPage(ctx, d.offset)
 			if e != nil {
 				return e
 			}
-			d.more = hasMore && next != "" && next != d.offset
-			d.offset = next
-			d.posts = append(d.posts[:len(d.posts):len(d.posts)], posts...)
+			baseline = dynamic.UpdateBaseline
+			d.more = dynamic.HasMore && dynamic.Offset != "" && dynamic.Offset != d.offset
+			d.offset = dynamic.Offset
+			d.posts = append(d.posts[:len(d.posts):len(d.posts)], dynamic.Posts...)
 			return nil
 		}
 		if err == nil {
@@ -197,6 +200,9 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 		}
 		return err
 	}, func(d *feedData) {
+		if sec == tabs.SectionDynamic && !more && baseline != "" {
+			a.setDynamicBaseline(baseline)
+		}
 		if sec == tabs.SectionHome && rid == 0 {
 			a.freshIdx = idx
 		}

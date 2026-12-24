@@ -11,16 +11,21 @@ import (
 )
 
 func ApplyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) {
-	switch startupPage {
-	case "restore":
-		if sessionPath == "" {
-			return
-		}
-		snap, err := store.LoadSession(sessionPath)
+	applyStartupPage(mgr, sessionPath, startupPage)
+}
+
+// Read the baseline even when startup does not restore the previous tabs.
+func applyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) string {
+	var snap store.SessionSnapshot
+	if sessionPath != "" {
+		var err error
+		snap, err = store.LoadSession(sessionPath)
 		if err != nil {
 			log.Print(err)
-			return
 		}
+	}
+	switch startupPage {
+	case "restore":
 		if len(snap.Tabs) > 0 || snap.BrowseSection != "" {
 			mgr.RestoreSession(snap)
 		}
@@ -31,14 +36,34 @@ func ApplyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) {
 	default:
 		mgr.JumpToBrowse(tabs.SectionHome)
 	}
+	return snap.DynamicBaseline
 }
 
 // AttachSessionPersistence captures immutable snapshots on the UI thread.
 // Serialize disk writes so the shutdown snapshot always wins.
 func AttachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string) func() {
-	ApplyStartupPage(mgr, sessionPath, startupPage)
+	return attachSessionPersistence(mgr, sessionPath, startupPage, nil)
+}
+
+func (a *App) AttachSessionPersistence(sessionPath, startupPage string) func() {
+	return attachSessionPersistence(a.tabs, sessionPath, startupPage, a)
+}
+
+func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string, a *App) func() {
+	baseline := applyStartupPage(mgr, sessionPath, startupPage)
 	if sessionPath == "" {
 		return func() {}
+	}
+	if a != nil {
+		a.dynamicBaseline = baseline
+	}
+	snapshot := func() store.SessionSnapshot {
+		snap := mgr.ExportSession()
+		snap.DynamicBaseline = baseline
+		if a != nil {
+			snap.DynamicBaseline = a.dynamicBaseline
+		}
+		return snap
 	}
 	var mu sync.Mutex
 	var timer *time.Timer
@@ -49,14 +74,11 @@ func AttachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 			log.Print(err)
 		}
 	}
-	ui.Effect(func() {
-		_ = mgr.Tabs.Get()
-		_ = mgr.ActiveID.Get()
-		_ = mgr.BrowseSec.Get()
+	schedule := func() {
 		if closed {
 			return
 		}
-		snap := mgr.ExportSession()
+		snap := snapshot()
 		mu.Lock()
 		defer mu.Unlock()
 		if timer != nil {
@@ -71,6 +93,15 @@ func AttachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 				save(snap)
 			}
 		})
+	}
+	if a != nil {
+		a.scheduleSessionSave = schedule
+	}
+	ui.Effect(func() {
+		_ = mgr.Tabs.Get()
+		_ = mgr.ActiveID.Get()
+		_ = mgr.BrowseSec.Get()
+		schedule()
 	})
 	return func() {
 		mu.Lock()
@@ -83,6 +114,6 @@ func AttachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		if timer != nil {
 			timer.Stop()
 		}
-		save(mgr.ExportSession())
+		save(snapshot())
 	}
 }

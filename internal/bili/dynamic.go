@@ -8,17 +8,66 @@ import (
 	"strings"
 )
 
+type flexInt64 int64
+
+func (f *flexInt64) UnmarshalJSON(b []byte) error {
+	raw := strings.TrimSpace(string(b))
+	if raw == "" || raw == "null" || raw == `""` {
+		*f = 0
+		return nil
+	}
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		s, err := strconv.Unquote(raw)
+		if err != nil {
+			return err
+		}
+		s = strings.TrimSpace(s)
+		if s == "" || s == "--" {
+			*f = 0
+			return nil
+		}
+		v, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			// Fall back to float/display format gracefully if Bilibili sends non-integer strings.
+			if fv, ferr := strconv.ParseFloat(s, 64); ferr == nil {
+				*f = flexInt64(fv)
+				return nil
+			}
+			*f = flexInt64(displayCount(s))
+			return nil
+		}
+		*f = flexInt64(v)
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+	if v, err := n.Int64(); err == nil {
+		*f = flexInt64(v)
+		return nil
+	}
+	if fv, err := n.Float64(); err == nil {
+		*f = flexInt64(fv)
+		return nil
+	}
+	*f = 0
+	return nil
+}
+
 type dynamicRow struct {
 	ID      string `json:"id_str"`
 	Type    string
 	Orig    *dynamicRow
 	Modules struct {
 		Author struct {
-			owner
-			Time      string `json:"pub_time"`
-			Timestamp int64  `json:"pub_ts"`
+			Mid       flexInt64 `json:"mid"`
+			Name      string    `json:"name"`
+			Face      string    `json:"face"`
+			Time      string    `json:"pub_time"`
+			Timestamp flexInt64 `json:"pub_ts"`
 		} `json:"module_author"`
-		Stat    struct{ Forward, Comment, Like struct{ Count int64 } } `json:"module_stat"`
+		Stat    struct{ Forward, Comment, Like struct{ Count flexInt64 } } `json:"module_stat"`
 		Dynamic struct {
 			Desc  struct{ Text string }
 			Major struct {
@@ -61,13 +110,13 @@ func (r dynamicRow) post() DynamicPost {
 		ID:         r.ID,
 		Type:       "text",
 		Author:     a.Name,
-		AuthorMID:  a.Mid,
+		AuthorMID:  int64(a.Mid),
 		AuthorFace: mediaURL(a.Face),
 		TimeLabel:  a.Time,
 		Text:       first(d.Desc.Text, m.Opus.Summary.Text, m.Article.Desc),
-		Shares:     s.Forward.Count,
-		Comments:   s.Comment.Count,
-		Likes:      s.Like.Count,
+		Shares:     int64(s.Forward.Count),
+		Comments:   int64(s.Comment.Count),
+		Likes:      int64(s.Like.Count),
 	}
 	for _, v := range m.Draw.Items {
 		p.Images = append(p.Images, mediaURL(v.Src))
@@ -95,13 +144,13 @@ func (r dynamicRow) post() DynamicPost {
 			AID:         aid,
 			Title:       v.Title,
 			Author:      a.Name,
-			AuthorMID:   a.Mid,
+			AuthorMID:   int64(a.Mid),
 			AuthorFace:  p.AuthorFace,
 			CoverURL:    mediaURL(v.Cover),
 			DurationSec: duration(v.Duration),
 			Views:       displayCount(v.Stat.Play),
 			Danmaku:     displayCount(v.Stat.Danmaku),
-			PubDate:     a.Timestamp,
+			PubDate:     int64(a.Timestamp),
 			Desc:        v.Desc,
 		}
 	case r.Type == "DYNAMIC_TYPE_ARTICLE" || m.Article.Title != "":
@@ -116,19 +165,55 @@ func (r dynamicRow) post() DynamicPost {
 	return p
 }
 
-func (c *Client) DynamicFeed(ctx context.Context, offset string) ([]DynamicPost, string, bool, error) {
+type DynamicFeedPage struct {
+	Posts          []DynamicPost
+	Offset         string
+	UpdateBaseline string
+	HasMore        bool
+}
+
+func (c *Client) DynamicFeedPage(ctx context.Context, offset string) (DynamicFeedPage, error) {
 	var d struct {
-		Items   []dynamicRow
-		Offset  string
-		HasMore bool `json:"has_more"`
+		Items          []dynamicRow
+		Offset         string
+		UpdateBaseline string `json:"update_baseline"`
+		HasMore        bool   `json:"has_more"`
 	}
 	q := url.Values{"offset": {offset}, "type": {"all"}, "timezone_offset": {"-480"}}
 	if err := c.get(ctx, "/x/polymer/web-dynamic/v1/feed/all", q, &d); err != nil {
-		return nil, "", false, err
+		return DynamicFeedPage{}, err
 	}
 	posts := make([]DynamicPost, 0, len(d.Items))
 	for _, r := range d.Items {
 		posts = append(posts, r.post())
 	}
-	return posts, d.Offset, d.HasMore, nil
+	return DynamicFeedPage{
+		Posts:          posts,
+		Offset:         d.Offset,
+		UpdateBaseline: d.UpdateBaseline,
+		HasMore:        d.HasMore,
+	}, nil
+}
+
+func (c *Client) DynamicFeed(ctx context.Context, offset string) ([]DynamicPost, string, bool, error) {
+	page, err := c.DynamicFeedPage(ctx, offset)
+	if err != nil {
+		return nil, "", false, err
+	}
+	return page.Posts, page.Offset, page.HasMore, nil
+}
+
+// DynamicUpdateCount queries how many new dynamic items arrived since baseline.
+func (c *Client) DynamicUpdateCount(ctx context.Context, baseline string) (int, error) {
+	if strings.TrimSpace(baseline) == "" {
+		return 0, nil
+	}
+	var d struct {
+		UpdateNum int `json:"update_num"`
+	}
+	q := url.Values{"type": {"all"}, "update_baseline": {baseline}}
+	if err := c.get(ctx, "/x/polymer/web-dynamic/v1/feed/all/update", q, &d); err != nil {
+		return 0, err
+	}
+	return max(0, d.UpdateNum), nil
 }

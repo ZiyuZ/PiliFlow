@@ -42,6 +42,7 @@ func (a *App) restoreSession() {
 }
 
 func (a *App) loadAccount(closeDialog bool) {
+	a.stopDynamicUpdates()
 	a.auth.Set(AuthSnapshot{Status: AuthBooting})
 	ctx, write := a.session, a.lastWrite
 	go func() {
@@ -87,7 +88,8 @@ func (a *App) showAccount(v bili.Account) {
 	for _, u := range a.users {
 		a.loadUserCard(u)
 	}
-	for _, sec := range []tabs.BrowseSection{tabs.SectionDynamic, tabs.SectionFavorites, tabs.SectionHistory, tabs.SectionWatchLater} {
+	a.startDynamicPolling()
+	for _, sec := range []tabs.BrowseSection{tabs.SectionFavorites, tabs.SectionHistory, tabs.SectionWatchLater} {
 		a.reload(sec)
 	}
 }
@@ -124,7 +126,9 @@ func (a *App) persistAuth(cookies bili.AuthCookies) {
 }
 
 func (a *App) changeSession(cookies bili.AuthCookies) {
+	a.stopDynamicUpdates()
 	a.stopSession()
+	a.setDynamicBaseline("")
 	clear(a.followPending)
 	a.session, a.stopSession = context.WithCancel(context.Background())
 	if cookies.SESSDATA == "" {
@@ -361,4 +365,67 @@ func drawQR(bits [][]bool) {
 		}
 		p.Image(canvas.Bitmap(), r, ui.FillBox)
 	})
+}
+
+func (a *App) setDynamicBaseline(value string) {
+	a.dynamicUnread.Set(0)
+	if a.dynamicBaseline == value {
+		return
+	}
+	a.dynamicBaseline = value
+	if a.scheduleSessionSave != nil {
+		a.scheduleSessionSave()
+	}
+}
+
+func (a *App) stopDynamicUpdates() {
+	if a.stopDynamicPoll != nil {
+		a.stopDynamicPoll()
+		a.stopDynamicPoll = nil
+	}
+}
+
+func (a *App) startDynamicPolling() {
+	a.stopDynamicUpdates()
+	ctx, cancel := context.WithCancel(a.session)
+	a.stopDynamicPoll = cancel
+	if a.dynamicBaseline == "" {
+		// Seed once through the normal feed cache. Subsequent polls only query counts.
+		a.reload(tabs.SectionDynamic)
+	} else {
+		a.checkDynamicUpdates(ctx)
+	}
+	go func() {
+		ticker := time.NewTicker(3 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				a.post(func() { a.checkDynamicUpdates(ctx) })
+			}
+		}
+	}()
+}
+
+func (a *App) checkDynamicUpdates(ctx context.Context) {
+	baseline := a.dynamicBaseline
+	if ctx.Err() != nil || baseline == "" || !a.auth.Peek().IsSignedIn() {
+		return
+	}
+	c := a.bili
+	go func() {
+		n, err := c.DynamicUpdateCount(ctx, baseline)
+		a.post(func() {
+			if ctx.Err() != nil || baseline != a.dynamicBaseline || !a.auth.Peek().IsSignedIn() {
+				return
+			}
+			if err != nil {
+				a.expireAuth(err)
+				return
+			}
+			a.dynamicUnread.Set(n)
+		})
+	}()
 }

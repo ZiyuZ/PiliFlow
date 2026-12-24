@@ -35,6 +35,7 @@ type NavigationConfig struct {
 type PlayerConfig struct {
 	DanmakuFontSize     int       `toml:"danmaku_font_size"`
 	DanmakuSpeed        string    `toml:"danmaku_speed"`
+	DanmakuSpeedScale   float64   `toml:"danmaku_speed_scale"`
 	DanmakuArea         float64   `toml:"danmaku_area"`
 	DanmakuOutline      string    `toml:"danmaku_outline"`
 	DanmakuBold         bool      `toml:"danmaku_bold"`
@@ -75,7 +76,7 @@ func DefaultConfig() Config {
 		Appearance: AppearanceConfig{Theme: "system", AccentColor: "pink"},
 		Navigation: NavigationConfig{ClickOpensInBackground: true, StartupPage: "home", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit"},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85,
-			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
+			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
@@ -87,6 +88,7 @@ type ConfigStore struct{}
 
 func (ConfigStore) Load(path string) (Config, error) {
 	cfg := DefaultConfig()
+	cfg.Player.DanmakuSpeedScale = 0
 	_, err := toml.DecodeFile(path, &cfg)
 	if errors.Is(err, os.ErrNotExist) {
 		return DefaultConfig(), nil
@@ -122,22 +124,34 @@ func (ConfigStore) Load(path string) (Config, error) {
 	}
 	cfg.Player.PlaybackRates = NormalizeRates(cfg.Player.PlaybackRates)
 	p, pdefaults := &cfg.Player, defaults.Player
-	if !slices.Contains([]float64{1.5, 2.5, 4, 6, 0}, p.ControlsHideSec) {
+	if p.ControlsHideSec != 0 && !(p.ControlsHideSec >= .5 && p.ControlsHideSec <= 15) {
 		p.ControlsHideSec = pdefaults.ControlsHideSec
 	}
-	if !slices.Contains([]int{18, 22, 26, 30}, p.DanmakuFontSize) {
+	if p.DanmakuFontSize < 12 || p.DanmakuFontSize > 48 {
 		p.DanmakuFontSize = pdefaults.DanmakuFontSize
 	}
-	if !slices.Contains([]float64{.25, .5, .75, 1}, p.DanmakuArea) {
+	if !(p.DanmakuArea >= .1 && p.DanmakuArea <= 1) {
 		p.DanmakuArea = pdefaults.DanmakuArea
 	}
 	if !slices.Contains([]string{"slow", "normal", "fast"}, p.DanmakuSpeed) {
 		p.DanmakuSpeed = pdefaults.DanmakuSpeed
 	}
+	if p.DanmakuSpeedScale == 0 {
+		switch p.DanmakuSpeed {
+		case "slow":
+			p.DanmakuSpeedScale = 0.75
+		case "fast":
+			p.DanmakuSpeedScale = 1.35
+		default:
+			p.DanmakuSpeedScale = pdefaults.DanmakuSpeedScale
+		}
+	} else if !(p.DanmakuSpeedScale >= .5 && p.DanmakuSpeedScale <= 2.5) {
+		p.DanmakuSpeedScale = pdefaults.DanmakuSpeedScale
+	}
 	if !slices.Contains([]string{"stroke", "shadow", "none"}, p.DanmakuOutline) {
 		p.DanmakuOutline = pdefaults.DanmakuOutline
 	}
-	if !(p.DanmakuOpacity > 0 && p.DanmakuOpacity <= 1) {
+	if !(p.DanmakuOpacity >= .1 && p.DanmakuOpacity <= 1) {
 		p.DanmakuOpacity = pdefaults.DanmakuOpacity
 	}
 	if !slices.Contains(p.PlaybackRates, p.LongPressRate) {
@@ -161,10 +175,10 @@ func (ConfigStore) Load(path string) (Config, error) {
 	if !slices.Contains([]string{"lite", "standard", "high"}, p.RenderQuality) {
 		p.RenderQuality = pdefaults.RenderQuality
 	}
-	if !slices.Contains([]int{5, 10, 15, 30}, p.SeekStepSec) {
+	if p.SeekStepSec < 1 || p.SeekStepSec > 60 {
 		p.SeekStepSec = pdefaults.SeekStepSec
 	}
-	if !slices.Contains([]int{2, 5, 10}, p.VolumeStepPct) {
+	if p.VolumeStepPct < 1 || p.VolumeStepPct > 20 {
 		p.VolumeStepPct = pdefaults.VolumeStepPct
 	}
 	return cfg, nil

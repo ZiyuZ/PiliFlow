@@ -230,3 +230,35 @@ func TestCommentCursor(t *testing.T) {
 		t.Fatal(end, err)
 	}
 }
+
+func TestDynamicPageAndUpdateCount(t *testing.T) {
+	c := NewClient()
+	c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+		switch r.URL.Path {
+		case "/x/polymer/web-dynamic/v1/feed/all":
+			return response(`{"code":0,"data":{"update_baseline":"123456","items":[
+ {"modules":{"module_author":{"mid":"42","pub_ts":"1735020000"},"module_stat":{"like":{"count":"37"},"comment":{"count":"5"},"forward":{"count":"2"}},"module_dynamic":{"major":{"archive":{"bvid":"BV17x411w7KC"}}}}},
+ {"modules":{"module_author":{"mid":"43","pub_ts":""},"module_dynamic":{"major":{"archive":{"bvid":"BV17x411w7KC"}}}}}
+ ]}}`)
+		case "/x/polymer/web-dynamic/v1/feed/all/update":
+			if r.URL.Query().Get("update_baseline") != "123456" || r.URL.Query().Get("type") != "all" {
+				t.Fatal(r.URL)
+			}
+			return response(`{"code":0,"data":{"update_num":17}}`)
+		default:
+			t.Fatal(r.URL)
+			return nil
+		}
+	})
+	page, err := c.DynamicFeedPage(t.Context(), "")
+	if err != nil || page.UpdateBaseline != "123456" || len(page.Posts) != 2 {
+		t.Fatal(page, err)
+	}
+	first, second := page.Posts[0], page.Posts[1]
+	if first.AuthorMID != 42 || first.Likes != 37 || first.Shares != 2 || first.Comments != 5 || first.Video == nil || first.Video.PubDate != 1735020000 || second.Video == nil || second.Video.PubDate != 0 {
+		t.Fatal(first, second)
+	}
+	if n, err := c.DynamicUpdateCount(t.Context(), page.UpdateBaseline); err != nil || n != 17 {
+		t.Fatal(n, err)
+	}
+}

@@ -48,6 +48,7 @@ func (a *App) expireAuth(err error) bool {
 	if !errors.As(err, &api) || api.Code != -101 {
 		return false
 	}
+	a.stopDynamicUpdates()
 	a.auth.Set(AuthSnapshot{Status: AuthExpired, Reason: "登录已过期，请重新登录"})
 	return true
 }

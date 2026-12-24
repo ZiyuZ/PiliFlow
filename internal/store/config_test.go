@@ -110,8 +110,13 @@ close_behavior = "explode"
 [player]
 preferred_quality = 999
 preferred_codec = "vp9"
-seek_step_sec = 7
-volume_step_pct = 3
+seek_step_sec = 99
+volume_step_pct = 50
+danmaku_speed_scale = 9.9
+danmaku_font_size = 99
+danmaku_opacity = 0.01
+danmaku_area = 0.01
+controls_hide_sec = 99
 hardware_decode = "maybe"
 `
 	if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {

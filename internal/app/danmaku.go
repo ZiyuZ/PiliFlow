@@ -79,13 +79,7 @@ func (a *App) danmaku(id tabs.TabID) {
 				}
 				pos := clock.tick(time.Now(), c.Position.Peek().Seconds(), c.Rate.Peek(), playing)
 				items := incoming.items
-				lifeScroll := 7.5
-				switch cfg.DanmakuSpeed {
-				case "slow":
-					lifeScroll = 10
-				case "fast":
-					lifeScroll = 5.5
-				}
+				lifeScroll := danmakuTraversal(cfg.DanmakuSpeedScale)
 				height := float32(cfg.DanmakuFontSize + 10)
 				n := max(1, int(r.H*float32(cfg.DanmakuArea)/height))
 				settings := laneSettings{cfg.DanmakuFontSize, cfg.DanmakuBold, cfg.DanmakuBlockTop, cfg.DanmakuBlockBottom, cfg.DanmakuBlockScroll, lifeScroll}
@@ -164,4 +158,11 @@ func (a *App) danmaku(id tabs.TabID) {
 			})
 		})
 	})
+}
+
+func danmakuTraversal(scale float64) float64 {
+	if scale <= 0 {
+		scale = 1
+	}
+	return 7.5 / max(.5, min(2.5, scale))
 }
