@@ -264,6 +264,9 @@ jobs:
         run: |
           set -euo pipefail
           export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
+          # libplacebo's vulkan/stubs.c includes <vulkan/vulkan.h> even when vulkan=disabled (header-only, zero runtime code).
+          git clone --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git "$WORK/vulkan-headers"
+          cp -r "$WORK/vulkan-headers/include/vulkan" "$WORK/vulkan-headers/include/vk_video" "$PREFIX/include/"
           git clone --depth 1 --branch "$LIBPLACEBO_REF" https://github.com/haasn/libplacebo.git "$WORK/libplacebo"
           git -C "$WORK/libplacebo" submodule update --init --depth 1 3rdparty/fast_float
           meson setup "$WORK/libplacebo/build" "$WORK/libplacebo" \
