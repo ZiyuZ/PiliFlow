@@ -18,14 +18,26 @@ import (
 	"github.com/egoist/mygo/ui/netimage"
 )
 
-type imageTransport map[string]string
+type imageTransport struct {
+	base    *http.Transport
+	headers map[string]string
+}
 
-func (headers imageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func newImageTransport(headers map[string]string) *imageTransport {
+	base := http.DefaultTransport.(*http.Transport).Clone()
+	base.MaxIdleConns = 24
+	base.MaxIdleConnsPerHost = 6
+	base.MaxConnsPerHost = 6
+	base.IdleConnTimeout = 60 * time.Second
+	return &imageTransport{base: base, headers: headers}
+}
+
+func (t *imageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r := req.Clone(req.Context())
-	for key, value := range headers {
+	for key, value := range t.headers {
 		r.Header.Set(key, value)
 	}
-	return http.DefaultTransport.RoundTrip(r)
+	return t.base.RoundTrip(r)
 }
 
 func main() {
@@ -70,7 +82,7 @@ func main() {
 		flush := a.AttachSessionPersistence(sessionPath, cfg.Navigation.StartupPage)
 		cleanupDev := dev.Attach(mgr, opts)
 		client := bili.NewClient()
-		netimage.SetClient(&http.Client{Transport: imageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})
+		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})
 		a.SetBili(client, mygo.RunOnMain)
 		a.SetOnClose(func() { cleanupDev(); flush() })
 		a.Run()

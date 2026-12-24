@@ -56,8 +56,11 @@ func (a *App) refreshDynamic() {
 
 func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 	filter := ui.NewSignal(0)
-	centered := s.Of(s.Width(s.Fill), s.MaxWidth(760), s.AlignSelf(s.Center))
-	ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(10)).Children(func() {
+	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(10))
+	size := page.Size()
+	cols := func() int { return waterfallColumns(size.Get().Width - 2*theme.PagePadX) }
+	centered := s.Of(s.Width(s.Fill), s.MaxWidth(func() float32 { return [...]float32{760, 1240, 1600}[cols()-1] }), s.AlignSelf(s.Center))
+	page.Children(func() {
 		ui.Row().Style(s.Padding(0, theme.PagePadX), s.Justify(s.Center)).Children(func() {
 			ui.Row().Style(centered, s.Align(s.Center), s.Gap(8)).Children(func() {
 				ui.Text("动态").Style(theme.PageTitle, s.PaddingRight(12))
@@ -82,29 +85,116 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 		})
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(10, theme.PagePadX, 24)).Children(func() {
 			ui.Column().Style(centered, s.Gap(theme.CardGap)).Children(func() {
-				ui.DynamicOn(filter.Get, func(i int) {
-					if a.bili != nil {
-						ui.DynamicOn(a.feeds[tabs.SectionDynamic].state.Get, func(d *feedData) { a.dynamicPosts(p, d, i) })
-						return
-					}
-					for _, post := range posts {
-						kind := 2
-						if post.video {
-							kind = 1
-						} else if post.quote != "" {
-							kind = 3
+				ui.DynamicOn(cols, func(n int) {
+					ui.DynamicOn(filter.Get, func(i int) {
+						if a.bili != nil {
+							ui.DynamicOn(a.feeds[tabs.SectionDynamic].state.Get, func(d *feedData) { a.dynamicPosts(p, d, i, n) })
+							return
 						}
-						if i == 0 || i == kind {
-							a.feedCard(post, p)
+						var items []post
+						for _, post := range posts {
+							kind := 2
+							if post.video {
+								kind = 1
+							} else if post.quote != "" {
+								kind = 3
+							}
+							if i == 0 || i == kind {
+								items = append(items, post)
+							}
 						}
-					}
+						a.waterfall(p, items, n)
+					})
 				})
 			})
 		})
 	})
 }
 
-func (a *App) feedCard(post post, p theme.Palette) {
+func waterfallColumns(width float32) int {
+	if width >= 1260 {
+		return 3
+	}
+	if width >= 840 {
+		return 2
+	}
+	return 1
+}
+
+func (item post) imageCount() int {
+	if item.live != nil {
+		return len(item.live.Images)
+	}
+	return len(item.gallery)
+}
+
+func galleryColumns(n int) int {
+	if n == 2 || n == 4 {
+		return 2
+	}
+	return 3
+}
+
+// Estimate at a typical column width so resizing within a breakpoint keeps the order.
+func (item post) estimatedHeight() int {
+	lines := func(text string) int {
+		if text == "" {
+			return 0
+		}
+		n := 0
+		for line := range strings.SplitSeq(text, "\n") {
+			n += max(1, (utf8.RuneCountInString(line)+25)/26)
+		}
+		return n
+	}
+	h := 150 + 22*lines(item.body)
+	if item.video {
+		h += 300
+	}
+	if item.quote != "" {
+		h += 70 + 21*lines(item.quote)
+	}
+	if n := min(item.imageCount(), 9); n == 1 {
+		h += 250
+	} else if n > 1 {
+		cols := galleryColumns(n)
+		h += ((n + cols - 1) / cols) * (390 / cols)
+	}
+	return h
+}
+
+func distributeWaterfall(items []post, cols int) [][]post {
+	columns := make([][]post, cols)
+	heights := make([]int, cols)
+	for _, item := range items {
+		shortest := 0
+		for i, h := range heights {
+			if h < heights[shortest] {
+				shortest = i
+			}
+		}
+		columns[shortest] = append(columns[shortest], item)
+		heights[shortest] += item.estimatedHeight()
+	}
+	return columns
+}
+
+func (a *App) waterfall(p theme.Palette, items []post, cols int) {
+	if len(items) == 0 {
+		return
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap)).Children(func() {
+		for _, column := range distributeWaterfall(items, cols) {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill), s.Gap(theme.CardGap)).Children(func() {
+				for _, item := range column {
+					a.feedCard(item, p, cols > 1)
+				}
+			})
+		}
+	})
+}
+
+func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 	var v tabs.VideoSnapshot
 	var name, face string
 	var c w.Card
@@ -119,62 +209,63 @@ func (a *App) feedCard(post post, p theme.Palette) {
 		name = v.Author
 		c = card(v)
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Padding(20, 22), s.Gap(14), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
+	full := s.Of(s.Width(s.Fill), s.MinWidth(0))
+	return ui.Column().Style(full, s.Overflow(s.Clip), s.Padding(20, 22), s.Gap(14), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
 		author := ui.Row()
 		if post.live != nil && post.live.AuthorMID > 0 {
 			author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 		}
-		author.Style(s.Gap(10)).Children(func() {
+		author.Style(full, s.Gap(10)).Children(func() {
 			if face != "" {
 				ui.Box().Style(s.Size(38), s.Shrink(0), s.Overflow(s.Clip), s.Radius(theme.RadiusPill)).Children(func() { w.RemoteImage(face, 96) })
 			} else {
 				avatar(name, p)
 			}
-			ui.Column().Style(s.Gap(3)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(name).Style(theme.CardTitle)
 				ui.Text(post.when).Style(theme.Caption, theme.Tabular)
 			})
 		})
 		if post.body != "" {
-			ui.Text(post.body).Style(theme.Body, s.LineHeight(1.65))
+			ui.Text(post.body).Style(theme.Body, full, s.LineHeight(1.65))
 		}
-		inset := s.Of(s.Background(p.Bg), s.Radius(theme.RadiusMD), s.Padding(12), s.Gap(8))
+		inset := s.Of(full, s.Overflow(s.Clip), s.Background(p.Bg), s.Radius(theme.RadiusMD), s.Padding(12), s.Gap(8))
 		if post.video {
-			ui.Row().PopoverMenu(a.videoCardMenu(v)).Style(inset, s.Gap(14)).Children(func() {
-				ui.Row().Group().Label(v.Title).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
+			clickable := func(el ui.Element) ui.Element {
+				return el.Group().Label(v.Title).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
 					if e.Kind == ui.PointerRelease && e.Button == 2 {
 						a.open(v, false)
 					}
-				}).Style(s.Width(s.Fill), s.Gap(16), s.Cursor(s.CursorPointer)).Children(func() {
-					ui.Box().Style(s.Width(192), s.Shrink(0)).Children(func() { w.Cover(c) })
-					ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-						ui.Text(v.Title).Style(theme.CardTitle, s.GroupHover(s.TextColor(p.AccentText)))
-						ui.Text(c.Views+" 播放").Style(theme.Caption, theme.Tabular)
+				}).Style(s.Cursor(s.CursorPointer))
+			}
+			details := func() {
+				clickable(ui.Row()).Style(s.Grow(1), s.MinWidth(0), s.Gap(14)).Children(func() {
+					if !stacked {
+						ui.Box().Style(s.Width(176), s.NoShrink(true)).Children(func() { w.Cover(c) })
+					}
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
+						ui.Text(v.Title).Style(theme.CardTitle, full, s.GroupHover(s.TextColor(p.AccentText)))
+						ui.Text(c.Views+" 播放").Style(theme.Caption, theme.Tabular, full)
 					})
 				})
-				w.IconButton(w.Plus, "后台新开", func() { a.open(v, false) }, s.TextColor(p.TextMuted), s.Radius(theme.RadiusPill), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
-			})
+				w.IconButton(w.Plus, "后台新开", func() { a.open(v, false) }, s.NoShrink(true), s.Size(30), s.TextColor(p.TextMuted), s.Radius(theme.RadiusPill), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+			}
+			if stacked {
+				ui.Column().PopoverMenu(a.videoCardMenu(v)).Style(inset).Children(func() {
+					clickable(ui.Box()).Style(full).Children(func() { w.Cover(c) })
+					ui.Row().Style(full, s.Gap(8)).Children(details)
+				})
+			} else {
+				ui.Row().PopoverMenu(a.videoCardMenu(v)).Style(inset).Children(details)
+			}
 		}
 		if post.quote != "" {
 			ui.Column().Style(inset, s.Padding(16), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
-				ui.Text(post.source).Style(theme.Caption, s.FontWeight(500), s.TextColor(p.AccentText))
-				ui.Text(post.quote).Style(theme.Body, s.TextColor(p.TextSecondary), s.LineHeight(1.55))
+				ui.Text(post.source).Style(theme.Caption, full, s.FontWeight(500), s.TextColor(p.AccentText))
+				ui.Text(post.quote).Style(theme.Body, full, s.TextColor(p.TextSecondary), s.LineHeight(1.55))
 			})
 		}
-		if post.live != nil && len(post.live.Images) > 0 {
-			ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(min(3, len(post.live.Images)), s.Fr(1))), s.Gap(8)).Children(func() {
-				for _, url := range post.live.Images {
-					ui.Box().Style(s.Width(s.Fill), s.AspectRatio(1), s.Radius(theme.RadiusMD), s.Overflow(s.Clip)).Children(func() { w.RemoteImage(url, 720).Style(s.Position(s.Absolute), s.Insets(0)) })
-				}
-			})
-		}
-		if len(post.gallery) > 0 {
-			ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(len(post.gallery), s.Fr(1))), s.Gap(8)).Children(func() {
-				for _, art := range post.gallery {
-					w.Cover(w.Card{Art: art})
-				}
-			})
-		}
+		post.renderGallery()
 		ui.Box().Style(s.Height(1), s.Background(p.Hairline))
 		ui.Row().Children(func() {
 			for _, label := range []string{"转发  " + post.shares, "评论  " + post.replies, "点赞  " + post.likes} {
@@ -184,8 +275,36 @@ func (a *App) feedCard(post post, p theme.Palette) {
 	})
 }
 
-func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter int) {
-	shown := 0
+func (item post) renderGallery() {
+	n := item.imageCount()
+	image := func(i, side int) {
+		if item.live != nil {
+			w.RemoteImage(item.live.Images[i], side).Label(fmt.Sprintf("动态配图 %d", i+1))
+		} else {
+			w.GalleryArt(item.gallery[i])
+		}
+	}
+	if n == 0 {
+		return
+	}
+	if n == 1 {
+		ui.Box().Style(s.Width(s.Fill), s.AspectRatio(16.0/10), s.MaxHeight(300), s.Radius(theme.RadiusMD), s.Overflow(s.Clip)).Children(func() { image(0, 640) })
+		return
+	}
+	ui.Box().Style(s.Width(s.Fill), s.MinWidth(0), s.Columns(s.Repeat(galleryColumns(n), s.Fr(1))), s.Gap(8)).Children(func() {
+		for i := range min(n, 9) {
+			ui.Box().Style(s.Width(s.Fill), s.AspectRatio(1), s.Radius(theme.RadiusSM), s.Overflow(s.Clip)).Children(func() {
+				image(i, 480)
+				if i == 8 && n > 9 {
+					ui.Text(fmt.Sprintf("+%d", n-9)).Style(theme.CardTitle, s.Position(s.Absolute), s.Right(6), s.Bottom(6), s.Padding(3, 6), s.Radius(theme.RadiusSM), s.Background(theme.OnDark.BadgeBg), s.TextColor(theme.OnDark.Text))
+				}
+			})
+		}
+	})
+}
+
+func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter, cols int) {
+	var items []post
 	if d != nil {
 		for i := range d.posts {
 			v := &d.posts[i]
@@ -199,10 +318,10 @@ func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter int) {
 			if filter != 0 && filter != kind {
 				continue
 			}
-			shown++
-			a.feedCard(post{live: v, when: v.TimeLabel, body: v.Text, video: v.Video != nil, source: v.QuoteSource, quote: strings.TrimSpace(v.QuoteTitle + "\n" + v.QuoteText), shares: countLabel(v.Shares), replies: countLabel(v.Comments), likes: countLabel(v.Likes)}, p)
+			items = append(items, post{live: v, when: v.TimeLabel, body: v.Text, video: v.Video != nil, source: v.QuoteSource, quote: strings.TrimSpace(v.QuoteTitle + "\n" + v.QuoteText), shares: countLabel(v.Shares), replies: countLabel(v.Comments), likes: countLabel(v.Likes)})
 		}
 	}
+	a.waterfall(p, items, cols)
 	load := func() { a.loadFeed(tabs.SectionDynamic, 0, true) }
 	switch {
 	case d == nil || d.loading:
@@ -212,7 +331,7 @@ func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter int) {
 	case d.errText != "" && !d.more:
 		actionCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", func() { a.reload(tabs.SectionDynamic) })
 	default:
-		if shown == 0 {
+		if len(items) == 0 {
 			ui.Text("暂无此类动态").Style(theme.Body, s.TextColor(p.TextMuted))
 		}
 		pageFooter(p, d, load)

@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"fmt"
 	"math"
+	"net/url"
+	"path"
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -19,28 +22,49 @@ var prints = [][4]string{
 	{"#493469", "#FB93A9", "#37193C", "#FAEFDE"}, {"#1C2643", "#4565AB", "#11172E", "#FE9D84"},
 }
 
-func normalizeImageURL(raw string) string {
+func normalizeImageURL(raw string, maxSide int) string {
 	if strings.HasPrefix(raw, "//") {
-		return "https:" + raw
+		raw = "https:" + raw
+	} else if suffix, ok := strings.CutPrefix(raw, "http://"); ok {
+		raw = "https://" + suffix
 	}
-	if suffix, ok := strings.CutPrefix(raw, "http://"); ok {
-		return "https://" + suffix
+	if maxSide <= 0 || strings.ContainsAny(raw, "@?#") {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !strings.HasSuffix(strings.ToLower(u.Hostname()), ".hdslb.com") {
+		return raw
+	}
+	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".jpg", ".jpeg", ".png", ".webp":
+		if maxSide <= 160 {
+			return raw + "@128w_128h_1c.jpg"
+		}
+		return raw + fmt.Sprintf("@%dw.jpg", min(maxSide, 800))
 	}
 	return raw
 }
 
 func RemoteImage(raw string, maxSide int) ui.Element {
-	return netimage.Image(normalizeImageURL(raw), netimage.Options{MaxSide: maxSide, Fit: ui.Cover}).Style(s.Size(s.Fill))
+	return netimage.Image(normalizeImageURL(raw, maxSide), netimage.Options{MaxSide: maxSide, Fit: ui.Cover}).Style(s.Size(s.Fill))
 }
 
 func Cover(c Card) {
+	cover(c, s.AspectRatio(16.0/9))
+}
+
+func GalleryArt(art int) {
+	cover(Card{Art: art}, s.Height(s.Fill))
+}
+
+func cover(c Card, height s.Attr) {
 	colors := prints[c.Art%len(prints)]
 	ink, spot := s.Hex(colors[2]), s.Hex(colors[3])
 	p := theme.OnDark
-	ui.Box().Style(s.Width(s.Fill), s.AspectRatio(16.0/9), s.Radius(theme.RadiusMD), s.Overflow(s.Clip),
+	ui.Box().Style(s.Width(s.Fill), height, s.Radius(theme.RadiusMD), s.Overflow(s.Clip),
 		ui.GradientFill(ui.LinearGradient{From: s.Hex(colors[0]), To: s.Hex(colors[1]), Angle: 155})).Children(func() {
 		if c.CoverURL != "" {
-			RemoteImage(c.CoverURL, 640).Style(s.Position(s.Absolute), s.Insets(0))
+			RemoteImage(c.CoverURL, 640).Label("视频封面")
 		} else {
 			ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.GroupHover(s.Scale(1.02)), ui.Animate(ui.Untrack(theme.TransitionCard))).Draw(func(b *ui.Painter, r ui.Rect) {
 				drawPrint(b, r, c.Art, ink, spot)

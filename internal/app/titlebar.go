@@ -35,7 +35,7 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 		pill := s.Of(s.Height(30), s.Padding(0, 8), s.Gap(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionTab)))
 		selected := s.Of(s.Background(p.TabActiveBg), theme.CardShadow)
 		ui.ButtonBase().Label("返回浏览").OnClick(func() { a.jump(m.BrowseSec.Peek()) }).Style(pill,
-			s.Width(98),
+			s.Padding(0, 10), s.Gap(6), s.NoShrink(true),
 			s.Justify(s.Center),
 			s.When(func() bool { return m.ActiveID.Get() == tabs.BrowseTabID }, selected)).Children(func() {
 			ui.DynamicOn(m.BrowseSec.Get, func(sec tabs.BrowseSection) {
