@@ -99,8 +99,9 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		for i := 1; i <= 8; i++ {
 			related := catalog[a.relatedIndex(id, i)].snapshot()
 			over := ui.NewSignal(false)
-			ui.Box().OnHover(over.Set).Children(func() {
-				ui.Row().Label("推荐：" + related.Title).OnClick(func() { a.openPreferred(related) }).Style(row).Children(func() {
+			item := ui.Box().OnHover(over.Set)
+			item.Children(func() {
+				ui.ButtonBase().Label("推荐：" + related.Title).OnClick(func() { a.openPreferred(related) }).Style(row).Children(func() {
 					ui.Box().Style(s.Width(104), s.Shrink(0), s.Overflow(s.Clip),
 						s.Radius(theme.RadiusSM)).Children(func() { cover := card(related); cover.Caption = ""; cover.Duration = ""; w.Cover(cover) })
 					ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
@@ -108,13 +109,13 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 						ui.Text(fmt.Sprintf("%s · %s", related.Author, card(related).Duration)).Style(muted)
 					})
 				})
-				ui.Show(over.Get, func() {
+				ui.Show(func() bool { return over.Get() || item.FocusWithin() }, func() {
 					ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.ClickOpensInBackground }, func(bg bool) {
 						label := "后台新开"
 						if bg {
 							label = "立即观看"
 						}
-						ui.Text(label).Label(label).OnClick(func() { a.open(related, bg) }).Style(theme.Micro, s.Position(s.Absolute), s.Left(18), s.Bottom(16), s.Padding(4, 8), s.Background(p.BadgeBg), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent)))
+						ui.ButtonBase().Label(label).OnClick(func() { a.open(related, bg) }).Style(s.Position(s.Absolute), s.Left(18), s.Bottom(16), s.Padding(4, 8), s.Background(p.BadgeBg), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() { ui.Text(label).Style(theme.Micro) })
 					})
 				})
 			})

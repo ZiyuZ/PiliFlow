@@ -194,10 +194,11 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 		track(volume, p).Label("音量").Style(s.Width(76)).OnChange(func() { c.SetVolume(volume.Peek()) })
 		ui.Spacer()
 		rates := []float64{.75, 1, 1.25, 1.5, 2}
-		ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Label("播放速度").Tooltip("切换播放速度").OnClick(func() { c.SetRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)]) }).Style(theme.Body,
-			s.Padding(8), s.FontWeight(600),
+		ui.ButtonBase().Label("播放速度").Tooltip("切换播放速度").OnClick(func() { c.SetRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)]) }).Style(s.Padding(8),
 			s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
-			s.Hover(s.Background(p.OverlayHover)))
+			s.Hover(s.Background(p.OverlayHover))).Children(func() {
+			ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Style(theme.Body, s.FontWeight(600))
+		})
 		w.IconButton(w.Info, "播放诊断", func() { a.diag.Set(!a.diag.Peek()) }, s.When(a.diag.Get, s.TextColor(p.Accent)))
 		ui.DynamicOn(a.full.Get, func(full bool) {
 			if full {

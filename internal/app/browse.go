@@ -28,19 +28,9 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 		ui.Row().Style(s.Padding(0, theme.PagePadX), s.Gap(14)).Children(func() {
 			ui.Text(sections[sec].title).Style(theme.PageTitle, s.TextColor(p.Text))
 			if sec == tabs.SectionHome {
-				for i, name := range categories {
-					ui.Box().Label(name).OnClick(func() { a.category.Set(i); scroll.ScrollTo(0, 0) }).Style(s.Padding(7, 12), s.Cursor(s.CursorPointer),
-						s.Radius(theme.RadiusSM),
-						s.Background(p.Surface),
-						s.Hover(s.Background(p.SurfaceActive)),
-						s.When(func() bool { return a.category.Get() == i },
-							s.Background(p.Text)),
-						ui.Animate(ui.Untrack(theme.TransitionTab))).Children(func() {
-						ui.Text(name).Style(theme.Body, s.FontWeight(500), s.TextColor(p.TextSecondary), s.When(func() bool { return a.category.Get() == i }, s.TextColor(p.Bg)))
-					})
-				}
+				w.SegmentedAuto(p, a.category, categories).Label("首页分类").OnChange(func() { scroll.ScrollTo(0, 0) })
 				ui.Spacer()
-				ui.Row().Label("批量后台打开 15 个视频").Tooltip("批量后台打开 15 个视频").OnClick(func() {
+				ui.Button("").Label("批量后台打开 15 个视频").Tooltip("批量后台打开 15 个视频").OnClick(func() {
 					for _, f := range catalog[:15] {
 						a.open(f.snapshot(), false)
 					}

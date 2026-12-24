@@ -49,12 +49,9 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 		ui.Row().Style(s.Padding(0, theme.PagePadX), s.Justify(s.Center)).Children(func() {
 			ui.Row().Style(centered, s.Gap(10)).Children(func() {
 				ui.Text("动态").Style(theme.PageTitle, s.PaddingRight(12))
-				for i, label := range []string{"全部", "视频投稿", "图文动态", "专栏转发"} {
-					active := func() bool { return filter.Get() == i }
-					ui.Text(label).Label(label).OnClick(func() { filter.Set(i); scroll.ScrollTo(0, 0) }).Style(theme.Body, s.FontWeight(500), s.Padding(7, 14), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Background(p.Surface), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.SurfaceActive)), s.When(active, s.Background(p.Text), s.TextColor(p.Bg)), ui.Animate(ui.Untrack(theme.TransitionHover)))
-				}
+				w.SegmentedAuto(p, filter, []string{"全部", "视频投稿", "图文动态", "专栏转发"}).Label("动态类型").OnChange(func() { scroll.ScrollTo(0, 0) })
 				ui.Spacer()
-				ui.Row().Label("连播动态视频").OnClick(a.startDynamicQueue).Style(s.Padding(7, 12), s.Gap(6), s.Radius(theme.RadiusSM), s.Background(p.Accent), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentHover))).Children(func() {
+				ui.PrimaryButton("").Label("连播动态视频").OnClick(a.startDynamicQueue).Style(s.Padding(7, 12), s.Gap(6), s.Radius(theme.RadiusSM), s.Background(p.Accent), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentHover))).Children(func() {
 					ui.Icon(w.Play).Style(s.Size(16), s.TextColor(p.OnAccent))
 					ui.Text("连播动态视频").Style(theme.Body, s.FontWeight(600), s.TextColor(p.OnAccent))
 				})

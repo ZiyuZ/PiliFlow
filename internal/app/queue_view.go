@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -11,8 +12,8 @@ import (
 )
 
 func (a *App) queueView(id tabs.TabID, p theme.Palette) {
-	button := func(text, label string, fn func()) ui.Element {
-		return ui.Text(text).Label(label).Tooltip(label).OnClick(fn).Style(theme.Caption, s.Padding(5, 7), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.OverlayHover), s.TextColor(p.Accent)))
+	button := func(text, label string, fn func()) {
+		ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn).Style(s.Padding(5, 7), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.OverlayHover), s.TextColor(p.Accent))).Children(func() { ui.Text(text).Style(theme.Caption) })
 	}
 	ui.Row().Children(func() {
 		ui.Text(func() string {
@@ -26,19 +27,16 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 			button("清空队列", "清空队列", func() { a.setQueue("", nil) })
 		})
 	})
-	ui.Row().Style(s.Gap(5)).Children(func() {
-		for i, mode := range []string{"default", "short", "long"} {
-			name := []string{"默认", "短片优先", "长片优先"}[i]
-			button(name, name, func() { a.sortQueue(mode) }).Style(s.Background(p.Hairline), s.When(func() bool { return a.queueSort.Get() == mode }, s.Background(p.AccentSoft), s.TextColor(p.Accent)))
-		}
-	})
+	modes := []string{"default", "short", "long"}
+	w.SegmentedControl(p, []string{"默认", "短片优先", "长片优先"}, func() int { return slices.Index(modes, a.queueSort.Get()) }, func(i int) { a.sortQueue(modes[i]) }, theme.DrawerWidth-60).Label("队列排序")
 	ui.Dynamic(func() {
 		q := a.queueVideos()
 		current := queueIndex(q, a.video(id).ID)
 		for i, v := range q {
 			over := ui.NewSignal(false)
-			ui.Box().OnHover(over.Set).Style(s.Radius(theme.RadiusSM), s.Background(p.Hairline), s.Hover(s.Background(p.OverlayHover)), s.When(i == current, s.Background(p.AccentSoft))).Children(func() {
-				ui.Row().Label("播放队列中的"+v.Title).OnClick(func() {
+			row := ui.Box().OnHover(over.Set)
+			row.Style(s.Radius(theme.RadiusSM), s.Background(p.Hairline), s.Hover(s.Background(p.OverlayHover)), s.When(i == current, s.Background(p.AccentSoft))).Children(func() {
+				ui.ButtonBase().Label("播放队列中的"+v.Title).OnClick(func() {
 					if i == current {
 						a.ctrl.Play()
 					} else if len(a.queue.Peek()) > 0 {
@@ -59,7 +57,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 					pill(durationLabel(v), p)
 				})
 				if i > current {
-					ui.Show(over.Get, func() {
+					ui.Show(func() bool { return over.Get() || row.FocusWithin() }, func() {
 						ui.Row().Style(s.Position(s.Absolute), s.Right(6), s.Bottom(4), s.Background(p.DrawerSurface), s.Radius(theme.RadiusXS)).Children(func() {
 							button("下一播", "下一播", func() { a.playNextInQueue(v.ID) })
 							if i > current+1 {

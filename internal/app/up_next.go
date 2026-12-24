@@ -71,13 +71,12 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 			ui.Text(n.video.Title).Style(theme.CardTitle, s.MaxLines(1), s.TextColor(p.Text))
 			ui.Text(n.video.Author+" · "+durationLabel(n.video)).Style(theme.Caption, theme.Tabular, s.MaxLines(1), s.TextColor(p.TextSecondary))
 			ui.Row().Style(s.Gap(8), s.PaddingTop(4)).Children(func() {
-				button := func(title string, fn func()) ui.Element {
-					return ui.Text(title).Label(title).OnClick(fn).Style(theme.Body, s.FontWeight(500), s.Padding(6, 12), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.Text), s.Hover(s.Background(p.OverlayHover)))
-				}
-				button("立即播放", play).Style(s.Background(p.Accent), s.TextColor(p.OnAccent), s.Hover(s.Background(p.AccentHover)))
-				button("跳过", func() { skip.Set(skip.Peek() + 1) })
+				compact := s.Of(theme.Body, s.FontWeight(500), s.Padding(6, 12), s.Radius(theme.RadiusSM), s.BorderWidth(0), s.Cursor(s.CursorPointer))
+				secondary := s.Of(compact, s.Background(p.Hairline), s.TextColor(p.Text), s.Hover(s.Background(p.OverlayHover)))
+				ui.PrimaryButton("立即播放").OnClick(play).Style(compact, s.Background(p.Accent), s.TextColor(p.OnAccent), s.Hover(s.Background(p.AccentHover)))
+				ui.Button("跳过").OnClick(func() { skip.Set(skip.Peek() + 1) }).Style(secondary)
 				ui.Spacer()
-				button("取消", cancel)
+				ui.Button("取消").OnClick(cancel).Style(secondary)
 			})
 		})
 	})

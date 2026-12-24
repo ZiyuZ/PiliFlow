@@ -11,8 +11,8 @@ import (
 var center = s.Of(s.Align(s.Center), s.Justify(s.Center))
 var click = s.Of(s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM))
 
-func IconButton(icon *ui.SVG, label string, fn func(), attrs ...s.Attr) ui.Element {
-	el := ui.Box().Label(label).Tooltip(label).OnClick(fn).Group().Style(center, click, s.Size(34),
+func IconButton[V ui.SVGValue](icon V, label string, fn func(), attrs ...s.Attr) ui.Element {
+	el := ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn).Group().Style(center, click, s.Size(34),
 		s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 		ui.Animate(ui.Untrack(theme.TransitionHover))).Style(attrs...)
@@ -22,27 +22,46 @@ func IconButton(icon *ui.SVG, label string, fn func(), attrs ...s.Attr) ui.Eleme
 	return el
 }
 
-func SegmentedControl(p theme.Palette, labels []string, selected func() int, choose func(int), width float32) {
-	step := (width - 6) / float32(len(labels))
-	ui.Row().Style(s.Width(s.Length(width)), s.Height(30), s.Padding(3), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Background(p.Hairline)).Children(func() {
-		ui.Box().Style(s.Position(s.Absolute), s.Left(3), s.Top(3),
-			s.Width(s.Length(step)), s.Height(24),
-			s.Radius(theme.RadiusXS),
-			s.Background(p.TabActiveBg), s.X(func() float32 { return step * float32(selected()) }),
-			ui.Animate(ui.Untrack(theme.TransitionTab)))
-		for i, label := range labels {
-			ui.Box().Label(label).OnClick(func() { choose(i) }).Style(center, click,
-				s.Width(s.Length(step)), s.Height(24),
-				s.Radius(theme.RadiusXS),
-				s.Hover(s.Background(p.TabHoverBg))).Children(func() {
-				ui.Text(label).Style(theme.Caption, s.FontWeight(500),
-					s.TextColor(p.TextMuted),
-					s.When(func() bool { return selected() == i },
-						s.TextColor(p.Text)),
-					ui.Animate(ui.Untrack(theme.TransitionHover)))
-			})
+func SegmentedControl(p theme.Palette, labels []string, selected func() int, choose func(int), width float32) *ui.ChoiceElement {
+	sig := ui.NewSignal(ui.Untrack(selected))
+	ui.Watch(selected, func(v, _ int) {
+		if sig.Peek() != v {
+			sig.Set(v)
 		}
 	})
+	seg := SegmentedAuto(p, sig, labels)
+	seg.FillEqually().Style(s.Width(s.Length(width)))
+	seg.OnChange(func() { choose(sig.Peek()) })
+	return seg
+}
+
+func SegmentedAuto(p theme.Palette, sig *ui.Signal[int], labels []string) *ui.ChoiceElement {
+	seg := ui.Segmented(sig, labels...)
+	seg.Style(
+		s.Padding(3),
+		s.Gap(2),
+		s.Radius(theme.RadiusSM),
+		s.Background(p.Hairline),
+		s.BorderWidth(0),
+	)
+	for i := range labels {
+		seg.Choice(i).Style(
+			theme.Caption,
+			s.FontWeight(500),
+			s.Padding(5, 8),
+			s.Radius(theme.RadiusXS),
+			s.Cursor(s.CursorPointer),
+			s.TextColor(p.TextMuted),
+			s.Hover(s.Background(p.TabHoverBg), s.TextColor(p.Text)),
+			s.Checked(
+				s.Background(p.TabActiveBg),
+				s.TextColor(p.Text),
+				s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .10)}),
+			),
+			ui.Animate(ui.Untrack(theme.TransitionHover)),
+		)
+	}
+	return seg
 }
 
 func SettingsRow(title, desc string, control func()) {

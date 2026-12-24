@@ -34,7 +34,7 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 			s.Opacity(0)), chromeMotion()).Children(func() {
 		pill := s.Of(s.Height(30), s.Padding(0, 8), s.Gap(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionTab)))
 		selected := s.Of(s.Background(p.TabActiveBg), theme.CardShadow)
-		ui.Row().Label("返回浏览").OnClick(func() { a.jump(m.BrowseSec.Peek()) }).Style(pill,
+		ui.ButtonBase().Label("返回浏览").OnClick(func() { a.jump(m.BrowseSec.Peek()) }).Style(pill,
 			s.Width(98),
 			s.Justify(s.Center),
 			s.When(func() bool { return m.ActiveID.Get() == tabs.BrowseTabID }, selected)).Children(func() {
@@ -43,7 +43,32 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 				ui.Text(sections[sec].title).Style(theme.Body, s.FontWeight(600))
 			})
 		})
-		ui.Row().TrackScroll(a.strip).OnScroll(func(ev ui.ScrollEvent) bool {
+		activeIndex := func() int {
+			id := m.ActiveID.Get()
+			for i, t := range m.Tabs.Get()[1:] {
+				if t.ID == id {
+					return i
+				}
+			}
+			return -1
+		}
+		selectedIdx := ui.NewSignal(ui.Untrack(activeIndex))
+		ui.Watch(activeIndex, func(i, _ int) { selectedIdx.Set(i) })
+		strip := ui.TabsBase(selectedIdx)
+		strip.Reorder(func(from, to int) {
+			// MyGo reports an insertion gap. Move takes the final index after removal.
+			if to > from {
+				to--
+			}
+			m.Move(from+1, to+1)
+		})
+		strip.OnClose(func(i int) { a.closeTab(m.Tabs.Peek()[i+1].ID) })
+		strip.List.Label("视频标签").OnChange(func() {
+			i, list := selectedIdx.Peek(), m.Tabs.Peek()
+			if i >= 0 && i+1 < len(list) && list[i+1].ID != m.ActiveID.Peek() {
+				a.activate(list[i+1].ID)
+			}
+		}).ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 3, ThumbWidth: 3}).TrackScroll(a.strip).OnScroll(func(ev ui.ScrollEvent) bool {
 			if ev.DX != 0 || ev.DY == 0 || a.strip.MaxX() == 0 {
 				return false
 			}
@@ -58,7 +83,7 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 				a.strip.ScrollTo(x, 0, theme.AnimTab)
 			}
 			return true
-		}).Style(s.Height(s.Fill), s.Shrink(1), s.Overflow(s.ScrollX), s.Gap(4)).Children(func() {
+		}).Style(s.Height(s.Fill), s.NoShrink(false), s.Shrink(1), s.Overflow(s.ScrollX), s.Gap(4)).Children(func() {
 			type label struct {
 				id    tabs.TabID
 				title string
@@ -72,11 +97,11 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 				return out
 			}, func(l label) tabs.TabID { return l.id }, func(l label) {
 				active := func() bool { return m.ActiveID.Get() == l.id }
-				el := ui.Row().Group().Label("切换到"+l.title).Tooltip(l.title).OnClick(func() { a.activate(l.id) }).Style(pill,
+				el := strip.Tab().Group().Label("切换到"+l.title).Tooltip(l.title).Style(pill,
 					s.MinWidth(theme.TabMinWidth),
 					s.MaxWidth(theme.TabMaxWidth),
 					s.Width(176), s.Shrink(0), s.PaddingRight(4),
-					s.When(active, selected),
+					s.Checked(selected),
 					s.Enter(s.X(14), s.Scale(.94),
 						s.Opacity(0)),
 					s.Exit(s.Y(-7),
@@ -88,15 +113,15 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 				})
 				el.Children(func() {
 					ui.Show(func() bool { return m.PlayingID.Get() == l.id && !active() }, func() {
-						ui.Icon(func() *ui.SVG {
+						w.IconButton(func() *ui.SVG {
 							if a.ctrl.Muted.Get() {
 								return w.VolumeX
 							}
 							return w.Volume2
-						}).Label("切换后台静音").Tooltip("切换后台静音").OnClick(a.ctrl.ToggleMute).Style(s.Size(18), s.TextColor(p.Accent))
+						}, "切换后台静音", a.ctrl.ToggleMute, s.Size(22), s.TextColor(p.Accent))
 					})
 					ui.Text(l.title).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill), s.MaxLines(1))
-					ui.Box().Label("关闭"+l.title).OnClick(func() { a.closeTab(l.id) }).Style(s.Size(22),
+					strip.CloseButton().Label("关闭"+l.title).Style(s.Size(22),
 						s.Align(s.Center),
 						s.Justify(s.Center),
 						s.Radius(theme.RadiusXS),
@@ -119,7 +144,7 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 				if danger {
 					hover = s.Hover(s.Background(p.DangerHover), s.TextColor(p.OverlayText))
 				}
-				return ui.Box().Label(title).OnClick(fn).Style(s.Width(46), s.Height(s.Fill),
+				return ui.ButtonBase().Label(title).OnClick(fn).Style(s.Width(46), s.Height(s.Fill),
 					s.Align(s.Center),
 					s.Justify(s.Center),
 					s.TextColor(p.TextSecondary), hover,

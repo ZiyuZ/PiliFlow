@@ -159,3 +159,43 @@ func TestVideoEdgeRevealAndPlaybackShortcuts(t *testing.T) {
 		t.Fatal("Ctrl+1 did not return to browse")
 	}
 }
+
+func TestVideoTabReorderAndKeyboardClose(t *testing.T) {
+	m := tabs.NewManager()
+	first := m.OpenVideo(catalog[0].snapshot(), false)
+	second := m.OpenVideo(catalog[1].snapshot(), false)
+	last := m.OpenVideo(catalog[2].snapshot(), false)
+	a := New(store.DefaultConfig(), "", m, nil)
+	defer a.ctrl.Close()
+	view := ui.NewTester(a.View, 1320, 820)
+	defer view.Close()
+	view.Advance(time.Second)
+	tab := func(i int) ui.Rect {
+		t.Helper()
+		r, ok := view.Find("切换到" + catalog[i].title)
+		if !ok {
+			t.Fatalf("missing video tab %d", i)
+		}
+		return r
+	}
+	end := tab(2)
+	view.Drag(tab(0).Center(), ui.Point{X: end.X + end.W - 5, Y: end.Center().Y})
+	view.Advance(time.Second)
+	list := m.Tabs.Peek()
+	if len(list) != 4 || list[0].ID != tabs.BrowseTabID || list[1].ID != second || list[2].ID != last || list[3].ID != first || m.ActiveID.Peek() != first || m.PlayingID.Peek() != first {
+		t.Fatalf("drag to end: tabs %v, active %v, playing %v", list, m.ActiveID.Peek(), m.PlayingID.Peek())
+	}
+	if err := view.Click("切换到" + catalog[1].title); err != nil {
+		t.Fatal(err)
+	}
+	view.Key(0, ui.KeyRight)
+	view.Advance(time.Second)
+	if m.ActiveID.Peek() != last {
+		t.Fatal("arrow key did not follow reordered tabs")
+	}
+	view.Key(0, ui.KeyDelete)
+	view.Advance(time.Second)
+	if len(m.Tabs.Peek()) != 3 || m.ActiveID.Peek() != first || m.PlayingID.Peek() != first {
+		t.Fatal("Delete did not activate and play the next tab")
+	}
+}
