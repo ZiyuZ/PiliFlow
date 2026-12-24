@@ -121,13 +121,17 @@ func (c *Client) HomeFeed(ctx context.Context, freshIdx int) ([]VideoItem, error
 }
 
 func (c *Client) RegionFeed(ctx context.Context, rid, page int) ([]VideoItem, error) {
-	q := paging(page)
-	q.Set("rid", strconv.Itoa(rid))
-	var d struct{ Archives []archive }
-	if err := c.get(ctx, "/x/web-interface/dynamic/region", q, &d); err != nil {
-		return nil, err
+	items, err := c.archiveList(ctx, "/x/web-interface/ranking/v2", url.Values{"rid": {strconv.Itoa(rid)}, "type": {"all"}})
+	// Rankings are returned in one batch.
+	page = max(1, page)
+	if err != nil {
+		return items, err
 	}
-	return videos(d.Archives), nil
+	if page > (len(items)+19)/20 {
+		return nil, nil
+	}
+	start := (page - 1) * 20
+	return items[start:min(start+20, len(items))], nil
 }
 
 func (c *Client) archiveList(ctx context.Context, path string, q url.Values) ([]VideoItem, error) {

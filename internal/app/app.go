@@ -15,6 +15,7 @@ import (
 )
 
 type App struct {
+	live *ui.Signal[*playback]
 	onlineState
 	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
@@ -42,6 +43,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
 	a := &App{account: ui.NewSignal(accountInfo{}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a.live = ui.NewSignal((*playback)(nil))
 	a.watchLater = ui.NewSignalFunc(savedVideos(), nil)
 	a.queue = ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil)
 	a.queueSource = ui.NewSignal("")
@@ -114,6 +116,9 @@ func (a *App) background() {
 }
 
 func (a *App) remember() {
+	if b := a.live.Peek(); b != nil && (b.stream.Peek() == nil || b.stream.Peek().err != nil) {
+		return
+	}
 	if id := a.tabs.PlayingID.Peek(); id != "" {
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) {
 			v.PositionSec = a.ctrl.Position.Peek().Seconds()
@@ -171,12 +176,23 @@ func (a *App) activate(id tabs.TabID) {
 	a.tabs.Activate(id)
 	a.ctrl.SetAudioOnly(false)
 	if a.tabs.PlayingID.Peek() == id {
+		if a.bili != nil && onlineID(*t.Video) != "" {
+			if a.live.Peek() != nil {
+				a.remember()
+			}
+			a.startPlayback(id, a.video(id))
+		}
 		return
 	}
 	a.remember()
 	v := *t.Video
 	a.history = append([]tabs.VideoSnapshot{v}, slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })...)
 	a.tabs.SetPlaying(id)
+	if a.bili != nil && onlineID(v) != "" {
+		a.startPlayback(id, v)
+		return
+	}
+	a.endPlayback()
 	src := player.MediaSource{ID: v.ID, Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: aspect(v.ID), Duration: time.Duration(v.DurationSec * float64(time.Second)), StartAt: time.Duration(v.PositionSec * float64(time.Second))}
 	if err := a.ctrl.Load(src); err != nil {
 		log.Print(err)
@@ -195,6 +211,7 @@ func (a *App) closeTab(id tabs.TabID) {
 	delete(a.queries, id)
 	delete(a.searches, id)
 	if playing {
+		a.endPlayback()
 		a.ctrl.Stop()
 	}
 	if active {

@@ -1,0 +1,82 @@
+package app
+
+import (
+	"strings"
+
+	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
+	ui.DynamicOn(a.live.Get, func(b *playback) {
+		if b == nil || b.id != id {
+			return
+		}
+		ui.DynamicOn(func() string {
+			st := b.stream.Get()
+			if st == nil {
+				return "正在获取视频…"
+			}
+			if st.err != nil || a.ctrl.Status.Get() == player.Error {
+				return "无法播放视频"
+			}
+			if a.ctrl.Status.Get() == player.Loading || a.ctrl.Status.Get() == player.Buffering {
+				return "正在缓冲…"
+			}
+			return ""
+		}, func(msg string) {
+			if msg == "" {
+				return
+			}
+			ui.Column().Style(s.Position(s.Absolute), s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				if msg == "无法播放视频" {
+					w.StateCard(p, w.Play, msg, "请检查网络连接和账号的播放权限。", "重试", func() {
+						a.remember()
+						v := a.video(id)
+						if b.detail.Peek() == nil {
+							a.startPlayback(id, v)
+							return
+						}
+						a.loadPart(b, v.PartIndex, v.PositionSec, b.qn)
+					})
+				} else {
+					ui.Text(msg).Style(theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Padding(10, 16), s.Radius(theme.RadiusMD))
+				}
+			})
+		})
+	})
+}
+
+func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
+	ui.DynamicOn(a.live.Get, func(b *playback) {
+		if b == nil || b.id != id {
+			return
+		}
+		button := s.Of(s.Padding(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
+		ui.ButtonBase().Label("切换弹幕").Style(button).OnClick(func() { a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled }) }).Children(func() {
+			ui.Text("弹").Style(theme.Body, s.FontWeight(600), s.TextColor(p.TextMuted), s.When(func() bool { return a.cfg.Get().Player.DanmakuEnabled }, s.TextColor(p.Accent)))
+		})
+		ui.DynamicOn(b.stream.Get, func(st *streamInfo) {
+			if st == nil || len(st.options) == 0 {
+				return
+			}
+			ui.ButtonBase().Label("切换清晰度").Style(button).PopoverMenuButton(func(m *ui.Menu) {
+				styleMenu(m)
+				for _, q := range st.options {
+					m.Item(q.Label).Radio(q.QN == b.qn).OnClick(func() {
+						if q.QN != b.qn {
+							a.loadPart(b, a.video(id).PartIndex, a.ctrl.Position.Peek().Seconds(), q.QN)
+						}
+					})
+				}
+			}).Children(func() {
+				ui.Text(strings.SplitN(strings.TrimSpace(st.label), " ", 2)[0]).Style(theme.Caption, s.MaxLines(1))
+			})
+		})
+	})
+}

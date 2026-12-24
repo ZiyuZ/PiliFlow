@@ -26,6 +26,8 @@ type NavigationConfig struct {
 	AutoHideRailInVideo     bool `toml:"auto_hide_rail_in_video"`
 }
 type PlayerConfig struct {
+	DanmakuEnabled      bool      `toml:"danmaku_enabled"`
+	DanmakuOpacity      float64   `toml:"danmaku_opacity"`
 	PlaybackRates       []float64 `toml:"playback_rates"`
 	LongPressRate       float64   `toml:"long_press_rate"`
 	ClickTogglePlay     bool      `toml:"click_toggle_play"`
@@ -47,7 +49,7 @@ func DefaultConfig() Config {
 	return Config{
 		Appearance: AppearanceConfig{Theme: "system"},
 		Navigation: NavigationConfig{ClickOpensInBackground: true},
-		Player: PlayerConfig{
+		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true},

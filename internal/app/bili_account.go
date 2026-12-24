@@ -116,6 +116,10 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	} else {
 		a.bili.SetCookies(cookies)
 	}
+	if b := a.live.Peek(); b != nil {
+		a.remember()
+		a.startPlayback(b.id, a.video(b.id))
+	}
 	a.persistAuth(cookies)
 	for _, f := range a.feeds {
 		f.reset()

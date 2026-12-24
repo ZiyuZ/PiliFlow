@@ -1,0 +1,150 @@
+package app
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func face(url, name string, p theme.Palette) {
+	if url == "" {
+		avatar(name, p)
+		return
+	}
+	ui.Box().Style(s.Size(34), s.Shrink(0), s.Radius(17), s.Overflow(s.Clip)).Children(func() { w.RemoteImage(url, 96) })
+}
+
+func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
+	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
+	row := s.Of(s.Gap(8), s.Padding(10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
+	if tab == tabs.DrawerTabRelated {
+		ui.DynamicOn(b.related.Get, func(r *result[bili.VideoItem]) {
+			if r == nil {
+				for range 3 {
+					w.CompactRowSkeleton(p)
+				}
+				return
+			}
+			if r.err != nil {
+				ui.Text("推荐加载失败").Style(muted)
+				return
+			}
+			if len(r.items) == 0 {
+				ui.Text("暂无推荐").Style(muted)
+			}
+			for _, v := range r.items {
+				a.relatedRow(snapshot(v), p)
+			}
+		})
+		return
+	}
+	ui.DynamicOn(b.detail.Get, func(d *bili.VideoDetail) {
+		if d == nil {
+			ui.DynamicOn(b.stream.Get, func(st *streamInfo) {
+				if st != nil && st.err != nil {
+					ui.Text("视频信息加载失败").Style(muted)
+				} else if tab == tabs.DrawerTabComments {
+					w.CommentSkeleton(p)
+				} else {
+					w.FeedCardSkeleton(p)
+				}
+			})
+			return
+		}
+		switch tab {
+		case tabs.DrawerTabOverview:
+			ui.Text(d.Title).Style(theme.SectionTitle, s.TextColor(p.Text))
+			ui.Text(fmt.Sprintf("播放 %s   赞 %s   投币 %s   收藏 %s", countLabel(d.Views), countLabel(d.Likes), countLabel(d.Coins), countLabel(d.Favorites))).Style(muted)
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() { face(d.AuthorFace, d.Author, p); ui.Text(d.Author).Style(theme.Body, s.FontWeight(600)) })
+			ui.Text(d.Desc).Style(theme.Body, s.LineHeight(1.55))
+			ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+				for _, tag := range d.Tags {
+					pill("#"+tag, p)
+				}
+			})
+		case tabs.DrawerTabEpisodes:
+			if len(d.Pages) == 0 {
+				ui.Text("暂无分集").Style(muted)
+			}
+			for i, page := range d.Pages {
+				ui.Row().Style(row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.Hairline), s.TextColor(p.Accent))).OnClick(func() { a.loadPart(b, i, 0, b.qn) }).Children(func() {
+					ui.Text(fmt.Sprintf("P%d", page.Page)).Style(theme.Mono)
+					ui.Text(page.Part).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2))
+					ui.Text(stamp(seconds(float64(page.DurationSec)))).Style(muted)
+				})
+			}
+		case tabs.DrawerTabDanmaku:
+			ui.DynamicOn(b.dm.Get, func(r *result[bili.DanmakuItem]) {
+				if r == nil {
+					w.CompactRowSkeleton(p)
+					return
+				}
+				if r.err != nil {
+					ui.Text("弹幕加载失败").Style(muted)
+					return
+				}
+				if len(r.items) == 0 {
+					ui.Text("暂无弹幕").Style(muted)
+					return
+				}
+				ui.List(r.items, func(item bili.DanmakuItem) int64 { return item.ID }, func(item bili.DanmakuItem, _ ui.ListRow) {
+					at := seconds(item.TimeSec)
+					ui.Row().Style(row, s.Width(s.Fill)).OnClick(func() { a.ctrl.Seek(at) }).Children(func() {
+						ui.Text(stamp(at)).Style(theme.Mono, s.TextColor(p.Accent))
+						ui.Text(item.Text).Style(theme.Body, s.Width(s.Fill), s.MaxLines(1))
+					})
+				}).RowHeight(42).Style(s.Size(s.Fill))
+			})
+		case tabs.DrawerTabComments:
+			ui.DynamicOn(b.comments.Get, func(list *commentList) {
+				if list == nil {
+					w.CommentSkeleton(p)
+					return
+				}
+				ui.Row().Children(func() {
+					ui.Text(fmt.Sprintf("评论 %d", list.total)).Style(theme.SectionTitle)
+					ui.Spacer()
+					w.SegmentedControl(p, []string{"最热", "最新"}, func() int { return list.order }, func(i int) {
+						if i != list.order {
+							a.loadComments(b, commentList{order: i})
+						}
+					}, 116)
+				})
+				for _, c := range list.items {
+					commentRow(c, p)
+				}
+				switch {
+				case list.loading:
+					w.CommentSkeleton(p)
+				case list.err != nil || list.next != 0:
+					label := "加载更多"
+					if list.err != nil {
+						label = "评论加载失败，重试"
+					}
+					ui.ButtonBase().Label(label).Style(row).OnClick(func() { a.loadComments(b, *list) }).Children(func() { ui.Text(label).Style(theme.Body, s.TextColor(p.Accent)) })
+				case len(list.items) == 0:
+					ui.Text("暂无评论").Style(muted)
+				}
+			})
+		}
+	})
+}
+func commentRow(c bili.Comment, p theme.Palette) {
+	ui.Row().Style(s.Align(s.Start), s.Gap(8), s.Padding(8), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
+		face(c.AuthorFace, c.Author, p)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+			ui.Text(c.Author).Style(theme.Body, s.FontWeight(600))
+			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")+" · 赞 "+countLabel(c.Likes)).Style(theme.Micro, s.TextColor(p.TextMuted))
+			ui.Text(c.Content).Style(theme.Body, s.LineHeight(1.5))
+			for _, reply := range c.Replies {
+				commentRow(reply, p)
+			}
+		})
+	})
+}

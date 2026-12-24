@@ -170,8 +170,9 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 		}
 		skip--
 	}
-	if a.cfg.Get().Player.AutoPlayNext == "related" && skip < len(catalog)-1 {
-		return nextVideo{video: catalog[a.relatedIndex(id, skip+1)].snapshot()}
+	if a.cfg.Get().Player.AutoPlayNext == "related" {
+		v, _ := a.relatedNext(id, skip)
+		return nextVideo{video: v}
 	}
 	return nextVideo{}
 }

@@ -64,7 +64,9 @@ func (a *App) next(id tabs.TabID) {
 		a.playNext(id, nextVideo{v, tab})
 		return
 	}
-	a.open(catalog[a.relatedIndex(id, 1)].snapshot(), true)
+	if v, ok := a.relatedNext(id, 0); ok {
+		a.open(v, true)
+	}
 }
 
 func (a *App) playerView(id tabs.TabID) {
@@ -123,8 +125,10 @@ func (a *App) playerView(id tabs.TabID) {
 			pose, _ := layout()
 			return pose
 		}), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
+		a.danmaku(id)
 		a.stageGestures(p, wake)
-		ui.Show(func() bool { return c.ErrText.Get() != "" }, func() {
+		a.streamStatus(id, p)
+		ui.Show(func() bool { return a.live.Get() == nil && c.ErrText.Get() != "" }, func() {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
 		})
 		ui.Show(a.diag.Get, func() { a.diagnostics(p) })
@@ -196,6 +200,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 		track(volume, p).Label("音量").Style(s.Width(76)).OnChange(func() { c.SetVolume(volume.Peek()) })
 		ui.Spacer()
 		ui.Watch(c.Volume.Get, func(v, _ float64) { volume.Set(v) })
+		a.streamControls(id, p)
 		ui.ButtonBase().Label("播放速度").Tooltip("切换播放速度").OnClick(func() {
 			rates := a.cfg.Peek().Player.PlaybackRates
 			c.SetRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)])

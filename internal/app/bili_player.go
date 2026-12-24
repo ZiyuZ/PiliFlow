@@ -1,0 +1,229 @@
+package app
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/egoist/mygo/ui"
+)
+
+type playback struct {
+	id             tabs.TabID
+	ctx            context.Context
+	cancel         context.CancelFunc
+	cancelStream   context.CancelFunc
+	cancelComments context.CancelFunc
+	cancelDanmaku  context.CancelFunc
+	detail         *ui.Signal[*bili.VideoDetail]
+	stream         *ui.Signal[*streamInfo]
+	related        *ui.Signal[*result[bili.VideoItem]]
+	comments       *ui.Signal[*commentList]
+	dm             *ui.Signal[*result[bili.DanmakuItem]]
+	qn             int
+}
+type result[T any] struct {
+	items []T
+	err   error
+}
+type streamInfo struct {
+	options []bili.QualityOption
+	label   string
+	err     error
+}
+type commentList struct {
+	result[bili.Comment]
+	order, total int
+	next         int64
+	loading      bool
+}
+
+func onlineID(v tabs.VideoSnapshot) string {
+	if v.LocalPath != "" {
+		return ""
+	}
+	if v.BVID != "" {
+		return v.BVID
+	}
+	if strings.HasPrefix(v.ID, "BV") {
+		return v.ID
+	}
+	return ""
+}
+
+func (a *App) endPlayback() {
+	if b := a.live.Peek(); b != nil {
+		b.cancel()
+		a.live.Set(nil)
+	}
+}
+
+// Context identity also guards callbacks already queued on the UI thread.
+func fetchPlayback[T any](a *App, ctx context.Context, fetch func(context.Context) (T, error), apply func(T, error)) {
+	go func() {
+		value, err := fetch(ctx)
+		if ctx.Err() == nil {
+			a.post(func() {
+				if ctx.Err() == nil {
+					apply(value, err)
+				}
+			})
+		}
+	}()
+}
+
+func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) *playback {
+	return &playback{
+		id: id, ctx: ctx, cancel: cancel,
+		detail:   ui.NewSignal((*bili.VideoDetail)(nil)),
+		stream:   ui.NewSignal((*streamInfo)(nil)),
+		related:  ui.NewSignal((*result[bili.VideoItem])(nil)),
+		comments: ui.NewSignal((*commentList)(nil)),
+		dm:       ui.NewSignal((*result[bili.DanmakuItem])(nil)),
+	}
+}
+
+func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
+	a.endPlayback()
+	a.ctrl.Stop()
+	ctx, cancel := context.WithCancel(a.session)
+	b := newPlayback(ctx, cancel, id)
+	a.live.Set(b)
+	client, bvid := a.bili, onlineID(v)
+	fetchPlayback(a, ctx, func(ctx context.Context) (bili.VideoDetail, error) { return client.FetchVideoDetail(ctx, bvid) }, func(d bili.VideoDetail, err error) {
+		if err != nil {
+			b.stream.Set(&streamInfo{err: err})
+			return
+		}
+		b.detail.Set(&d)
+		part := v.PartIndex
+		for i, page := range d.Pages {
+			if page.CID == v.CID {
+				part = i
+				break
+			}
+		}
+		a.loadPart(b, part, v.PositionSec, 0)
+		a.loadComments(b, commentList{})
+	})
+	fetchPlayback(a, ctx, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) }, func(items []bili.VideoItem, err error) { b.related.Set(&result[bili.VideoItem]{items, err}) })
+}
+
+func seconds(n float64) time.Duration { return time.Duration(n * float64(time.Second)) }
+
+func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
+	if b.ctx.Err() != nil {
+		return
+	}
+	d := b.detail.Peek()
+	v := a.video(b.id)
+	cid, duration := d.CID, d.DurationSec
+	if v.CID != 0 {
+		cid = v.CID
+	}
+	if len(d.Pages) > 0 {
+		if part < 0 || part >= len(d.Pages) {
+			part = 0
+		}
+		page := d.Pages[part]
+		cid = page.CID
+		if page.DurationSec > 0 {
+			duration = page.DurationSec
+		}
+	}
+	bvid := onlineID(v)
+	if b.cancelStream != nil {
+		b.cancelStream()
+	}
+	ctx, cancel := context.WithCancel(b.ctx)
+	b.cancelStream = cancel
+	b.qn = qn
+	b.stream.Set(nil)
+	a.ctrl.Stop()
+	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) {
+		t.BVID, t.AID, t.CID, t.PartIndex = bvid, d.AID, cid, part
+		t.Title, t.Author, t.CoverURL = d.Title, d.Author, d.CoverURL
+		t.PositionSec, t.DurationSec = pos, float64(duration)
+	})
+	client := a.bili
+	fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayStream, error) { return client.FetchPlayStream(ctx, bvid, cid, qn) }, func(s bili.PlayStream, err error) {
+		if err != nil {
+			b.stream.Set(&streamInfo{err: err})
+			return
+		}
+		ratio := float32(16.0 / 9)
+		if s.Width > 0 && s.Height > 0 {
+			ratio = float32(s.Width) / float32(s.Height)
+		}
+		b.qn = s.Quality
+		a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { t.Quality = s.QualityLabel })
+		err = a.ctrl.Load(player.MediaSource{
+			ID: bvid, Title: d.Title, Author: d.Author,
+			PathOrURL: s.VideoURL, AudioURL: s.AudioURL, Headers: s.Headers,
+			Duration: seconds(float64(duration)), StartAt: seconds(pos), AspectRatio: ratio,
+		})
+		b.stream.Set(&streamInfo{s.Qualities, s.QualityLabel, err})
+		if err == nil {
+			a.ctrl.Play()
+			if a.tabs.ActiveID.Peek() != b.id {
+				a.background()
+			}
+		}
+	})
+	if b.cancelDanmaku != nil && cid == v.CID {
+		return
+	}
+	if b.cancelDanmaku != nil {
+		b.cancelDanmaku()
+	}
+	dmCtx, stop := context.WithCancel(b.ctx)
+	b.cancelDanmaku = stop
+	b.dm.Set(nil)
+	fetchPlayback(a, dmCtx, func(ctx context.Context) ([]bili.DanmakuItem, error) {
+		items, err := client.FetchDanmaku(ctx, cid, 1)
+		sort.SliceStable(items, func(i, j int) bool { return items[i].TimeSec < items[j].TimeSec })
+		return items, err
+	}, func(items []bili.DanmakuItem, err error) { b.dm.Set(&result[bili.DanmakuItem]{items, err}) })
+}
+
+func (a *App) loadComments(b *playback, list commentList) {
+	if b.cancelComments != nil {
+		b.cancelComments()
+	}
+	ctx, cancel := context.WithCancel(b.ctx)
+	b.cancelComments = cancel
+	list.loading = true
+	list.err = nil
+	b.comments.Set(&list)
+	aid, client, hot, cursor := b.detail.Peek().AID, a.bili, list.order == 0, list.next
+	fetchPlayback(a, ctx, func(ctx context.Context) (commentList, error) {
+		rows, total, next, err := client.FetchComments(ctx, aid, hot, cursor)
+		out := list
+		if err == nil {
+			out.items = append(out.items[:len(out.items):len(out.items)], rows...)
+			out.next, out.total = next, total
+		}
+		return out, err
+	}, func(out commentList, err error) {
+		out.loading = false
+		out.err = err
+		b.comments.Set(&out)
+	})
+}
+
+func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
+	if b := a.live.Get(); b != nil && b.id == id {
+		if r := b.related.Get(); r != nil && skip < len(r.items) {
+			return snapshot(r.items[skip]), true
+		}
+		return tabs.VideoSnapshot{}, false
+	}
+	if skip < len(catalog)-1 {
+		return catalog[a.relatedIndex(id, skip+1)].snapshot(), true
+	}
+	return tabs.VideoSnapshot{}, false
+}

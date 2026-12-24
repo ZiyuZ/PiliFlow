@@ -45,6 +45,10 @@ func (a *App) drawer(id tabs.TabID, toggle func(), p theme.Palette, overlay func
 			w.IconButton(w.X, "关闭抽屉", toggle, s.Size(28))
 		})
 		ui.DynamicOn(index, func(i int) {
+			if drawerTabs[i] == tabs.DrawerTabDanmaku && a.bili != nil && onlineID(ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })) != "" {
+				ui.Column().Style(s.Size(s.Fill), s.Padding(8, 18, 22)).Children(func() { a.drawerBody(id, drawerTabs[i], p) })
+				return
+			}
 			ui.ScrollView().Style(s.Size(s.Fill), s.Padding(8, 18, 22), s.Gap(12)).Children(func() { a.drawerBody(id, drawerTabs[i], p) })
 		})
 	})
@@ -52,6 +56,14 @@ func (a *App) drawer(id tabs.TabID, toggle func(), p theme.Palette, overlay func
 
 func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
+	if tab != tabs.DrawerTabQueue && a.bili != nil && onlineID(v) != "" {
+		ui.DynamicOn(a.live.Get, func(b *playback) {
+			if b != nil && b.id == id {
+				a.liveDrawer(b, tab, p)
+			}
+		})
+		return
+	}
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
 	title := s.Of(theme.SectionTitle, s.TextColor(p.Text))
 	row := s.Of(s.Padding(12), s.Gap(10), s.Radius(theme.RadiusMD), s.Background(p.Hairline), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), ui.Animate(ui.Untrack(theme.TransitionHover)))
@@ -97,30 +109,34 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		}
 	case tabs.DrawerTabRelated:
 		for i := 1; i <= 8; i++ {
-			related := catalog[a.relatedIndex(id, i)].snapshot()
-			over := ui.NewSignal(false)
-			item := ui.Box().OnHover(over.Set).PopoverMenu(a.videoCardMenu(related))
-			item.Children(func() {
-				ui.ButtonBase().Label("推荐：" + related.Title).OnClick(func() { a.openPreferred(related) }).Style(row).Children(func() {
-					ui.Box().Style(s.Width(104), s.Shrink(0), s.Overflow(s.Clip),
-						s.Radius(theme.RadiusSM)).Children(func() { cover := card(related); cover.Caption = ""; cover.Duration = ""; w.Cover(cover) })
-					ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-						ui.Text(related.Title).Style(theme.CardTitle)
-						ui.Text(fmt.Sprintf("%s · %s", related.Author, card(related).Duration)).Style(muted)
-					})
-				})
-				ui.Show(func() bool { return over.Get() || item.FocusWithin() }, func() {
-					ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.ClickOpensInBackground }, func(bg bool) {
-						label := "后台新开"
-						if bg {
-							label = "立即观看"
-						}
-						ui.ButtonBase().Label(label).OnClick(func() { a.open(related, bg) }).Style(s.Position(s.Absolute), s.Left(18), s.Bottom(16), s.Padding(4, 8), s.Background(p.BadgeBg), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() { ui.Text(label).Style(theme.Micro) })
-					})
-				})
-			})
+			a.relatedRow(catalog[a.relatedIndex(id, i)].snapshot(), p)
 		}
 	}
+}
+func (a *App) relatedRow(related tabs.VideoSnapshot, p theme.Palette) {
+	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
+	row := s.Of(s.Padding(12), s.Gap(10), s.Radius(theme.RadiusMD), s.Background(p.Hairline), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
+	over := ui.NewSignal(false)
+	item := ui.Box().OnHover(over.Set).PopoverMenu(a.videoCardMenu(related))
+	item.Children(func() {
+		ui.ButtonBase().Label("推荐：" + related.Title).OnClick(func() { a.openPreferred(related) }).Style(row).Children(func() {
+			ui.Box().Style(s.Width(104), s.Shrink(0), s.Overflow(s.Clip),
+				s.Radius(theme.RadiusSM)).Children(func() { cover := card(related); cover.Caption = ""; cover.Duration = ""; w.Cover(cover) })
+			ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+				ui.Text(related.Title).Style(theme.CardTitle)
+				ui.Text(fmt.Sprintf("%s · %s", related.Author, card(related).Duration)).Style(muted)
+			})
+		})
+		ui.Show(func() bool { return over.Get() || item.FocusWithin() }, func() {
+			ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.ClickOpensInBackground }, func(bg bool) {
+				label := "后台新开"
+				if bg {
+					label = "立即观看"
+				}
+				ui.ButtonBase().Label(label).OnClick(func() { a.open(related, bg) }).Style(s.Position(s.Absolute), s.Left(18), s.Bottom(16), s.Padding(4, 8), s.Background(p.BadgeBg), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() { ui.Text(label).Style(theme.Micro) })
+			})
+		})
+	})
 }
 
 func pill(text string, p theme.Palette) {

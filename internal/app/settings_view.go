@@ -73,6 +73,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 			case 2:
 				group("", func() {
+					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
+					w.SettingsRow("弹幕不透明度", "调整弹幕文字的可见度", func() {
+						levels := []float64{.6, .85, 1}
+						w.SegmentedControl(p, []string{"60%", "85%", "100%"}, func() int { return max(0, slices.Index(levels, a.cfg.Get().Player.DanmakuOpacity)) }, func(i int) { a.change(func(c *store.Config) { c.Player.DanmakuOpacity = levels[i] }) }, 210)
+					})
 					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
 					choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
 					choice("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", materialNames, materials, func(c *store.Config) *string { return &c.Player.OverlayMaterial })
