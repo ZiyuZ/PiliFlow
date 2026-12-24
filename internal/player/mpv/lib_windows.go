@@ -66,6 +66,7 @@ type param struct {
 const (
 	apiType        = 1
 	blockForTarget = 12
+	skipRendering  = 13
 	swSize         = 17
 	swFormat       = 18
 	swStride       = 19

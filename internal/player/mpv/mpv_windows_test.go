@@ -354,3 +354,109 @@ func TestAcquireTimeoutRecovery(t *testing.T) {
 		t.Fatal("failed fallback retained GPU state")
 	}
 }
+
+func TestDimensionsViewportCap(t *testing.T) {
+	cases := []struct {
+		name                   string
+		srcW, srcH, viewW, viewH int
+		wantW, wantH           int
+	}{
+		{"unset uses source", 1920, 1080, 0, 0, 1920, 1080},
+		{"4K capped to 1080p viewport", 3840, 2160, 1920, 1080, 1920, 1080},
+		{"4K capped to 1280x720 viewport", 3840, 2160, 1280, 720, 1280, 720},
+		{"720p never upscaled on 4K", 1280, 720, 3840, 2160, 1280, 720},
+		{"1x1 hidden sentinel ignored", 1920, 1080, 1, 1, 1920, 1080},
+		{"8K capped at 4K", 7680, 4320, 0, 0, 3840, 2160},
+		{"small test fixture exact", 64, 48, 32, 24, 32, 24},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w, h := dimensions(tc.srcW, tc.srcH, tc.viewW, tc.viewH)
+			if w != tc.wantW || h != tc.wantH {
+				t.Fatalf("dimensions(%d,%d,%d,%d) = %dx%d, want %dx%d", tc.srcW, tc.srcH, tc.viewW, tc.viewH, w, h, tc.wantW, tc.wantH)
+			}
+		})
+	}
+}
+
+func TestWindowsViewportAndHiddenSkip(t *testing.T) {
+	path, err := filepath.Abs(filepath.Join("..", "..", "..", ".local", "bin", dllName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(path); os.IsNotExist(err) {
+		t.Skip("local libmpv absent")
+	}
+	b, err := New(Config{LibraryPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+
+	for _, mode := range []string{"lite", "standard", "high"} {
+		if err := b.SetRenderQuality(mode); err != nil {
+			t.Fatalf("SetRenderQuality(%q): %v", mode, err)
+		}
+	}
+
+	file := filepath.Join(t.TempDir(), "sample.mkv")
+	if err = os.WriteFile(file, buildTestMKV(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b.SetRenderViewport(32, 24)
+	if err = b.Load(player.MediaSource{PathOrURL: file}); err != nil {
+		t.Fatal(err)
+	}
+	b.Play()
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		_, changed, ok := b.Frame(time.Now())
+		if ok && changed {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	d := b.Diagnostics()
+	if d.RenderWidth != 32 || d.RenderHeight != 24 {
+		t.Fatalf("Render target = %dx%d, want 32x24 (src %dx%d)", d.RenderWidth, d.RenderHeight, d.Width, d.Height)
+	}
+
+	// Hide video: GPU drawing stops (changed == false) while playback position keeps advancing.
+	b.SetVideoHidden(true)
+	startPos := b.Position()
+	advanced := false
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		_, changed, _ := b.Frame(time.Now())
+		if changed {
+			t.Fatal("Frame drew a new texture while videoHidden=true")
+		}
+		if b.Position() > startPos+150*time.Millisecond {
+			advanced = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !advanced {
+		t.Fatalf("playback stalled while hidden: start=%v end=%v", startPos, b.Position())
+	}
+	if !b.Diagnostics().VideoHidden {
+		t.Fatal("Diagnostics.VideoHidden = false while hidden")
+	}
+
+	// Unhide video: next Frame immediately redraws without reloading.
+	b.SetVideoHidden(false)
+	resumed := false
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		_, changed, ok := b.Frame(time.Now())
+		if ok && changed {
+			resumed = true
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !resumed {
+		t.Fatal("video did not redraw after SetVideoHidden(false)")
+	}
+}

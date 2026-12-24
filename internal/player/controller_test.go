@@ -786,3 +786,24 @@ func TestControllerPoolMethodsNoopOnPlainBackend(t *testing.T) {
 		t.Fatalf("plain backend broken after pool no-ops: %v", ctrl.Status.Peek())
 	}
 }
+
+func TestStutterDiagnosis(t *testing.T) {
+	if kind, _ := (Diagnostics{FPS: 60, ActualFPS: 59.8, CacheDurationSec: 3.2}).StutterDiagnosis(true); kind != StutterNone {
+		t.Fatalf("healthy stream = %v, want StutterNone", kind)
+	}
+	if kind, _ := (Diagnostics{PausedForCache: true, BufferingPct: 40}).StutterDiagnosis(true); kind != StutterNetwork {
+		t.Fatalf("paused-for-cache = %v, want StutterNetwork", kind)
+	}
+	if kind, _ := (Diagnostics{BufferingPct: 65}).StutterDiagnosis(false); kind != StutterNetwork {
+		t.Fatalf("buffering pct = %v, want StutterNetwork", kind)
+	}
+	if kind, _ := (Diagnostics{CacheDurationSec: 0.3, CacheSpeedBps: 200_000, VideoBitrateBps: 4_000_000}).StutterDiagnosis(true); kind != StutterNetwork {
+		t.Fatalf("slow live download = %v, want StutterNetwork", kind)
+	}
+	if kind, _ := (Diagnostics{CacheDurationSec: 3.0, RecentDrops: 5}).StutterDiagnosis(true); kind != StutterLocal {
+		t.Fatalf("recent drops = %v, want StutterLocal", kind)
+	}
+	if kind, _ := (Diagnostics{FPS: 60, ActualFPS: 38, CacheDurationSec: 2.5}).StutterDiagnosis(true); kind != StutterLocal {
+		t.Fatalf("low actual fps = %v, want StutterLocal", kind)
+	}
+}

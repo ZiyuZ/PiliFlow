@@ -461,6 +461,12 @@ func (a *App) View() {
 		p := k.p
 		ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Overflow(s.Clip)).Children(func() {
 			video := func() bool { t, ok := a.tabs.ActiveTab(); return ok && t.Kind == tabs.KindVideo }
+			windowHidden := ctx.WindowHidden()
+			ui.Effect(func() {
+				pip := a.pipOpen.Get()
+				hidden := !pip && (windowHidden.Get() || a.audioMode.Get() || !video())
+				a.ctrl.SetVideoHidden(hidden)
+			})
 			hideTop := func() bool {
 				return video() && (a.full.Get() || a.cfg.Get().Navigation.AutoHideTitleBarInVideo && a.ctrl.Status.Get() == player.Playing)
 			}

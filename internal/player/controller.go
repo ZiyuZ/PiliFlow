@@ -32,10 +32,13 @@ type Controller struct {
 	backend Backend
 	player  *ui.VideoPlayer
 
-	loaded     bool
-	playing    bool
-	closed     bool
-	lastDiagAt time.Time
+	loaded        bool
+	playing       bool
+	closed        bool
+	lastDiagAt    time.Time
+	dropWindowAt  time.Time
+	dropBaseTotal int
+	recentDrops   int
 
 	Source    *ui.Signal[MediaSource]
 	Status    *ui.Signal[BackendStatus]
@@ -104,6 +107,7 @@ func (c *Controller) Load(src MediaSource) error {
 	}
 	c.loaded = true
 	c.playing = true
+	c.resetDropWindow()
 	c.ErrText.Set("")
 	c.player.SetVolume(c.Volume.Peek()).SetMuted(c.Muted.Peek()).SetRate(c.Rate.Peek())
 	c.player.SetLoop(c.Loop.Peek())
@@ -256,6 +260,29 @@ func (c *Controller) SetRenderQuality(mode string) {
 	c.syncState(true)
 }
 
+// SetRenderViewport informs the backend of the visible video viewport size in
+// physical pixels so GPU rendering does not overshade beyond what is shown.
+func (c *Controller) SetRenderViewport(w, h int) {
+	if c.closed {
+		return
+	}
+	if setter, ok := c.backend.(viewportSetter); ok {
+		setter.SetRenderViewport(w, h)
+	}
+}
+
+// SetVideoHidden tells the backend whether video output is currently invisible
+// (for example during background audio playback or when the window is hidden)
+// so it can skip GPU shader draws without unloading the video track.
+func (c *Controller) SetVideoHidden(hidden bool) {
+	if c.closed {
+		return
+	}
+	if setter, ok := c.backend.(videoVisibilitySetter); ok {
+		setter.SetVideoHidden(hidden)
+	}
+}
+
 // SetLoop turns looping on or off and mirrors the state into Loop.
 func (c *Controller) SetLoop(on bool) {
 	if c.closed {
@@ -290,6 +317,7 @@ func (c *Controller) ActivateSlot(key string) bool {
 		c.Source.Set(pool.ActiveSource())
 		c.loaded = true
 		c.playing = false
+		c.resetDropWindow()
 		c.ErrText.Set("")
 		c.player.SetVolume(c.Volume.Peek())
 		c.player.SetMuted(c.Muted.Peek())
@@ -302,6 +330,7 @@ func (c *Controller) ActivateSlot(key string) bool {
 	}
 	c.loaded = false
 	c.playing = false
+	c.resetDropWindow()
 	c.Source.Set(MediaSource{})
 	c.Position.Set(0)
 	c.Duration.Set(0)
@@ -362,6 +391,7 @@ func (c *Controller) Stop() {
 	c.player.Pause()
 	c.playing = false
 	c.loaded = false
+	c.resetDropWindow()
 	c.backend.Stop()
 	c.Position.Set(0)
 	c.Duration.Set(0)
@@ -392,6 +422,12 @@ func (c *Controller) Close() error {
 // must run on the main thread.
 func (c *Controller) sync() { c.syncState(false) }
 
+func (c *Controller) resetDropWindow() {
+	c.dropWindowAt = time.Time{}
+	c.dropBaseTotal = 0
+	c.recentDrops = 0
+}
+
 func (c *Controller) syncDiagnostics(force bool) {
 	d := c.backend.Diagnostics()
 	size := VideoSize{d.Width, d.Height}
@@ -399,10 +435,29 @@ func (c *Controller) syncDiagnostics(force bool) {
 	if resized {
 		c.VideoSize.Set(size)
 	}
-	old := c.Diag.Peek()
 	now := time.Now()
+	totalDrops := d.DroppedFrames + d.DecoderDroppedFrames
+	if c.dropWindowAt.IsZero() || totalDrops < c.dropBaseTotal {
+		c.dropWindowAt = now
+		c.dropBaseTotal = totalDrops
+		c.recentDrops = 0
+	} else {
+		delta := totalDrops - c.dropBaseTotal
+		if delta > 0 {
+			c.recentDrops = delta
+		}
+		if now.Sub(c.dropWindowAt) >= 3*time.Second {
+			c.dropWindowAt = now
+			c.dropBaseTotal = totalDrops
+			c.recentDrops = delta
+		}
+	}
+	d.RecentDrops = c.recentDrops
+	old := c.Diag.Peek()
 	if force || resized || old.BackendName != d.BackendName || old.RenderPath != d.RenderPath ||
 		old.HWDec != d.HWDec || old.VideoCodec != d.VideoCodec || old.AudioOnly != d.AudioOnly ||
+		old.PausedForCache != d.PausedForCache || old.RenderWidth != d.RenderWidth ||
+		old.RenderHeight != d.RenderHeight || old.VideoHidden != d.VideoHidden ||
 		now.Sub(c.lastDiagAt) >= 250*time.Millisecond {
 		c.lastDiagAt = now
 		c.Diag.Set(d)

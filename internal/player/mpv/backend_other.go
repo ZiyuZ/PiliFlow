@@ -10,4 +10,6 @@ func FindLibrary() (string, error) { return "", ErrUnsupported }
 
 func New(Config) (*Backend, error) { return nil, ErrUnsupported }
 
-func (b *Backend) SetHWDec(string) error { return ErrUnsupported }
+func (b *Backend) SetHWDec(string) error    { return ErrUnsupported }
+func (b *Backend) SetRenderViewport(int, int) {}
+func (b *Backend) SetVideoHidden(bool)        {}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -53,8 +54,22 @@ func (a *App) togglePip() {
 
 func (a *App) pipView() {
 	p := ui.Untrack(theme.ResolveCinema)
+	ctx := ui.Current()
 	over := ui.NewSignal(false)
-	ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Background(p.CinemaBg)).OnHover(over.Set).Children(func() {
+	root := ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Background(p.CinemaBg)).OnHover(over.Set)
+	size, scale, hidden := root.Size(), ctx.Scale(), ctx.WindowHidden()
+	ui.Effect(func() {
+		if !a.pipOpen.Get() {
+			return
+		}
+		a.ctrl.SetVideoHidden(hidden.Get())
+		sz := size.Get()
+		sc := max(float32(1), scale.Get())
+		if sz.Width > 1 && sz.Height > 1 {
+			a.ctrl.SetRenderViewport(int(math.Ceil(float64(sz.Width*sc))), int(math.Ceil(float64(sz.Height*sc))))
+		}
+	})
+	root.Children(func() {
 		ui.Video(a.ctrl.VideoPlayer()).Fit(ui.Contain).Style(s.Size(s.Fill))
 		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(40), s.Padding(4), s.Background(p.OverlaySurface), s.When(func() bool { return !over.Get() }, s.Opacity(0))).Children(func() {
 			ui.Spacer().DragWindow().Style(s.Height(s.Fill))

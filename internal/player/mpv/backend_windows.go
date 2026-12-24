@@ -60,6 +60,8 @@ type Backend struct {
 	wake                                   func()
 	diag                                   player.Diagnostics
 	pos, duration                          time.Duration
+	viewW, viewH                           int
+	videoHidden, forceRedraw               bool
 	live, loaded, buffering, ended, active bool
 	failure                                error
 }
@@ -214,7 +216,7 @@ func (b *Backend) Diagnostics() player.Diagnostics {
 	return b.diag
 }
 
-func (b *Backend) Size() (int, int) { d := b.Diagnostics(); return dimensions(d.Width, d.Height) }
+func (b *Backend) Size() (int, int) { d := b.Diagnostics(); return dimensions(d.Width, d.Height, 0, 0) }
 
 func (b *Backend) Position() time.Duration {
 	b.mu.Lock()
@@ -421,6 +423,52 @@ func (b *Backend) SetAudioOnly(v bool) {
 	b.notify()
 }
 
+// SetRenderViewport caps the D3D11/software render target to the visible
+// viewport size in physical pixels so mpv does not overshade beyond what
+// is displayed on screen.
+func (b *Backend) SetRenderViewport(w, h int) {
+	if w <= 1 || h <= 1 {
+		w, h = 0, 0
+	}
+	b.mu.Lock()
+	if b.viewW == w && b.viewH == h {
+		b.mu.Unlock()
+		return
+	}
+	prevW, prevH := dimensions(b.diag.Width, b.diag.Height, b.viewW, b.viewH)
+	b.viewW, b.viewH = w, h
+	nextW, nextH := dimensions(b.diag.Width, b.diag.Height, w, h)
+	changed := prevW != nextW || prevH != nextH
+	if changed && b.active && b.loaded && !b.videoHidden {
+		b.forceRedraw = true
+	}
+	b.mu.Unlock()
+	if changed {
+		b.notify()
+	}
+}
+
+// SetVideoHidden tells the renderer whether the video surface is currently
+// hidden (for example during background audio playback or when minimized).
+// When hidden, Frame advances mpv's frame clock with SKIP_RENDERING without
+// running D3D11 shaders, keeping the video track warm for instant resume.
+func (b *Backend) SetVideoHidden(hidden bool) {
+	b.mu.Lock()
+	if b.videoHidden == hidden {
+		b.mu.Unlock()
+		return
+	}
+	b.videoHidden = hidden
+	b.diag.VideoHidden = hidden
+	if !hidden && b.active && b.loaded {
+		b.forceRedraw = true
+	}
+	b.mu.Unlock()
+	if !hidden {
+		b.notify()
+	}
+}
+
 // SetRenderQuality tunes libmpv's local scaling and debanding options.
 // Valid modes are "lite", "standard" (default), and "high".
 func (b *Backend) SetRenderQuality(mode string) error {
@@ -448,8 +496,8 @@ func (b *Backend) SetRenderQuality(mode string) error {
 		}
 	default:
 		opts = map[string]string{
-			"scale": "spline36", "dscale": "mitchell", "cscale": "bilinear",
-			"correct-downscaling": "yes", "deband": "no", "dither-depth": "auto",
+			"scale": "spline16", "dscale": "bilinear", "cscale": "bilinear",
+			"correct-downscaling": "no", "deband": "no", "dither-depth": "no",
 		}
 	}
 	var firstErr error
@@ -576,7 +624,7 @@ func (b *Backend) stop() {
 	active := b.active
 	b.active, b.loaded, b.buffering, b.ended, b.hasFrame = false, false, false, false, false
 	b.pos, b.duration, b.failure = 0, 0, nil
-	b.diag = player.Diagnostics{BackendName: "libmpv", EngineVersion: b.diag.EngineVersion, RenderPath: b.diag.RenderPath, AudioOnly: b.diag.AudioOnly, HWDec: "none"}
+	b.diag = player.Diagnostics{BackendName: "libmpv", EngineVersion: b.diag.EngineVersion, RenderPath: b.diag.RenderPath, AudioOnly: b.diag.AudioOnly, VideoHidden: b.videoHidden, HWDec: "none"}
 	b.mu.Unlock()
 	if active {
 		b.fail(b.command("stop"))

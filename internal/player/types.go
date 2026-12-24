@@ -83,17 +83,60 @@ func (s BackendStatus) String() string {
 // VideoSize isolates layout changes from frame statistics.
 type VideoSize struct{ Width, Height int }
 
+// StutterKind classifies the current playback health for live and VOD streams.
+type StutterKind uint8
+
+const (
+	StutterNone StutterKind = iota
+	StutterNetwork
+	StutterLocal
+)
+
 // Diagnostics reports how the active backend is playing, for the
 // developer diagnostics overlay.
 type Diagnostics struct {
-	BackendName   string // "mock", "libmpv", ...
-	EngineVersion string // engine-reported version, when available
-	RenderPath    string // "d3d11-shared", "bgra-fallback", "mock-canvas", ...
-	HWDec         string // "d3d11va", "none", ...
-	VideoCodec    string
-	Width         int
-	Height        int
-	FPS           float64
-	DroppedFrames int
-	AudioOnly     bool
+	BackendName          string // "mock", "libmpv", ...
+	EngineVersion        string // engine-reported version, when available
+	RenderPath           string // "d3d11-shared", "bgra-fallback", "mock-canvas", ...
+	HWDec                string // "d3d11va", "none", ...
+	VideoCodec           string
+	Width                int
+	Height               int
+	RenderWidth          int
+	RenderHeight         int
+	FPS                  float64
+	ActualFPS            float64
+	DroppedFrames        int
+	DecoderDroppedFrames int
+	RecentDrops          int
+	CacheDurationSec     float64
+	CacheSpeedBps        int64
+	BufferingPct         int
+	PausedForCache       bool
+	VideoBitrateBps      float64
+	AudioOnly            bool
+	VideoHidden          bool
+}
+
+// StutterDiagnosis separates network starvation from local decode/render drops.
+func (d Diagnostics) StutterDiagnosis(live bool) (StutterKind, string) {
+	if d.PausedForCache {
+		if d.BufferingPct > 0 && d.BufferingPct < 100 {
+			return StutterNetwork, fmt.Sprintf("网络缓冲不足（%d%%）", d.BufferingPct)
+		}
+		return StutterNetwork, "网络缓冲不足"
+	}
+	if d.BufferingPct > 0 && d.BufferingPct < 100 {
+		return StutterNetwork, fmt.Sprintf("网络缓冲中（%d%%）", d.BufferingPct)
+	}
+	if live && d.CacheDurationSec > 0 && d.CacheDurationSec < 0.6 && d.CacheSpeedBps > 0 && d.VideoBitrateBps > 0 && float64(d.CacheSpeedBps*8) < d.VideoBitrateBps*0.75 {
+		return StutterNetwork, "网络拉流偏慢"
+	}
+	if d.RecentDrops >= 3 {
+		return StutterLocal, "本地解码/渲染掉帧"
+	}
+	if d.FPS >= 15 && d.ActualFPS > 0 && d.ActualFPS < d.FPS*0.80 && (!live || d.CacheDurationSec >= 1.0) {
+		return StutterLocal, "本地渲染帧率不足"
+	}
+	return StutterNone, "正常"
 }

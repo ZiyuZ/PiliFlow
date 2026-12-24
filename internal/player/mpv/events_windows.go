@@ -19,11 +19,24 @@ const (
 var properties = []struct {
 	name   string
 	format int32
+	wake   bool
 }{
-	{"time-pos", formatDouble}, {"duration", formatDouble}, {"paused-for-cache", formatFlag},
-	{"eof-reached", formatFlag}, {"width", formatInt}, {"height", formatInt},
-	{"container-fps", formatDouble}, {"frame-drop-count", formatInt},
-	{"video-codec", formatString}, {"hwdec-current", formatString},
+	{"time-pos", formatDouble, true},
+	{"duration", formatDouble, true},
+	{"paused-for-cache", formatFlag, true},
+	{"eof-reached", formatFlag, true},
+	{"width", formatInt, true},
+	{"height", formatInt, true},
+	{"container-fps", formatDouble, false},
+	{"estimated-vf-fps", formatDouble, false},
+	{"frame-drop-count", formatInt, false},
+	{"decoder-frame-drop-count", formatInt, false},
+	{"demuxer-cache-duration", formatDouble, false},
+	{"cache-speed", formatInt, false},
+	{"cache-buffering-state", formatInt, true},
+	{"video-bitrate", formatDouble, false},
+	{"video-codec", formatString, true},
+	{"hwdec-current", formatString, true},
 }
 
 type propertyEvent struct {
@@ -45,6 +58,7 @@ func (b *Backend) events() {
 			b.mu.Unlock()
 			continue
 		}
+		shouldWake := true
 		switch e.id {
 		case 7: // END_FILE
 			end := (*endFile)(e.data)
@@ -56,16 +70,20 @@ func (b *Backend) events() {
 		case 8: // FILE_LOADED
 			b.loaded = true
 		case 22: // PROPERTY_CHANGE
+			shouldWake = false
 			if e.user > 0 && e.user <= uint64(len(properties)) {
 				p := (*propertyEvent)(e.data)
 				prop := properties[e.user-1]
 				if p.format == prop.format && p.data != nil {
 					b.changed(prop.name, p.data)
+					shouldWake = prop.wake
 				}
 			}
 		}
 		b.mu.Unlock()
-		b.notify()
+		if shouldWake {
+			b.notify()
+		}
 	}
 }
 
@@ -76,7 +94,9 @@ func (b *Backend) changed(k string, p unsafe.Pointer) {
 	case "duration":
 		b.duration = time.Duration(*(*float64)(p) * float64(time.Second))
 	case "paused-for-cache":
-		b.buffering = *(*int32)(p) != 0
+		v := *(*int32)(p) != 0
+		b.buffering = v
+		b.diag.PausedForCache = v
 	case "eof-reached":
 		b.ended = *(*int32)(p) != 0
 	case "width":
@@ -85,8 +105,20 @@ func (b *Backend) changed(k string, p unsafe.Pointer) {
 		b.diag.Height = int(*(*int64)(p))
 	case "container-fps":
 		b.diag.FPS = *(*float64)(p)
+	case "estimated-vf-fps":
+		b.diag.ActualFPS = *(*float64)(p)
 	case "frame-drop-count":
 		b.diag.DroppedFrames = int(*(*int64)(p))
+	case "decoder-frame-drop-count":
+		b.diag.DecoderDroppedFrames = int(*(*int64)(p))
+	case "demuxer-cache-duration":
+		b.diag.CacheDurationSec = *(*float64)(p)
+	case "cache-speed":
+		b.diag.CacheSpeedBps = *(*int64)(p)
+	case "cache-buffering-state":
+		b.diag.BufferingPct = int(*(*int64)(p))
+	case "video-bitrate":
+		b.diag.VideoBitrateBps = *(*float64)(p)
 	case "video-codec":
 		b.diag.VideoCodec = windows.BytePtrToString(*(**byte)(p))
 	case "hwdec-current":

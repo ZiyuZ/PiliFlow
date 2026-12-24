@@ -33,16 +33,20 @@ type PoolBackend struct {
 	slots         []*poolSlot // MRU first
 	active        *poolSlot
 	audioOnly     bool
+	videoHidden   bool
+	viewW, viewH  int
 	hwdec         string
 	renderQuality string
 	eng           *poolEngine
 }
 
 var (
-	_ Backend             = (*PoolBackend)(nil)
-	_ hwdecSetter         = (*PoolBackend)(nil)
-	_ renderQualitySetter = (*PoolBackend)(nil)
-	_ screenshotter       = (*PoolBackend)(nil)
+	_ Backend               = (*PoolBackend)(nil)
+	_ hwdecSetter           = (*PoolBackend)(nil)
+	_ renderQualitySetter   = (*PoolBackend)(nil)
+	_ screenshotter         = (*PoolBackend)(nil)
+	_ viewportSetter        = (*PoolBackend)(nil)
+	_ videoVisibilitySetter = (*PoolBackend)(nil)
 )
 
 // NewPoolBackend creates an empty LRU keep-alive pool. maxSlots is clamped
@@ -100,6 +104,14 @@ func (p *PoolBackend) applySettings(s *poolSlot) {
 				log.Printf("player: applying render quality %q: %v", p.renderQuality, err)
 			}
 		}
+	}
+	if p.viewW > 0 && p.viewH > 0 {
+		if setter, ok := s.backend.(viewportSetter); ok {
+			setter.SetRenderViewport(p.viewW, p.viewH)
+		}
+	}
+	if setter, ok := s.backend.(videoVisibilitySetter); ok {
+		setter.SetVideoHidden(p.videoHidden)
 	}
 	s.backend.SetAudioOnly(p.audioOnly)
 }
@@ -397,6 +409,27 @@ func (p *PoolBackend) SetRenderQuality(mode string) error {
 		}
 	}
 	return firstErr
+}
+
+// SetRenderViewport remembers the visible viewport pixel dimensions and
+// forwards them to every live slot.
+func (p *PoolBackend) SetRenderViewport(w, h int) {
+	p.viewW, p.viewH = w, h
+	for _, s := range p.slots {
+		if setter, ok := s.backend.(viewportSetter); ok {
+			setter.SetRenderViewport(w, h)
+		}
+	}
+}
+
+// SetVideoHidden remembers visibility and forwards it to the active slot.
+func (p *PoolBackend) SetVideoHidden(hidden bool) {
+	p.videoHidden = hidden
+	if p.active != nil && p.active.backend != nil {
+		if setter, ok := p.active.backend.(videoVisibilitySetter); ok {
+			setter.SetVideoHidden(hidden)
+		}
+	}
 }
 
 // Screenshot forwards to the active backend when it supports screenshots.

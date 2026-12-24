@@ -21,6 +21,8 @@ type HybridBackend struct {
 
 	active        Backend
 	audioOnly     bool
+	videoHidden   bool
+	viewW, viewH  int
 	hwdec         string
 	renderQuality string
 	eng           *hybridEngine
@@ -75,6 +77,14 @@ func (h *HybridBackend) ensureReal() Backend {
 				log.Printf("player: applying render quality %q: %v", h.renderQuality, err)
 			}
 		}
+	}
+	if h.viewW > 0 && h.viewH > 0 {
+		if setter, ok := b.(viewportSetter); ok {
+			setter.SetRenderViewport(h.viewW, h.viewH)
+		}
+	}
+	if setter, ok := b.(videoVisibilitySetter); ok {
+		setter.SetVideoHidden(h.videoHidden)
 	}
 	return b
 }
@@ -132,6 +142,28 @@ func (h *HybridBackend) SetRenderQuality(mode string) error {
 		return setter.SetRenderQuality(mode)
 	}
 	return nil
+}
+
+// SetRenderViewport remembers the viewport pixel size and forwards it to the
+// real backend once initialized.
+func (h *HybridBackend) SetRenderViewport(w, hgt int) {
+	h.viewW, h.viewH = w, hgt
+	if h.real == nil {
+		return
+	}
+	if setter, ok := h.real.(viewportSetter); ok {
+		setter.SetRenderViewport(w, hgt)
+	}
+}
+
+// SetVideoHidden remembers visibility and forwards it to the active/real backend.
+func (h *HybridBackend) SetVideoHidden(hidden bool) {
+	h.videoHidden = hidden
+	if h.real != nil {
+		if setter, ok := h.real.(videoVisibilitySetter); ok {
+			setter.SetVideoHidden(hidden)
+		}
+	}
 }
 
 func (h *HybridBackend) Diagnostics() Diagnostics {

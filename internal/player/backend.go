@@ -49,3 +49,15 @@ type renderQualitySetter interface {
 type screenshotter interface {
 	Screenshot(path string) error
 }
+
+// viewportSetter is an optional extension implemented by backends that can
+// cap their internal render target to the visible viewport pixel dimensions.
+type viewportSetter interface {
+	SetRenderViewport(w, h int)
+}
+
+// videoVisibilitySetter is an optional extension implemented by backends that
+// can skip GPU video rendering while audio continues playing unseen.
+type videoVisibilitySetter interface {
+	SetVideoHidden(hidden bool)
+}

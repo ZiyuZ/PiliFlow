@@ -72,12 +72,39 @@ func (b *Backend) fallback(cause error) error {
 	return b.property("vid", "auto")
 }
 
-func dimensions(w, h int) (int, int) {
+func alignViewport(v int) int {
+	if v < 64 {
+		return v
+	}
+	return (v + 31) &^ 31
+}
+
+func dimensions(w, h, viewW, viewH int) (int, int) {
 	if w <= 0 || h <= 0 {
 		return 0, 0
 	}
-	scale := max(1, float64(w)/3840, float64(h)/2160)
-	return max(1, int(float64(w)/scale)), max(1, int(float64(h)/scale))
+	capW, capH := 3840, 2160
+	if viewW > 1 && viewH > 1 {
+		capW = min(capW, alignViewport(viewW))
+		capH = min(capH, alignViewport(viewH))
+	}
+	scale := max(1, float64(w)/float64(capW), float64(h)/float64(capH))
+	return max(1, int(float64(w)/scale+0.5)), max(1, int(float64(h)/scale+0.5))
+}
+
+func (b *Backend) skipFrame() {
+	var skip int32 = 1
+	var block int32
+	params := []param{
+		{skipRendering, unsafe.Pointer(&skip)},
+		{blockForTarget, unsafe.Pointer(&block)},
+		{},
+	}
+	_ = b.lib.render(b.render, &params[0])
+	runtime.KeepAlive(params)
+	runtime.KeepAlive(&skip)
+	runtime.KeepAlive(&block)
+	b.lib.swap(b.render)
 }
 
 func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
@@ -96,13 +123,23 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	defer b.frameMu.Unlock()
 	b.mu.Lock()
 	hasFrame := b.hasFrame
+	hidden := b.videoHidden
+	force := b.forceRedraw
+	b.forceRedraw = false
 	ready := b.active && b.loaded && !b.diag.AudioOnly && b.failure == nil
-	w, h := dimensions(b.diag.Width, b.diag.Height)
+	w, h := dimensions(b.diag.Width, b.diag.Height, b.viewW, b.viewH)
 	b.mu.Unlock()
 	if !ready || w == 0 || b.render == 0 {
 		return ui.VideoPicture{}, false, false
 	}
-	if b.lib.update(b.render)&1 == 0 {
+	due := b.lib.update(b.render)&1 != 0
+	if hidden {
+		if due {
+			b.skipFrame()
+		}
+		return b.picture, false, hasFrame
+	}
+	if !due && !force {
 		return b.picture, false, hasFrame
 	}
 	var pic ui.VideoPicture
@@ -131,6 +168,8 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	b.picture = pic
 	b.mu.Lock()
 	b.hasFrame = true
+	b.diag.RenderWidth = w
+	b.diag.RenderHeight = h
 	b.mu.Unlock()
 	return pic, true, true
 }
