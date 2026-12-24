@@ -322,6 +322,7 @@ jobs:
             --disable-programs --disable-doc --disable-debug \
             --disable-avdevice --disable-postproc \
             --disable-everything \
+            --disable-vulkan --disable-d3d12va \
             --enable-network \
             --enable-zlib \
             --enable-schannel \
@@ -399,7 +400,7 @@ jobs:
           imports=$(llvm-objdump -p "$dll" | awk '/DLL Name:/ {print tolower($3)}' | sort -u)
           echo "$imports"
           # Ensure ONLY standard Windows system DLLs are imported (no libc++.dll, libwinpthread-1.dll, avcodec*.dll, etc.)
-          bad=$(echo "$imports" | grep -Ev '^(advapi32|api-ms-win-.*|avrt|bcrypt|crypt32|d3d11|d3dcompiler_47|dwmapi|dwrite|dxgi|gdi32|imm32|kernel32|mfplat|mmdevapi|msvcrt|ntdll|ole32|oleaut32|rpcrt4|secur32|shell32|shlwapi|ucrtbase|user32|uxtheme|version|winmm|ws2_32)\.dll$' || true)
+          bad=$(echo "$imports" | grep -Ev '^(advapi32|api-ms-win-.*|avrt|bcrypt|cfgmgr32|comdlg32|crypt32|d3d11|d3dcompiler_47|dwmapi|dwrite|dxgi|dxva2|gdi32|imm32|kernel32|ksuser|mfplat|mmdevapi|msvcrt|ncrypt|ntdll|ole32|oleaut32|powrprof|propsys|rpcrt4|secur32|setupapi|shell32|shlwapi|ucrtbase|user32|usp10|uxtheme|version|winmm|ws2_32)\.dll$' || true)
           if [ -n "$bad" ]; then
             echo "::error::Unexpected non-system DLL dependencies found:"
             echo "$bad"
