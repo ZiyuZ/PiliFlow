@@ -205,7 +205,12 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 		if a.full.Get() {
 			full = "退出全屏"
 		}
-		m.Item(play).Shortcut(0, a.key("play_pause")).OnClick(a.ctrl.TogglePlay)
+		m.Item(play).Shortcut(0, a.key("play_pause")).OnClick(func() { a.toggleVideo(id) })
+		if v.IsLive {
+			m.Item("重新连接直播").Shortcut(ui.Ctrl, ui.KeyR).OnClick(a.reloadActive)
+		} else if onlineID(v) != "" {
+			m.Item("重新加载视频").Shortcut(ui.Ctrl, ui.KeyR).OnClick(a.reloadActive)
+		}
 		m.Item("仅音频").Shortcut(0, a.key("audio_mode")).OnClick(a.toggleAudio)
 		m.Item("画中画").Shortcut(0, a.key("pip")).OnClick(a.togglePip)
 		m.Item("截图").Shortcut(0, a.key("screenshot")).OnClick(a.screenshot)

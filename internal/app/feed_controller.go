@@ -18,6 +18,8 @@ type feedController struct {
 	searches               map[tabs.TabID]*feed
 	users                  map[tabs.TabID]*userSpaceState
 	freshIdx               int
+	dynamicFilter          *ui.Signal[int]
+	liveFollowedStrip      *ui.ScrollState
 	dynamicUnread          *ui.Signal[int]
 	dynamicBaseline        string
 	dismissedBVIDs         map[string]bool
@@ -40,20 +42,22 @@ type feedController struct {
 
 func newFeedController() feedController {
 	return feedController{
-		favoritesCount: ui.NewSignal(-1),
-		queries:        make(map[tabs.TabID]string),
-		category:       ui.NewSignal(0),
-		dismissedBVIDs: make(map[string]bool),
-		filterVersion:  ui.NewSignal(0),
-		dynamicUnread:  ui.NewSignal(0),
-		followVersion:  make(map[int64]uint64),
-		followPending:  make(map[int64]bool),
-		users:          make(map[tabs.TabID]*userSpaceState),
-		searchHistory:  ui.NewSignalFunc([]string(nil), nil),
-		hot:            ui.NewSignalFunc([]string(nil), nil),
-		watchOrder:     ui.NewSignal("默认顺序"),
-		paused:         ui.NewSignal(false),
-		libraryBusy:    ui.NewSignal(false),
+		favoritesCount:    ui.NewSignal(-1),
+		queries:           make(map[tabs.TabID]string),
+		category:          ui.NewSignal(0),
+		dismissedBVIDs:    make(map[string]bool),
+		filterVersion:     ui.NewSignal(0),
+		dynamicFilter:     ui.NewSignal(0),
+		liveFollowedStrip: ui.NewScrollState(),
+		dynamicUnread:     ui.NewSignal(0),
+		followVersion:     make(map[int64]uint64),
+		followPending:     make(map[int64]bool),
+		users:             make(map[tabs.TabID]*userSpaceState),
+		searchHistory:     ui.NewSignalFunc([]string(nil), nil),
+		hot:               ui.NewSignalFunc([]string(nil), nil),
+		watchOrder:        ui.NewSignal("默认顺序"),
+		paused:            ui.NewSignal(false),
+		libraryBusy:       ui.NewSignal(false),
 	}
 }
 

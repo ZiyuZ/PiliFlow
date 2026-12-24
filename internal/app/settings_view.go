@@ -108,6 +108,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					managed("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", func(disabled bool) {
 						segments([]string{"液态玻璃", "毛玻璃", "纯净"}, []string{"liquid", "frosted", "plain"}, func(c *store.Config) *string { return &c.Player.OverlayMaterial }, disabled, "plain")
 					})
+				})
+				group("页面与排版", func() {
+					choice("视频卡片大小", "调整首页、分区、搜索与收藏等列表的封面密度", []string{"紧凑", "标准", "大封面"}, []string{"compact", "normal", "large"}, func(c *store.Config) *string { return &c.Appearance.CardSize })
+					choice("宽屏内容宽度", "窗口最大化或超宽屏时控制左右留白", []string{"铺满", "适中", "居中"}, []string{"full", "standard", "narrow"}, func(c *store.Config) *string { return &c.Appearance.ContentWidth })
+					choice("动态布局", "控制动态页面的分栏方式", []string{"自动瀑布流", "双列", "单列"}, []string{"auto", "two", "single"}, func(c *store.Config) *string { return &c.Appearance.DynamicLayout })
 					choice("动态卡片样式", "三段通栏让视频封面顶到卡片左右边缘", []string{"三段通栏", "内嵌卡片"}, []string{"flush", "inset"}, func(c *store.Config) *string { return &c.Appearance.DynamicCardStyle })
 				})
 			case 1:

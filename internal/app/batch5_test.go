@@ -70,7 +70,8 @@ func TestBatchLiveBrowse(t *testing.T) {
 	for range 2 {
 		awaitDispatch(t, dispatch)()
 	}
-	view.Advance(time.Second)
+	// Exercise manual pagination before the deferred viewport fill.
+	view.Frame()
 	for _, name := range []string{"正在直播的关注主播", "关注主播", "分区0第1页"} {
 		if _, ok := view.Find(name); !ok {
 			t.Fatal(name, view.Texts())
@@ -80,7 +81,7 @@ func TestBatchLiveBrowse(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitDispatch(t, dispatch)()
-	view.Advance(time.Second)
+	view.Frame()
 	if err := view.Click("加载更多"); err != nil {
 		t.Fatal(err)
 	}

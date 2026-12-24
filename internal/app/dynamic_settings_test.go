@@ -135,12 +135,13 @@ func TestDynamicUnreadRefresh(t *testing.T) {
 	if a.dynamicUnread.Peek() != 0 || a.dynamicBaseline != "next" || len(a.feeds[tabs.SectionDynamic].state.Peek().posts) != 1 {
 		t.Fatal(a.dynamicUnread.Peek(), a.dynamicBaseline)
 	}
-	v.Advance(time.Second)
+	// Refresh before the short first page auto-appends.
+	v.Frame()
 	if _, ok := v.Find("99+"); ok {
 		t.Fatal("badge still visible")
 	}
 	a.dynamicUnread.Set(3)
-	v.Advance(time.Second)
+	v.Frame()
 	if err := v.Click("有 3 条新动态 · 刷新"); err != nil {
 		t.Fatal(err)
 	}

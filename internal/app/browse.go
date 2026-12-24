@@ -17,6 +17,50 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (a *App) cardBaseWidth() float32 {
+	if a.cfg != nil {
+		switch a.cfg.Get().Appearance.CardSize {
+		case "compact":
+			return 246
+		case "large":
+			return 360
+		}
+	}
+	return 300
+}
+
+func (a *App) contentMaxWidth() float32 {
+	if a.cfg != nil {
+		switch a.cfg.Get().Appearance.ContentWidth {
+		case "full":
+			return 0
+		case "narrow":
+			return 1200
+		}
+	}
+	return 1560
+}
+
+func (a *App) effectiveContentWidth(avail float32) float32 {
+	if w := a.contentMaxWidth(); w > 0 && avail > w {
+		return w
+	}
+	return avail
+}
+
+func (a *App) centeredContent() s.Attr {
+	return s.Of(s.AlignSelf(s.Center), s.MaxWidth(func() s.Length {
+		if w := a.contentMaxWidth(); w > 0 {
+			return s.Px(w)
+		}
+		return s.Auto
+	}))
+}
+
+func (a *App) cardColumns(width float32) int {
+	return max(2, int((a.effectiveContentWidth(width)+theme.CardGap)/a.cardBaseWidth()))
+}
+
 func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 	if sec == tabs.SectionDevPreview && dev.Enabled() {
 		dev.PreviewView(func() theme.Palette { return p })
@@ -48,6 +92,21 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 }
 
 func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.ScrollState) {
+	if saved := a.tabs.BrowseScroll[sec]; saved > 0 {
+		ctx := ui.Current()
+		ui.Effect(func() {
+			if scroll.MaxY() > 0 && saved > 0 {
+				ui.OnCleanup(ctx.After(0, func() {
+					if scroll.MaxY() > 0 {
+						if scroll.Y() == 0 {
+							scroll.ScrollTo(0, saved)
+						}
+						saved = 0
+					}
+				}))
+			}
+		})
+	}
 	if sec == tabs.SectionLive {
 		if p.Dark {
 			p = theme.Light
@@ -64,16 +123,6 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				}
 			}))
 		}
-		ui.OnCleanup(func() {
-			nav := a.cfg.Peek().Navigation
-			// A background refresh also supplies the rail after the page unmounts.
-			if sec == tabs.SectionWatchLater && nav.ShowWatchLaterBadge || sec == tabs.SectionFavorites && nav.ShowFavoritesBadge {
-				return
-			}
-			if f.cancel != nil && !f.state.Peek().loadingMore {
-				f.reset()
-			}
-		})
 	}
 	if sec == tabs.SectionDynamic {
 		a.dynamicFeed(p, scroll)
@@ -86,7 +135,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18))
 	size := page.Size()
 	page.Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, theme.PagePadX), s.Gap(14)).Children(func() {
+		ui.Row().Style(a.centeredContent(), s.Width(s.Fill), s.Align(s.Center), s.Padding(0, theme.PagePadX), s.Gap(14)).Children(func() {
 			ui.Text(sections[sec].title).Style(theme.PageTitle, s.TextColor(p.Text))
 			if sec == tabs.SectionHome {
 				a.categoryStrip(p, scroll)
@@ -151,9 +200,9 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 			}
 		})
 		if a.bili != nil && sec == tabs.SectionFavorites {
-			a.folderActions(p, scroll)
+			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() { a.folderActions(p, scroll) })
 		}
-		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24)).Children(func() {
+		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), a.centeredContent(), s.Padding(6, theme.PagePadX, 24)).Children(func() {
 			if f := a.feeds[sec]; f != nil {
 				ui.DynamicOn(f.state.Get, func(d *feedData) {
 					ui.Column().Style(s.Width(s.Fill)).Children(func() {
@@ -168,7 +217,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				return
 			}
 			ui.Box().Style(s.Columns(func() s.TrackList {
-				return s.Repeat(max(2, int((size.Get().Width-2*theme.PagePadX+theme.CardGap)/246)), s.Fr(1))
+				return s.Repeat(a.cardColumns(size.Get().Width-2*theme.PagePadX), s.Fr(1))
 			}), s.Gap(theme.CardGap), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
 				ui.DynamicOn(a.category.Get, func(category int) {
 					show := func(v tabs.VideoSnapshot) {
@@ -283,7 +332,7 @@ func savedVideos() []tabs.VideoSnapshot {
 
 func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection, availW func() float32) {
 	ui.Box().Style(s.Columns(func() s.TrackList {
-		cols := max(1, int((availW()+theme.CardGap)/460))
+		cols := max(1, int((a.effectiveContentWidth(availW())+theme.CardGap)/460))
 		return s.Repeat(cols, s.Fr(1))
 	}), s.Gap(12), s.Width(s.Fill)).Children(func() {
 		if sec == tabs.SectionWatchLater {

@@ -77,15 +77,21 @@ type feedData struct {
 	users               []bili.SearchUserItem
 }
 
+func (d *feedData) hasItems() bool {
+	return d != nil && (len(d.items) > 0 || len(d.posts) > 0 || len(d.rooms) > 0)
+}
+
 type feed struct {
-	state  *ui.Signal[*feedData]
-	cancel context.CancelFunc
-	gen    uint64
+	autoFillPages int
+	state         *ui.Signal[*feedData]
+	cancel        context.CancelFunc
+	gen           uint64
 }
 
 func newFeed() *feed { return &feed{state: ui.NewSignal((*feedData)(nil))} }
 
 func (f *feed) reset() {
+	f.autoFillPages = 0
 	if f.cancel != nil {
 		f.cancel()
 		f.cancel = nil
@@ -104,6 +110,9 @@ func (a *App) request(f *feed, initial feedData, fetch func(context.Context, *fe
 	f.gen++
 	gen := f.gen
 	initial.loading = !initial.loadingMore
+	if initial.loading {
+		f.autoFillPages = 0
+	}
 	initial.errText, initial.errTitle = "", ""
 	f.state.Set(&initial)
 	go func(result feedData) {
@@ -192,9 +201,9 @@ func (a *App) liveGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	compact := sec == tabs.SectionHot || sec == tabs.SectionWatchLater
 	ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList {
 		if compact {
-			return s.Repeat(max(1, int((width()+theme.CardGap)/460)), s.Fr(1))
+			return s.Repeat(max(1, int((a.effectiveContentWidth(width())+theme.CardGap)/460)), s.Fr(1))
 		}
-		return s.Repeat(max(2, int((width()+theme.CardGap)/246)), s.Fr(1))
+		return s.Repeat(a.cardColumns(width()), s.Fr(1))
 	})).Children(func() {
 		if d == nil || d.loading {
 			if compact {
@@ -276,10 +285,30 @@ func (d *feedData) appendPage(rows []bili.VideoItem) {
 func canAppend(d *feedData) bool { return d != nil && d.more && !d.loading && !d.loadingMore }
 
 func watchScrollBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
-	ui.Watch(func() [2]float32 { return [2]float32{scroll.Y(), scroll.MaxY()} }, func(pos, _ [2]float32) {
+	ui.Watch(func() [2]float32 { return [2]float32{scroll.Y(), scroll.MaxY()} }, func(pos, prev [2]float32) {
+		if pos[0] != prev[0] {
+			f.autoFillPages = 0
+		}
 		d := f.state.Peek()
 		if pos[0] > 40 && pos[1] > 0 && pos[0] >= pos[1]-280 && canAppend(d) && d.errText == "" {
 			trigger()
+		}
+	})
+	ctx := ui.Current()
+	size := ctx.Size()
+	eligible := func() bool {
+		d := f.state.Get()
+		return d.hasItems() && canAppend(d) && d.errText == "" && scroll.MaxY() <= 40 && f.autoFillPages < 3
+	}
+	ui.Effect(func() {
+		viewport := size.Get()
+		if viewport.Height > 0 && eligible() {
+			ui.OnCleanup(ctx.After(80*time.Millisecond, func() {
+				if eligible() {
+					f.autoFillPages++
+					trigger()
+				}
+			}))
 		}
 	})
 }

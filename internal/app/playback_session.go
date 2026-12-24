@@ -23,6 +23,8 @@ type playback struct {
 	dm                   *ui.Signal[*result[bili.DanmakuItem]]
 	qn                   int
 	recovering           bool
+	refreshed            bool
+	loadedAt             time.Time
 	stepDowns            int
 	vod                  *vodState
 	live                 *liveState

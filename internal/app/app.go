@@ -245,14 +245,25 @@ func (a *App) remember() {
 	}
 }
 
+func (a *App) saveBrowseScroll() {
+	if a.tabs.ActiveID.Peek() != tabs.BrowseTabID {
+		return
+	}
+	sec := a.tabs.BrowseSec.Peek()
+	if scroll := a.scroll[sec]; sec != "" && scroll != nil {
+		a.tabs.BrowseScroll[sec] = scroll.Y()
+	}
+}
+
 func (a *App) jump(sec tabs.BrowseSection) {
+	a.saveBrowseScroll()
 	if a.full.Peek() {
 		a.fullscreen()
 	}
 	a.remember()
 	a.tabs.JumpToBrowse(sec)
 	a.recordNav(navEntry{tabs.BrowseTabID, sec})
-	if sec == tabs.SectionDynamic && a.auth.Peek().IsSignedIn() && a.dynamicUnread.Peek() > 0 {
+	if sec == tabs.SectionDynamic && a.auth.Peek().IsSignedIn() && a.dynamicUnread.Peek() > 0 && a.feeds[sec] != nil && a.feeds[sec].state.Peek() == nil {
 		a.refreshDynamic()
 	}
 	if a.tabs.PlayingID.Peek() != "" {
@@ -268,6 +279,7 @@ func (a *App) open(v tabs.VideoSnapshot, front bool) {
 }
 
 func (a *App) activate(id tabs.TabID) {
+	a.saveBrowseScroll()
 	if id == tabs.BrowseTabID {
 		a.jump(a.tabs.BrowseSec.Peek())
 		return
@@ -386,12 +398,18 @@ func (a *App) View() {
 			}
 		})
 		ui.Watch(a.ctrl.Position.Get, func(pos, _ time.Duration) {
-			if b := a.live.Peek(); b.isVOD() && b.stream.Peek() != nil {
+			b := a.live.Peek()
+			if b != nil && b.refreshed && a.ctrl.Status.Peek() == player.Playing && !b.loadedAt.IsZero() && time.Since(b.loadedAt) >= 15*time.Second {
+				b.refreshed = false
+			}
+			if b.isVOD() && b.stream.Peek() != nil {
 				a.heartbeat(b, false)
 				a.fetchSegments(b, pos.Seconds())
 			}
 		})
 	}
+	ui.Shortcut(ui.Ctrl, ui.KeyR, a.reloadActive)
+	ui.Shortcut(0, ui.KeyF5, a.reloadActive)
 	ui.Shortcut(ui.Alt, ui.KeyLeft, a.goBack)
 	ui.Shortcut(ui.Alt, ui.KeyRight, a.goForward)
 	ui.Shortcut(ui.Ctrl, ui.KeyT, a.newTab)

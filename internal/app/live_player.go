@@ -43,6 +43,9 @@ func (a *App) loadLiveStream(b *playback, qn int) {
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
 	b.cancelStream = cancel
+	if !b.recovering {
+		b.refreshed = false
+	}
 	b.recovering = false
 	b.stream.Set(nil)
 	b.videoIdx, b.videoURLs = 0, nil
@@ -74,6 +77,7 @@ func (a *App) loadLiveStream(b *playback, qn int) {
 		if err != nil {
 			a.recoverStream(b, a.loadPart)
 		} else {
+			b.loadedAt = time.Now()
 			a.ctrl.Play()
 		}
 		if a.tabs.ActiveID.Peek() != b.id {

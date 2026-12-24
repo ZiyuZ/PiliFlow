@@ -143,6 +143,7 @@ func TestBatchEpisodesDrawer(t *testing.T) {
 func TestBatchFailover(t *testing.T) {
 	a, b, _ := batchPlayback(t)
 	b.qn = 120
+	b.refreshed = true // Exercise backup and downgrade after same-quality refresh.
 	b.videoURLs = []string{"primary", "backup"}
 	b.audioURLs = []string{"audio", "audio2"}
 	b.qualities = []bili.QualityOption{{QN: 64}, {QN: 120}, {QN: 80, Label: "1080P"}}

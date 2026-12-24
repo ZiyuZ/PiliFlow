@@ -59,11 +59,19 @@ func (a *App) refreshDynamic() {
 }
 
 func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
-	filter := ui.NewSignal(0)
+	filter := a.dynamicFilter
+	if filter == nil {
+		filter = ui.NewSignal(0)
+	}
 	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(10))
 	size := page.Size()
-	cols := func() int { return waterfallColumns(size.Get().Width - 2*theme.PagePadX) }
-	centered := s.Of(s.Width(s.Fill), s.MaxWidth(func() float32 { return [...]float32{760, 1240, 1600}[cols()-1] }), s.AlignSelf(s.Center))
+	cols := func() int { return a.dynamicColumns(size.Get().Width - 2*theme.PagePadX) }
+	centered := s.Of(s.Width(s.Fill), s.MaxWidth(func() float32 {
+		if cols() == 3 {
+			return a.effectiveContentWidth(size.Get().Width)
+		}
+		return [...]float32{740, 1180}[cols()-1]
+	}), s.AlignSelf(s.Center))
 	page.Children(func() {
 		ui.Row().Style(s.Padding(0, theme.PagePadX), s.Justify(s.Center)).Children(func() {
 			ui.Row().Style(centered, s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -120,6 +128,19 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 			})
 		})
 	})
+}
+
+func (a *App) dynamicColumns(width float32) int {
+	n := waterfallColumns(a.effectiveContentWidth(width))
+	if a.cfg != nil {
+		switch a.cfg.Get().Appearance.DynamicLayout {
+		case "single":
+			return 1
+		case "two":
+			return min(2, n)
+		}
+	}
+	return n
 }
 
 func waterfallColumns(width float32) int {

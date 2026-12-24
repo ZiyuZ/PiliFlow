@@ -159,6 +159,7 @@ func TestIndependentRecoverySingleFlight(t *testing.T) {
 	if err := a.ctrl.Load(player.MediaSource{PathOrURL: "v", AudioURL: "a", Duration: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
+	b.refreshed = true // Exercise backup and downgrade after same-quality refresh.
 	b.videoURLs = []string{"v", "v2"}
 	b.audioURLs = []string{"a", "a2"}
 	b.qn = 80

@@ -103,15 +103,11 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 			loadFollowed()
 		}
 	}))
-	ui.OnCleanup(func() {
-		if followed.cancel != nil {
-			followed.reset()
-		}
-	})
+
 	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18))
 	size := page.Size()
 	page.Children(func() {
-		ui.Row().Style(s.Padding(0, theme.PagePadX), s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(a.centeredContent(), s.Padding(0, theme.PagePadX), s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("直播").Style(theme.PageTitle, s.TextColor(p.Text), s.MarginRight(12))
 			for _, opt := range bili.LiveAreas {
 				ui.Button(opt.Name).OnClick(func() { reload(opt.ID) }).Style(s.Radius(theme.RadiusPill), s.When(func() bool { return area() == opt.ID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
@@ -119,13 +115,13 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 			ui.Spacer()
 			actionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { reload(area()); loadFollowed() })
 		})
-		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24), s.Gap(14)).Children(func() {
+		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), a.centeredContent(), s.Padding(6, theme.PagePadX, 24), s.Gap(14)).Children(func() {
 			ui.DynamicOn(followed.state.Get, func(d *feedData) {
 				if d == nil || len(d.rooms) == 0 || !a.auth.Peek().IsSignedIn() {
 					return
 				}
 				ui.Text("正在直播的关注主播").Style(theme.SectionTitle, s.TextColor(p.Text))
-				horizontalStrip(ui.NewScrollState()).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
+				horizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
 					for _, r := range d.rooms {
 						ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
 							ui.Box().Style(s.Size(36)).Children(func() {
@@ -150,7 +146,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 					return
 				}
 				ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList {
-					return s.Repeat(max(2, int((size.Get().Width-2*theme.PagePadX+theme.CardGap)/246)), s.Fr(1))
+					return s.Repeat(a.cardColumns(size.Get().Width-2*theme.PagePadX), s.Fr(1))
 				})).Children(func() {
 					if d == nil || d.loading {
 						for range 12 {

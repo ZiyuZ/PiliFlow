@@ -64,6 +64,68 @@ func fetchPlayback[T any](a *App, ctx context.Context, fetch func(context.Contex
 	}()
 }
 
+func (a *App) reloadActive() {
+	if a.bili == nil {
+		return
+	}
+	id := a.tabs.ActiveID.Peek()
+	if id == tabs.BrowseTabID {
+		sec := a.tabs.BrowseSec.Peek()
+		f := a.feeds[sec]
+		if f == nil {
+			return
+		}
+		if scroll := a.scroll[sec]; scroll != nil {
+			scroll.ScrollTo(0, 0)
+		}
+		d := f.state.Peek()
+		switch sec {
+		case tabs.SectionLive:
+			area := 0
+			if d != nil {
+				area = d.area
+			}
+			a.loadRooms(f, area, false, false)
+			if a.auth.Peek().IsSignedIn() {
+				a.loadRooms(a.followedLive, 0, false, true)
+			}
+			return
+		case tabs.SectionHome:
+			a.freshIdx++
+		case tabs.SectionFavorites:
+			if d != nil {
+				a.loadFeed(sec, d.folderID, false)
+				return
+			}
+		}
+		a.reload(sec)
+		return
+	}
+	v := a.video(id)
+	if !v.IsLive && onlineID(v) == "" {
+		return
+	}
+	if !v.IsLive {
+		a.toast("正在重新加载视频…")
+	}
+	if a.tabs.PlayingID.Peek() != id {
+		a.activate(id)
+		return
+	}
+	if v.IsLive {
+		a.startLivePlayback(id, v)
+		return
+	}
+	b := a.live.Peek()
+	v.PositionSec = a.ctrl.Position.Peek().Seconds()
+	if !b.isVOD() || b.id != id || b.vod.detail.Peek() == nil {
+		a.startPlayback(id, v)
+		return
+	}
+	b.recovering = false
+	a.loadPart(b, v.PartIndex, v.PositionSec, b.qn)
+}
+
 func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 	a.endPlayback()
 	a.ctrl.Stop()
@@ -122,6 +184,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	ctx, cancel := context.WithCancel(b.ctx)
 	b.cancelStream = cancel
 	if !b.recovering || b.vod.dmCID != cid {
+		b.refreshed = false
 		b.stepDowns = 0
 	}
 	b.recovering = false
@@ -189,6 +252,9 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	}, func(s bili.PlayStream, err error) {
 		if err != nil {
 			b.stream.Set(&streamInfo{err: err})
+			if b.refreshed {
+				a.stepDownStream(b, pos, a.loadPart)
+			}
 			return
 		}
 		ratio := float32(16.0 / 9)
@@ -208,7 +274,8 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 			a.recoverStream(b, a.loadPart)
 			return
 		}
-		b.vod.lastBeat = time.Now()
+		b.loadedAt = time.Now()
+		b.vod.lastBeat = b.loadedAt
 		a.ctrl.Play()
 		applyResume()
 		if a.tabs.ActiveID.Peek() != b.id {
@@ -341,17 +408,28 @@ func cloudResume(info bili.PlayerInfo, cid int64, pos float64, duration int) tim
 }
 
 func (a *App) heartbeat(b *playback, flush bool) {
-	if a.cfg.Peek().Player.Incognito || b == nil || b.isLive() || b.ctx.Err() != nil || !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory {
+	if a.cfg.Peek().Player.Incognito || b == nil || b.isLive() || b.ctx.Err() != nil {
 		return
 	}
 	st, d := b.stream.Peek(), b.vod.detail.Peek()
-	if st == nil || st.err != nil || d == nil || d.AID <= 0 || b.vod.dmCID <= 0 {
+	if st == nil || st.err != nil {
 		return
 	}
 	if !flush && (a.ctrl.Status.Peek() != player.Playing || time.Since(b.vod.lastBeat) < 15*time.Second) {
 		return
 	}
-	sec := int64(a.ctrl.Position.Peek() / time.Second)
+	pos := a.ctrl.Position.Peek()
+	if a.tabs.PlayingID.Peek() == b.id {
+		b.vod.lastBeat = time.Now()
+		a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) { v.PositionSec = pos.Seconds() })
+		if a.scheduleSessionSave != nil {
+			a.scheduleSessionSave()
+		}
+	}
+	if !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory || d == nil || d.AID <= 0 || b.vod.dmCID <= 0 {
+		return
+	}
+	sec := int64(pos / time.Second)
 	if sec <= 0 || b.vod.lastCID == b.vod.dmCID && b.vod.lastSec == sec {
 		return
 	}
@@ -387,7 +465,8 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	if b.stream.Peek().err != nil {
 		pos = src.StartAt
 	}
-	for b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs) {
+	expired := b.isVOD() && !b.refreshed && !b.loadedAt.IsZero() && time.Since(b.loadedAt) > 20*time.Minute
+	for !expired && (b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs)) {
 		if b.videoIdx+1 < len(b.videoURLs) && !(a.ctrl.AudioOnly.Peek() && b.audioIdx+1 < len(b.audioURLs)) {
 			b.videoIdx++
 			src.PathOrURL = b.videoURLs[b.videoIdx]
@@ -401,10 +480,21 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 		src.StartAt = pos
 		if err := a.ctrl.Load(src); err == nil {
 			b.recovering = false
+			b.loadedAt = time.Now()
 			b.stream.Set(&streamInfo{options: b.qualities, label: b.stream.Peek().label})
 			a.toast("主线路异常，已自动切换备用线路")
 			return
 		}
+	}
+	if !b.refreshed {
+		b.refreshed = true
+		a.toast("播放链接已失效，正在自动刷新…")
+		if b.isLive() {
+			a.loadLiveStream(b, b.qn)
+		} else {
+			load(b, a.video(b.id).PartIndex, pos.Seconds(), b.qn)
+		}
+		return
 	}
 	// Mark an exhausted stream as failed so reactivating its tab retries it.
 	failed := *b.stream.Peek()
@@ -412,6 +502,10 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 		failed.err = errors.New("播放线路不可用")
 		b.stream.Set(&failed)
 	}
+	a.stepDownStream(b, pos.Seconds(), load)
+}
+
+func (a *App) stepDownStream(b *playback, pos float64, load func(*playback, int, float64, int)) {
 	if b.isLive() || b.stepDowns >= 2 {
 		b.recovering = false
 		return
@@ -425,7 +519,8 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	if lower.QN > 0 {
 		a.toast("当前清晰度加载失败，已自动降级为 " + lower.Label)
 		b.stepDowns++
-		load(b, a.video(b.id).PartIndex, pos.Seconds(), lower.QN)
+		b.recovering = true
+		load(b, a.video(b.id).PartIndex, pos, lower.QN)
 		return
 	}
 	b.recovering = false

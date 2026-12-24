@@ -250,13 +250,26 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				if _, overlay := layout(); open() && overlay {
 					return dismiss
 				}
-				if a.cfg.Peek().Player.ClickTogglePlay {
+				if a.tabs.PlayingID.Peek() != id || a.cfg.Peek().Player.ClickTogglePlay {
 					return func() { a.toggleVideo(id) }
 				}
 				return nil
 			})
 		})
 		a.streamStatus(id, p)
+		ui.Show(func() bool { return a.tabs.ActiveID.Get() == id && a.tabs.PlayingID.Get() != id && a.live.Get() == nil }, func() {
+			v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
+			ui.Column().Style(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Column().Style(s.MaxWidth(420), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).Children(func() {
+					ui.Text("继续观看").Style(theme.Caption, s.TextColor(p.TextSecondary))
+					ui.Text(v.Title).Style(theme.HUDTitle, s.MaxLines(2), s.TextColor(p.Text))
+					if v.PositionSec >= 1 {
+						ui.Text("上次看到 "+stamp(seconds(v.PositionSec))).Style(theme.Body, theme.Tabular, s.TextColor(p.TextSecondary))
+					}
+					ui.PrimaryButton("继续播放").OnClick(func() { a.activate(id) })
+				})
+			})
+		})
 		ui.Show(func() bool { return !a.audioMode.Get() && a.sleepTimer.Get() != 0 }, func() {
 			ui.Text(a.timerLabel).Style(s.Position(s.Absolute), s.Right(20), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
 		})

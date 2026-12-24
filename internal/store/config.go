@@ -69,6 +69,9 @@ type AppearanceConfig struct {
 	ReduceMotion     bool   `toml:"reduce_motion"`
 	AccentColor      string `toml:"accent_color"`
 	LiteMode         bool   `toml:"lite_mode"`
+	CardSize         string `toml:"card_size"`
+	ContentWidth     string `toml:"content_width"`
+	DynamicLayout    string `toml:"dynamic_layout"`
 	DynamicCardStyle string `toml:"dynamic_card_style"`
 }
 type NavigationConfig struct {
@@ -289,7 +292,7 @@ func normalizeFilter(f FilterConfig) FilterConfig {
 
 func DefaultConfig() Config {
 	return Config{
-		Appearance: AppearanceConfig{Theme: "system", AccentColor: "pink", DynamicCardStyle: "flush"},
+		Appearance: AppearanceConfig{Theme: "system", AccentColor: "pink", CardSize: "normal", ContentWidth: "standard", DynamicLayout: "auto", DynamicCardStyle: "flush"},
 		Navigation: NavigationConfig{ClickOpensInBackground: true, OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "home", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit", ShowDynamicBadge: true, ShowWatchLaterBadge: false, ShowFavoritesBadge: false},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
 			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
@@ -319,6 +322,15 @@ func (ConfigStore) Load(path string) (Config, error) {
 	defaults := DefaultConfig()
 	if !slices.Contains([]string{"pink", "blue", "green", "amber", "system"}, cfg.Appearance.AccentColor) {
 		cfg.Appearance.AccentColor = defaults.Appearance.AccentColor
+	}
+	if !slices.Contains([]string{"compact", "normal", "large"}, cfg.Appearance.CardSize) {
+		cfg.Appearance.CardSize = defaults.Appearance.CardSize
+	}
+	if !slices.Contains([]string{"full", "standard", "narrow"}, cfg.Appearance.ContentWidth) {
+		cfg.Appearance.ContentWidth = defaults.Appearance.ContentWidth
+	}
+	if !slices.Contains([]string{"auto", "two", "single"}, cfg.Appearance.DynamicLayout) {
+		cfg.Appearance.DynamicLayout = defaults.Appearance.DynamicLayout
 	}
 	if !slices.Contains([]string{"flush", "inset"}, cfg.Appearance.DynamicCardStyle) {
 		cfg.Appearance.DynamicCardStyle = defaults.Appearance.DynamicCardStyle

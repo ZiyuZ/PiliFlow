@@ -11,6 +11,23 @@ import (
 	"time"
 )
 
+func TestLayoutPreferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.toml")
+	for _, v := range [][3]string{{"compact", "full", "two"}, {"large", "narrow", "single"}, {"bad", "bad", "bad"}} {
+		c := DefaultConfig()
+		c.Appearance.CardSize, c.Appearance.ContentWidth, c.Appearance.DynamicLayout = v[0], v[1], v[2]
+		if err := Save(path, c); err != nil {
+			t.Fatal(err)
+		}
+		if v[0] == "bad" {
+			c = DefaultConfig()
+		}
+		if got, err := Load(path); err != nil || got.Appearance != c.Appearance {
+			t.Fatal(got.Appearance, err)
+		}
+	}
+}
+
 func TestConfigDefaultsAndAtomicReplacement(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.toml")
 	cfg, err := Load(path)
