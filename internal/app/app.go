@@ -15,6 +15,7 @@ import (
 )
 
 type App struct {
+	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
 	queueOriginal          []tabs.VideoSnapshot
@@ -40,6 +41,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
 	a := &App{account: ui.NewSignal(accountInfo{}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a.watchLater = ui.NewSignalFunc(savedVideos(), nil)
 	a.queue = ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil)
 	a.queueSource = ui.NewSignal("")
 	a.queueSort = ui.NewSignal("default")

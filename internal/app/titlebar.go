@@ -97,7 +97,7 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 				return out
 			}, func(l label) tabs.TabID { return l.id }, func(l label) {
 				active := func() bool { return m.ActiveID.Get() == l.id }
-				el := strip.Tab().Group().Label("切换到"+l.title).Tooltip(l.title).Style(pill,
+				el := strip.Tab().Group().Label("切换到"+l.title).Tooltip(l.title).PopoverMenu(a.tabMenu(l.id)).Style(pill,
 					s.MinWidth(theme.TabMinWidth),
 					s.MaxWidth(theme.TabMaxWidth),
 					s.Width(176), s.Shrink(0), s.PaddingRight(4),

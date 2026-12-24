@@ -1,0 +1,163 @@
+package app
+
+import (
+	"math"
+	"slices"
+
+	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *App) tabMenu(id tabs.TabID) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		m.MaxWidth(240)
+		list := a.tabs.Tabs.Get()
+		i := slices.IndexFunc(list, func(t tabs.Tab) bool { return t.ID == id })
+		if i <= 0 {
+			return
+		}
+		if id == a.tabs.PlayingID.Get() {
+			label := "静音此标签"
+			if a.ctrl.Muted.Get() {
+				label = "取消静音"
+			}
+			m.Item(label).OnClick(a.ctrl.ToggleMute)
+		}
+		if v := list[i].Video; v != nil {
+			a.nextMenuItem(m, *v)
+			m.Separator()
+		}
+		m.Item("关闭标签页").Danger().Shortcut(ui.Ctrl, ui.KeyW).OnClick(func() { a.closeTab(id) })
+		m.Item("关闭右侧标签页").Danger().Disabled(i == len(list)-1).OnClick(func() { a.closeRightTabs(id) })
+		other := slices.ContainsFunc(list, func(t tabs.Tab) bool { return t.ID != id && t.Video != nil })
+		m.Item("关闭其他标签页").Danger().Disabled(!other).OnClick(func() { a.closeOtherTabs(id) })
+		m.Item("重新打开关闭的标签页").Shortcut(ui.Ctrl|ui.Shift, ui.KeyT).Disabled(a.tabs.ClosedCount.Get() == 0).OnClick(func() {
+			if reopened, ok := a.tabs.ReopenClosed(); ok {
+				a.activate(reopened)
+			}
+		})
+	}
+}
+
+func (a *App) closeRightTabs(id tabs.TabID) { a.closeTabs(id, a.tabs.CloseRight) }
+func (a *App) closeOtherTabs(id tabs.TabID) { a.closeTabs(id, a.tabs.CloseOthers) }
+
+func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
+	active, playing := a.tabs.ActiveID.Peek(), a.tabs.PlayingID.Peek()
+	a.remember()
+	if closeGroup(id) == 0 {
+		return
+	}
+	for key := range a.queries {
+		if _, ok := a.tabs.TabByID(key); !ok {
+			delete(a.queries, key)
+		}
+	}
+	if playing != "" && a.tabs.PlayingID.Peek() == "" {
+		a.ctrl.Stop()
+	}
+	if next := a.tabs.ActiveID.Peek(); next != active {
+		a.activate(next)
+	}
+}
+
+func (a *App) videoCardMenu(v tabs.VideoSnapshot) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		m.MaxWidth(240)
+		m.Item("立即观看").OnClick(func() { a.open(v, true) })
+		m.Item("后台新开标签页").OnClick(func() { a.open(v, false) })
+		a.nextMenuItem(m, v)
+		saved := queueIndex(a.watchLater.Get(), v.ID) >= 0
+		m.Item("加入稍后再看").Checked(saved).Disabled(saved).OnClick(func() {
+			list := a.watchLater.Peek()
+			if queueIndex(list, v.ID) < 0 {
+				a.watchLater.Set(append(slices.Clip(list), v))
+			}
+		})
+		m.Separator()
+		copyVideoItem(m, v)
+	}
+}
+
+func (a *App) nextMenuItem(m *ui.Menu, v tabs.VideoSnapshot) {
+	current := a.video(a.tabs.PlayingID.Get())
+	m.Item("加入下一播").Disabled(current.ID == v.ID).OnClick(func() { a.enqueueNext(v) })
+}
+
+func (a *App) enqueueNext(v tabs.VideoSnapshot) {
+	current := a.video(a.tabs.PlayingID.Peek())
+	if current.ID == v.ID {
+		return
+	}
+	q, _ := a.editableQueue()
+	if i := queueIndex(q, v.ID); i >= 0 {
+		q = slices.Delete(q, i, i+1)
+	}
+	// A manually opened video may not belong to the current playlist.
+	at := queueIndex(q, current.ID)
+	if current.ID != "" && at < 0 {
+		q = slices.Insert(q, 0, current)
+		at = 0
+	}
+	q = slices.Insert(q, at+1, v)
+	for _, item := range []tabs.VideoSnapshot{current, v} {
+		if item.ID != "" && queueIndex(a.queueOriginal, item.ID) < 0 {
+			a.queueOriginal = append(a.queueOriginal, item)
+		}
+	}
+	a.queueSort.Set("default")
+	a.queue.Set(q)
+}
+
+func copyVideoItem(m *ui.Menu, v tabs.VideoSnapshot) {
+	label, text := "复制视频链接", v.ID
+	if v.LocalPath != "" {
+		label, text = "复制本地路径", v.LocalPath
+	} else if v.BVID != "" {
+		text = "https://www.bilibili.com/video/" + v.BVID
+	}
+	m.Item(label).Disabled(text == "").OnClick(func() { mygo.Clipboard.WriteText(text) })
+}
+
+func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		m.MaxWidth(240)
+		play, drawer, info, full := "播放", "打开右侧抽屉", "显示播放信息", "进入全屏"
+		v := a.video(id)
+		if a.ctrl.Status.Get() == player.Playing {
+			play = "暂停"
+		}
+		if v.DrawerOpen {
+			drawer = "收起右侧抽屉"
+		}
+		if a.diag.Get() {
+			info = "隐藏播放信息"
+		}
+		if a.full.Get() {
+			full = "退出全屏"
+		}
+		m.Item(play).Shortcut(0, ui.KeySpace).OnClick(a.ctrl.TogglePlay)
+		m.Submenu("播放倍速", func(m *ui.Menu) {
+			cur := a.ctrl.Rate.Get()
+			for _, r := range a.cfg.Get().Player.PlaybackRates {
+				m.Item(rateLabel(r)).Radio(math.Abs(cur-r) < 0.01).OnClick(func() { a.ctrl.SetRate(r) })
+			}
+		})
+		m.Submenu("抽屉显示方式", func(m *ui.Menu) {
+			cur := a.cfg.Get().Player.DrawerMode
+			for i, mode := range modes {
+				m.Item(modeNames[i]).Radio(cur == mode).OnClick(func() {
+					a.change(func(c *store.Config) { c.Player.DrawerMode = mode })
+				})
+			}
+		})
+		m.Item(drawer).Shortcut(0, ui.KeyD).OnClick(toggle)
+		m.Item(info).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
+		m.Item(full).Shortcut(0, ui.KeyF).OnClick(a.fullscreen)
+		m.Separator()
+		copyVideoItem(m, v)
+	}
+}

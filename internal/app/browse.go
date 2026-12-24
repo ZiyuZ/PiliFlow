@@ -54,7 +54,7 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 				ui.Text("待播清单").Style(theme.Caption, s.TextColor(p.TextMuted))
 				ui.Spacer()
 				ui.PrimaryButton("全部连播").OnClick(func() {
-					videos := savedVideos()
+					videos := a.watchLater.Peek()
 					if len(videos) > 0 {
 						a.setQueue("稍后再看", videos)
 						a.playQueued(videos[0], true)
@@ -155,43 +155,48 @@ func savedVideos() []tabs.VideoSnapshot {
 }
 
 func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection, availW func() float32) {
-	videos := savedVideos()
-	if sec == tabs.SectionHot {
-		videos = nil
-		for _, f := range rankedFilms() {
-			videos = append(videos, f.snapshot())
-		}
-	}
 	ui.Box().Style(s.Columns(func() s.TrackList {
 		cols := max(1, int((availW()+theme.CardGap)/460))
 		return s.Repeat(cols, s.Fr(1))
 	}), s.Gap(12), s.Width(s.Fill)).Children(func() {
-		for i, v := range videos {
-			c := card(v)
-			ui.ButtonBase().Label(v.Title).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
-				if e.Kind == ui.PointerRelease && e.Button == 2 {
-					a.open(v, false)
-				}
-			}).Style(s.Width(s.Fill), s.Padding(12), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionHover))).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
-					if sec == tabs.SectionHot {
-						color, bg := p.TextMuted, p.TabHoverBg
-						if i < 3 {
-							color, bg = p.AccentText, p.AccentSoft
-						}
-						ui.Text(fmt.Sprintf("#%d", i+1)).Style(theme.Body, theme.Tabular, s.FontWeight(700), s.Background(bg), s.Radius(theme.RadiusSM), s.Padding(6, 0), s.TextAlign(s.Center), s.TextColor(color), s.Width(36), s.AlignSelf(s.Center))
+		if sec == tabs.SectionWatchLater {
+			ui.Dynamic(func() { a.videoRows(p, sec, a.watchLater.Get()) })
+			return
+		}
+		var videos []tabs.VideoSnapshot
+		for _, f := range rankedFilms() {
+			videos = append(videos, f.snapshot())
+		}
+		a.videoRows(p, sec, videos)
+	})
+}
+
+func (a *App) videoRows(p theme.Palette, sec tabs.BrowseSection, videos []tabs.VideoSnapshot) {
+	for i, v := range videos {
+		c := card(v)
+		ui.ButtonBase().Label(v.Title).PopoverMenu(a.videoCardMenu(v)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
+			if e.Kind == ui.PointerRelease && e.Button == 2 {
+				a.open(v, false)
+			}
+		}).Style(s.Width(s.Fill), s.Padding(12), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionHover))).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
+				if sec == tabs.SectionHot {
+					color, bg := p.TextMuted, p.TabHoverBg
+					if i < 3 {
+						color, bg = p.AccentText, p.AccentSoft
 					}
-					ui.Column().Style(s.Width(136)).Children(func() { w.Cover(c) })
-					ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.AlignSelf(s.Center)).Children(func() {
-						ui.Text(v.Title).Style(theme.CardTitle, s.TextColor(p.Text))
-						meta := c.Duration
-						if sec == tabs.SectionHot {
-							meta = c.Views + "播放"
-						}
-						ui.Text(v.Author+"  ·  "+meta).Style(theme.Caption, s.TextColor(p.TextMuted))
-					})
+					ui.Text(fmt.Sprintf("#%d", i+1)).Style(theme.Body, theme.Tabular, s.FontWeight(700), s.Background(bg), s.Radius(theme.RadiusSM), s.Padding(6, 0), s.TextAlign(s.Center), s.TextColor(color), s.Width(36), s.AlignSelf(s.Center))
+				}
+				ui.Column().Style(s.Width(136)).Children(func() { w.Cover(c) })
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.AlignSelf(s.Center)).Children(func() {
+					ui.Text(v.Title).Style(theme.CardTitle, s.TextColor(p.Text))
+					meta := c.Duration
+					if sec == tabs.SectionHot {
+						meta = c.Views + "播放"
+					}
+					ui.Text(v.Author+"  ·  "+meta).Style(theme.Caption, s.TextColor(p.TextMuted))
 				})
 			})
-		}
-	})
+		})
+	}
 }

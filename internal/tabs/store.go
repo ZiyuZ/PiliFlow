@@ -100,10 +100,7 @@ func (m *Manager) Close(id TabID) bool {
 	if i <= 0 || list[i].Pinned {
 		return false
 	}
-	if len(m.closed) == maxClosed {
-		m.closed = slices.Delete(m.closed, 0, 1)
-	}
-	m.closed = append(m.closed, closedTab{list[i], i})
+	m.pushClosed(list[i], i)
 	list = slices.Delete(slices.Clone(list), i, i+1)
 	if m.PlayingID.Peek() == id {
 		m.ClearPlaying()
@@ -115,6 +112,52 @@ func (m *Manager) Close(id TabID) bool {
 	m.ClosedCount.Set(len(m.closed))
 	return true
 }
+
+func (m *Manager) pushClosed(t Tab, index int) {
+	if len(m.closed) == maxClosed {
+		m.closed = slices.Delete(m.closed, 0, 1)
+	}
+	m.closed = append(m.closed, closedTab{t, index})
+}
+
+func (m *Manager) CloseOthers(keep TabID) int { return m.closeGroup(keep, false) }
+func (m *Manager) CloseRight(from TabID) int  { return m.closeGroup(from, true) }
+
+func (m *Manager) closeGroup(anchor TabID, rightOnly bool) int {
+	list := m.Tabs.Peek()
+	at := indexOf(list, anchor)
+	if at < 0 {
+		return 0
+	}
+	first := 1
+	if rightOnly {
+		first = at + 1
+	}
+	// Reopen from left to right so each original insertion index is valid.
+	for i := len(list) - 1; i >= first; i-- {
+		if i != at && !list[i].Pinned {
+			m.pushClosed(list[i], i)
+		}
+	}
+	kept := slices.DeleteFunc(slices.Clone(list[first:]), func(t Tab) bool {
+		return t.ID != anchor && !t.Pinned
+	})
+	closed := len(list) - first - len(kept)
+	if closed == 0 {
+		return 0
+	}
+	kept = append(slices.Clip(list[:first]), kept...)
+	if indexOf(kept, m.ActiveID.Peek()) < 0 {
+		m.ActiveID.Set(anchor)
+	}
+	if m.PlayingID.Peek() != "" && indexOf(kept, m.PlayingID.Peek()) < 0 {
+		m.ClearPlaying()
+	}
+	m.Tabs.Set(kept)
+	m.ClosedCount.Set(len(m.closed))
+	return closed
+}
+
 func (m *Manager) ReopenClosed() (TabID, bool) {
 	n := len(m.closed)
 	if n == 0 {

@@ -77,8 +77,8 @@ type Card struct {
 	Art                                           int
 }
 
-func VideoCard(p theme.Palette, c Card, open func(background bool)) {
-	ui.Column().Group().Label(c.Title).OnClick(func() { open(false) }).OnPointer(func(e ui.PointerEvent) {
+func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
+	return ui.Column().Group().Label(c.Title).OnClick(func() { open(false) }).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerRelease && e.Button == 2 {
 			open(true)
 		}

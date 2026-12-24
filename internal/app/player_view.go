@@ -105,6 +105,7 @@ func (a *App) playerView(id tabs.TabID) {
 	stage := ui.Themed(ui.Untrack(p.Theme)).Label("放映区").OnPointerMove(func(x, y float32) { wake() }).Style(s.Size(s.Fill), s.Overflow(s.Clip),
 		s.Background(p.CinemaBg),
 		s.When(hidden, s.Cursor(s.CursorNone)))
+	stage.PopoverMenu(a.stageMenu(id, toggle))
 	size := stage.Size()
 	layout := func() (s.Transform, bool) {
 		cfg := a.cfg.Get().Player

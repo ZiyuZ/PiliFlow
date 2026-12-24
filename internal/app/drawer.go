@@ -99,7 +99,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		for i := 1; i <= 8; i++ {
 			related := catalog[a.relatedIndex(id, i)].snapshot()
 			over := ui.NewSignal(false)
-			item := ui.Box().OnHover(over.Set)
+			item := ui.Box().OnHover(over.Set).PopoverMenu(a.videoCardMenu(related))
 			item.Children(func() {
 				ui.ButtonBase().Label("推荐：" + related.Title).OnClick(func() { a.openPreferred(related) }).Style(row).Children(func() {
 					ui.Box().Style(s.Width(104), s.Shrink(0), s.Overflow(s.Clip),

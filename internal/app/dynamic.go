@@ -92,7 +92,7 @@ func (a *App) feedCard(post post, p theme.Palette) {
 		switch {
 		case post.video:
 			c := card(v)
-			ui.Row().Style(inset, s.Gap(14)).Children(func() {
+			ui.Row().PopoverMenu(a.videoCardMenu(v)).Style(inset, s.Gap(14)).Children(func() {
 				ui.Row().Group().Label(v.Title).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
 					if e.Kind == ui.PointerRelease && e.Button == 2 {
 						a.open(v, false)

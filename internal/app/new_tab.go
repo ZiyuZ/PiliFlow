@@ -49,7 +49,7 @@ func (a *App) videoCard(p theme.Palette, v tabs.VideoSnapshot) {
 		} else {
 			a.openPreferred(v)
 		}
-	})
+	}).PopoverMenu(a.videoCardMenu(v))
 }
 
 func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
