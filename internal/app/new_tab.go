@@ -1,15 +1,18 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strings"
 )
 
 func (a *App) newTab() { a.activate(a.tabs.OpenNewTab()) }
@@ -43,7 +46,11 @@ func parseVideo(input string) (tabs.VideoSnapshot, bool) {
 }
 
 func (a *App) videoCard(p theme.Palette, v tabs.VideoSnapshot) {
-	w.VideoCard(p, card(v), func(bg bool) {
+	a.renderVideoCard(p, v, card(v))
+}
+
+func (a *App) renderVideoCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card) {
+	w.VideoCard(p, c, func(bg bool) {
 		if bg {
 			a.open(v, false)
 		} else {
@@ -54,9 +61,37 @@ func (a *App) videoCard(p theme.Palette, v tabs.VideoSnapshot) {
 
 func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	input := ui.NewSignal(a.queries[id])
-	ui.Watch(input.Get, func(q, _ string) { a.queries[id] = q })
+	var results *feed
+	if a.bili != nil {
+		results = a.searches[id]
+		if results == nil {
+			results = newFeed()
+			a.searches[id] = results
+		}
+		ui.OnCleanup(func() {
+			if results.cancel != nil {
+				results.reset()
+			}
+		})
+	}
+	ui.Watch(input.Get, func(q, _ string) {
+		a.queries[id] = q
+		if results != nil {
+			if d := results.state.Peek(); d != nil && d.query != strings.TrimSpace(q) {
+				results.reset()
+			}
+		}
+	})
 	submit := func() {
-		if v, ok := parseVideo(input.Peek()); ok {
+		q := strings.TrimSpace(input.Peek())
+		if q == "" {
+			return
+		}
+		if a.bili != nil {
+			a.search(id, results, q)
+			return
+		}
+		if v, ok := parseVideo(q); ok {
 			a.open(v, true)
 		}
 	}
@@ -76,6 +111,16 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 					ui.Button(tag).OnClick(func() { input.Set(tag) }).Style(s.Radius(theme.RadiusPill))
 				}
 			})
+			if results != nil {
+				ui.DynamicOn(results.state.Get, func(d *feedData) {
+					if d == nil {
+						return
+					}
+					ui.Text("搜索结果 · "+d.query).Style(theme.SectionTitle, s.TextColor(p.Text))
+					a.liveGrid(p, "", d, func() float32 { return 724 }, submit)
+				})
+				return
+			}
 			ui.DynamicOn(input.Get, func(q string) {
 				q = strings.ToLower(strings.TrimSpace(q))
 				var items []tabs.VideoSnapshot
@@ -109,4 +154,48 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			})
 		})
 	})
+}
+
+var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|av[0-9]+)$`)
+
+func (a *App) search(id tabs.TabID, f *feed, q string) {
+	var target tabs.VideoSnapshot
+	a.request(f, feedData{query: q}, func(ctx context.Context, d *feedData) error {
+		input := strings.Trim(q, "\"")
+		if file, err := os.Stat(input); err == nil && file.Mode().IsRegular() {
+			target = tabs.VideoSnapshot{ID: input, LocalPath: input, Title: filepath.Base(input), Author: "本地视频"}
+			return nil
+		}
+		if targetPrefix.MatchString(input) {
+			bvid, aid, ok := a.bili.ResolveVideoTarget(ctx, input)
+			if bvid == "" && aid > 0 && aid < 1<<51 {
+				bvid = bvidForAID(aid)
+			}
+			if !ok || bvid == "" {
+				return errors.New("无法解析视频链接，请检查地址或网络连接")
+			}
+			target = tabs.VideoSnapshot{ID: bvid, BVID: bvid, AID: aid, Title: bvid, Author: "哔哩哔哩"}
+			return nil
+		}
+		var err error
+		d.items, err = a.bili.SearchVideos(ctx, q, 1)
+		return err
+	}, func(_ *feedData) {
+		if target.ID != "" && a.tabs.ActiveID.Peek() == id {
+			f.reset()
+			a.open(target, true)
+		}
+	})
+}
+
+// Bilibili's public video ID format encodes the 51-bit aid in nine base58 digits.
+func bvidForAID(aid int64) string {
+	const alphabet = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf"
+	id := []byte("BV1000000000")
+	n := (1<<51 | aid) ^ 23442827791579
+	for _, pos := range []int{11, 10, 3, 8, 4, 6, 5, 7, 9} {
+		id[pos] = alphabet[n%58]
+		n /= 58
+	}
+	return string(id)
 }

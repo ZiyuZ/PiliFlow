@@ -1,6 +1,9 @@
 package app
 
 import (
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -10,6 +13,7 @@ import (
 )
 
 type post struct {
+	live                   *bili.DynamicPost
 	film                   int // catalog entry for the creator and optional video
 	when, body             string
 	video                  bool
@@ -60,6 +64,10 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(10, theme.PagePadX, 24)).Children(func() {
 			ui.Column().Style(centered, s.Gap(theme.CardGap)).Children(func() {
 				ui.DynamicOn(filter.Get, func(i int) {
+					if a.bili != nil {
+						ui.DynamicOn(a.feeds[tabs.SectionDynamic].state.Get, func(d *feedData) { a.dynamicPosts(p, d, i) })
+						return
+					}
 					for _, post := range posts {
 						kind := 2
 						if post.video {
@@ -78,20 +86,37 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 }
 
 func (a *App) feedCard(post post, p theme.Palette) {
-	v := catalog[post.film].snapshot()
+	var v tabs.VideoSnapshot
+	var name, face string
+	var c w.Card
+	if live := post.live; live != nil {
+		name, face = live.Author, live.AuthorFace
+		if live.Video != nil {
+			v = snapshot(*live.Video)
+			c = liveCard(*live.Video)
+		}
+	} else {
+		v = catalog[post.film].snapshot()
+		name = v.Author
+		c = card(v)
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(20, 22), s.Gap(14), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
 		ui.Row().Style(s.Gap(10)).Children(func() {
-			avatar(v.Author, p)
+			if face != "" {
+				ui.Box().Style(s.Size(38), s.Shrink(0), s.Overflow(s.Clip), s.Radius(theme.RadiusPill)).Children(func() { w.RemoteImage(face, 96) })
+			} else {
+				avatar(name, p)
+			}
 			ui.Column().Style(s.Gap(3)).Children(func() {
-				ui.Text(v.Author).Style(theme.CardTitle)
+				ui.Text(name).Style(theme.CardTitle)
 				ui.Text(post.when).Style(theme.Caption, theme.Tabular)
 			})
 		})
-		ui.Text(post.body).Style(theme.Body, s.LineHeight(1.65))
+		if post.body != "" {
+			ui.Text(post.body).Style(theme.Body, s.LineHeight(1.65))
+		}
 		inset := s.Of(s.Background(p.Bg), s.Radius(theme.RadiusMD), s.Padding(12), s.Gap(8))
-		switch {
-		case post.video:
-			c := card(v)
+		if post.video {
 			ui.Row().PopoverMenu(a.videoCardMenu(v)).Style(inset, s.Gap(14)).Children(func() {
 				ui.Row().Group().Label(v.Title).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
 					if e.Kind == ui.PointerRelease && e.Button == 2 {
@@ -106,12 +131,21 @@ func (a *App) feedCard(post post, p theme.Palette) {
 				})
 				w.IconButton(w.Plus, "后台新开", func() { a.open(v, false) }, s.TextColor(p.TextMuted), s.Radius(theme.RadiusPill), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 			})
-		case post.quote != "":
+		}
+		if post.quote != "" {
 			ui.Column().Style(inset, s.Padding(16), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
 				ui.Text(post.source).Style(theme.Caption, s.FontWeight(500), s.TextColor(p.AccentText))
 				ui.Text(post.quote).Style(theme.Body, s.TextColor(p.TextSecondary), s.LineHeight(1.55))
 			})
-		case len(post.gallery) > 0:
+		}
+		if post.live != nil && len(post.live.Images) > 0 {
+			ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(min(3, len(post.live.Images)), s.Fr(1))), s.Gap(8)).Children(func() {
+				for _, url := range post.live.Images {
+					ui.Box().Style(s.Width(s.Fill), s.AspectRatio(1), s.Radius(theme.RadiusMD), s.Overflow(s.Clip)).Children(func() { w.RemoteImage(url, 720).Style(s.Position(s.Absolute), s.Insets(0)) })
+				}
+			})
+		}
+		if len(post.gallery) > 0 {
 			ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(len(post.gallery), s.Fr(1))), s.Gap(8)).Children(func() {
 				for _, art := range post.gallery {
 					w.Cover(w.Card{Art: art})
@@ -125,4 +159,41 @@ func (a *App) feedCard(post post, p theme.Palette) {
 			}
 		})
 	})
+}
+
+func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter int) {
+	shown := 0
+	if d != nil {
+		for i := range d.posts {
+			v := &d.posts[i]
+			kind := 2
+			switch v.Type {
+			case "video":
+				kind = 1
+			case "article", "forward":
+				kind = 3
+			}
+			if filter != 0 && filter != kind {
+				continue
+			}
+			shown++
+			a.feedCard(post{live: v, when: v.TimeLabel, body: v.Text, video: v.Video != nil, source: v.QuoteSource, quote: strings.TrimSpace(v.QuoteTitle + "\n" + v.QuoteText), shares: countLabel(v.Shares), replies: countLabel(v.Comments), likes: countLabel(v.Likes)}, p)
+		}
+	}
+	load := func() { a.loadFeed(tabs.SectionDynamic, 0, true) }
+	switch {
+	case d == nil || d.loading:
+		for range 3 {
+			w.FeedCardSkeleton(p)
+		}
+	case d.errText != "":
+		w.StateCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", load)
+	default:
+		if shown == 0 {
+			ui.Text("暂无此类动态").Style(theme.Body, s.TextColor(p.TextMuted))
+		}
+		if d.more {
+			ui.Button("加载更多").OnClick(load)
+		}
+	}
 }

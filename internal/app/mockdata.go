@@ -84,6 +84,13 @@ func stamp(t time.Duration) string {
 }
 
 func card(v tabs.VideoSnapshot) w.Card {
+	if v.BVID != "" {
+		c := w.Card{Title: v.Title, Author: v.Author, CoverURL: v.CoverURL}
+		if v.DurationSec > 0 {
+			c.Duration = durationLabel(v)
+		}
+		return c
+	}
 	for i, f := range catalog {
 		if f.caption == v.ID {
 			date := fmt.Sprintf("%d 天前", 1+i/3)

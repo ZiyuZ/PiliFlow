@@ -10,9 +10,19 @@ import (
 
 func (a *App) startDynamicQueue() {
 	var videos []tabs.VideoSnapshot
-	for _, post := range posts {
-		if post.video {
-			videos = append(videos, catalog[post.film].snapshot())
+	if a.bili != nil {
+		if d := a.feeds[tabs.SectionDynamic].state.Peek(); d != nil {
+			for _, post := range d.posts {
+				if post.Video != nil && queueIndex(videos, post.Video.BVID) < 0 {
+					videos = append(videos, snapshot(*post.Video))
+				}
+			}
+		}
+	} else {
+		for _, post := range posts {
+			if post.video {
+				videos = append(videos, catalog[post.film].snapshot())
+			}
 		}
 	}
 	if len(videos) == 0 {

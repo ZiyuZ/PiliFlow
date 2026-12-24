@@ -1,0 +1,271 @@
+package app
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/skip2/go-qrcode"
+)
+
+func (a *App) restoreSession() {
+	ctx := a.session
+	a.account.Set(accountInfo{Loading: true})
+	a.feeds[tabs.SectionHome].state.Set(&feedData{loading: true})
+	go func() {
+		cookies, ok, err := bili.LoadAuth()
+		a.post(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				a.toast("无法读取登录凭据，请重新扫码")
+			}
+			if ok {
+				a.bili.SetCookies(cookies)
+			}
+			a.reload(tabs.SectionHome)
+			if a.bili.IsLoggedIn() {
+				a.loadAccount(false)
+			} else {
+				a.account.Set(accountInfo{})
+			}
+		})
+	}()
+}
+
+func (a *App) loadAccount(closeDialog bool) {
+	a.account.Set(accountInfo{Loading: true})
+	ctx, write := a.session, a.lastWrite
+	go func() {
+		if write != nil {
+			<-write
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		_ = a.bili.EnsureBuvid(ctx)
+		info, err := a.bili.FetchAccount(ctx)
+		a.post(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				a.account.Set(accountInfo{LoadFailed: true})
+				if !a.loginOpen.Peek() {
+					a.toast("账号信息读取失败，请点击头像重试")
+				}
+				return
+			}
+			a.showAccount(info)
+			if closeDialog {
+				a.loginOpen.Set(false)
+			}
+		})
+	}()
+}
+
+func (a *App) showAccount(v bili.Account) {
+	a.account.Set(accountInfo{LoggedIn: true, UID: strconv.FormatInt(v.UID, 10), Name: v.Name, AvatarURL: v.AvatarURL, Level: v.Level, VIP: v.VIP, Coins: v.Coins, Following: v.Following, Followers: v.Followers})
+	for _, sec := range []tabs.BrowseSection{tabs.SectionDynamic, tabs.SectionFavorites, tabs.SectionHistory, tabs.SectionWatchLater} {
+		a.reload(sec)
+	}
+}
+
+// Sequence secret writes in UI event order, even across rapid login/logout.
+func (a *App) persistAuth(cookies bili.AuthCookies) {
+	prev := a.lastWrite
+	done := make(chan struct{})
+	a.lastWrite = done
+	ctx := a.session
+
+	go func() {
+		if prev != nil {
+			<-prev
+		}
+		var err error
+		msg := "登录凭据保存失败，重启后需重新扫码"
+		if cookies.SESSDATA == "" {
+			err = bili.ClearAuth()
+			msg = "本机凭据清除失败，重启后可能自动登录"
+		} else {
+			err = bili.SaveAuth(cookies)
+		}
+		close(done)
+
+		if err != nil {
+			a.post(func() {
+				if ctx.Err() == nil {
+					a.toast(msg)
+				}
+			})
+		}
+	}()
+}
+
+func (a *App) changeSession(cookies bili.AuthCookies) {
+	a.stopSession()
+	a.session, a.stopSession = context.WithCancel(context.Background())
+	if cookies.SESSDATA == "" {
+		a.bili.Logout()
+	} else {
+		a.bili.SetCookies(cookies)
+	}
+	a.persistAuth(cookies)
+	for _, f := range a.feeds {
+		f.reset()
+	}
+	for _, f := range a.searches {
+		f.reset()
+	}
+	a.watchLater.Set(nil)
+	a.history = nil
+	a.setQueue("", nil)
+	a.freshIdx = 0
+	a.category.Set(0)
+	a.reload(tabs.SectionHome)
+	if a.tabs.BrowseSec.Peek() == tabs.SectionHot {
+		a.reload(tabs.SectionHot)
+	}
+}
+
+func (a *App) logout() {
+	a.loginOpen.Set(false)
+	a.account.Set(accountInfo{})
+	if a.bili != nil {
+		a.changeSession(bili.AuthCookies{})
+	}
+}
+
+type qrView struct {
+	bitmap          [][]bool
+	message         string
+	failed, scanned bool
+}
+
+func (a *App) liveQR(p theme.Palette) {
+	loading := &qrView{message: "正在生成二维码…"}
+	state := ui.NewSignal(loading)
+	var stop context.CancelFunc
+	refresh := func() {
+		if stop != nil {
+			stop()
+			state.Set(loading)
+		}
+		ctx, cancel := context.WithCancel(a.session)
+		stop = cancel
+
+		// PollQR mutates its client on confirmation. Isolate each attempt until accepted.
+		client := bili.NewClient()
+		client.SetCookies(a.bili.Cookies())
+		go func() {
+			publish := func(v qrView) {
+				a.post(func() {
+					if ctx.Err() == nil && a.loginOpen.Peek() {
+						state.Set(&v)
+					}
+				})
+			}
+			fail := func(msg string) { publish(qrView{failed: true, message: msg}) }
+			qr, err := client.GenerateQR(ctx)
+			if err != nil {
+				fail("二维码加载失败，请检查网络连接")
+				return
+			}
+			q, err := qrcode.New(qr.URL, qrcode.Medium)
+			if err != nil {
+				fail("二维码生成失败")
+				return
+			}
+			bitmap := q.Bitmap()
+			waiting := qrView{bitmap: bitmap, message: "请使用哔哩哔哩 App 扫码登录"}
+			publish(waiting)
+			ticker := time.NewTicker(2 * time.Second)
+			defer ticker.Stop()
+			last := bili.QRWaiting
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+				status, cookies, err := client.PollQR(ctx, qr.Key)
+				if err != nil {
+					fail("扫码状态查询失败，请检查网络连接")
+					return
+				}
+				if status == last {
+					continue
+				}
+				last = status
+				switch status {
+				case bili.QRWaiting:
+					publish(waiting)
+				case bili.QRScanned:
+					publish(qrView{bitmap: bitmap, message: "已扫码，请在手机上确认登录", scanned: true})
+				case bili.QRExpired:
+					publish(qrView{message: "二维码已过期，请点击刷新"})
+					return
+				case bili.QRConfirmed:
+					a.post(func() {
+						if ctx.Err() != nil || !a.loginOpen.Peek() {
+							return
+						}
+						a.changeSession(cookies)
+						a.loadAccount(true)
+					})
+					return
+				}
+			}
+		}()
+	}
+	refresh()
+	ui.OnCleanup(func() { stop() })
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+		ui.DynamicOn(state.Get, func(v *qrView) {
+			ui.Box().Style(s.Size(216), s.Radius(theme.RadiusMD), s.Background(s.Hex("#ffffff")), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				if v.bitmap != nil {
+					drawQR(v.bitmap)
+				}
+			})
+			color, label := p.Text, "刷新二维码"
+			if v.scanned {
+				color = p.AccentText
+			}
+			if v.failed {
+				color, label = p.Danger, "重试"
+			}
+			ui.Text(v.message).Style(theme.Body, s.TextColor(color))
+			ui.Button(label).OnClick(refresh)
+		})
+	})
+}
+
+func drawQR(bits [][]bool) {
+	// Bitmap already includes the required quiet zone. Use whole pixels per module.
+	scale := max(1, 212/len(bits))
+	side := len(bits) * scale
+	canvas := ui.NewCanvas(side, side)
+	drawn := false
+	ui.Box().Style(s.Size(s.Length(side))).Draw(func(p *ui.Painter, r ui.Rect) {
+		if !drawn {
+			canvas.Draw(p, func(cp *ui.Painter) {
+				cp.Fill(ui.Rect{W: float32(side), H: float32(side)}, s.Hex("#ffffff"), 0)
+				for y, row := range bits {
+					for x, black := range row {
+						if black {
+							cp.Fill(ui.Rect{X: float32(x * scale), Y: float32(y * scale), W: float32(scale), H: float32(scale)}, s.Hex("#000000"), 0)
+						}
+					}
+				}
+			})
+			drawn = true
+		}
+		p.Image(canvas.Bitmap(), r, ui.FillBox)
+	})
+}

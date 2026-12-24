@@ -2,10 +2,12 @@ package ui
 
 import (
 	"math"
+	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/netimage"
 )
 
 // Each print pairs a sky, horizon, foreground ink and a luminous spot color.
@@ -17,19 +19,39 @@ var prints = [][4]string{
 	{"#493469", "#FB93A9", "#37193C", "#FAEFDE"}, {"#1C2643", "#4565AB", "#11172E", "#FE9D84"},
 }
 
+func normalizeImageURL(raw string) string {
+	if strings.HasPrefix(raw, "//") {
+		return "https:" + raw
+	}
+	if suffix, ok := strings.CutPrefix(raw, "http://"); ok {
+		return "https://" + suffix
+	}
+	return raw
+}
+
+func RemoteImage(raw string, maxSide int) ui.Element {
+	return netimage.Image(normalizeImageURL(raw), netimage.Options{MaxSide: maxSide, Fit: ui.Cover}).Style(s.Size(s.Fill))
+}
+
 func Cover(c Card) {
 	colors := prints[c.Art%len(prints)]
 	ink, spot := s.Hex(colors[2]), s.Hex(colors[3])
 	p := theme.OnDark
 	ui.Box().Style(s.Width(s.Fill), s.AspectRatio(16.0/9), s.Radius(theme.RadiusMD), s.Overflow(s.Clip),
 		ui.GradientFill(ui.LinearGradient{From: s.Hex(colors[0]), To: s.Hex(colors[1]), Angle: 155})).Children(func() {
-		ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.GroupHover(s.Scale(1.02)), ui.Animate(ui.Untrack(theme.TransitionCard))).Draw(func(b *ui.Painter, r ui.Rect) {
-			drawPrint(b, r, c.Art, ink, spot)
-		})
-		if c.Caption == "" && c.Duration == "" {
+		if c.CoverURL != "" {
+			RemoteImage(c.CoverURL, 640).Style(s.Position(s.Absolute), s.Insets(0))
+		} else {
+			ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.GroupHover(s.Scale(1.02)), ui.Animate(ui.Untrack(theme.TransitionCard))).Draw(func(b *ui.Painter, r ui.Rect) {
+				drawPrint(b, r, c.Art, ink, spot)
+			})
+		}
+		if c.Caption != "" && c.CoverURL == "" {
+			ui.Text(c.Caption).Style(s.Position(s.Absolute), s.Left(16), s.Top(s.Percent(24)), s.TextColor(p.Text), s.FontSize(22), s.FontWeight(700), s.LetterSpacing(1))
+		}
+		if c.Duration == "" {
 			return
 		}
-		ui.Text(c.Caption).Style(s.Position(s.Absolute), s.Left(16), s.Top(s.Percent(24)), s.TextColor(p.Text), s.FontSize(22), s.FontWeight(700), s.LetterSpacing(1))
 		ui.Text(c.Duration).Style(theme.Micro, theme.Tabular,
 			s.Position(s.Absolute), s.Bottom(8), s.Right(8),
 			s.Padding(3, 6),

@@ -16,12 +16,14 @@ import (
 )
 
 type accountInfo struct {
-	LoggedIn                    bool
-	Name, UID                   string
-	AvatarURL                   string
-	Level                       int
-	VIP                         string
-	Following, Followers, Coins int
+	Loading, LoadFailed  bool
+	LoggedIn             bool
+	Name, UID            string
+	AvatarURL            string
+	Level                int
+	VIP                  string
+	Following, Followers int
+	Coins                float64
 }
 
 func (info accountInfo) displayName() string { return fmt.Sprintf("%s · Lv%d", info.Name, info.Level) }
@@ -31,7 +33,7 @@ func (a *App) previewLogin() {
 }
 
 func accountAvatar(p theme.Palette, info accountInfo, size s.Length) {
-	circle := ui.Row().Style(s.Size(size), s.Radius(theme.RadiusPill), s.Align(s.Center), s.Justify(s.Center), s.Background(p.TabHoverBg))
+	circle := ui.Row().Style(s.Size(size), s.Overflow(s.Clip), s.Radius(theme.RadiusPill), s.Align(s.Center), s.Justify(s.Center), s.Background(p.TabHoverBg))
 	if info.LoggedIn {
 		circle.Style(s.Background(p.AccentSoft), s.BorderWidth(1.5), s.BorderColor(p.Accent))
 	}
@@ -40,13 +42,17 @@ func accountAvatar(p theme.Palette, info accountInfo, size s.Length) {
 			ui.Icon(w.User).Style(s.Size(19), s.TextColor(p.TextSecondary))
 			return
 		}
+		if info.AvatarURL != "" {
+			w.RemoteImage(info.AvatarURL, 128)
+			return
+		}
 		r, _ := utf8.DecodeRuneInString(info.Name)
 		ui.Text(string(r)).Style(theme.SectionTitle, s.TextColor(p.AccentText))
 	})
 }
 
 func (a *App) logoutButton(p theme.Palette) {
-	ui.Button("退出登录").Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OnAccent))).OnClick(func() { a.loginOpen.Set(false); a.account.Set(accountInfo{}) })
+	ui.Button("退出登录").Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OnAccent))).OnClick(a.logout)
 }
 
 func (a *App) accountSettings(p theme.Palette) {
@@ -85,21 +91,38 @@ func (a *App) accountDialog(p theme.Palette) {
 				ui.Spacer()
 				closeButton()
 			})
+			if info.Loading {
+				ui.Text("正在读取账号…").Style(theme.Body, s.TextColor(p.TextMuted))
+				return
+			}
+			if info.LoadFailed {
+				w.StateCard(p, w.User, "账号信息读取失败", "请检查网络连接。若登录已过期，请退出后重新扫码。", "重试", func() { a.loadAccount(true) })
+				a.logoutButton(p)
+				return
+			}
 			method := ui.NewSignal(0)
 			w.SegmentedControl(p, []string{"扫码登录", "手机验证码"}, method.Get, method.Set, 374)
 			ui.DynamicOn(method.Get, func(i int) {
 				if i == 0 {
-					qrLogin(p)
+					if a.bili != nil {
+						a.liveQR(p)
+					} else {
+						qrLogin(p)
+					}
 				} else {
 					a.smsLogin(p)
 				}
 			})
 			ui.Row().Style(s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Gap(3)).Children(func() {
+					if a.bili != nil {
+						ui.Text("登录凭据保存在本机系统凭据库").Style(theme.Micro, s.TextColor(p.TextMuted))
+						return
+					}
 					ui.Text("原型预览 · 不发送短信或保存凭据").Style(theme.Micro, s.TextColor(p.TextMuted))
 					ui.Text("计划：登录态仅加密保存于本机系统凭据库").Style(theme.Micro, s.TextColor(p.TextMuted))
 				})
-				if dev.Enabled() {
+				if a.bili == nil && dev.Enabled() {
 					ui.Spacer()
 					ui.ButtonBase().Label("模拟登录预览").OnClick(a.previewLogin).Style(s.Padding(4), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText)).Children(func() { ui.Text("模拟登录预览").Style(theme.Caption) })
 				}
@@ -209,6 +232,10 @@ func validPhone(country, number string) bool {
 }
 
 func (a *App) smsLogin(p theme.Palette) {
+	if a.bili != nil {
+		ui.Text("短信登录需要在网页完成极验（GeeTest）验证，当前请使用扫码登录。").Style(theme.Body, s.TextColor(p.TextSecondary), s.MaxWidth(360))
+		return
+	}
 	country, phone, code := ui.NewSignal("+86"), ui.NewSignal(""), ui.NewSignal("")
 	msg := ui.NewSignal("请输入测试号码，验证码为 123456")
 	recipient := ""
@@ -267,6 +294,9 @@ func (a *App) profile(p theme.Palette, info accountInfo, closeButton func()) {
 			ui.Row().Style(s.Gap(6)).Children(func() {
 				ui.Text(info.Name).Style(theme.SectionTitle)
 				for _, label := range []string{fmt.Sprintf("Lv%d", info.Level), info.VIP} {
+					if label == "" {
+						continue
+					}
 					ui.Text(label).Style(theme.Micro, s.TextColor(p.AccentText), s.Background(p.AccentSoft), s.Radius(theme.RadiusXS), s.Padding(3, 5))
 				}
 			})
@@ -276,7 +306,7 @@ func (a *App) profile(p theme.Palette, info accountInfo, closeButton func()) {
 		closeButton()
 	})
 	ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Width(s.Fill), s.Padding(14, 0), s.Background(p.Bg), s.Radius(theme.RadiusMD)).Children(func() {
-		for i, v := range []int{info.Following, info.Followers, info.Coins} {
+		for i, v := range []any{info.Following, info.Followers, info.Coins} {
 			ui.Column().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 				ui.Text(fmt.Sprint(v)).Style(theme.SectionTitle, theme.Tabular)
 				ui.Text([]string{"关注", "粉丝", "硬币"}[i]).Style(theme.Caption, s.TextColor(p.TextMuted))

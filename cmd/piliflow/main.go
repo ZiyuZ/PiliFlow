@@ -2,6 +2,11 @@ package main
 
 import (
 	"log"
+	"net/http"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/egoist/mygo/ui/netimage"
 	"os"
 	"path/filepath"
 
@@ -13,6 +18,16 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo"
 )
+
+type imageTransport map[string]string
+
+func (headers imageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r := req.Clone(req.Context())
+	for key, value := range headers {
+		r.Header.Set(key, value)
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
 
 func main() {
 	cfg := store.DefaultConfig()
@@ -41,6 +56,9 @@ func main() {
 				return mpv.New(mpv.Config{HWDec: hwdec})
 			})
 		})
+		client := bili.NewClient()
+		netimage.SetClient(&http.Client{Transport: imageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})
+		a.SetBili(client, mygo.RunOnMain)
 		a.SetOnClose(cleanupDev)
 		a.Run()
 	})

@@ -10,7 +10,6 @@ import (
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
 )
 
 type section struct {
@@ -76,7 +75,7 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 				if info.AvatarURL != "" {
 					avatar = avatar.Style(s.Background(p.SurfaceHover), s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
 					avatar.Children(func() {
-						netimage.Image(info.AvatarURL, netimage.Options{MaxSide: 96, Placeholder: p.SurfaceHover}).Style(s.Size(s.Fill), s.Radius(theme.RadiusPill))
+						w.RemoteImage(info.AvatarURL, 96).Style(s.Size(s.Fill), s.Radius(theme.RadiusPill))
 					})
 				} else {
 					avatar = avatar.Style(s.Background(p.AccentSoft), s.BorderWidth(1), s.BorderColor(p.Hairline))

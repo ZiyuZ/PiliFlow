@@ -15,6 +15,7 @@ import (
 )
 
 type App struct {
+	onlineState
 	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
@@ -77,9 +78,18 @@ func (a *App) change(fn func(*store.Config)) {
 func (a *App) SetOnClose(fn func()) { a.onClose = fn }
 
 func (a *App) Run() {
+	if a.bili != nil {
+		a.restoreSession()
+	}
 	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "PiliFlow", Width: 1320, Height: 820, MinWidth: 920, MinHeight: 580, StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.View)})
 	a.win.OnResize(func() { a.full.Set(a.win.IsFullScreen()) })
 	a.win.OnClosed(func() {
+		if a.bili != nil {
+			a.stopSession()
+			if a.lastWrite != nil {
+				<-a.lastWrite
+			}
+		}
 		a.remember()
 		if a.onClose != nil {
 			a.onClose()
@@ -183,6 +193,7 @@ func (a *App) closeTab(id tabs.TabID) {
 		return
 	}
 	delete(a.queries, id)
+	delete(a.searches, id)
 	if playing {
 		a.ctrl.Stop()
 	}
@@ -193,6 +204,9 @@ func (a *App) closeTab(id tabs.TabID) {
 
 func (a *App) View() {
 	ctx := ui.Current()
+	if a.bili != nil {
+		a.toast = ctx.Toast
+	}
 	ui.Shortcut(ui.Ctrl, ui.KeyT, a.newTab)
 	ui.Shortcut(ui.Ctrl, ui.KeyW, func() { a.closeTab(a.tabs.ActiveID.Peek()) })
 	ui.Shortcut(ui.Ctrl, ui.Key1, func() { a.jump(a.tabs.BrowseSec.Peek()) })

@@ -51,7 +51,8 @@ const (
 
 type VideoSnapshot struct {
 	ID, BVID                           string
-	CID                                int64
+	CoverURL                           string
+	AID, CID                           int64
 	Title, Author, CoverKey, LocalPath string
 	DurationSec, PositionSec           float64
 	PartIndex                          int

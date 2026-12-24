@@ -73,6 +73,7 @@ func SettingsRow(title, desc string, control func()) {
 }
 
 type Card struct {
+	CoverURL                                      string
 	Title, Author, Views, Date, Duration, Caption string
 	Art                                           int
 }
@@ -92,9 +93,12 @@ func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
 		Cover(c)
 		ui.Column().Style(s.Gap(4), s.Padding(0, 3, 6)).Children(func() {
 			ui.Text(c.Title).Style(theme.CardTitle, s.TextColor(p.Text))
-			meta := c.Author + "  ·  " + c.Date
+			meta := c.Author
 			if c.Views != "" {
-				meta = fmt.Sprintf("%s  ·  %s播放  ·  %s", c.Author, c.Views, c.Date)
+				meta = fmt.Sprintf("%s  ·  %s播放", c.Author, c.Views)
+			}
+			if c.Date != "" {
+				meta += "  ·  " + c.Date
 			}
 			ui.Text(meta).Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
 		})
