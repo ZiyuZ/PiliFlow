@@ -7,6 +7,11 @@ func glyph(path string) *ui.SVG {
 }
 
 var (
+	RefreshCw     = glyph("M3 12a9 9 0 0 1 15-6.7L21 8m0-5v5h-5M21 12a9 9 0 0 1-15 6.7L3 16m0 5v-5h5")
+	RotateCcw     = glyph("M3 11a9 9 0 1 1 2.1 7M3 4v7h7")
+	Trash2        = glyph("M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7")
+	LogIn         = glyph("M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M9 7l5 5-5 5M14 12H3")
+	ChevronDown   = glyph("M6 9l6 6 6-6")
 	User          = glyph("M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2")
 	QrCode        = glyph("M3 3h6v6H3ZM15 3h6v6h-6ZM3 15h6v6H3ZM14 14h3v3h4M14 20h2M21 21h.01M21 13h.01")
 	Smartphone    = glyph("M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM12 18h.01")

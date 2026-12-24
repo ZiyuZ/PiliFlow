@@ -101,10 +101,10 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			ui.Text("搜索感兴趣的内容，或直接打开视频").Style(theme.Body, s.TextColor(p.TextMuted))
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 				ui.TextInput(input).Placeholder("搜索视频、UP 主，粘贴 B 站链接 / BV 号，或本地路径…").OnSubmit(submit).AutoFocus().Style(s.Width(s.Fill))
-				ui.PrimaryButton("打开 / 搜索").OnClick(submit)
+				actionButton(ui.PrimaryButton(""), w.Search, "打开 / 搜索").OnClick(submit)
 			})
 			ui.Row().Style(s.Gap(8)).Children(func() {
-				ui.Button("打开本地视频…").OnClick(a.openFile)
+				actionButton(ui.Button(""), w.FolderOpen, "打开本地视频…").OnClick(a.openFile)
 				ui.Spacer()
 				ui.Text("热门").Style(theme.Caption, s.TextColor(p.TextMuted))
 				for _, tag := range categories[1:5] {

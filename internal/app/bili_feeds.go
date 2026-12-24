@@ -81,6 +81,9 @@ func (a *App) request(f *feed, initial feedData, fetch func(context.Context, *fe
 			f.cancel = nil
 			result.loading = false
 			if err != nil {
+				if a.auth.Peek().IsSignedIn() && a.expireAuth(err) {
+					return
+				}
 				result.errText = err.Error()
 			}
 			f.state.Set(&result)
@@ -125,7 +128,7 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 	}
 	category := categories[a.category.Peek()]
 	rid, idx := bili.RegionIDs[category], a.freshIdx
-	uid, _ := strconv.ParseInt(a.account.Peek().UID, 10, 64)
+	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
 	c := a.bili
 	a.request(f, data, func(ctx context.Context, d *feedData) error {
 		var err error
@@ -209,11 +212,11 @@ func (a *App) liveGrid(p theme.Palette, sec tabs.BrowseSection, d *feedData, wid
 		if sec == "" {
 			title = "搜索"
 		}
-		w.StateCard(p, w.Compass, title+"加载失败", d.errText, "重试", retry)
+		actionCard(p, w.Compass, title+"加载失败", d.errText, "重试", retry)
 		return
 	}
 	if d != nil && !d.loading && len(d.items) == 0 {
-		w.StateCard(p, w.Compass, "暂无视频", "", "刷新", retry)
+		actionCard(p, w.Compass, "暂无视频", "", "刷新", retry)
 		return
 	}
 	if d != nil && d.regionSearch != "" {
@@ -254,7 +257,7 @@ func (a *App) liveGrid(p theme.Palette, sec tabs.BrowseSection, d *feedData, wid
 }
 
 func (a *App) addWatchLater(v tabs.VideoSnapshot) {
-	if !a.account.Peek().LoggedIn {
+	if !a.auth.Peek().CanWatchLater() {
 		a.loginOpen.Set(true)
 		return
 	}
@@ -266,6 +269,9 @@ func (a *App) addWatchLater(v tabs.VideoSnapshot) {
 				return
 			}
 			if err != nil {
+				if a.expireAuth(err) {
+					return
+				}
 				a.toast("加入稍后再看失败 · " + err.Error())
 				return
 			}

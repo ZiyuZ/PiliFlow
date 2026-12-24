@@ -19,6 +19,11 @@ type playback struct {
 	cancelStream   context.CancelFunc
 	cancelComments context.CancelFunc
 	cancelDanmaku  context.CancelFunc
+	dmCtx          context.Context
+	dmCID          int64
+	dmDuration     float64
+	segments       map[int]bool
+	retryAfter     map[int]time.Time
 	detail         *ui.Signal[*bili.VideoDetail]
 	stream         *ui.Signal[*streamInfo]
 	related        *ui.Signal[*result[bili.VideoItem]]
@@ -174,20 +179,78 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 			}
 		}
 	})
-	if b.cancelDanmaku != nil && cid == v.CID {
+	if b.dmCtx != nil && b.dmCID == cid {
+		a.fetchSegments(b, pos)
 		return
 	}
 	if b.cancelDanmaku != nil {
 		b.cancelDanmaku()
+		a.resetRate()
 	}
-	dmCtx, stop := context.WithCancel(b.ctx)
-	b.cancelDanmaku = stop
+	b.dmCtx, b.cancelDanmaku = context.WithCancel(b.ctx)
+	b.dmCID, b.dmDuration = cid, float64(duration)
+	b.segments = make(map[int]bool)
+	b.retryAfter = make(map[int]time.Time)
 	b.dm.Set(nil)
-	fetchPlayback(a, dmCtx, func(ctx context.Context) ([]bili.DanmakuItem, error) {
-		items, err := client.FetchDanmaku(ctx, cid, 1)
-		sort.SliceStable(items, func(i, j int) bool { return items[i].TimeSec < items[j].TimeSec })
-		return items, err
-	}, func(items []bili.DanmakuItem, err error) { b.dm.Set(&result[bili.DanmakuItem]{items, err}) })
+	a.fetchSegments(b, pos)
+}
+
+func (a *App) fetchSegments(b *playback, pos float64) {
+	if b.dmCtx == nil || b.dmCtx.Err() != nil {
+		return
+	}
+	seg := int(pos/360) + 1
+	a.fetchSegment(b, seg)
+	if pos >= float64(seg*360)-30 && (b.dmDuration <= 0 || float64(seg*360) < b.dmDuration) {
+		a.fetchSegment(b, seg+1)
+	}
+	// A seek just after a boundary can still show the previous segment's last bullets.
+	if seg > 1 && pos < float64((seg-1)*360)+10 {
+		a.fetchSegment(b, seg-1)
+	}
+}
+
+func (a *App) fetchSegment(b *playback, seg int) {
+	if b.segments[seg] || time.Now().Before(b.retryAfter[seg]) {
+		return
+	}
+	b.segments[seg] = true
+	client, cid := a.bili, b.dmCID
+	fetchPlayback(a, b.dmCtx, func(ctx context.Context) ([]bili.DanmakuItem, error) {
+		return client.FetchDanmaku(ctx, cid, seg)
+	}, func(items []bili.DanmakuItem, err error) {
+		old := b.dm.Peek()
+		if err != nil {
+			delete(b.segments, seg)
+			b.retryAfter[seg] = time.Now().Add(15 * time.Second)
+			if old == nil {
+				b.dm.Set(&result[bili.DanmakuItem]{err: err})
+			}
+			return
+		}
+		if old != nil {
+			items = mergeDanmaku(old.items, items)
+		} else {
+			items = mergeDanmaku(nil, items)
+		}
+		b.dm.Set(&result[bili.DanmakuItem]{items: items})
+	})
+}
+
+func mergeDanmaku(old, added []bili.DanmakuItem) []bili.DanmakuItem {
+	out := make([]bili.DanmakuItem, 0, len(old)+len(added))
+	seen := make(map[int64]bool, cap(out))
+	for _, batch := range [][]bili.DanmakuItem{old, added} {
+		for _, item := range batch {
+			if item.ID != 0 && seen[item.ID] {
+				continue
+			}
+			seen[item.ID] = true
+			out = append(out, item)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].TimeSec < out[j].TimeSec })
+	return out
 }
 
 func (a *App) loadComments(b *playback, list commentList) {

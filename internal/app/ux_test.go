@@ -49,6 +49,7 @@ func TestNewTabAndSections(t *testing.T) {
 	}
 	click("设置")
 	click("交互与倍速")
+	click("长按临时倍速")
 	click("2.5×")
 	if a.cfg.Peek().Player.LongPressRate != 2.5 {
 		t.Fatal("long press speed not selected")
@@ -175,12 +176,12 @@ func TestAccountPreview(t *testing.T) {
 	click("验证码")
 	v.Type("123456")
 	click("登录")
-	if !a.account.Peek().LoggedIn {
+	if !a.auth.Peek().IsSignedIn() {
 		t.Fatal("preview login failed", v.Texts())
 	}
 	click("账号设置")
 	click("退出登录")
-	if a.account.Peek().LoggedIn || a.loginOpen.Peek() {
+	if a.auth.Peek().IsSignedIn() || a.loginOpen.Peek() {
 		t.Fatal("logout failed")
 	}
 	if len(v.Untracked())+len(v.OwnedWrites())+len(v.StaticEffects()) != 0 {

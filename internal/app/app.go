@@ -28,7 +28,7 @@ type App struct {
 	ctrl                   *player.Controller
 	full, diag, top, edge  *ui.Signal[bool]
 	queries                map[tabs.TabID]string
-	account                *ui.Signal[accountInfo]
+	auth                   *ui.Signal[AuthSnapshot]
 	loginOpen              *ui.Signal[bool]
 	settingsPage           *ui.Signal[int]
 	category               *ui.Signal[int]
@@ -42,7 +42,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	if factory == nil {
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
-	a := &App{account: ui.NewSignal(accountInfo{}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a := &App{auth: ui.NewSignal(AuthSnapshot{Status: AuthGuest}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
 	a.live = ui.NewSignal((*playback)(nil))
 	a.watchLater = ui.NewSignalFunc(savedVideos(), nil)
 	a.queue = ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil)
@@ -53,8 +53,25 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	if cfg.Player.Muted != a.ctrl.Muted.Peek() {
 		a.ctrl.ToggleMute()
 	}
-	a.ctrl.SetRate(cfg.Player.PlaybackRate)
+	a.resetRate()
 	return a
+}
+
+func (a *App) resetRate() {
+	p := a.cfg.Peek().Player
+	if p.RememberRate {
+		a.ctrl.SetRate(p.PlaybackRate)
+	} else {
+		a.ctrl.SetRate(1)
+	}
+}
+
+// Temporary gesture overrides go directly to the controller.
+func (a *App) chooseRate(rate float64) {
+	a.ctrl.SetRate(rate)
+	if a.cfg.Peek().Player.RememberRate {
+		a.change(func(c *store.Config) { c.Player.PlaybackRate = rate })
+	}
 }
 
 func (a *App) appearance(cfg store.Config) {
@@ -188,6 +205,7 @@ func (a *App) activate(id tabs.TabID) {
 	v := *t.Video
 	a.history = append([]tabs.VideoSnapshot{v}, slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })...)
 	a.tabs.SetPlaying(id)
+	a.resetRate()
 	if a.bili != nil && onlineID(v) != "" {
 		a.startPlayback(id, v)
 		return
@@ -223,6 +241,11 @@ func (a *App) View() {
 	ctx := ui.Current()
 	if a.bili != nil {
 		a.toast = ctx.Toast
+		ui.Watch(a.ctrl.Position.Get, func(pos, _ time.Duration) {
+			if b := a.live.Peek(); b != nil && b.stream.Peek() != nil {
+				a.fetchSegments(b, pos.Seconds())
+			}
+		})
 	}
 	ui.Shortcut(ui.Ctrl, ui.KeyT, a.newTab)
 	ui.Shortcut(ui.Ctrl, ui.KeyW, func() { a.closeTab(a.tabs.ActiveID.Peek()) })

@@ -187,13 +187,13 @@ func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter int) {
 			w.FeedCardSkeleton(p)
 		}
 	case d.errText != "":
-		w.StateCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", load)
+		actionCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", load)
 	default:
 		if shown == 0 {
 			ui.Text("暂无此类动态").Style(theme.Body, s.TextColor(p.TextMuted))
 		}
 		if d.more {
-			ui.Button("加载更多").OnClick(load)
+			actionButton(ui.Button(""), w.ChevronDown, "加载更多").OnClick(load)
 		}
 	}
 }

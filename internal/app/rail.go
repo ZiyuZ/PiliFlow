@@ -60,9 +60,18 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 		if dev.Enabled() {
 			item(tabs.SectionDevPreview)
 		}
-		ui.DynamicOn(a.account.Get, func(info accountInfo) {
-			if !info.LoggedIn {
-				w.IconButton(w.User, "登录哔哩哔哩账号", func() { a.loginOpen.Set(true) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
+		ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
+			info := auth.Account
+			if auth.IsBooting() {
+				ui.Box().Style(s.Size(30), s.Radius(theme.RadiusPill), s.Background(p.TabHoverBg))
+				return
+			}
+			if !auth.IsSignedIn() {
+				tip := "登录哔哩哔哩账号"
+				if auth.Reason != "" {
+					tip = auth.Reason
+				}
+				w.IconButton(w.User, tip, func() { a.loginOpen.Set(true) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
 				return
 			}
 			tip := info.displayName()

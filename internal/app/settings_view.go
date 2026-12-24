@@ -20,7 +20,7 @@ var modes = []string{"adaptive", "squeeze", "overlay"}
 var modeNames = []string{"自适应", "挤压", "覆盖"}
 
 func (a *App) settings(p theme.Palette) {
-	pages := []section{{"外观", w.Sun}, {"浏览与导航", w.Compass}, {"播放与抽屉", w.Play}, {"交互与倍速", w.Zap}, {"账号", w.User}}
+	pages := []section{{"外观", w.Sun}, {"浏览与导航", w.Compass}, {"播放与抽屉", w.Play}, {"交互与倍速", w.Zap}, {"账号", w.User}, {"弹幕", w.MessageSquare}}
 	ui.Row().Style(s.Size(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(204), s.Height(s.Fill), s.Background(p.RailBg), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Hairline), s.Padding(20, 12), s.Gap(4)).Children(func() {
 			ui.Text("设置").Style(theme.PageTitle, s.TextColor(p.Text), s.Padding(0, 12, 16))
@@ -73,11 +73,6 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 			case 2:
 				group("", func() {
-					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
-					w.SettingsRow("弹幕不透明度", "调整弹幕文字的可见度", func() {
-						levels := []float64{.6, .85, 1}
-						w.SegmentedControl(p, []string{"60%", "85%", "100%"}, func() int { return max(0, slices.Index(levels, a.cfg.Get().Player.DanmakuOpacity)) }, func(i int) { a.change(func(c *store.Config) { c.Player.DanmakuOpacity = levels[i] }) }, 210)
-					})
 					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
 					choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
 					choice("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", materialNames, materials, func(c *store.Config) *string { return &c.Player.OverlayMaterial })
@@ -92,9 +87,52 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("画布拖动（左右进退 / 右侧调音量）", "松开后跳转至预览位置", func(c *store.Config) *bool { return &c.Player.DragGestures })
 					toggle("画面滚轮调节音量", "每次调节 5%", func(c *store.Config) *bool { return &c.Player.WheelVolume })
 				})
-				group("播放倍速", func() { a.rateEditor(p) })
+				group("播放倍速", func() {
+					toggle("记忆播放倍速", "下次打开视频或重启时沿用上次选择的倍速", func(c *store.Config) *bool { return &c.Player.RememberRate })
+					w.SettingsRow("长按临时倍速", "松开后恢复原倍速", func() {
+						ui.Dynamic(func() {
+							cfg := a.cfg.Get().Player
+							labels := make([]string, len(cfg.PlaybackRates))
+							for i, r := range cfg.PlaybackRates {
+								labels[i] = rateLabel(r)
+							}
+							selected := ui.NewSignal(rateLabel(cfg.LongPressRate))
+							ui.Select(selected, labels).Label("长按临时倍速").Style(s.Width(122)).OnChange(func() {
+								if i := slices.Index(labels, selected.Peek()); i >= 0 {
+									a.change(func(c *store.Config) { c.Player.LongPressRate = cfg.PlaybackRates[i] })
+								}
+							})
+						})
+					})
+					a.rateEditor(p)
+				})
 			case 4:
 				group("", func() { a.accountSettings(p) })
+			case 5:
+				group("显示", func() {
+					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
+					w.SettingsRow("弹幕不透明度", "调整弹幕文字的可见度", func() {
+						levels := []float64{.6, .85, 1}
+						w.SegmentedControl(p, []string{"60%", "85%", "100%"}, func() int { return max(0, slices.Index(levels, a.cfg.Get().Player.DanmakuOpacity)) }, func(i int) { a.change(func(c *store.Config) { c.Player.DanmakuOpacity = levels[i] }) }, 210)
+					})
+
+					w.SettingsRow("字号", "弹幕文字大小", func() {
+						sizes := []int{18, 22, 26, 30}
+						w.SegmentedControl(p, []string{"18", "22", "26", "30"}, func() int { return slices.Index(sizes, a.cfg.Get().Player.DanmakuFontSize) }, func(i int) { a.change(func(c *store.Config) { c.Player.DanmakuFontSize = sizes[i] }) }, 240)
+					})
+					toggle("粗体", "加粗弹幕文字", func(c *store.Config) *bool { return &c.Player.DanmakuBold })
+					choice("文字描边", "浅色画面推荐使用描边", []string{"描边", "阴影", "无"}, []string{"stroke", "shadow", "none"}, func(c *store.Config) *string { return &c.Player.DanmakuOutline })
+					choice("滚动速度", "横穿画面用时分别为 10、7.5、5.5 秒", []string{"慢", "正常", "快"}, []string{"slow", "normal", "fast"}, func(c *store.Config) *string { return &c.Player.DanmakuSpeed })
+					w.SettingsRow("显示区域", "占视频画面高度的比例", func() {
+						areas := []float64{.25, .5, .75, 1}
+						w.SegmentedControl(p, []string{"25%", "50%", "75%", "100%"}, func() int { return slices.Index(areas, a.cfg.Get().Player.DanmakuArea) }, func(i int) { a.change(func(c *store.Config) { c.Player.DanmakuArea = areas[i] }) }, 260)
+					})
+				})
+				group("屏蔽", func() {
+					toggle("屏蔽顶部弹幕", "隐藏顶部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockTop })
+					toggle("屏蔽底部弹幕", "隐藏底部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockBottom })
+					toggle("屏蔽滚动弹幕", "隐藏横向移动的弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockScroll })
+				})
 			}
 		})
 	})
@@ -125,27 +163,14 @@ func (a *App) rateEditor(p theme.Palette) {
 		errText.Set("")
 	}
 	ui.Column().Style(s.Padding(16), s.Gap(12), s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill)).Children(func() {
-			ui.Text("已启用倍速").Style(theme.Body, s.FontWeight(500))
-			ui.Spacer()
-			ui.Text(func() string { return "长按临时倍速：" + rateLabel(a.cfg.Get().Player.LongPressRate) }).Style(theme.Caption, s.TextColor(p.AccentText), s.Background(p.AccentSoft), s.Radius(theme.RadiusSM), s.Padding(4, 8))
-		})
+		ui.Text("常用倍速档位").Style(theme.Body, s.FontWeight(500))
 		ui.Row().Style(s.Wrap(true), s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.Dynamic(func() {
 				cfg := a.cfg.Get().Player
 				for _, r := range cfg.PlaybackRates {
-					active := cfg.LongPressRate == r
 					chip := ui.Row().Style(s.Height(32), s.Padding(0, 8), s.Gap(4), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.Text))
-					if active {
-						chip.Style(s.Background(p.AccentSoft), s.BorderColor(p.Accent), s.TextColor(p.AccentText))
-					}
 					chip.Children(func() {
-						ui.ButtonBase().Label(rateLabel(r)).Disabled(r == 1).OnClick(func() { a.change(func(c *store.Config) { c.Player.LongPressRate = r }) }).Style(s.Height(s.Fill), s.Gap(4), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText))).Children(func() {
-							if active {
-								ui.Icon(w.Zap).Style(s.Size(13))
-							}
-							ui.Text(rateLabel(r)).Style(theme.Body, theme.Tabular)
-						})
+						ui.Text(rateLabel(r)).Style(theme.Body, theme.Tabular)
 						if r != 1 {
 							ui.ButtonBase().Label("移除"+rateLabel(r)).OnClick(func() { a.change(func(c *store.Config) { removeRate(c, r) }) }).Style(s.Size(18), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.Hairline), s.TextColor(p.Danger))).Children(func() { ui.Icon(w.X).Style(s.Size(12)) })
 						}
@@ -154,10 +179,10 @@ func (a *App) rateEditor(p theme.Palette) {
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			ui.TextInput(input).Placeholder("输入倍速，如 2.25").OnSubmit(add).Style(s.Width(168))
-			ui.Button("添加").OnClick(add)
+			ui.TextInput(input).Placeholder("输入倍速，如 2.25").OnSubmit(add).Style(s.Width(144))
+			actionButton(ui.Button(""), w.Plus, "添加").OnClick(add)
 			ui.Spacer()
-			ui.Button("恢复默认").OnClick(func() {
+			actionButton(ui.Button(""), w.RotateCcw, "恢复默认").OnClick(func() {
 				a.change(func(c *store.Config) {
 					d := store.DefaultConfig().Player
 					c.Player.PlaybackRates = d.PlaybackRates
@@ -172,7 +197,6 @@ func (a *App) rateEditor(p theme.Palette) {
 				ui.Text(msg).Style(theme.Caption, s.TextColor(p.Danger))
 			}
 		})
-		ui.Text("点击倍速标签可将其设为长按倍速 · 点击 × 移除档位（1.0× 为基准不可删除）").Style(theme.Caption, s.TextColor(p.TextMuted))
 	})
 }
 
@@ -187,7 +211,7 @@ func removeRate(c *store.Config, r float64) {
 	if c.Player.LongPressRate != r {
 		return
 	}
-	best, distance := 2.0, math.Inf(1)
+	best, distance := 1.0, math.Inf(1)
 	for _, v := range rates {
 		if d := math.Abs(v - r); v > 1 && d < distance {
 			best, distance = v, d

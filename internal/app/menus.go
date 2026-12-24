@@ -94,17 +94,19 @@ func (a *App) videoCardMenu(v tabs.VideoSnapshot) func(*ui.Menu) {
 		m.Item("立即观看").OnClick(func() { a.open(v, true) })
 		m.Item("后台新开标签页").OnClick(func() { a.open(v, false) })
 		a.nextMenuItem(m, v)
-		saved := queueIndex(a.watchLater.Get(), v.ID) >= 0
-		m.Item("加入稍后再看").Checked(saved).Disabled(saved || a.bili != nil && v.BVID == "").OnClick(func() {
-			if a.bili != nil {
-				a.addWatchLater(v)
-				return
-			}
-			list := a.watchLater.Peek()
-			if queueIndex(list, v.ID) < 0 {
-				a.watchLater.Set(append(slices.Clip(list), v))
-			}
-		})
+		if a.auth.Peek().CanWatchLater() {
+			saved := queueIndex(a.watchLater.Get(), v.ID) >= 0
+			m.Item("加入稍后再看").Checked(saved).Disabled(saved || a.bili != nil && v.BVID == "").OnClick(func() {
+				if a.bili != nil {
+					a.addWatchLater(v)
+					return
+				}
+				list := a.watchLater.Peek()
+				if queueIndex(list, v.ID) < 0 {
+					a.watchLater.Set(append(slices.Clip(list), v))
+				}
+			})
+		}
 		m.Separator()
 		copyVideoItem(m, v)
 	}
@@ -171,7 +173,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 		m.Submenu("播放倍速", func(m *ui.Menu) {
 			cur := a.ctrl.Rate.Get()
 			for _, r := range a.cfg.Get().Player.PlaybackRates {
-				m.Item(rateLabel(r)).Radio(math.Abs(cur-r) < 0.01).OnClick(func() { a.ctrl.SetRate(r) })
+				m.Item(rateLabel(r)).Radio(math.Abs(cur-r) < 0.01).OnClick(func() { a.chooseRate(r) })
 			}
 		})
 		m.Submenu("抽屉显示方式", func(m *ui.Menu) {

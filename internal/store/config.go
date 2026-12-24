@@ -26,6 +26,15 @@ type NavigationConfig struct {
 	AutoHideRailInVideo     bool `toml:"auto_hide_rail_in_video"`
 }
 type PlayerConfig struct {
+	DanmakuFontSize     int       `toml:"danmaku_font_size"`
+	DanmakuSpeed        string    `toml:"danmaku_speed"`
+	DanmakuArea         float64   `toml:"danmaku_area"`
+	DanmakuOutline      string    `toml:"danmaku_outline"`
+	DanmakuBold         bool      `toml:"danmaku_bold"`
+	DanmakuBlockTop     bool      `toml:"danmaku_block_top"`
+	DanmakuBlockBottom  bool      `toml:"danmaku_block_bottom"`
+	DanmakuBlockScroll  bool      `toml:"danmaku_block_scroll"`
+	RememberRate        bool      `toml:"remember_rate"`
 	DanmakuEnabled      bool      `toml:"danmaku_enabled"`
 	DanmakuOpacity      float64   `toml:"danmaku_opacity"`
 	PlaybackRates       []float64 `toml:"playback_rates"`
@@ -50,6 +59,7 @@ func DefaultConfig() Config {
 		Appearance: AppearanceConfig{Theme: "system"},
 		Navigation: NavigationConfig{ClickOpensInBackground: true},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85,
+			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true},
@@ -78,8 +88,30 @@ func (ConfigStore) Load(path string) (Config, error) {
 		cfg.Player.AutoPlayNext = DefaultConfig().Player.AutoPlayNext
 	}
 	cfg.Player.PlaybackRates = NormalizeRates(cfg.Player.PlaybackRates)
-	if r := cfg.Player.LongPressRate; !(r >= .25 && r <= 5) {
-		cfg.Player.LongPressRate = 2
+	p, defaults := &cfg.Player, DefaultConfig().Player
+	if !slices.Contains([]int{18, 22, 26, 30}, p.DanmakuFontSize) {
+		p.DanmakuFontSize = defaults.DanmakuFontSize
+	}
+	if !slices.Contains([]float64{.25, .5, .75, 1}, p.DanmakuArea) {
+		p.DanmakuArea = defaults.DanmakuArea
+	}
+	if !slices.Contains([]string{"slow", "normal", "fast"}, p.DanmakuSpeed) {
+		p.DanmakuSpeed = defaults.DanmakuSpeed
+	}
+	if !slices.Contains([]string{"stroke", "shadow", "none"}, p.DanmakuOutline) {
+		p.DanmakuOutline = defaults.DanmakuOutline
+	}
+	if !(p.DanmakuOpacity > 0 && p.DanmakuOpacity <= 1) {
+		p.DanmakuOpacity = defaults.DanmakuOpacity
+	}
+	if !slices.Contains(p.PlaybackRates, p.LongPressRate) {
+		p.LongPressRate = defaults.LongPressRate
+		if !slices.Contains(p.PlaybackRates, p.LongPressRate) {
+			p.LongPressRate = 1
+		}
+	}
+	if !(p.PlaybackRate >= .25 && p.PlaybackRate <= 5) {
+		p.PlaybackRate = 1
 	}
 	return cfg, nil
 }

@@ -203,7 +203,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 		a.streamControls(id, p)
 		ui.ButtonBase().Label("播放速度").Tooltip("切换播放速度").OnClick(func() {
 			rates := a.cfg.Peek().Player.PlaybackRates
-			c.SetRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)])
+			a.chooseRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)])
 		}).Style(s.Padding(8),
 			s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(p.OverlayHover))).Children(func() {

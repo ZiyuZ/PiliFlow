@@ -8,6 +8,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
@@ -15,7 +16,7 @@ import (
 
 func (a *App) restoreSession() {
 	ctx := a.session
-	a.account.Set(accountInfo{Loading: true})
+	a.auth.Set(AuthSnapshot{Status: AuthBooting})
 	a.feeds[tabs.SectionHome].state.Set(&feedData{loading: true})
 	go func() {
 		cookies, ok, err := bili.LoadAuth()
@@ -33,14 +34,14 @@ func (a *App) restoreSession() {
 			if a.bili.IsLoggedIn() {
 				a.loadAccount(false)
 			} else {
-				a.account.Set(accountInfo{})
+				a.auth.Set(AuthSnapshot{Status: AuthGuest})
 			}
 		})
 	}()
 }
 
 func (a *App) loadAccount(closeDialog bool) {
-	a.account.Set(accountInfo{Loading: true})
+	a.auth.Set(AuthSnapshot{Status: AuthBooting})
 	ctx, write := a.session, a.lastWrite
 	go func() {
 		if write != nil {
@@ -56,7 +57,10 @@ func (a *App) loadAccount(closeDialog bool) {
 				return
 			}
 			if err != nil {
-				a.account.Set(accountInfo{LoadFailed: true})
+				if a.expireAuth(err) {
+					return
+				}
+				a.auth.Set(AuthSnapshot{Status: AuthGuest, Reason: "账号信息读取失败，请检查网络后重试"})
 				if !a.loginOpen.Peek() {
 					a.toast("账号信息读取失败，请点击头像重试")
 				}
@@ -71,7 +75,7 @@ func (a *App) loadAccount(closeDialog bool) {
 }
 
 func (a *App) showAccount(v bili.Account) {
-	a.account.Set(accountInfo{LoggedIn: true, UID: strconv.FormatInt(v.UID, 10), Name: v.Name, AvatarURL: v.AvatarURL, Level: v.Level, VIP: v.VIP, Coins: v.Coins, Following: v.Following, Followers: v.Followers})
+	a.auth.Set(AuthSnapshot{Status: AuthSignedIn, Account: accountInfo{UID: strconv.FormatInt(v.UID, 10), Name: v.Name, AvatarURL: v.AvatarURL, Level: v.Level, VIP: v.VIP, Coins: v.Coins, Following: v.Following, Followers: v.Followers}})
 	for _, sec := range []tabs.BrowseSection{tabs.SectionDynamic, tabs.SectionFavorites, tabs.SectionHistory, tabs.SectionWatchLater} {
 		a.reload(sec)
 	}
@@ -140,7 +144,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 
 func (a *App) logout() {
 	a.loginOpen.Set(false)
-	a.account.Set(accountInfo{})
+	a.auth.Set(AuthSnapshot{Status: AuthGuest})
 	if a.bili != nil {
 		a.changeSession(bili.AuthCookies{})
 	}
@@ -245,7 +249,7 @@ func (a *App) liveQR(p theme.Palette) {
 				color, label = p.Danger, "重试"
 			}
 			ui.Text(v.message).Style(theme.Body, s.TextColor(color))
-			ui.Button(label).OnClick(refresh)
+			actionButton(ui.Button(""), w.RefreshCw, label).OnClick(refresh)
 		})
 	})
 }

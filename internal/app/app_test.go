@@ -89,6 +89,12 @@ func TestBrowsePlaybackAndDrawer(t *testing.T) {
 	if len(m.Tabs.Peek()) != 16 || m.ActiveID.Peek() != tabs.BrowseTabID {
 		t.Fatal("batch open did not preserve browse")
 	}
+	category, ok := view.Find("科技")
+	if !ok {
+		t.Fatal("missing category strip")
+	}
+	view.Scroll(category.Center(), 0, 800)
+	view.Advance(time.Second)
 	click("竖屏")
 	click(catalog[4].title)
 	if m.ActiveID.Peek() == tabs.BrowseTabID {

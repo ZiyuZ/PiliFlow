@@ -123,11 +123,11 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				case list.loading:
 					w.CommentSkeleton(p)
 				case list.err != nil || list.next != 0:
-					label := "加载更多"
+					icon, label := w.ChevronDown, "加载更多"
 					if list.err != nil {
-						label = "评论加载失败，重试"
+						icon, label = w.RefreshCw, "评论加载失败，重试"
 					}
-					ui.ButtonBase().Label(label).Style(row).OnClick(func() { a.loadComments(b, *list) }).Children(func() { ui.Text(label).Style(theme.Body, s.TextColor(p.Accent)) })
+					actionButton(ui.ButtonBase(), icon, label).Style(row, s.TextColor(p.Accent)).OnClick(func() { a.loadComments(b, *list) })
 				case len(list.items) == 0:
 					ui.Text("暂无评论").Style(muted)
 				}
