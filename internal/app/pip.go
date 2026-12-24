@@ -22,6 +22,9 @@ func (a *App) closePip() {
 func (a *App) restorePip() {
 	if id := a.tabs.PlayingID.Peek(); id != "" {
 		a.tabs.Activate(id)
+		if b := a.live.Peek(); b != nil && b.room != nil {
+			a.connectLiveChat(b)
+		}
 	}
 	a.closePip()
 	a.showWindow()

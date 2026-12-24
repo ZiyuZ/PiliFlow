@@ -81,6 +81,7 @@ type SessionVideo struct {
 	DrawerOpen  bool    `json:"drawer_open"`
 	DrawerTab   string  `json:"drawer_tab"`
 	IsLive      bool    `json:"is_live,omitempty"`
+	RoomID      int64   `json:"room_id,omitempty"`
 }
 
 func LoadSession(path string) (SessionSnapshot, error) {

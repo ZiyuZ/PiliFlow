@@ -29,6 +29,42 @@ func parseID(id string) (string, int64, bool) {
 	return "", 0, false
 }
 
+// ParseLiveTarget extracts a live room ID from a live.bilibili.com URL.
+func ParseLiveTarget(input string) (int64, bool) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return 0, false
+	}
+	if !strings.Contains(input, "://") {
+		input = "https://" + strings.TrimPrefix(input, "//")
+	}
+	u, err := url.Parse(input)
+	if err != nil || u.User != nil || u.Port() != "" {
+		return 0, false
+	}
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return 0, false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "live.bilibili.com", "www.live.bilibili.com", "m.live.bilibili.com":
+	default:
+		return 0, false
+	}
+	for _, seg := range strings.Split(strings.Trim(u.Path, "/"), "/") {
+		if seg == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(seg, 10, 64)
+		if err == nil {
+			if n > 0 {
+				return n, true
+			}
+			return 0, false
+		}
+	}
+	return 0, false
+}
+
 // ParseVideoTarget resolves opaque short codes with a bounded, cookie-free request.
 // Use ResolveVideoTarget when the caller needs cancellation.
 func ParseVideoTarget(input string) (string, int64, bool) {

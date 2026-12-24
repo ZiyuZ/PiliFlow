@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -73,6 +74,8 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			stop(&pending)
 			if cfg.DoubleClickZones && math.Hypot(px-lastX, py-lastY) <= 12 {
 				switch {
+				case c.Source.Peek().Kind == player.KindLive:
+					a.fullscreen()
 				case px < width/3:
 					a.seekStep(-1)
 					show(fmt.Sprintf("-%d 秒", cfg.SeekStepSec), true)
@@ -109,7 +112,9 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			mode = ignored
 			if a.cfg.Peek().Player.DragGestures {
 				if math.Abs(dx) >= math.Abs(dy) {
-					mode = seeking
+					if c.Source.Peek().Kind != player.KindLive {
+						mode = seeking
+					}
 				} else if x >= width*2/3 {
 					mode = volumeDrag
 				}
@@ -137,7 +142,7 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			start, volume = c.Position.Peek(), c.Volume.Peek()
 			mode = pressed
 			hold = ctx.After(350*time.Millisecond, func() {
-				if mode != pressed {
+				if mode != pressed || c.Source.Peek().Kind == player.KindLive {
 					return
 				}
 				mode = boost
@@ -175,12 +180,18 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 }
 
 func (a *App) seekStep(direction int) {
+	if a.ctrl.Source.Peek().Kind == player.KindLive {
+		return
+	}
 	a.ctrl.SeekRelative(time.Duration(direction*a.cfg.Peek().Player.SeekStepSec) * time.Second)
 	if a.syncSeek != nil {
 		a.syncSeek()
 	}
 }
 func (a *App) seek(pos time.Duration) {
+	if a.ctrl.Source.Peek().Kind == player.KindLive {
+		return
+	}
 	a.ctrl.Seek(pos)
 	if a.syncSeek != nil {
 		a.syncSeek()

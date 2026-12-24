@@ -55,12 +55,17 @@ func (a *App) fetchRelations(b *playback) {
 			b.relation.Set(r)
 		}
 	})
-	if d.AuthorMID <= 0 {
+	a.fetchFollow(b, d.AuthorMID)
+}
+
+func (a *App) fetchFollow(b *playback, mid int64) {
+	client := a.bili
+	if mid <= 0 {
 		return
 	}
-	version := a.followVersion[d.AuthorMID]
-	fetchPlayback(a, b.ctx, func(ctx context.Context) (bool, error) { return client.FetchFollowState(ctx, d.AuthorMID) }, func(f bool, err error) {
-		if err == nil && version == a.followVersion[d.AuthorMID] && !a.followPending[d.AuthorMID] {
+	version := a.followVersion[mid]
+	fetchPlayback(a, b.ctx, func(ctx context.Context) (bool, error) { return client.FetchFollowState(ctx, mid) }, func(f bool, err error) {
+		if err == nil && version == a.followVersion[mid] && !a.followPending[mid] {
 			b.followed.Set(f)
 		}
 	})
@@ -81,7 +86,7 @@ func (a *App) followButton(mid int64, state *ui.Signal[bool]) {
 					u.followed.Set(v)
 				}
 			}
-			if b := a.live.Peek(); b != nil && b.detail.Peek() != nil && b.detail.Peek().AuthorMID == mid {
+			if b := a.live.Peek(); b != nil && (b.detail.Peek() != nil && b.detail.Peek().AuthorMID == mid || b.room != nil && b.room.Peek().UID == mid) {
 				b.followed.Set(v)
 			}
 		}

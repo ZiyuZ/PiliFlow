@@ -1,5 +1,7 @@
 package bili
 
+import "time"
+
 type VideoRelation struct {
 	Liked     bool
 	Coins     int
@@ -140,6 +142,37 @@ type VideoPage struct {
 type QualityOption struct {
 	QN    int
 	Label string
+}
+
+type LiveRoom struct {
+	RoomID, ShortID, UID      int64
+	Title, Uname, Face, Cover string
+	AreaName, ParentAreaName  string
+	Online                    int64
+	LiveStatus                int
+}
+
+type LiveStream struct {
+	URLs      []string
+	QN        int
+	QNLabel   string
+	Qualities []QualityOption
+	Headers   map[string]string
+}
+
+type LiveDanmakuInfo struct {
+	Token string
+	Hosts []string
+}
+
+type LiveMessage struct {
+	Kind       string
+	Text       string
+	Author     string
+	AuthorUID  int64
+	Color      uint32
+	Popularity uint32
+	Timestamp  time.Time
 }
 
 type PlayStream struct {

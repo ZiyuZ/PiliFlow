@@ -28,6 +28,7 @@ const (
 	SectionHistory    BrowseSection = "history"
 	SectionSettings   BrowseSection = "settings"
 	SectionDevPreview BrowseSection = "dev-preview"
+	SectionLive       BrowseSection = "live"
 )
 
 type DrawerMode string
@@ -61,6 +62,7 @@ type VideoSnapshot struct {
 	DrawerOpen                         bool
 	DrawerTab                          DrawerTab
 	IsLive                             bool
+	RoomID                             int64
 }
 type UserSnapshot struct {
 	MID        int64

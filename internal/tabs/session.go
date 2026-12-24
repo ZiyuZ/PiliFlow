@@ -19,7 +19,7 @@ func (m *Manager) ExportSession() store.SessionSnapshot {
 		}
 		item := store.SessionTab{ID: string(t.ID), Kind: string(t.Kind), Title: t.Title, ScrollY: t.ScrollY}
 		if v := t.Video; v != nil {
-			item.Video = &store.SessionVideo{ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, AuthorMID: v.AuthorMID, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive}
+			item.Video = &store.SessionVideo{ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, AuthorMID: v.AuthorMID, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
 			if !strings.Contains(v.LocalPath, "://") {
 				item.Video.LocalPath = v.LocalPath
 			}
@@ -36,7 +36,7 @@ func (m *Manager) ExportSession() store.SessionSnapshot {
 func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 	sec := BrowseSection(s.BrowseSection)
 	switch sec {
-	case SectionHot, SectionWatchLater, SectionDynamic, SectionFavorites, SectionHistory, SectionSettings, SectionDevPreview:
+	case SectionHot, SectionWatchLater, SectionDynamic, SectionFavorites, SectionHistory, SectionSettings, SectionDevPreview, SectionLive:
 	default:
 		sec = SectionHome
 	}
@@ -53,7 +53,7 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 			if v == nil {
 				continue
 			}
-			t.Video = &VideoSnapshot{ID: v.ID, BVID: v.BVID, CID: v.CID, Title: item.Title, Author: v.Author, AuthorMID: v.AuthorMID, LocalPath: v.LocalPath, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: DrawerTab(v.DrawerTab), IsLive: v.IsLive}
+			t.Video = &VideoSnapshot{ID: v.ID, BVID: v.BVID, CID: v.CID, Title: item.Title, Author: v.Author, AuthorMID: v.AuthorMID, LocalPath: v.LocalPath, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: DrawerTab(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
 			if matchingVideo(list, *t.Video) != "" {
 				continue
 			}

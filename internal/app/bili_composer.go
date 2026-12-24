@@ -89,6 +89,10 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 			return
 		}
 		send := func() {
+			if b.room != nil {
+				a.sendLiveDanmaku(b)
+				return
+			}
 			msg := strings.TrimSpace(b.bullet.Peek())
 			if msg == "" || b.sending.Peek() || b.dmCtx == nil || !a.requireLogin() {
 				return
@@ -120,11 +124,13 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 			})
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5), s.MarginBottom(6)).Children(func() {
-			for _, opt := range []struct {
-				size  int
-				label string
-			}{{18, "小 18"}, {25, "标准 25"}} {
-				ui.Button(opt.label).Label("字号 "+opt.label).Style(theme.Caption, s.Padding(4, 7), s.Radius(theme.RadiusSM), s.When(func() bool { return b.dmSize.Get() == opt.size }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { b.dmSize.Set(opt.size) })
+			if b.room == nil {
+				for _, opt := range []struct {
+					size  int
+					label string
+				}{{18, "小 18"}, {25, "标准 25"}} {
+					ui.Button(opt.label).Label("字号 "+opt.label).Style(theme.Caption, s.Padding(4, 7), s.Radius(theme.RadiusSM), s.When(func() bool { return b.dmSize.Get() == opt.size }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { b.dmSize.Set(opt.size) })
+				}
 			}
 			ui.Spacer()
 			for _, sw := range []struct {
@@ -139,16 +145,18 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.MarginBottom(10)).Children(func() {
 			ui.TextInput(b.bullet).Placeholder("发送弹幕…").OnSubmit(send).Style(s.Width(s.Fill))
-			labels := []string{"滚动", "顶部", "底部"}
-			ui.ButtonBase().Label("弹幕位置").Style(s.Gap(2), s.Padding(5), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary)).PopoverMenuButton(func(m *ui.Menu) {
-				styleMenu(m)
-				for i, label := range labels {
-					m.Item(label).Radio(i == b.mode.Get()).OnClick(func() { b.mode.Set(i) })
-				}
-			}).Children(func() {
-				ui.Text(func() string { return labels[b.mode.Get()] }).Style(theme.Caption)
-				ui.Icon(w.ChevronDown).Style(s.Size(12))
-			})
+			if b.room == nil {
+				labels := []string{"滚动", "顶部", "底部"}
+				ui.ButtonBase().Label("弹幕位置").Style(s.Gap(2), s.Padding(5), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary)).PopoverMenuButton(func(m *ui.Menu) {
+					styleMenu(m)
+					for i, label := range labels {
+						m.Item(label).Radio(i == b.mode.Get()).OnClick(func() { b.mode.Set(i) })
+					}
+				}).Children(func() {
+					ui.Text(func() string { return labels[b.mode.Get()] }).Style(theme.Caption)
+					ui.Icon(w.ChevronDown).Style(s.Size(12))
+				})
+			}
 			ui.PrimaryButton("发送").Disabled(func() bool { return b.sending.Get() || strings.TrimSpace(b.bullet.Get()) == "" }).OnClick(send)
 		})
 	})

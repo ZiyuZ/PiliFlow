@@ -267,34 +267,51 @@ func (a *App) playerView(id tabs.TabID) {
 		})
 		a.watchAirdrops(id)
 		a.airdropPrompt(id, p, open)
-		a.upNext(id, p, open)
+		if !ui.Untrack(func() bool { return a.video(id).IsLive }) {
+			a.upNext(id, p, open)
+		} else {
+			ui.Show(func() bool { return !hidden() && !a.audioMode.Get() }, func() {
+				ui.Text(func() string {
+					v := a.video(id)
+					if v.Author == "" {
+						return v.Title
+					}
+					return v.Author + "  ·  " + v.Title
+				}).Style(s.Position(s.Absolute), s.Top(16), s.Left(20), s.MaxWidth(500), s.MaxLines(1), theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Radius(8), s.Padding(6, 10))
+			})
+		}
 		a.drawer(id, open, dismiss, p, func() bool { _, overlay := layout(); return overlay })
 	})
 }
 
 func (a *App) controls(id tabs.TabID, p theme.Palette) {
 	c := a.ctrl
-	progress := ui.NewSignal(0.0)
-	ui.Watch(func() float64 {
-		if d := c.Duration.Get(); d > 0 {
-			return float64(c.Position.Get()) / float64(d)
-		}
-		return 0
-	}, func(v, _ float64) { progress.Set(v) })
-	preview := ui.NewSignal("")
-	ui.Row().Style(s.Gap(10)).Children(func() {
-		ui.Text(func() string { return stamp(c.Position.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.MinWidth(42))
-		bar := track(progress, p, a).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
-		bar.OnPointerMove(func(x, y float32) {
-			fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
-			preview.Set(stamp(time.Duration(fraction * float32(c.Duration.Peek()))))
-		}).OnHover(func(in bool) {
-			if !in {
-				preview.Set("")
+	live := ui.Untrack(func() bool { return a.video(id).IsLive })
+	if live {
+		a.liveBar(id, p)
+	} else {
+		progress := ui.NewSignal(0.0)
+		ui.Watch(func() float64 {
+			if d := c.Duration.Get(); d > 0 {
+				return float64(c.Position.Get()) / float64(d)
 			}
-		}).Tooltip(preview.Get)
-		ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.MinWidth(42))
-	})
+			return 0
+		}, func(v, _ float64) { progress.Set(v) })
+		preview := ui.NewSignal("")
+		ui.Row().Style(s.Gap(10)).Children(func() {
+			ui.Text(func() string { return stamp(c.Position.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.MinWidth(42))
+			bar := track(progress, p, a).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
+			bar.OnPointerMove(func(x, y float32) {
+				fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
+				preview.Set(stamp(time.Duration(fraction * float32(c.Duration.Peek()))))
+			}).OnHover(func(in bool) {
+				if !in {
+					preview.Set("")
+				}
+			}).Tooltip(preview.Get)
+			ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.MinWidth(42))
+		})
+	}
 	ui.Row().Style(s.Gap(5)).Children(func() {
 		ui.DynamicOn(func() bool { return c.Status.Get() == player.Playing }, func(playing bool) {
 			if playing {
@@ -303,10 +320,12 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 				w.IconButton(w.Play, "播放", func() { a.toggleVideo(id) })
 			}
 		})
-		ui.Show(a.audioMode.Get, func() {
-			w.IconButton(w.SkipBack, "上一首", func() { a.mediaCommand(mygo.MediaPrevious, 0) }, s.Size(26))
-		})
-		w.IconButton(w.SkipForward, "下一个", func() { a.next(id) })
+		if !live {
+			ui.Show(a.audioMode.Get, func() {
+				w.IconButton(w.SkipBack, "上一首", func() { a.mediaCommand(mygo.MediaPrevious, 0) }, s.Size(26))
+			})
+			w.IconButton(w.SkipForward, "下一个", func() { a.next(id) })
+		}
 		ui.DynamicOn(c.Muted.Get, func(muted bool) {
 			if muted {
 				w.IconButton(w.VolumeX, "取消静音", c.ToggleMute)
@@ -318,27 +337,31 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 		track(volume, p).Label("音量").Style(s.Width(52)).OnChange(func() { c.SetVolume(volume.Peek()) })
 		ui.Spacer()
 		ui.Watch(c.Volume.Get, func(v, _ float64) { volume.Set(v) })
-		ui.DynamicOn(func() string { return a.cfg.Get().Player.LoopMode }, func(mode string) {
-			icon := w.Repeat
-			if mode == "single" {
-				icon = w.Repeat1
-			} else if mode == "shuffle" {
-				icon = w.Shuffle
-			}
-			w.IconButton(icon, loopNames[max(0, slices.Index(loopModes, mode))], a.cycleLoop, s.Size(26), s.When(func() bool { return mode != "off" }, s.TextColor(p.Accent)))
-		})
+		if !live {
+			ui.DynamicOn(func() string { return a.cfg.Get().Player.LoopMode }, func(mode string) {
+				icon := w.Repeat
+				if mode == "single" {
+					icon = w.Repeat1
+				} else if mode == "shuffle" {
+					icon = w.Shuffle
+				}
+				w.IconButton(icon, loopNames[max(0, slices.Index(loopModes, mode))], a.cycleLoop, s.Size(26), s.When(func() bool { return mode != "off" }, s.TextColor(p.Accent)))
+			})
+		}
 		w.IconButton(w.Headphones, "仅音频", a.toggleAudio, s.Size(26), s.When(a.audioMode.Get, s.TextColor(p.Accent)))
 		w.IconButton(w.PictureInPicture2, "画中画", a.togglePip, s.Size(26))
 		w.IconButton(w.Camera, "截图", a.screenshot, s.Size(26))
 		a.streamControls(id, p)
-		ui.ButtonBase().Label("播放速度").Tooltip("切换播放速度").OnClick(func() {
-			rates := a.cfg.Peek().Player.PlaybackRates
-			a.chooseRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)])
-		}).Style(s.Padding(8),
-			s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
-			s.Hover(s.Background(p.OverlayHover))).Children(func() {
-			ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Style(theme.Body, s.FontWeight(600))
-		})
+		if !live {
+			ui.ButtonBase().Label("播放速度").Tooltip("切换播放速度").OnClick(func() {
+				rates := a.cfg.Peek().Player.PlaybackRates
+				a.chooseRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)])
+			}).Style(s.Padding(8),
+				s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
+				s.Hover(s.Background(p.OverlayHover))).Children(func() {
+				ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Style(theme.Body, s.FontWeight(600))
+			})
+		}
 		w.IconButton(w.Info, "播放诊断", func() { a.diag.Set(!a.diag.Peek()) }, s.When(a.diag.Get, s.TextColor(p.Accent)))
 		ui.DynamicOn(a.full.Get, func(full bool) {
 			if full {

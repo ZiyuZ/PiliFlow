@@ -173,6 +173,9 @@ func (a *App) Run() {
 	a.win.OnResize(func() { a.full.Set(a.win.IsFullScreen()) })
 	shutdown := a.attachDesktop()
 	a.win.OnClosed(func() {
+		if b := a.live.Peek(); b != nil && b.room != nil {
+			b.cancel()
+		}
 		a.closePip()
 		shutdown()
 		a.remember()
@@ -204,6 +207,10 @@ func (a *App) fullscreen() {
 }
 
 func (a *App) background() {
+	if b := a.live.Peek(); b != nil && b.room != nil && b.cancelChat != nil {
+		b.cancelChat()
+		b.cancelChat = nil
+	}
 	if a.pipOpen.Peek() {
 		return
 	}
@@ -214,6 +221,9 @@ func (a *App) background() {
 }
 
 func (a *App) remember() {
+	if b := a.live.Peek(); b != nil && b.room != nil {
+		return
+	}
 	a.heartbeat(a.live.Peek(), true)
 	if b := a.live.Peek(); b != nil && (b.stream.Peek() == nil || b.stream.Peek().err != nil) {
 		return
@@ -281,6 +291,15 @@ func (a *App) activate(id tabs.TabID) {
 	a.tabs.Activate(id)
 	a.ctrl.SetAudioOnly(a.audioMode.Peek())
 	if a.tabs.PlayingID.Peek() == id {
+		if t.Video.IsLive && a.bili != nil {
+			if b := a.live.Peek(); b != nil && b.id == id && b.room != nil {
+				a.connectLiveChat(b)
+				a.ctrl.Play()
+			} else {
+				a.startLivePlayback(id, *t.Video)
+			}
+			return
+		}
 		if b := a.live.Peek(); b != nil && b.id == id && (a.audioMode.Peek() || a.pipOpen.Peek()) {
 			return
 		}
@@ -295,11 +314,16 @@ func (a *App) activate(id tabs.TabID) {
 	a.remember()
 	v := *t.Video
 	a.chapterLoop.Set(-1)
-	if !a.paused.Peek() && !a.cfg.Peek().Player.Incognito {
+	if !v.IsLive && !a.paused.Peek() && !a.cfg.Peek().Player.Incognito {
 		a.history = append([]tabs.VideoSnapshot{v}, slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })...)
 	}
 	a.tabs.SetPlaying(id)
 	a.resetRate()
+	a.syncLoop()
+	if v.IsLive && v.RoomID > 0 && a.bili != nil {
+		a.startLivePlayback(id, v)
+		return
+	}
 	if a.bili != nil && onlineID(v) != "" {
 		a.startPlayback(id, v)
 		return
@@ -361,7 +385,7 @@ func (a *App) View() {
 			}
 		})
 		ui.Watch(a.ctrl.Position.Get, func(pos, _ time.Duration) {
-			if b := a.live.Peek(); b != nil && b.stream.Peek() != nil {
+			if b := a.live.Peek(); b != nil && b.room == nil && b.stream.Peek() != nil {
 				a.heartbeat(b, false)
 				a.fetchSegments(b, pos.Seconds())
 			}

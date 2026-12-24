@@ -25,6 +25,9 @@ func (a *App) showWindow() {
 	a.win.Focus()
 	if id := a.tabs.PlayingID.Peek(); id != "" && id == a.tabs.ActiveID.Peek() {
 		a.ctrl.SetAudioOnly(a.audioMode.Peek())
+		if b := a.live.Peek(); b != nil && b.room != nil {
+			a.connectLiveChat(b)
+		}
 	}
 }
 
@@ -137,10 +140,14 @@ func (a *App) attachNowPlaying() func() {
 	closed := false
 	publish := func() {
 		src := c.Source.Peek()
+		commands := mygo.MediaPlay | mygo.MediaPause | mygo.MediaStop
+		if src.Kind != player.KindLive {
+			commands |= mygo.MediaNext | mygo.MediaPrevious | mygo.MediaSeek
+		}
 		mygo.NowPlaying.Set(mygo.NowPlayingInfo{
 			Title: src.Title, Artist: src.Author, Album: "PiliFlow", Artwork: art,
 			Duration: c.Duration.Peek(), Position: c.Position.Peek(), Rate: c.Rate.Peek(), State: playbackState(c.Status.Peek()),
-			Commands: mygo.MediaPlay | mygo.MediaPause | mygo.MediaStop | mygo.MediaNext | mygo.MediaPrevious | mygo.MediaSeek,
+			Commands: commands,
 		})
 	}
 	reset := func() {
@@ -236,6 +243,9 @@ func (a *App) handleSecondInstance(args []string, wd string) {
 	for _, raw := range args {
 		arg := strings.Trim(strings.TrimSpace(raw), "\"")
 		if arg == "" || strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if a.openLiveTarget(arg) {
 			continue
 		}
 		if targetPrefix.MatchString(arg) && a.bili != nil {

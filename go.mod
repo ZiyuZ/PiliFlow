@@ -2,12 +2,14 @@ module github.com/ZiyuZ/PiliFlow
 
 go 1.27.5
 
-require github.com/egoist/mygo v1.0.0-beta.15
+require (
+	github.com/andybalholm/brotli v1.2.2
+	github.com/egoist/mygo v1.0.0-beta.15
+)
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
-	github.com/andybalholm/brotli v1.2.2 // indirect
 	github.com/bodgit/plumbing v1.3.0 // indirect
 	github.com/bodgit/sevenzip v1.6.5 // indirect
 	github.com/bodgit/windows v1.0.1 // indirect

@@ -27,7 +27,14 @@ func (a *App) relatedIndex(id tabs.TabID, offset int) int {
 func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), p theme.Palette, overlay func() bool) {
 	motion := ui.Untrack(theme.TransitionDrawer)
 	motion.Colors = true
-	index := func() int { return max(0, slices.Index(drawerTabs, a.video(id).DrawerTab)) }
+	choices := drawerTabs
+	labels := []string{"简介", "评论", "选集", "推荐", "弹幕", "队列"}
+	live := ui.Untrack(func() bool { return a.video(id).IsLive })
+	if live {
+		choices = []tabs.DrawerTab{tabs.DrawerTabDanmaku, tabs.DrawerTabOverview}
+		labels = []string{"直播聊天", "直播间简介"}
+	}
+	index := func() int { return max(0, slices.Index(choices, a.video(id).DrawerTab)) }
 	ui.Column().Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
 		s.Width(theme.DrawerWidth),
 		s.Background(p.DrawerSurface),
@@ -41,10 +48,18 @@ func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), p theme.Pa
 		return a.overlayMaterial(true, false)
 	}).Children(func() {
 		ui.Row().Style(s.Padding(16, 12, 12), s.Gap(6)).Children(func() {
-			w.SegmentedControl(p, []string{"简介", "评论", "选集", "推荐", "弹幕", "队列"}, index, func(i int) { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = drawerTabs[i] }) }, theme.DrawerWidth-60)
+			w.SegmentedControl(p, labels, index, func(i int) { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = choices[i] }) }, theme.DrawerWidth-60)
 			w.IconButton(w.X, "关闭抽屉", dismiss, s.Size(28))
 		})
 		ui.DynamicOn(index, func(i int) {
+			if live {
+				ui.DynamicOn(a.live.Get, func(b *playback) {
+					if b != nil && b.id == id && b.room != nil {
+						ui.Show(open, func() { a.liveRoomDrawer(b, i == 0, p) })
+					}
+				})
+				return
+			}
 			if drawerTabs[i] == tabs.DrawerTabDanmaku && a.bili != nil && onlineID(ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })) != "" {
 				ui.Column().Style(s.Size(s.Fill), s.Padding(8, 18, 22)).Children(func() { a.drawerBody(id, drawerTabs[i], p) })
 				return

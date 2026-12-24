@@ -14,6 +14,13 @@ import (
 )
 
 type playback struct {
+	room         *ui.Signal[bili.LiveRoom]
+	liveOnline   *ui.Signal[int64]
+	liveChat     *ui.Signal[[]bili.LiveMessage]
+	liveStart    time.Time
+	chatSequence int64
+	cancelChat   context.CancelFunc
+	chatError    *ui.Signal[bool]
 	interactionState
 	processed            *bulletCache
 	airdrops             *ui.Signal[[]danmaku.AirdropPoint]
@@ -420,7 +427,7 @@ func cloudResume(info bili.PlayerInfo, cid int64, pos float64, duration int) tim
 }
 
 func (a *App) heartbeat(b *playback, flush bool) {
-	if a.cfg.Peek().Player.Incognito || b == nil || b.ctx.Err() != nil || !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory {
+	if a.cfg.Peek().Player.Incognito || b == nil || b.room != nil || b.ctx.Err() != nil || !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory {
 		return
 	}
 	st, d := b.stream.Peek(), b.detail.Peek()
@@ -474,6 +481,9 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 			b.audioIdx++
 			src.AudioURL = b.audioURLs[b.audioIdx]
 		}
+		if b.room != nil {
+			pos = 0
+		}
 		src.StartAt = pos
 		if err := a.ctrl.Load(src); err == nil {
 			b.stream.Set(&streamInfo{options: b.qualities, label: b.stream.Peek().label})
@@ -481,7 +491,7 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 			return
 		}
 	}
-	if b.failedOver {
+	if b.room != nil || b.failedOver {
 		return
 	}
 	var lower bili.QualityOption

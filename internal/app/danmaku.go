@@ -150,6 +150,9 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 					p.AnimationFrame()
 				}
 				pos := clock.tick(time.Now(), c.Position.Peek().Seconds(), c.Rate.Peek(), playing)
+				if b.room != nil {
+					pos = time.Since(b.liveStart).Seconds()
+				}
 				items := incoming.items
 				lifeScroll := danmakuTraversal(cfg.DanmakuSpeedScale)
 				height := float32(cfg.DanmakuFontSize + 10)
@@ -161,7 +164,12 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 				reset := len(tracks) != n || pos < last || pos-last > lifeScroll || settings != previous
 				if incoming != data {
 					// Appending a future segment must not reshuffle visible lanes.
-					reset = reset || data == nil || len(items) < next || next > 0 && !slices.Equal(items[:next], data.items[:next])
+					if b.room != nil && data != nil && data.raw != incoming.raw {
+						// Expiring old chat rows must not move bullets already in flight.
+						next = sort.Search(len(items), func(i int) bool { return items[i].TimeSec > last })
+					} else {
+						reset = reset || data == nil || len(items) < next || next > 0 && !slices.Equal(items[:next], data.items[:next])
+					}
 					data = incoming
 				}
 				if reset {

@@ -119,7 +119,17 @@ func (m *Manager) JumpToBrowse(sec BrowseSection) {
 
 func matchingVideo(list []Tab, v VideoSnapshot) TabID {
 	for _, t := range list {
-		if other := t.Video; other != nil && ((v.ID != "" && v.ID == other.ID) || (v.BVID != "" && v.BVID == other.BVID && v.CID == other.CID)) {
+		other := t.Video
+		if other == nil {
+			continue
+		}
+		if v.IsLive && v.RoomID > 0 {
+			if other.IsLive && other.RoomID == v.RoomID {
+				return t.ID
+			}
+			continue
+		}
+		if (v.ID != "" && v.ID == other.ID) || (v.BVID != "" && v.BVID == other.BVID && v.CID == other.CID) {
 			return t.ID
 		}
 	}

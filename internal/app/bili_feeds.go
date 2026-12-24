@@ -62,6 +62,8 @@ type onlineState struct {
 }
 
 type feedData struct {
+	rooms               []bili.LiveRoom
+	area                int
 	page                int
 	histMax, histViewAt int64
 	loadingMore         bool
@@ -154,7 +156,7 @@ func (a *App) SetBili(client *bili.Client, dispatch func(func())) {
 	a.session, a.stopSession = context.WithCancel(context.Background())
 	a.feeds = make(map[tabs.BrowseSection]*feed)
 	a.searches = make(map[tabs.TabID]*feed)
-	for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionDynamic, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
+	for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
 		a.feeds[sec] = newFeed()
 	}
 	a.watchLater.Set(nil)

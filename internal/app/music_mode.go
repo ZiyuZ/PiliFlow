@@ -21,7 +21,7 @@ var aspectModes = []string{"auto", "cover", "fill", "16:9", "4:3"}
 var aspectNames = []string{"自动", "裁切铺满", "拉伸", "16:9", "4:3"}
 
 func (a *App) syncLoop() {
-	on := a.cfg.Peek().Player.LoopMode == "single" && a.sleepTimer.Peek() != -1
+	on := !a.video(a.tabs.PlayingID.Peek()).IsLive && a.cfg.Peek().Player.LoopMode == "single" && a.sleepTimer.Peek() != -1
 	if on != a.ctrl.Loop.Peek() {
 		a.ctrl.SetLoop(on)
 	}
@@ -199,9 +199,11 @@ func (a *App) musicContent(v tabs.VideoSnapshot, p theme.Palette) {
 			}).Style(theme.Caption, s.MaxLines(1))
 			ui.Row().Style(s.Gap(6)).Children(func() {
 				ui.Button("返回视频画面").OnClick(a.toggleAudio)
-				ui.ButtonBase().Label("播放模式").OnClick(a.cycleLoop).Children(func() {
-					ui.Text(func() string { return loopNames[max(0, slices.Index(loopModes, a.cfg.Get().Player.LoopMode))] }).Style(theme.Caption, s.Padding(6))
-				})
+				if !v.IsLive {
+					ui.ButtonBase().Label("播放模式").OnClick(a.cycleLoop).Children(func() {
+						ui.Text(func() string { return loopNames[max(0, slices.Index(loopModes, a.cfg.Get().Player.LoopMode))] }).Style(theme.Caption, s.Padding(6))
+					})
+				}
 				ui.ButtonBase().Label("定时关闭").PopoverMenuButton(a.sleepMenu).Children(func() { ui.Text(a.timerLabel).Style(theme.Caption, s.TextColor(p.Accent)) })
 			})
 		})

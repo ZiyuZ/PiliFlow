@@ -47,6 +47,13 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 }
 
 func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.ScrollState) {
+	if sec == tabs.SectionLive {
+		if p.Dark {
+			p = theme.Light
+		}
+		ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Background(p.Bg)).Children(func() { a.liveBrowse(p, scroll) })
+		return
+	}
 	if f := a.feeds[sec]; f != nil {
 		watchScrollBottom(scroll, f, func() { a.loadFeed(sec, 0, true) })
 		if f.state.Peek() == nil {
@@ -179,9 +186,8 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 	})
 }
 
-func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
-	strip := a.catStrip
-	ui.Row().TrackScroll(strip).Scrollbars(false).OnScroll(func(ev ui.ScrollEvent) bool {
+func horizontalStrip(strip *ui.ScrollState) ui.Element {
+	return ui.Row().TrackScroll(strip).Scrollbars(false).OnScroll(func(ev ui.ScrollEvent) bool {
 		if ev.DX != 0 || ev.DY == 0 || strip.MaxX() == 0 {
 			return false
 		}
@@ -196,7 +202,11 @@ func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
 			strip.ScrollTo(x, 0, theme.AnimTab)
 		}
 		return true
-	}).Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.ScrollX), s.Gap(6)).Children(func() {
+	}).Style(s.MinWidth(0), s.Overflow(s.ScrollX))
+}
+
+func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
+	horizontalStrip(a.catStrip).Style(s.Grow(1), s.Gap(6)).Children(func() {
 		for i, label := range categories {
 			if a.bili != nil && i != 0 && bili.RegionIDs[label] == 0 {
 				continue

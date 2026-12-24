@@ -123,6 +123,9 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			a.search(id, results, q)
 			return
 		}
+		if a.openLiveTarget(q) {
+			return
+		}
 		if v, ok := parseVideo(q); ok {
 			a.open(v, true)
 		} else if keyword(q) {
@@ -250,6 +253,12 @@ func supportedLink(input string) bool {
 var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|av[0-9]+)$`)
 
 func (a *App) search(id tabs.TabID, f *feed, q string) {
+	if a.openLiveTarget(q) {
+		if f != nil {
+			f.reset()
+		}
+		return
+	}
 	if keyword(q) {
 		if _, ok := parseVideo(q); !ok {
 			a.recordQuery(q)

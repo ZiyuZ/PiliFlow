@@ -7,6 +7,7 @@ func glyph(path string) *ui.SVG {
 }
 
 var (
+	Radio             = glyph("M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M7.76 7.76a6 6 0 0 0 0 8.48M16.24 7.76a6 6 0 0 1 0 8.48M4.93 4.93a10 10 0 0 0 0 14.14M19.07 4.93a10 10 0 0 1 0 14.14")
 	Headphones        = glyph("M3 14v-2a9 9 0 1 1 18 0v2M3 14a2 2 0 0 1 2-2h2v9H5a2 2 0 0 1-2-2zM21 14a2 2 0 0 0-2-2h-2v9h2a2 2 0 0 0 2-2z")
 	PictureInPicture2 = glyph("M21 9V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M12 12h10v8H12z")
 	Camera            = glyph("M2 8h4l2-4h8l2 4h4v12H2zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0")

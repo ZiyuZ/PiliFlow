@@ -3,6 +3,7 @@ package app
 import (
 	"math"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
@@ -49,7 +50,7 @@ func (a *App) tabMenu(id tabs.TabID) func(*ui.Menu) {
 			}
 			m.Item(label).OnClick(a.ctrl.ToggleMute)
 		}
-		if v := list[i].Video; v != nil {
+		if v := list[i].Video; v != nil && !v.IsLive {
 			a.nextMenuItem(m, *v)
 			m.Separator()
 		}
@@ -173,7 +174,9 @@ func (a *App) enqueueNext(v tabs.VideoSnapshot) {
 
 func copyVideoItem(m *ui.Menu, v tabs.VideoSnapshot) {
 	label, text := "复制视频链接", v.ID
-	if v.LocalPath != "" {
+	if v.IsLive {
+		label, text = "复制直播间链接", "https://live.bilibili.com/"+strconv.FormatInt(v.RoomID, 10)
+	} else if v.LocalPath != "" {
 		label, text = "复制本地路径", v.LocalPath
 	} else if v.BVID != "" {
 		text = "https://www.bilibili.com/video/" + v.BVID
@@ -202,12 +205,14 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 		m.Item("仅音频").Shortcut(0, a.key("audio_mode")).OnClick(a.toggleAudio)
 		m.Item("画中画").Shortcut(0, a.key("pip")).OnClick(a.togglePip)
 		m.Item("截图").Shortcut(0, a.key("screenshot")).OnClick(a.screenshot)
-		m.Submenu("播放模式", func(m *ui.Menu) {
-			styleMenu(m)
-			for i, v := range loopModes {
-				m.Item(loopNames[i]).Radio(a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
-			}
-		})
+		if !v.IsLive {
+			m.Submenu("播放模式", func(m *ui.Menu) {
+				styleMenu(m)
+				for i, v := range loopModes {
+					m.Item(loopNames[i]).Radio(a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
+				}
+			})
+		}
 		m.Submenu("画面比例", func(m *ui.Menu) {
 			styleMenu(m)
 			for i, v := range aspectModes {
@@ -215,12 +220,14 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 			}
 		})
 		m.Submenu("定时关闭", a.sleepMenu)
-		m.Submenu("播放倍速", func(m *ui.Menu) {
-			cur := a.ctrl.Rate.Get()
-			for _, r := range a.cfg.Get().Player.PlaybackRates {
-				m.Item(rateLabel(r)).Radio(math.Abs(cur-r) < 0.01).OnClick(func() { a.chooseRate(r) })
-			}
-		})
+		if !v.IsLive {
+			m.Submenu("播放倍速", func(m *ui.Menu) {
+				cur := a.ctrl.Rate.Get()
+				for _, r := range a.cfg.Get().Player.PlaybackRates {
+					m.Item(rateLabel(r)).Radio(math.Abs(cur-r) < 0.01).OnClick(func() { a.chooseRate(r) })
+				}
+			})
+		}
 		m.Submenu("抽屉显示方式", func(m *ui.Menu) {
 			cur := a.cfg.Get().Player.DrawerMode
 			for i, mode := range modes {
