@@ -18,6 +18,7 @@ import (
 type accountInfo struct {
 	LoggedIn                    bool
 	Name, UID                   string
+	AvatarURL                   string
 	Level                       int
 	VIP                         string
 	Following, Followers, Coins int

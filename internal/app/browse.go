@@ -23,6 +23,20 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 		a.scroll[sec] = ui.NewScrollState()
 	}
 	scroll := a.scroll[sec]
+	if sec == tabs.SectionDynamic || sec == tabs.SectionWatchLater || sec == tabs.SectionFavorites {
+		ui.DynamicOn(a.account.Get, func(info accountInfo) {
+			if !info.LoggedIn {
+				a.authGate(p, sec)
+				return
+			}
+			a.browseSection(p, sec, scroll)
+		})
+		return
+	}
+	a.browseSection(p, sec, scroll)
+}
+
+func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.ScrollState) {
 	if sec == tabs.SectionDynamic {
 		a.dynamicFeed(p, scroll)
 		return
@@ -130,6 +144,19 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 				})
 			})
 		})
+	})
+}
+
+func (a *App) authGate(p theme.Palette, sec tabs.BrowseSection) {
+	icon, title, subtitle := w.Dynamic, "登录后查看关注动态", "同步你关注的 UP 主最新投稿、图文与专栏动态"
+	switch sec {
+	case tabs.SectionWatchLater:
+		icon, title, subtitle = w.WatchLater, "登录后使用稍后再看", "跨设备同步待看视频清单，支持一键连播"
+	case tabs.SectionFavorites:
+		icon, title, subtitle = w.Bookmark, "登录后查看我的收藏", "浏览你的全部收藏夹与珍藏视频"
+	}
+	ui.Box().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
+		w.StateCard(p, icon, title, subtitle, "立即登录", func() { a.loginOpen.Set(true) })
 	})
 }
 

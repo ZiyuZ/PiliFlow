@@ -1,6 +1,8 @@
 package app
 
 import (
+	"unicode/utf8"
+
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -8,6 +10,7 @@ import (
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/netimage"
 )
 
 type section struct {
@@ -59,11 +62,33 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 			item(tabs.SectionDevPreview)
 		}
 		ui.DynamicOn(a.account.Get, func(info accountInfo) {
-			tip := "登录哔哩哔哩账号"
-			if info.LoggedIn {
-				tip = info.displayName()
+			if !info.LoggedIn {
+				w.IconButton(w.User, "登录哔哩哔哩账号", func() { a.loginOpen.Set(true) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
+				return
 			}
-			ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(func() { a.loginOpen.Set(true) }).Style(s.Size(36), s.Radius(theme.RadiusPill), s.Cursor(s.CursorPointer), s.Hover(s.Opacity(.8))).Children(func() { accountAvatar(p, info, 36) })
+			tip := info.displayName()
+			ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(func() { a.loginOpen.Set(true) }).Style(
+				s.Size(38), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer),
+				s.Hover(s.Background(p.TabHoverBg)),
+				ui.Animate(ui.Untrack(theme.TransitionHover)),
+			).Children(func() {
+				avatar := ui.Box().Style(s.Size(26), s.Shrink(0), s.Radius(theme.RadiusPill), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center))
+				if info.AvatarURL != "" {
+					avatar = avatar.Style(s.Background(p.SurfaceHover), s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
+					avatar.Children(func() {
+						netimage.Image(info.AvatarURL, netimage.Options{MaxSide: 96, Placeholder: p.SurfaceHover}).Style(s.Size(s.Fill), s.Radius(theme.RadiusPill))
+					})
+				} else {
+					avatar = avatar.Style(s.Background(p.AccentSoft), s.BorderWidth(1), s.BorderColor(p.Hairline))
+					avatar.Children(func() {
+						r, _ := utf8.DecodeRuneInString(info.Name)
+						if r == utf8.RuneError || r == 0 {
+							r = '?'
+						}
+						ui.Text(string(r)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.AccentText))
+					})
+				}
+			})
 		})
 		ui.DynamicOn(func() string { return a.cfg.Get().Appearance.Theme }, func(mode string) {
 			icon, tip, next := w.Monitor, "外观：跟随系统（点击切至日间）", "light"

@@ -12,6 +12,7 @@ import (
 func TestNewTabAndSections(t *testing.T) {
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	defer a.ctrl.Close()
+	a.previewLogin()
 	v := ui.NewTester(a.View, 1320, 820)
 	defer v.Close()
 	step := func() { v.Advance(400 * time.Millisecond) }
@@ -187,9 +188,57 @@ func TestAccountPreview(t *testing.T) {
 	}
 }
 
+func TestAuthGateOnPersonalSections(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	v := ui.NewTester(a.View, 1320, 820)
+	defer v.Close()
+	v.Advance(time.Second)
+	gates := []struct {
+		sec   tabs.BrowseSection
+		title string
+	}{
+		{tabs.SectionDynamic, "登录后查看关注动态"},
+		{tabs.SectionWatchLater, "登录后使用稍后再看"},
+		{tabs.SectionFavorites, "登录后查看我的收藏"},
+	}
+	for _, gate := range gates {
+		a.jump(gate.sec)
+		v.Advance(400 * time.Millisecond)
+		if _, ok := v.Find(gate.title); !ok {
+			t.Fatalf("%s: missing auth gate", sections[gate.sec].title)
+		}
+		if _, ok := v.Find("连播动态视频"); ok {
+			t.Fatal("dynamic feed shown while logged out")
+		}
+		if err := v.Click("立即登录"); err != nil {
+			t.Fatal(err)
+		}
+		v.Advance(400 * time.Millisecond)
+		if !a.loginOpen.Peek() {
+			t.Fatalf("%s: login dialog did not open", sections[gate.sec].title)
+		}
+		a.loginOpen.Set(false)
+		v.Advance(400 * time.Millisecond)
+	}
+	for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionHistory, tabs.SectionSettings} {
+		a.jump(sec)
+		v.Advance(400 * time.Millisecond)
+		for _, gate := range gates {
+			if _, ok := v.Find(gate.title); ok {
+				t.Fatalf("%s: unexpected auth gate", sections[sec].title)
+			}
+		}
+	}
+	if len(v.Untracked())+len(v.OwnedWrites())+len(v.StaticEffects()) != 0 {
+		t.Fatal(v.Untracked(), v.OwnedWrites(), v.StaticEffects())
+	}
+}
+
 func TestResponsiveVideoLists(t *testing.T) {
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	defer a.ctrl.Close()
+	a.previewLogin()
 	v := ui.NewTester(a.View, 920, 820)
 	defer v.Close()
 	for _, sec := range []tabs.BrowseSection{tabs.SectionHot, tabs.SectionWatchLater} {

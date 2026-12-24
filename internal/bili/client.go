@@ -1,0 +1,224 @@
+// Package bili provides a client for Bilibili's web endpoints.
+package bili
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	site      = "https://www.bilibili.com"
+	api       = "https://api.bilibili.com"
+	passport  = "https://passport.bilibili.com/x/passport-login/web/qrcode/"
+	userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+)
+
+type AuthCookies struct {
+	SESSDATA   string `json:"SESSDATA"`
+	BiliJCT    string `json:"bili_jct"`
+	DedeUserID string `json:"DedeUserID"`
+	Buvid3     string `json:"buvid3"`
+	Buvid4     string `json:"buvid4"`
+	BNut       string `json:"b_nut"`
+}
+
+type Client struct {
+	http    *http.Client
+	mu      sync.RWMutex
+	auth    AuthCookies
+	offsets map[commentPage]string
+	jar     *cookiejar.Jar
+	spiMu   sync.Mutex
+	wbiMu   sync.Mutex
+	mixin   string
+	expires time.Time
+}
+
+func NewClient() *Client {
+	c := &Client{http: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	c.SetCookies(AuthCookies{})
+	return c
+}
+
+func (c *Client) SetCookies(a AuthCookies) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.setLocked(a)
+}
+
+// Replace the jar so in-flight responses cannot restore a logged-out session.
+func (c *Client) setLocked(a AuthCookies) {
+	jar, _ := cookiejar.New(nil)
+	u, _ := url.Parse(site)
+	for name, v := range map[string]string{"SESSDATA": a.SESSDATA, "bili_jct": a.BiliJCT, "DedeUserID": a.DedeUserID, "buvid3": a.Buvid3, "buvid4": a.Buvid4, "b_nut": a.BNut} {
+		if v != "" {
+			jar.SetCookies(u, []*http.Cookie{{Name: name, Value: v, Domain: "bilibili.com", Path: "/", Secure: true}})
+		}
+	}
+	if a.SESSDATA != c.auth.SESSDATA {
+		c.offsets = nil
+	}
+	c.jar, c.auth = jar, a
+}
+
+func (c *Client) Cookies() AuthCookies { c.mu.RLock(); defer c.mu.RUnlock(); return c.auth }
+
+func (c *Client) IsLoggedIn() bool { return c.Cookies().SESSDATA != "" }
+
+func (c *Client) Logout() { c.SetCookies(AuthCookies{}) }
+
+func (c *Client) StreamHeaders() map[string]string {
+	return map[string]string{"Referer": site + "/", "User-Agent": userAgent}
+}
+
+func (c *Client) EnsureBuvid(ctx context.Context) error {
+	c.spiMu.Lock()
+	defer c.spiMu.Unlock()
+	if a := c.Cookies(); a.Buvid3 != "" && a.Buvid4 != "" {
+		return nil
+	}
+	var d struct {
+		B3 string `json:"b_3"`
+		B4 string `json:"b_4"`
+	}
+	if err := c.get(ctx, "/x/frontend/finger/spi", nil, &d); err != nil {
+		return err
+	}
+	if d.B3 == "" || d.B4 == "" {
+		return errors.New("bili: missing browser identifiers")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := c.auth
+	if a.Buvid3 == "" {
+		a.Buvid3 = d.B3
+	}
+	if a.Buvid4 == "" {
+		a.Buvid4 = d.B4
+	}
+	if a.BNut == "" {
+		a.BNut = num(time.Now().Unix())
+	}
+	c.setLocked(a)
+	return nil
+}
+
+func num(n int64) string { return strconv.FormatInt(n, 10) }
+
+func (c *Client) request(ctx context.Context, endpoint string, q, form url.Values) ([]byte, []*http.Cookie, error) {
+	method := http.MethodGet
+	var body io.Reader
+	if form != nil {
+		method = http.MethodPost
+		body = strings.NewReader(form.Encode())
+	}
+	if len(q) > 0 {
+		endpoint += "?" + encodeQuery(q)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
+	if err != nil {
+		return nil, nil, err
+	}
+	for k, v := range c.StreamHeaders() {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Origin", site)
+	req.Header.Set("Accept-Encoding", "gzip")
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	c.mu.RLock()
+	cookies := c.jar.Cookies(req.URL)
+	c.mu.RUnlock()
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil, nil, fmt.Errorf("bili %s: HTTP %d", req.URL.Path, res.StatusCode)
+	}
+	var r io.Reader = res.Body
+	if strings.EqualFold(res.Header.Get("Content-Encoding"), "gzip") {
+		z, err := gzip.NewReader(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer z.Close()
+		r = z
+	}
+	const limit = 32 << 20
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if len(b) > limit {
+		return nil, nil, errors.New("bili: response exceeds 32 MiB")
+	}
+	return b, res.Cookies(), err
+}
+
+type APIError struct {
+	Code    int
+	Message string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("bili: %d %s", e.Code, e.Message) }
+
+func (c *Client) call(ctx context.Context, endpoint string, q, form url.Values, out any) ([]*http.Cookie, error) {
+	b, cookies, err := c.request(ctx, endpoint, q, form)
+	if err != nil {
+		return nil, err
+	}
+	var env struct {
+		Code    *int
+		Message string
+		Data    json.RawMessage
+	}
+	if err = json.Unmarshal(b, &env); err != nil {
+		return nil, err
+	}
+	if env.Code == nil {
+		return nil, errors.New("bili: missing response code")
+	}
+	// Guest navigation still supplies valid WBI images.
+	if *env.Code != 0 && !(*env.Code == -101 && endpoint == api+navPath && isKeyRequest(out)) {
+		return nil, &APIError{*env.Code, env.Message}
+	}
+	if out != nil {
+		if len(env.Data) == 0 || string(env.Data) == "null" {
+			return nil, errors.New("bili: missing data")
+		}
+		if err = json.Unmarshal(env.Data, out); err != nil {
+			return nil, fmt.Errorf("bili %s: %w", endpoint, err)
+		}
+	}
+	return cookies, nil
+}
+
+func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
+	_, err := c.call(ctx, api+path, q, nil, out)
+	return err
+}
+
+func (c *Client) signed(ctx context.Context, path string, q url.Values, out any) error {
+	if err := c.EnsureBuvid(ctx); err != nil {
+		return err
+	}
+	params, err := c.SignWBI(ctx, q)
+	if err != nil {
+		return err
+	}
+	return c.get(ctx, path, params, out)
+}

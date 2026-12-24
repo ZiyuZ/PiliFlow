@@ -49,6 +49,7 @@ func TestUpNextCountdown(t *testing.T) {
 	cfg.Player.DrawerMode = "overlay"
 	a := New(cfg, "", tabs.NewManager(), nil)
 	defer a.ctrl.Close()
+	a.previewLogin()
 	view := ui.NewTester(a.View, 1320, 820)
 	defer view.Close()
 	view.Advance(time.Second)

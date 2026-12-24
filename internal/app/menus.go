@@ -3,17 +3,40 @@ package app
 import (
 	"math"
 	"slices"
+	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+func styleMenu(m *ui.Menu) {
+	m.MaxWidth(240)
+	if theme.ReduceMotion.Peek() {
+		m.Style(s.Radius(12),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 100 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}),
+			s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
+	} else {
+		m.Style(s.Radius(12),
+			ui.Animate(&ui.Transition{
+				Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 170 * time.Millisecond, Bounce: 0.06}},
+				Opacity:   true,
+				Pose:      true,
+			}),
+			s.Enter(s.Opacity(0), s.Scale(0.96), s.Y(-4)),
+			s.Exit(s.Opacity(0), s.Scale(0.98)))
+	}
+	m.ItemStyle(s.Padding(4, 10), s.Radius(6))
+	m.SeparatorStyle(s.Margin(4, 8))
+}
+
 func (a *App) tabMenu(id tabs.TabID) func(*ui.Menu) {
 	return func(m *ui.Menu) {
-		m.MaxWidth(240)
+		styleMenu(m)
 		list := a.tabs.Tabs.Get()
 		i := slices.IndexFunc(list, func(t tabs.Tab) bool { return t.ID == id })
 		if i <= 0 {
@@ -66,7 +89,7 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 
 func (a *App) videoCardMenu(v tabs.VideoSnapshot) func(*ui.Menu) {
 	return func(m *ui.Menu) {
-		m.MaxWidth(240)
+		styleMenu(m)
 		m.Item("立即观看").OnClick(func() { a.open(v, true) })
 		m.Item("后台新开标签页").OnClick(func() { a.open(v, false) })
 		a.nextMenuItem(m, v)
@@ -124,7 +147,7 @@ func copyVideoItem(m *ui.Menu, v tabs.VideoSnapshot) {
 
 func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 	return func(m *ui.Menu) {
-		m.MaxWidth(240)
+		styleMenu(m)
 		play, drawer, info, full := "播放", "打开右侧抽屉", "显示播放信息", "进入全屏"
 		v := a.video(id)
 		if a.ctrl.Status.Get() == player.Playing {

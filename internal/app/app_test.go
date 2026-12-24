@@ -16,6 +16,7 @@ func TestBrowsePlaybackAndDrawer(t *testing.T) {
 	m := tabs.NewManager()
 	a := New(cfg, "", m, nil)
 	defer a.ctrl.Close()
+	a.previewLogin()
 	view := ui.NewTester(a.View, 1320, 820)
 	defer view.Close()
 	click := func(label string) {
