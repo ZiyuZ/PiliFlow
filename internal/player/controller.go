@@ -91,6 +91,15 @@ func (c *Controller) VideoPlayer() *ui.VideoPlayer { return c.player }
 // Load replaces the active media, preserving volume, mute, rate and
 // audio-only settings, and starts playback.
 func (c *Controller) Load(src MediaSource) error {
+	return c.load(src, true)
+}
+
+// LoadPaused restores a parked source without briefly starting its audio.
+func (c *Controller) LoadPaused(src MediaSource) error {
+	return c.load(src, false)
+}
+
+func (c *Controller) load(src MediaSource, autoplay bool) error {
 	if c.closed {
 		return errors.New("player: controller is closed")
 	}
@@ -106,7 +115,7 @@ func (c *Controller) Load(src MediaSource) error {
 		return err
 	}
 	c.loaded = true
-	c.playing = true
+	c.playing = autoplay
 	c.resetDropWindow()
 	c.ErrText.Set("")
 	c.player.SetVolume(c.Volume.Peek()).SetMuted(c.Muted.Peek()).SetRate(c.Rate.Peek())
@@ -118,7 +127,11 @@ func (c *Controller) Load(src MediaSource) error {
 	if start := c.backend.Engine().Position(); start > 0 {
 		c.player.Seek(start)
 	}
-	c.player.Play()
+	if autoplay {
+		c.player.Play()
+	} else {
+		c.player.Pause()
+	}
 	c.syncState(true)
 	return nil
 }
@@ -133,7 +146,8 @@ func (c *Controller) Play() {
 		c.sync()
 		return
 	}
-	if st == ui.VideoEnded {
+	// A cold reload at the end can be paused before the engine emits EOF.
+	if st == ui.VideoEnded || (!c.playing && c.Duration.Peek() > 0 && c.Position.Peek() >= c.Duration.Peek()) {
 		c.player.Seek(0)
 	}
 	c.player.Play()

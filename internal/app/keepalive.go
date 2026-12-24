@@ -77,6 +77,10 @@ func (a *App) parkPlayback() {
 	}
 	a.ctrl.Pause()
 	b := a.live.Peek()
+	// The engine's EOF state is lost if this slot is later evicted.
+	if !b.isLive() && a.ctrl.Status.Peek() == player.Ended {
+		a.userPaused[id] = true
+	}
 	a.live.Set(nil)
 	// Local files have no online session but can keep their loaded slot.
 	if (b == nil || healthyVOD(b)) && a.ctrl.HasWarmSlot(string(id)) {
@@ -113,12 +117,19 @@ func (a *App) activatePlayback(id tabs.TabID, v tabs.VideoSnapshot) bool {
 	return false
 }
 
-func (a *App) restorePlay(id tabs.TabID) {
+func (a *App) loadMedia(id tabs.TabID, src player.MediaSource) error {
 	if a.userPaused[id] {
-		a.ctrl.Pause()
-	} else {
-		a.ctrl.Play()
+		return a.ctrl.LoadPaused(src)
 	}
+	return a.ctrl.Load(src)
+}
+
+func (a *App) restorePlay(id tabs.TabID) {
+	if a.userPaused[id] || a.ctrl.Status.Peek() == player.Ended {
+		a.ctrl.Pause()
+		return
+	}
+	a.ctrl.Play()
 }
 
 func (a *App) userPlay() {

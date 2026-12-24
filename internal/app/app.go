@@ -362,10 +362,8 @@ func (a *App) activate(id tabs.TabID) {
 		return
 	}
 	src := player.MediaSource{ID: a.sourceID(id, v.ID), Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: aspect(v.ID), Duration: time.Duration(v.DurationSec * float64(time.Second)), StartAt: time.Duration(v.PositionSec * float64(time.Second))}
-	if err := a.ctrl.Load(src); err != nil {
+	if err := a.loadMedia(id, src); err != nil {
 		log.Print(err)
-	} else if a.userPaused[id] {
-		a.ctrl.Pause()
 	}
 }
 

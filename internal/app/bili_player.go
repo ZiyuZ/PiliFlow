@@ -267,7 +267,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		b.videoURLs, b.audioURLs, b.qualities = s.VideoURLs, s.AudioURLs, s.Qualities
 		b.qn = s.Quality
 		a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { t.Quality = s.QualityLabel })
-		err = a.ctrl.Load(player.MediaSource{
+		err = a.loadMedia(b.id, player.MediaSource{
 			ID: a.sourceID(b.id, bvid), Title: d.Title, Author: d.Author,
 			PathOrURL: s.VideoURL, AudioURL: s.AudioURL, Headers: s.Headers,
 			Duration: seconds(float64(duration)), StartAt: seconds(pos), AspectRatio: ratio,
@@ -279,7 +279,6 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		}
 		b.loadedAt = time.Now()
 		b.vod.lastBeat = b.loadedAt
-		a.restorePlay(b.id)
 		applyResume()
 		if a.tabs.ActiveID.Peek() != b.id {
 			a.background()
@@ -481,10 +480,7 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 			pos = 0
 		}
 		src.StartAt = pos
-		if err := a.ctrl.Load(src); err == nil {
-			if a.userPaused[b.id] {
-				a.ctrl.Pause()
-			}
+		if err := a.loadMedia(b.id, src); err == nil {
 			b.recovering = false
 			b.loadedAt = time.Now()
 			b.stream.Set(&streamInfo{options: b.qualities, label: b.stream.Peek().label})

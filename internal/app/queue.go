@@ -91,6 +91,7 @@ func (a *App) playQueued(v tabs.VideoSnapshot, open bool) {
 	a.activate(id)
 	if id == a.tabs.PlayingID.Peek() {
 		a.seek(0)
+		a.userPlay()
 	}
 }
 
@@ -252,7 +253,7 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 func (a *App) playNext(id tabs.TabID, n nextVideo) {
 	if n.video.ID != "" && n.video.ID == a.video(id).ID {
 		a.seek(0)
-		a.ctrl.Play()
+		a.userPlay()
 		return
 	}
 	if n.tab != "" {

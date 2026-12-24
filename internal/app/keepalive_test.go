@@ -72,6 +72,45 @@ func TestKeepAliveBrowse(t *testing.T) {
 	}
 }
 
+func TestEndedVideoStaysStoppedOnReturn(t *testing.T) {
+	for _, slots := range []int{1, 2} {
+		cfg := store.DefaultConfig()
+		cfg.Player.KeepAliveTabs = slots
+		cfg.Player.BackgroundAudioOnly = false
+		pool := player.NewPoolBackend(slots, nil)
+		a := New(cfg, "", tabs.NewManager(), func() player.Backend { return pool })
+		defer a.ctrl.Close()
+		video := tabs.VideoSnapshot{ID: "finished", LocalPath: "sample", DurationSec: 60}
+		a.open(video, true)
+		id := a.tabs.PlayingID.Peek()
+		pool.Engine().Play() // No video widget is mounted in this test.
+		a.ctrl.Seek(time.Minute)
+		if a.ctrl.Status.Peek() != player.Ended {
+			t.Fatal("did not reach EOF", a.ctrl.Status.Peek())
+		}
+		a.jump(tabs.SectionHome)
+		a.activate(id)
+		if a.ctrl.Status.Peek() != player.Ended || a.ctrl.Position.Peek() != time.Minute {
+			t.Fatal("browse return replayed video")
+		}
+		a.open(tabs.VideoSnapshot{ID: "other", LocalPath: "other", DurationSec: 60}, true)
+		a.activate(id)
+		if st := a.ctrl.Status.Peek(); (st != player.Ended && st != player.Paused) || a.ctrl.Position.Peek() != time.Minute {
+			t.Fatal("tab return replayed video", slots, st, a.ctrl.Position.Peek())
+		}
+		a.togglePlaying()
+		if a.ctrl.Status.Peek() != player.Playing || a.ctrl.Position.Peek() >= time.Second {
+			t.Fatal("manual replay failed", slots, a.ctrl.Status.Peek(), a.ctrl.Position.Peek())
+		}
+		pool.Engine().Play()
+		a.ctrl.Seek(time.Minute)
+		a.playQueued(video, true)
+		if a.ctrl.Status.Peek() != player.Playing || a.ctrl.Position.Peek() >= time.Second {
+			t.Fatal("explicit queue replay failed", slots)
+		}
+	}
+}
+
 func TestKeepAlivePool(t *testing.T) {
 	tr := new(keepAliveTransport)
 	old := http.DefaultTransport
