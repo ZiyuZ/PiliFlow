@@ -1,0 +1,11 @@
+//go:build !windows || (!amd64 && !arm64)
+
+package mpv
+
+import "github.com/ZiyuZ/PiliFlow/internal/player"
+
+type Backend struct{ player.Backend }
+
+func FindLibrary() (string, error) { return "", ErrUnsupported }
+
+func New(Config) (*Backend, error) { return nil, ErrUnsupported }

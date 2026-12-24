@@ -1,0 +1,69 @@
+package tabs
+
+import "time"
+
+type TabID string
+
+const BrowseTabID TabID = "browse"
+
+type TabKind string
+
+const (
+	KindBrowse     TabKind = "browse"
+	KindVideo      TabKind = "video"
+	KindSearch     TabKind = "search"
+	KindUser       TabKind = "user"
+	KindCollection TabKind = "collection"
+)
+
+type BrowseSection string
+
+const (
+	SectionHome       BrowseSection = "home"
+	SectionDynamic    BrowseSection = "dynamic"
+	SectionFavorites  BrowseSection = "favorites"
+	SectionHistory    BrowseSection = "history"
+	SectionSettings   BrowseSection = "settings"
+	SectionDevPreview BrowseSection = "dev-preview"
+)
+
+type DrawerMode string
+
+const (
+	DrawerAdaptive DrawerMode = "adaptive"
+	DrawerSqueeze  DrawerMode = "squeeze"
+	DrawerOverlay  DrawerMode = "overlay"
+)
+
+type DrawerTab string
+
+const (
+	DrawerTabOverview DrawerTab = "overview"
+	DrawerTabComments DrawerTab = "comments"
+	DrawerTabEpisodes DrawerTab = "episodes"
+	DrawerTabRelated  DrawerTab = "related"
+	DrawerTabDanmaku  DrawerTab = "danmaku"
+	DrawerTabQueue    DrawerTab = "queue"
+)
+
+type VideoSnapshot struct {
+	ID, BVID                           string
+	CID                                int64
+	Title, Author, CoverKey, LocalPath string
+	DurationSec, PositionSec           float64
+	PartIndex                          int
+	Quality                            string
+	DrawerOpen                         bool
+	DrawerTab                          DrawerTab
+	IsLive                             bool
+}
+type Tab struct {
+	ID        TabID
+	Kind      TabKind
+	Title     string
+	Pinned    bool
+	Section   BrowseSection
+	Video     *VideoSnapshot
+	ScrollY   float32
+	CreatedAt time.Time
+}

@@ -1,0 +1,82 @@
+package tabs
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+)
+
+func (m *Manager) ExportSession() store.SessionSnapshot {
+	s := store.SessionSnapshot{ActiveID: string(m.ActiveID.Peek()), BrowseSection: string(m.BrowseSec.Peek()), BrowseScroll: make(map[string]float32)}
+	for sec, y := range m.BrowseScroll {
+		s.BrowseScroll[string(sec)] = y
+	}
+	for _, t := range m.Tabs.Peek() {
+		if t.Kind == KindBrowse {
+			continue
+		}
+		item := store.SessionTab{ID: string(t.ID), Kind: string(t.Kind), Title: t.Title, ScrollY: t.ScrollY}
+		if v := t.Video; v != nil {
+			item.Video = &store.SessionVideo{ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive}
+			if !strings.Contains(v.LocalPath, "://") {
+				item.Video.LocalPath = v.LocalPath
+			}
+		}
+		s.Tabs = append(s.Tabs, item)
+	}
+	return s
+}
+
+// RestoreSession rebuilds the fixed tab and never resumes playback implicitly.
+func (m *Manager) RestoreSession(s store.SessionSnapshot) {
+	sec := BrowseSection(s.BrowseSection)
+	switch sec {
+	case SectionDynamic, SectionFavorites, SectionHistory, SectionSettings, SectionDevPreview:
+	default:
+		sec = SectionHome
+	}
+	list := []Tab{browse(sec)}
+	for _, item := range s.Tabs {
+		id := TabID(item.ID)
+		if id == "" || indexOf(list, id) >= 0 {
+			continue
+		}
+		t := Tab{ID: id, Kind: TabKind(item.Kind), Title: item.Title, ScrollY: item.ScrollY, CreatedAt: time.Now()}
+		switch t.Kind {
+		case KindVideo:
+			v := item.Video
+			if v == nil {
+				continue
+			}
+			t.Video = &VideoSnapshot{ID: v.ID, BVID: v.BVID, CID: v.CID, Title: item.Title, Author: v.Author, LocalPath: v.LocalPath, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: DrawerTab(v.DrawerTab), IsLive: v.IsLive}
+			if matchingVideo(list, *t.Video) != "" {
+				continue
+			}
+		case KindSearch, KindUser, KindCollection:
+		default:
+			continue
+		}
+		if suffix, ok := strings.CutPrefix(item.ID, "video-"); ok {
+			if n, err := strconv.ParseUint(suffix, 10, 64); err == nil {
+				m.next = max(m.next, n)
+			}
+		}
+		list = append(list, t)
+	}
+	active := TabID(s.ActiveID)
+	if indexOf(list, active) < 0 {
+		active = BrowseTabID
+	}
+	m.BrowseScroll = make(map[BrowseSection]float32)
+	for k, y := range s.BrowseScroll {
+		m.BrowseScroll[BrowseSection(k)] = y
+	}
+	m.closed = nil
+	m.ClearPlaying()
+	m.ClosedCount.Set(0)
+	m.Tabs.Set(list)
+	m.BrowseSec.Set(sec)
+	m.ActiveID.Set(active)
+}

@@ -1,0 +1,12 @@
+{
+  "name": "PiliFlow",
+  "slug": "piliflow",
+  "identifier": "io.github.ziyuz.piliflow",
+  "version": "0.1.0",
+  "license": "MIT",
+  "main": "./cmd/piliflow",
+  "out": "build",
+  "linux": {
+    "webview": false
+  }
+}

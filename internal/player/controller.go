@@ -1,0 +1,320 @@
+package player
+
+import (
+	"errors"
+	"maps"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func mediaSourceEqual(a, b MediaSource) bool {
+	return a.ID == b.ID &&
+		a.Title == b.Title &&
+		a.Author == b.Author &&
+		a.Kind == b.Kind &&
+		a.PathOrURL == b.PathOrURL &&
+		a.AudioURL == b.AudioURL &&
+		a.Duration == b.Duration &&
+		a.StartAt == b.StartAt &&
+		a.AspectRatio == b.AspectRatio &&
+		maps.Equal(a.Headers, b.Headers)
+}
+
+// Controller is the single reactive playback controller the UI talks to.
+// It owns one Backend and its ui.VideoPlayer; future multi-slot pooling
+// stays inside Controller so callers never manage engines directly.
+//
+// Methods run on the main (UI) thread. Signals are refreshed synchronously
+// after every command and, while frames tick, from the engine's Frame
+// callback on the main thread.
+type Controller struct {
+	backend Backend
+	player  *ui.VideoPlayer
+
+	loaded  bool
+	playing bool
+	closed  bool
+
+	Source    *ui.Signal[MediaSource]
+	Status    *ui.Signal[BackendStatus]
+	Position  *ui.Signal[time.Duration]
+	Duration  *ui.Signal[time.Duration]
+	Volume    *ui.Signal[float64]
+	Muted     *ui.Signal[bool]
+	Rate      *ui.Signal[float64]
+	AudioOnly *ui.Signal[bool]
+	Diag      *ui.Signal[Diagnostics]
+	ErrText   *ui.Signal[string]
+}
+
+// NewController wraps backend and creates the ui.VideoPlayer handed to
+// ui.Video.
+func NewController(backend Backend) *Controller {
+	if backend == nil {
+		panic("player: NewController requires a Backend")
+	}
+	player := ui.NewEngineVideoPlayer(backend.Engine())
+	c := &Controller{
+		backend:   backend,
+		player:    player,
+		Source:    ui.NewSignalFunc(MediaSource{}, mediaSourceEqual),
+		Status:    ui.NewSignal(Idle),
+		Position:  ui.NewSignal(time.Duration(0)),
+		Duration:  ui.NewSignal(time.Duration(0)),
+		Volume:    ui.NewSignal(player.Volume()),
+		Muted:     ui.NewSignal(player.Muted()),
+		Rate:      ui.NewSignal(player.Rate()),
+		AudioOnly: ui.NewSignal(false),
+		Diag:      ui.NewSignal(backend.Diagnostics()),
+		ErrText:   ui.NewSignal(""),
+	}
+	if obs, ok := backend.Engine().(frameObserver); ok {
+		obs.SetOnFrame(c.sync)
+	}
+	return c
+}
+
+// VideoPlayer returns the MyGo player to pass to ui.Video.
+func (c *Controller) VideoPlayer() *ui.VideoPlayer { return c.player }
+
+// Load replaces the active media, preserving volume, mute, rate and
+// audio-only settings, and starts playback.
+func (c *Controller) Load(src MediaSource) error {
+	if c.closed {
+		return errors.New("player: controller is closed")
+	}
+	c.Source.Set(src)
+	if err := c.backend.Load(src); err != nil {
+		c.loaded = false
+		c.playing = false
+		c.ErrText.Set(err.Error())
+		c.Position.Set(0)
+		c.Duration.Set(0)
+		c.Diag.Set(c.backend.Diagnostics())
+		c.Status.Set(Error)
+		return err
+	}
+	c.loaded = true
+	c.playing = true
+	c.ErrText.Set("")
+	c.player.SetVolume(c.Volume.Peek()).SetMuted(c.Muted.Peek()).SetRate(c.Rate.Peek())
+	c.backend.SetAudioOnly(c.AudioOnly.Peek())
+	// If the previous video ended, MyGo's player still remembers VideoEnded
+	// and Play would seek to 0. Seeking to a non-zero StartAt first re-arms
+	// it at this source's real start position.
+	if start := c.backend.Engine().Position(); start > 0 {
+		c.player.Seek(start)
+	}
+	c.player.Play()
+	c.sync()
+	return nil
+}
+
+// Play resumes playback, or restarts from the beginning after the end.
+func (c *Controller) Play() {
+	if c.closed || !c.loaded {
+		return
+	}
+	st, _ := c.backend.Engine().State()
+	if st == ui.VideoFailed {
+		c.sync()
+		return
+	}
+	if st == ui.VideoEnded {
+		c.player.Seek(0)
+	}
+	c.player.Play()
+	c.playing = true
+	c.sync()
+}
+
+// Pause holds the picture at its current position.
+func (c *Controller) Pause() {
+	if c.closed || !c.loaded {
+		return
+	}
+	c.player.Pause()
+	c.playing = false
+	c.sync()
+}
+
+// TogglePlay pauses a playing video and plays a paused or ended one.
+func (c *Controller) TogglePlay() {
+	if c.closed || !c.loaded {
+		return
+	}
+	st, _ := c.backend.Engine().State()
+	if c.playing && st != ui.VideoEnded && st != ui.VideoFailed {
+		c.Pause()
+		return
+	}
+	c.Play()
+}
+
+// Seek jumps to d, clamped to [0, Duration]. It is a no-op for live streams.
+func (c *Controller) Seek(d time.Duration) {
+	if c.closed || !c.loaded {
+		return
+	}
+	if c.Source.Peek().Kind == KindLive {
+		return
+	}
+	if d < 0 {
+		d = 0
+	}
+	if dur := c.backend.Engine().Duration(); dur > 0 && d > dur {
+		d = dur
+	}
+	c.player.Seek(d)
+	c.sync()
+}
+
+// SeekRelative moves by delta from the current position.
+func (c *Controller) SeekRelative(delta time.Duration) {
+	if c.closed || !c.loaded {
+		return
+	}
+	if c.Source.Peek().Kind == KindLive {
+		return
+	}
+	c.Seek(c.backend.Engine().Position() + delta)
+}
+
+// SetVolume sets the volume in [0, 1].
+func (c *Controller) SetVolume(v float64) {
+	if c.closed {
+		return
+	}
+	if v < 0 {
+		v = 0
+	}
+	if v > 1 {
+		v = 1
+	}
+	c.player.SetVolume(v)
+	c.Volume.Set(c.player.Volume())
+}
+
+// ToggleMute flips the mute state.
+func (c *Controller) ToggleMute() {
+	if c.closed {
+		return
+	}
+	next := !c.player.Muted()
+	c.player.SetMuted(next)
+	c.Muted.Set(next)
+}
+
+// SetRate sets the playback speed; values <= 0 fall back to 1.
+func (c *Controller) SetRate(r float64) {
+	if c.closed {
+		return
+	}
+	if r <= 0 {
+		r = 1
+	}
+	c.player.SetRate(r)
+	c.Rate.Set(c.player.Rate())
+}
+
+// SetAudioOnly switches background audio-only mode: video frames stop
+// rendering while the audio clock keeps running.
+func (c *Controller) SetAudioOnly(on bool) {
+	if c.closed || c.AudioOnly.Peek() == on {
+		return
+	}
+	c.backend.SetAudioOnly(on)
+	c.AudioOnly.Set(on)
+	c.sync()
+}
+
+// Stop stops playback and unloads the active media, keeping Source metadata.
+func (c *Controller) Stop() {
+	if c.closed {
+		return
+	}
+	c.player.Pause()
+	c.playing = false
+	c.loaded = false
+	c.backend.Stop()
+	c.Position.Set(0)
+	c.Duration.Set(0)
+	c.ErrText.Set("")
+	c.Diag.Set(c.backend.Diagnostics())
+	c.Status.Set(Idle)
+}
+
+// Close releases the backend and player. It is idempotent.
+func (c *Controller) Close() error {
+	if c.closed {
+		return nil
+	}
+	c.closed = true
+	if obs, ok := c.backend.Engine().(frameObserver); ok {
+		obs.SetOnFrame(nil)
+	}
+	err := c.backend.Close()
+	c.player.Close()
+	c.loaded = false
+	c.playing = false
+	c.Position.Set(0)
+	c.Status.Set(Idle)
+	return err
+}
+
+// sync mirrors the engine's current state into the reactive signals. It
+// must run on the main thread.
+func (c *Controller) sync() {
+	if c.closed || c.backend == nil {
+		return
+	}
+	eng := c.backend.Engine()
+	st, err := eng.State()
+	pos := eng.Position()
+	dur := eng.Duration()
+	if dur < 0 {
+		dur = 0
+	}
+	if pos < 0 {
+		pos = 0
+	}
+	if dur > 0 && pos > dur {
+		pos = dur
+	}
+	c.Position.Set(pos)
+	c.Duration.Set(dur)
+	c.Diag.Set(c.backend.Diagnostics())
+	if err != nil {
+		c.ErrText.Set(err.Error())
+		c.Status.Set(Error)
+		return
+	}
+	if c.ErrText.Peek() != "" {
+		c.ErrText.Set("")
+	}
+	c.Status.Set(c.statusFor(st))
+}
+
+func (c *Controller) statusFor(st ui.VideoState) BackendStatus {
+	switch st {
+	case ui.VideoFailed:
+		return Error
+	case ui.VideoLoading:
+		if !c.loaded {
+			return Idle
+		}
+		return Loading
+	case ui.VideoBuffering:
+		return Buffering
+	case ui.VideoEnded:
+		return Ended
+	}
+	if !c.loaded {
+		return Idle
+	}
+	if c.playing {
+		return Playing
+	}
+	return Paused
+}

@@ -1,0 +1,33 @@
+package player
+
+import "github.com/egoist/mygo/ui"
+
+// Backend is one playback engine implementation (mock now, libmpv later).
+//
+// Its methods follow MyGo's main-thread rule: they are called on the main
+// thread one at a time, except Close, which may be called from any
+// goroutine once nothing else uses the backend.
+type Backend interface {
+	// Engine returns the ui.VideoEngine passed to ui.NewEngineVideoPlayer.
+	Engine() ui.VideoEngine
+	// Load replaces the current media with src, stopping whatever played
+	// before. The loaded engine starts paused until its VideoEngine.Play.
+	Load(src MediaSource) error
+	// Stop stops playback and unloads the current media.
+	Stop()
+	// SetAudioOnly switches background audio-only mode: video frames stop
+	// being produced while the audio clock keeps running.
+	SetAudioOnly(bool)
+	// Diagnostics reports the backend's current render and decode state.
+	Diagnostics() Diagnostics
+	// Close releases all engine resources. It is idempotent.
+	Close() error
+}
+
+// frameObserver is an optional extension implemented by engines that can
+// report progress on the main thread as Frame runs. Controller uses it to
+// refresh its Position/Status signals while a Video is on screen, without
+// a polling goroutine or any signal write off the main thread.
+type frameObserver interface {
+	SetOnFrame(func())
+}

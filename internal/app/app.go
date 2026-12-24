@@ -1,0 +1,217 @@
+package app
+
+import (
+	"log"
+	"slices"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type App struct {
+	queue                  *ui.Signal[[]tabs.VideoSnapshot]
+	queueSource, queueSort *ui.Signal[string]
+	queueOriginal          []tabs.VideoSnapshot
+	win                    *mygo.Window
+	cfg                    *ui.Signal[store.Config]
+	path                   string
+	tabs                   *tabs.Manager
+	ctrl                   *player.Controller
+	full, diag, top, edge  *ui.Signal[bool]
+	category               *ui.Signal[int]
+	history                []tabs.VideoSnapshot
+	scroll                 map[tabs.BrowseSection]*ui.ScrollState
+	strip                  *ui.ScrollState
+	onClose                func()
+}
+
+func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.Backend) *App {
+	if factory == nil {
+		factory = func() player.Backend { return player.NewMockBackend() }
+	}
+	a := &App{cfg: ui.NewSignal(cfg), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a.queue = ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil)
+	a.queueSource = ui.NewSignal("")
+	a.queueSort = ui.NewSignal("default")
+	a.appearance(cfg)
+	a.ctrl.SetVolume(cfg.Player.Volume)
+	if cfg.Player.Muted != a.ctrl.Muted.Peek() {
+		a.ctrl.ToggleMute()
+	}
+	a.ctrl.SetRate(cfg.Player.PlaybackRate)
+	return a
+}
+
+func (a *App) appearance(cfg store.Config) {
+	theme.Appearance.Set(map[string]theme.Mode{"light": theme.ModeLight, "dark": theme.ModeDark}[cfg.Appearance.Theme])
+	theme.ReduceMotion.Set(cfg.Appearance.ReduceMotion)
+}
+
+func (a *App) change(fn func(*store.Config)) {
+	c := a.cfg.Peek()
+	fn(&c)
+	a.cfg.Set(c)
+	a.appearance(c)
+	if a.tabs.ActiveID.Peek() == tabs.BrowseTabID && a.tabs.PlayingID.Peek() != "" {
+		a.background()
+	}
+	if a.path != "" {
+		if err := store.Save(a.path, c); err != nil {
+			log.Print(err)
+		}
+	}
+}
+
+func (a *App) SetOnClose(fn func()) { a.onClose = fn }
+
+func (a *App) Run() {
+	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "PiliFlow", Width: 1320, Height: 820, MinWidth: 920, MinHeight: 580, StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.View)})
+	a.win.OnResize(func() { a.full.Set(a.win.IsFullScreen()) })
+	a.win.OnClosed(func() {
+		a.remember()
+		if a.onClose != nil {
+			a.onClose()
+		}
+		_ = a.ctrl.Close()
+	})
+}
+
+func (a *App) fullscreen() {
+	v := !a.full.Peek()
+	a.full.Set(v)
+	if a.win != nil {
+		a.win.SetFullScreen(v)
+	}
+}
+
+func (a *App) background() {
+	if !a.cfg.Peek().Player.BackgroundAudioOnly {
+		a.ctrl.Pause()
+	}
+	a.ctrl.SetAudioOnly(true)
+}
+
+func (a *App) remember() {
+	if id := a.tabs.PlayingID.Peek(); id != "" {
+		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) {
+			v.PositionSec = a.ctrl.Position.Peek().Seconds()
+			if d := a.ctrl.Duration.Peek(); d > 0 {
+				v.DurationSec = d.Seconds()
+			}
+			for i := range a.history {
+				if a.history[i].ID == v.ID {
+					a.history[i] = *v
+					break
+				}
+			}
+		})
+	}
+}
+
+func (a *App) jump(sec tabs.BrowseSection) {
+	if a.full.Peek() {
+		a.fullscreen()
+	}
+	a.remember()
+	a.tabs.JumpToBrowse(sec)
+	if a.tabs.PlayingID.Peek() != "" {
+		a.background()
+	}
+}
+
+func (a *App) open(v tabs.VideoSnapshot, front bool) {
+	id := a.tabs.OpenVideo(v, false)
+	if front {
+		a.activate(id)
+	}
+}
+
+func (a *App) activate(id tabs.TabID) {
+	if id == tabs.BrowseTabID {
+		a.jump(a.tabs.BrowseSec.Peek())
+		return
+	}
+	t, ok := a.tabs.TabByID(id)
+	if !ok || t.Video == nil {
+		return
+	}
+	a.tabs.Activate(id)
+	a.ctrl.SetAudioOnly(false)
+	if a.tabs.PlayingID.Peek() == id {
+		return
+	}
+	a.remember()
+	v := *t.Video
+	a.history = append([]tabs.VideoSnapshot{v}, slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })...)
+	a.tabs.SetPlaying(id)
+	src := player.MediaSource{ID: v.ID, Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: aspect(v.ID), Duration: time.Duration(v.DurationSec * float64(time.Second)), StartAt: time.Duration(v.PositionSec * float64(time.Second))}
+	if err := a.ctrl.Load(src); err != nil {
+		log.Print(err)
+	}
+}
+
+func (a *App) closeTab(id tabs.TabID) {
+	playing := id == a.tabs.PlayingID.Peek()
+	active := id == a.tabs.ActiveID.Peek()
+	if playing {
+		a.remember()
+	}
+	if !a.tabs.Close(id) {
+		return
+	}
+	if playing {
+		a.ctrl.Stop()
+	}
+	if active {
+		a.activate(a.tabs.ActiveID.Peek())
+	}
+}
+
+func (a *App) View() {
+	ctx := ui.Current()
+	ui.Shortcut(ui.Ctrl, ui.KeyW, func() { a.closeTab(a.tabs.ActiveID.Peek()) })
+	ui.Shortcut(ui.Ctrl, ui.Key1, func() { a.jump(a.tabs.BrowseSec.Peek()) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT, func() {
+		if id, ok := a.tabs.ReopenClosed(); ok {
+			a.activate(id)
+		}
+	})
+	type appearance struct {
+		p       theme.Palette
+		reduced bool
+		tokens  theme.Tokens
+	}
+	ui.DynamicOn(func() appearance {
+		return appearance{theme.Resolve(ctx.Theme().Dark), theme.ReduceMotion.Get(), theme.Current.Get()}
+	}, func(k appearance) {
+		p := k.p
+		ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Overflow(s.Clip)).Children(func() {
+			video := func() bool { return a.tabs.ActiveID.Get() != tabs.BrowseTabID }
+			hideTop := func() bool {
+				return video() && (a.full.Get() || a.cfg.Get().Navigation.AutoHideTitleBarInVideo && a.ctrl.Status.Get() == player.Playing)
+			}
+			hideRail := func() bool {
+				return video() && (a.full.Get() || a.cfg.Get().Navigation.AutoHideRailInVideo && a.ctrl.Status.Get() == player.Playing)
+			}
+			ui.Row().Style(s.Size(s.Fill),
+				s.When(func() bool { return !hideTop() }, s.PaddingTop(theme.TitleBarHeight)),
+				s.When(func() bool { return !hideRail() }, s.PaddingLeft(theme.RailWidth))).Children(func() {
+				ui.DynamicOn(a.tabs.ActiveID.Get, func(id tabs.TabID) {
+					if id == tabs.BrowseTabID {
+						ui.DynamicOn(a.tabs.BrowseSec.Get, func(sec tabs.BrowseSection) { a.browse(p, sec) })
+					} else {
+						a.playerView(id)
+					}
+				})
+			})
+			a.rail(p, hideRail, hideTop)
+			a.titlebar(p, hideTop)
+		})
+	})
+}

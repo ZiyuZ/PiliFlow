@@ -1,0 +1,166 @@
+package tabs
+
+import (
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// Manager is confined to the UI thread. Treat published tabs and videos as read-only.
+type Manager struct {
+	Tabs                *ui.Signal[[]Tab]
+	ActiveID, PlayingID *ui.Signal[TabID]
+	BrowseSec           *ui.Signal[BrowseSection]
+	BrowseScroll        map[BrowseSection]float32
+	ClosedCount         *ui.Signal[int]
+	closed              []closedTab
+	next                uint64
+}
+type closedTab struct {
+	tab   Tab
+	index int
+}
+
+const maxClosed = 30
+
+func browse(sec BrowseSection) Tab {
+	return Tab{ID: BrowseTabID, Kind: KindBrowse, Title: "浏览", Pinned: true, Section: sec, CreatedAt: time.Now()}
+}
+func NewManager() *Manager {
+	return &Manager{
+		Tabs:         ui.NewSignalFunc([]Tab{browse(SectionHome)}, nil),
+		ActiveID:     ui.NewSignal(BrowseTabID),
+		PlayingID:    ui.NewSignal(TabID("")),
+		BrowseSec:    ui.NewSignal(SectionHome),
+		BrowseScroll: make(map[BrowseSection]float32),
+		ClosedCount:  ui.NewSignal(0),
+	}
+}
+func indexOf(list []Tab, id TabID) int {
+	return slices.IndexFunc(list, func(t Tab) bool { return t.ID == id })
+}
+func (m *Manager) TabByID(id TabID) (Tab, bool) {
+	list := m.Tabs.Get()
+	if i := indexOf(list, id); i >= 0 {
+		return list[i], true
+	}
+	return Tab{}, false
+}
+func (m *Manager) ActiveTab() (Tab, bool) { return m.TabByID(m.ActiveID.Get()) }
+func (m *Manager) Activate(id TabID) {
+	if indexOf(m.Tabs.Peek(), id) >= 0 {
+		m.ActiveID.Set(id)
+	}
+}
+func (m *Manager) JumpToBrowse(sec BrowseSection) {
+	if sec != m.BrowseSec.Peek() {
+		list := slices.Clone(m.Tabs.Peek())
+		list[0].Section = sec
+		m.Tabs.Set(list)
+		m.BrowseSec.Set(sec)
+	}
+	m.ActiveID.Set(BrowseTabID)
+}
+
+func matchingVideo(list []Tab, v VideoSnapshot) TabID {
+	for _, t := range list {
+		if other := t.Video; other != nil && ((v.ID != "" && v.ID == other.ID) || (v.BVID != "" && v.BVID == other.BVID && v.CID == other.CID)) {
+			return t.ID
+		}
+	}
+	return ""
+}
+func (m *Manager) OpenVideo(v VideoSnapshot, activate bool) TabID {
+	list := m.Tabs.Peek()
+	id := matchingVideo(list, v)
+	if id == "" {
+		for {
+			m.next++
+			id = TabID("video-" + strconv.FormatUint(m.next, 10))
+			if indexOf(list, id) < 0 {
+				break
+			}
+		}
+		if v.DrawerTab == "" {
+			v.DrawerTab = DrawerTabOverview
+		}
+		m.Tabs.Set(append(slices.Clip(list), Tab{ID: id, Kind: KindVideo, Title: v.Title, Video: &v, CreatedAt: time.Now()}))
+	}
+	if activate {
+		m.ActiveID.Set(id)
+	}
+	return id
+}
+
+func (m *Manager) Close(id TabID) bool {
+	list := m.Tabs.Peek()
+	i := indexOf(list, id)
+	if i <= 0 || list[i].Pinned {
+		return false
+	}
+	if len(m.closed) == maxClosed {
+		m.closed = slices.Delete(m.closed, 0, 1)
+	}
+	m.closed = append(m.closed, closedTab{list[i], i})
+	list = slices.Delete(slices.Clone(list), i, i+1)
+	if m.PlayingID.Peek() == id {
+		m.ClearPlaying()
+	}
+	if m.ActiveID.Peek() == id {
+		m.ActiveID.Set(list[min(i, len(list)-1)].ID)
+	}
+	m.Tabs.Set(list)
+	m.ClosedCount.Set(len(m.closed))
+	return true
+}
+func (m *Manager) ReopenClosed() (TabID, bool) {
+	n := len(m.closed)
+	if n == 0 {
+		return "", false
+	}
+	c := m.closed[n-1]
+	m.closed = slices.Delete(m.closed, n-1, n)
+	m.ClosedCount.Set(n - 1)
+	list := m.Tabs.Peek()
+	if c.tab.Video != nil {
+		if id := matchingVideo(list, *c.tab.Video); id != "" {
+			m.ActiveID.Set(id)
+			return id, true
+		}
+	}
+	m.Tabs.Set(slices.Insert(slices.Clip(list), min(c.index, len(list)), c.tab))
+	m.ActiveID.Set(c.tab.ID)
+	return c.tab.ID, true
+}
+func (m *Manager) Move(fromIdx, toIdx int) bool {
+	list := m.Tabs.Peek()
+	if fromIdx <= 0 || toIdx <= 0 || fromIdx >= len(list) || toIdx >= len(list) || fromIdx == toIdx {
+		return false
+	}
+	moved := list[fromIdx]
+	list = slices.Delete(slices.Clone(list), fromIdx, fromIdx+1)
+	m.Tabs.Set(slices.Insert(list, toIdx, moved))
+	return true
+}
+func (m *Manager) SetPlaying(id TabID) {
+	list := m.Tabs.Peek()
+	if i := indexOf(list, id); i >= 0 && list[i].Kind == KindVideo {
+		m.PlayingID.Set(id)
+	}
+}
+func (m *Manager) ClearPlaying() { m.PlayingID.Set("") }
+func (m *Manager) UpdateVideo(id TabID, fn func(*VideoSnapshot)) {
+	list := m.Tabs.Peek()
+	i := indexOf(list, id)
+	if i < 0 || list[i].Video == nil {
+		return
+	}
+	v := *list[i].Video
+	fn(&v)
+	list = slices.Clone(list)
+	list[i].Video = &v
+	list[i].Title = v.Title
+	m.Tabs.Set(list)
+}

@@ -1,0 +1,139 @@
+package app
+
+import (
+	"log"
+	"path/filepath"
+
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *App) openFile() {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "打开本地视频", Parent: a.win, Filters: []mygo.FileFilter{{Name: "视频文件", Extensions: []string{"mp4", "mkv", "webm"}}}})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	if len(paths) > 0 {
+		path := paths[0]
+		a.open(tabs.VideoSnapshot{ID: path, Title: filepath.Base(path), LocalPath: path, Author: "本地视频"}, true)
+	}
+}
+
+func (a *App) titlebar(p theme.Palette, hidden func() bool) {
+	m := a.tabs
+	ui.Row().OnHover(a.top.Set).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(theme.TitleBarHeight), s.PaddingLeft(8),
+		s.Gap(4),
+		s.Background(p.TitleBarBg),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline),
+		s.When(func() bool { return hidden() && !a.top.Get() }, s.Y(-theme.TitleBarHeight+12),
+			s.Opacity(0)), chromeMotion()).Children(func() {
+		pill := s.Of(s.Height(30), s.Padding(0, 8), s.Gap(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionTab)))
+		selected := s.Of(s.Background(p.TabActiveBg), theme.CardShadow)
+		ui.Row().Label("返回浏览").OnClick(func() { a.jump(m.BrowseSec.Peek()) }).Style(pill,
+			s.Width(98),
+			s.Justify(s.Center),
+			s.When(func() bool { return m.ActiveID.Get() == tabs.BrowseTabID }, selected)).Children(func() {
+			ui.DynamicOn(m.BrowseSec.Get, func(sec tabs.BrowseSection) {
+				ui.Icon(sections[sec].icon).Style(s.Size(16), s.TextColor(p.AccentText))
+				ui.Text(sections[sec].title).Style(theme.Body, s.FontWeight(600))
+			})
+		})
+		ui.Row().TrackScroll(a.strip).OnScroll(func(ev ui.ScrollEvent) bool {
+			if ev.DX != 0 || ev.DY == 0 || a.strip.MaxX() == 0 {
+				return false
+			}
+			x := a.strip.X()
+			if target, _, ok := a.strip.Target(); ok {
+				x = target
+			}
+			x = min(a.strip.MaxX(), max(0, x+ev.DY))
+			if ev.Precise || theme.ReduceMotion.Peek() {
+				a.strip.ScrollTo(x, 0)
+			} else {
+				a.strip.ScrollTo(x, 0, theme.AnimTab)
+			}
+			return true
+		}).Style(s.Height(s.Fill), s.Shrink(1), s.Overflow(s.ScrollX), s.Gap(4)).Children(func() {
+			type label struct {
+				id    tabs.TabID
+				title string
+			}
+			ui.For(func() []label {
+				list := m.Tabs.Get()
+				out := make([]label, 0, len(list))
+				for _, t := range list[1:] {
+					out = append(out, label{t.ID, t.Title})
+				}
+				return out
+			}, func(l label) tabs.TabID { return l.id }, func(l label) {
+				active := func() bool { return m.ActiveID.Get() == l.id }
+				el := ui.Row().Group().Label("切换到"+l.title).Tooltip(l.title).OnClick(func() { a.activate(l.id) }).Style(pill,
+					s.MinWidth(theme.TabMinWidth),
+					s.MaxWidth(theme.TabMaxWidth),
+					s.Width(176), s.Shrink(0), s.PaddingRight(4),
+					s.When(active, selected),
+					s.Enter(s.X(14), s.Scale(.94),
+						s.Opacity(0)),
+					s.Exit(s.Y(-7),
+						s.Opacity(0)))
+				ui.Watch(active, func(on, _ bool) {
+					if on {
+						el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+					}
+				})
+				el.Children(func() {
+					ui.Show(func() bool { return m.PlayingID.Get() == l.id && !active() }, func() {
+						ui.Icon(func() *ui.SVG {
+							if a.ctrl.Muted.Get() {
+								return w.VolumeX
+							}
+							return w.Volume2
+						}).Label("切换后台静音").Tooltip("切换后台静音").OnClick(a.ctrl.ToggleMute).Style(s.Size(18), s.TextColor(p.Accent))
+					})
+					ui.Text(l.title).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill), s.MaxLines(1))
+					ui.Box().Label("关闭"+l.title).OnClick(func() { a.closeTab(l.id) }).Style(s.Size(22),
+						s.Align(s.Center),
+						s.Justify(s.Center),
+						s.Radius(theme.RadiusXS),
+						s.Opacity(0), s.GroupHover(s.Opacity(1)),
+						s.When(active,
+							s.Opacity(1)),
+						s.Hover(s.Background(p.TabHoverBg)),
+						ui.Animate(ui.Untrack(theme.TransitionTab))).Children(func() {
+						ui.Icon(w.X).Style(s.Size(13),
+							s.TextColor(p.TextSecondary))
+					})
+				})
+			})
+		})
+		w.IconButton(w.Plus, "打开本地视频…", a.openFile, s.Size(28), s.TextColor(p.TextMuted), s.Hover(s.Background(p.TabHoverBg)))
+		ui.Spacer().DragWindow().Style(s.MinWidth(38), s.Height(s.Fill))
+		ui.Row().Style(s.Height(s.Fill)).Children(func() {
+			button := func(icon *ui.SVG, title string, fn func(), danger bool) ui.Element {
+				hover := s.Hover(s.Background(p.TabHoverBg))
+				if danger {
+					hover = s.Hover(s.Background(p.DangerHover), s.TextColor(p.OverlayText))
+				}
+				return ui.Box().Label(title).OnClick(fn).Style(s.Width(46), s.Height(s.Fill),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					s.TextColor(p.TextSecondary), hover,
+					ui.Animate(ui.Untrack(theme.TransitionHover))).Children(func() { ui.Icon(icon).Style(s.Size(15)) })
+			}
+			button(w.Minus, "最小化", func() { a.win.Minimize() }, false)
+			button(w.Square, "最大化或还原", func() {
+				if a.win.IsMaximized() {
+					a.win.Unmaximize()
+				} else {
+					a.win.Maximize()
+				}
+			}, false).MaximizeButton()
+			button(w.X, "关闭窗口", func() { a.win.Close() }, true)
+		})
+	})
+}

@@ -1,0 +1,381 @@
+package player
+
+import (
+	"testing"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type testClock struct {
+	t time.Time
+}
+
+func (c *testClock) Now() time.Time          { return c.t }
+func (c *testClock) Advance(d time.Duration) { c.t = c.t.Add(d) }
+
+func newMockRig() (*MockBackend, *MockEngine, *testClock) {
+	b := NewMockBackend()
+	clk := &testClock{t: time.Unix(1_700_000_000, 0)}
+	b.engine.now = clk.Now
+	return b, b.engine, clk
+}
+
+func near(t *testing.T, got, want, tol time.Duration, what string) {
+	t.Helper()
+	diff := got - want
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff > tol {
+		t.Fatalf("%s = %v, want %v (tolerance %v)", what, got, want, tol)
+	}
+}
+
+func TestControllerLoadVODAndLive(t *testing.T) {
+	b, eng, clk := newMockRig()
+	ctrl := NewController(b)
+	defer ctrl.Close()
+
+	vod := MediaSource{
+		ID:          "bv1vod",
+		Title:       "Mock VOD",
+		Author:      "Tester",
+		Kind:        KindVOD,
+		PathOrURL:   "mock://vod",
+		Headers:     map[string]string{"Referer": "https://www.bilibili.com"},
+		Duration:    10 * time.Second,
+		StartAt:     2 * time.Second,
+		AspectRatio: 16.0 / 9.0,
+	}
+	if err := ctrl.Load(vod); err != nil {
+		t.Fatalf("Load VOD: %v", err)
+	}
+	if got := ctrl.Source.Peek().ID; got != vod.ID {
+		t.Fatalf("Source.ID = %q, want %q", got, vod.ID)
+	}
+	if st := ctrl.Status.Peek(); st != Playing {
+		t.Fatalf("Status after Load = %v, want Playing", st)
+	}
+	if got := ctrl.Duration.Peek(); got != 10*time.Second {
+		t.Fatalf("Duration = %v, want 10s", got)
+	}
+	if got := ctrl.Position.Peek(); got != 2*time.Second {
+		t.Fatalf("Position = %v, want StartAt 2s", got)
+	}
+	diag := ctrl.Diag.Peek()
+	if diag.BackendName != "mock" || diag.RenderPath != "mock-canvas" || diag.Width != 640 || diag.Height != 360 || diag.AudioOnly {
+		t.Fatalf("Diag = %+v, want 640x360 mock canvas", diag)
+	}
+	if w, h := eng.Size(); w != 640 || h != 360 {
+		t.Fatalf("engine Size = %dx%d, want 640x360", w, h)
+	}
+
+	// First Frame delivers the pre-rendered picture once; the same clock
+	// position afterwards is not a new picture.
+	if _, changed, ok := eng.Frame(clk.Now()); !ok || !changed {
+		t.Fatalf("first Frame = (changed=%v, ok=%v), want (true, true)", changed, ok)
+	}
+	if _, changed, ok := eng.Frame(clk.Now()); !ok || changed {
+		t.Fatalf("second Frame = (changed=%v, ok=%v), want (false, true)", changed, ok)
+	}
+
+	// Pause/play and seek clamping.
+	ctrl.Pause()
+	if st := ctrl.Status.Peek(); st != Paused {
+		t.Fatalf("Status after Pause = %v, want Paused", st)
+	}
+	ctrl.Seek(20 * time.Second)
+	if got := ctrl.Position.Peek(); got != 10*time.Second {
+		t.Fatalf("Seek past end: Position = %v, want 10s", got)
+	}
+	if st := ctrl.Status.Peek(); st != Paused {
+		t.Fatalf("Status after paused seek = %v, want Paused", st)
+	}
+	ctrl.Seek(-5 * time.Second)
+	if got := ctrl.Position.Peek(); got != 0 {
+		t.Fatalf("Seek before start: Position = %v, want 0", got)
+	}
+	ctrl.Play()
+	if st := ctrl.Status.Peek(); st != Playing {
+		t.Fatalf("Status after Play = %v, want Playing", st)
+	}
+	ctrl.Seek(4 * time.Second)
+	ctrl.SeekRelative(3 * time.Second)
+	if got := ctrl.Position.Peek(); got != 7*time.Second {
+		t.Fatalf("SeekRelative +3s: Position = %v, want 7s", got)
+	}
+	ctrl.SeekRelative(10 * time.Second)
+	if got := ctrl.Position.Peek(); got != 10*time.Second {
+		t.Fatalf("SeekRelative clamp: Position = %v, want 10s", got)
+	}
+	ctrl.TogglePlay()
+	if st := ctrl.Status.Peek(); st != Paused {
+		t.Fatalf("TogglePlay from playing = %v, want Paused", st)
+	}
+	ctrl.TogglePlay()
+	if st := ctrl.Status.Peek(); st != Playing {
+		t.Fatalf("TogglePlay from paused = %v, want Playing", st)
+	}
+
+	// Volume, mute and rate signals stay clamped/normalized.
+	ctrl.SetVolume(0.35)
+	if got := ctrl.Volume.Peek(); got != 0.35 {
+		t.Fatalf("Volume = %v, want 0.35", got)
+	}
+	ctrl.SetVolume(2)
+	if got := ctrl.Volume.Peek(); got != 1 {
+		t.Fatalf("Volume clamp high = %v, want 1", got)
+	}
+	ctrl.ToggleMute()
+	if !ctrl.Muted.Peek() {
+		t.Fatal("ToggleMute did not mute")
+	}
+	ctrl.ToggleMute()
+	if ctrl.Muted.Peek() {
+		t.Fatal("ToggleMute did not unmute")
+	}
+	ctrl.SetRate(1.5)
+	if got := ctrl.Rate.Peek(); got != 1.5 {
+		t.Fatalf("Rate = %v, want 1.5", got)
+	}
+	ctrl.SetRate(0)
+	if got := ctrl.Rate.Peek(); got != 1 {
+		t.Fatalf("Rate fallback = %v, want 1", got)
+	}
+
+	// Live sources have no duration and ignore seeks, but respect aspect.
+	live := MediaSource{
+		ID:          "live1",
+		Title:       "Mock Live",
+		Kind:        KindLive,
+		PathOrURL:   "mock://live",
+		Duration:    99 * time.Second,
+		StartAt:     3 * time.Second,
+		AspectRatio: 9.0 / 16.0,
+	}
+	if err := ctrl.Load(live); err != nil {
+		t.Fatalf("Load Live: %v", err)
+	}
+	if st := ctrl.Status.Peek(); st != Playing {
+		t.Fatalf("Status after Live Load = %v, want Playing", st)
+	}
+	if got := ctrl.Duration.Peek(); got != 0 {
+		t.Fatalf("Live Duration = %v, want 0", got)
+	}
+	if got := ctrl.Position.Peek(); got != 0 {
+		t.Fatalf("Live Position = %v, want 0", got)
+	}
+	if diag := ctrl.Diag.Peek(); diag.Width != 360 || diag.Height != 640 {
+		t.Fatalf("portrait Diag = %dx%d, want 360x640", diag.Width, diag.Height)
+	}
+	ctrl.Seek(5 * time.Second)
+	ctrl.SeekRelative(4 * time.Second)
+	if got := ctrl.Position.Peek(); got != 0 {
+		t.Fatalf("Live Seek changed Position to %v, want no-op 0", got)
+	}
+
+	// Stopping unloads media cleanly and returns to Idle.
+	ctrl.Stop()
+	if st := ctrl.Status.Peek(); st != Idle {
+		t.Fatalf("Status after Stop = %v, want Idle", st)
+	}
+	if got := ctrl.Position.Peek(); got != 0 {
+		t.Fatalf("Position after Stop = %v, want 0", got)
+	}
+	if w, h := eng.Size(); w != 0 || h != 0 {
+		t.Fatalf("engine Size after Stop = %dx%d, want 0x0", w, h)
+	}
+}
+
+func TestControllerBackgroundAudioOnly(t *testing.T) {
+	b, eng, _ := newMockRig()
+	ctrl := NewController(b)
+	defer ctrl.Close()
+
+	tt := ui.NewTesterWith(func() {
+		ui.Video(ctrl.VideoPlayer()).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, 320, 180, ui.TesterOptions{})
+	defer tt.Close()
+	eng.mu.Lock()
+	eng.now = tt.Now
+	eng.mu.Unlock()
+
+	src := MediaSource{ID: "vod-audio", Kind: KindVOD, Duration: 60 * time.Second, AspectRatio: 16.0 / 9.0}
+	if err := ctrl.Load(src); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	tt.Frame()
+	if st := ctrl.Status.Peek(); st != Playing {
+		t.Fatalf("Status = %v, want Playing", st)
+	}
+	tt.Advance(2 * time.Second)
+	near(t, ctrl.Position.Peek(), 2*time.Second, 120*time.Millisecond, "Position after 2s")
+	renderedPlaying := eng.rendered
+	if renderedPlaying <= 1 {
+		t.Fatalf("rendered frames = %d, want animation frames while playing", renderedPlaying)
+	}
+
+	// Audio-only keeps the clock running but renders no new frames.
+	ctrl.SetAudioOnly(true)
+	if !ctrl.AudioOnly.Peek() || !ctrl.Diag.Peek().AudioOnly {
+		t.Fatal("AudioOnly signals did not turn on")
+	}
+	tt.Frame()
+	renderedAudio := eng.rendered
+	posBefore := eng.Position()
+	tt.Advance(3 * time.Second)
+	near(t, eng.Position(), posBefore+3*time.Second, 120*time.Millisecond, "audio clock while AudioOnly")
+	if eng.rendered != renderedAudio {
+		t.Fatalf("audio-only rendered %d frames, want 0", eng.rendered-renderedAudio)
+	}
+	if st := ctrl.Status.Peek(); st != Playing {
+		t.Fatalf("Status while AudioOnly = %v, want Playing", st)
+	}
+
+	// Turning video back on renders at the current audio position.
+	ctrl.SetAudioOnly(false)
+	if ctrl.AudioOnly.Peek() || ctrl.Diag.Peek().AudioOnly {
+		t.Fatal("AudioOnly signals did not turn off")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if eng.rendered <= renderedAudio {
+		t.Fatalf("rendered frames after AudioOnly off = %d, want increase over %d", eng.rendered, renderedAudio)
+	}
+	near(t, ctrl.Position.Peek(), eng.Position(), 50*time.Millisecond, "Position signal synced after AudioOnly off")
+	renderedResumed := eng.rendered
+	tt.Advance(1 * time.Second)
+	if eng.rendered <= renderedResumed {
+		t.Fatalf("rendered frames while resumed = %d, want animation frames", eng.rendered)
+	}
+	near(t, ctrl.Position.Peek(), 6*time.Second, 180*time.Millisecond, "Position after background interval")
+
+	// Pause stops both the clock and frame rendering.
+	ctrl.Pause()
+	if st := ctrl.Status.Peek(); st != Paused {
+		t.Fatalf("Status after Pause = %v, want Paused", st)
+	}
+	tt.Frame()
+	pausedPos := eng.Position()
+	pausedRendered := eng.rendered
+	tt.Advance(1 * time.Second)
+	if eng.Position() != pausedPos {
+		t.Fatalf("paused Position advanced from %v to %v", pausedPos, eng.Position())
+	}
+	if eng.rendered != pausedRendered {
+		t.Fatalf("paused engine rendered %d frames, want 0", eng.rendered-pausedRendered)
+	}
+}
+
+func TestControllerSwitchSourceAndAttachment(t *testing.T) {
+	b, eng, _ := newMockRig()
+	ctrl := NewController(b)
+	defer ctrl.Close()
+
+	showVideo := ui.NewSignal(true)
+	tt := ui.NewTesterWith(func() {
+		ui.Show(showVideo, func() {
+			ui.Video(ctrl.VideoPlayer()).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+		})
+	}, 320, 180, ui.TesterOptions{})
+	defer tt.Close()
+	eng.mu.Lock()
+	eng.now = tt.Now
+	eng.mu.Unlock()
+
+	srcA := MediaSource{ID: "a", Title: "A", Kind: KindVOD, Duration: 30 * time.Second, AspectRatio: 16.0 / 9.0}
+	if err := ctrl.Load(srcA); err != nil {
+		t.Fatalf("Load A: %v", err)
+	}
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	near(t, ctrl.Position.Peek(), 2*time.Second, 120*time.Millisecond, "A Position")
+
+	// Loading another source replaces the timeline, size and state cleanly.
+	srcB := MediaSource{ID: "b", Title: "B", Kind: KindVOD, Duration: 8 * time.Second, StartAt: 1 * time.Second, AspectRatio: 9.0 / 16.0}
+	if err := ctrl.Load(srcB); err != nil {
+		t.Fatalf("Load B: %v", err)
+	}
+	if got := ctrl.Source.Peek().ID; got != "b" {
+		t.Fatalf("Source after switch = %q, want b", got)
+	}
+	if got := ctrl.Position.Peek(); got != 1*time.Second {
+		t.Fatalf("B Position = %v, want 1s", got)
+	}
+	if got := ctrl.Duration.Peek(); got != 8*time.Second {
+		t.Fatalf("B Duration = %v, want 8s", got)
+	}
+	if diag := ctrl.Diag.Peek(); diag.Width != 360 || diag.Height != 640 {
+		t.Fatalf("B Diag = %dx%d, want portrait 360x640", diag.Width, diag.Height)
+	}
+	tt.Frame()
+	tt.Advance(1 * time.Second)
+	near(t, ctrl.Position.Peek(), 2*time.Second, 120*time.Millisecond, "B Position after 1s")
+
+	// Detaching the Video (switching to another tab) keeps background audio
+	// playing without rendering frames; reattaching resumes drawing.
+	showVideo.Set(false)
+	tt.Frame()
+	renderedDetached := eng.rendered
+	detachedPos := eng.Position()
+	tt.Advance(1 * time.Second)
+	if eng.Position() <= detachedPos {
+		t.Fatalf("detached engine stopped advancing: %v -> %v", detachedPos, eng.Position())
+	}
+	if eng.rendered != renderedDetached {
+		t.Fatalf("detached engine rendered %d frames, want 0", eng.rendered-renderedDetached)
+	}
+	showVideo.Set(true)
+	tt.Frame()
+	renderedAttached := eng.rendered
+	tt.Advance(200 * time.Millisecond)
+	if eng.rendered <= renderedAttached {
+		t.Fatalf("reattached engine rendered no frames (%d)", eng.rendered)
+	}
+	near(t, ctrl.Position.Peek(), eng.Position(), 60*time.Millisecond, "Position after reattach")
+
+	// A short source reaches Ended, and TogglePlay restarts it from 0.
+	srcC := MediaSource{ID: "c", Title: "C", Kind: KindVOD, Duration: 2 * time.Second, AspectRatio: 21.0 / 9.0}
+	if err := ctrl.Load(srcC); err != nil {
+		t.Fatalf("Load C: %v", err)
+	}
+	if diag := ctrl.Diag.Peek(); diag.Width != 640 || diag.Height != 274 {
+		t.Fatalf("C Diag = %dx%d, want 640x274 ultrawide", diag.Width, diag.Height)
+	}
+	tt.Frame()
+	tt.Advance(3 * time.Second)
+	if st := ctrl.Status.Peek(); st != Ended {
+		t.Fatalf("Status after end = %v, want Ended", st)
+	}
+	if got := ctrl.Position.Peek(); got != 2*time.Second {
+		t.Fatalf("Ended Position = %v, want 2s", got)
+	}
+	ctrl.TogglePlay()
+	if st := ctrl.Status.Peek(); st != Playing {
+		t.Fatalf("Status after replay = %v, want Playing", st)
+	}
+	tt.Frame()
+	tt.Advance(1 * time.Second)
+	near(t, ctrl.Position.Peek(), 1*time.Second, 120*time.Millisecond, "Replay Position")
+
+	// Loading a different source after Ended must keep its own StartAt
+	// instead of letting the stale Ended state rewind it to 0.
+	tt.Advance(2 * time.Second)
+	if st := ctrl.Status.Peek(); st != Ended {
+		t.Fatalf("Status after second end = %v, want Ended", st)
+	}
+	srcD := MediaSource{ID: "d", Title: "D", Kind: KindVOD, Duration: 10 * time.Second, StartAt: 3 * time.Second, AspectRatio: 16.0 / 9.0}
+	if err := ctrl.Load(srcD); err != nil {
+		t.Fatalf("Load D: %v", err)
+	}
+	if got := ctrl.Position.Peek(); got != 3*time.Second {
+		t.Fatalf("D Position after ended->load = %v, want StartAt 3s", got)
+	}
+	if st := ctrl.Status.Peek(); st != Playing {
+		t.Fatalf("D Status = %v, want Playing", st)
+	}
+	tt.Frame()
+	tt.Advance(1 * time.Second)
+	near(t, ctrl.Position.Peek(), 4*time.Second, 120*time.Millisecond, "D Position after 1s")
+}

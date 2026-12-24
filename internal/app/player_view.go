@@ -1,0 +1,275 @@
+package app
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// Resolve geometry and glass treatment together, including adaptive fallback.
+func drawerLayout(size ui.Size, ratio float32, mode, fallback string) (s.Transform, bool) {
+	width, height := size.Width, size.Height
+	if width <= theme.DrawerWidth || height <= 0 || ratio <= 0 || mode == "overlay" {
+		return s.Transform{Scale: 1}, true
+	}
+	fitted := min(width, height*ratio)
+	shifted := s.Transform{X: -theme.DrawerWidth / 2, Scale: 1}
+	if mode == "adaptive" {
+		if width-fitted >= theme.DrawerWidth*.85 {
+			return shifted, false
+		}
+		if fallback == "overlay" {
+			return s.Transform{Scale: 1}, true
+		}
+	}
+	shifted.Scale = min(1, (width-theme.DrawerWidth)/fitted)
+	return shifted, false
+}
+
+func (a *App) video(id tabs.TabID) tabs.VideoSnapshot {
+	if t, ok := a.tabs.TabByID(id); ok && t.Video != nil {
+		return *t.Video
+	}
+	return tabs.VideoSnapshot{}
+}
+
+func (a *App) next(id tabs.TabID) {
+	if v, tab, ok := a.resolveNextVideo(id); ok {
+		a.playNext(id, nextVideo{v, tab})
+		return
+	}
+	a.open(catalog[a.relatedIndex(id, 1)].snapshot(), true)
+}
+
+func (a *App) playerView(id tabs.TabID) {
+	c := a.ctrl
+	p := theme.Current.Peek().Apply(theme.OnDark)
+	ctx := ui.Current()
+	recent, hover := ui.NewSignal(true), ui.NewSignal(false)
+	var cancel func()
+	wake := func() {
+		if cancel != nil {
+			cancel()
+		}
+		recent.Set(true)
+		cancel = ctx.After(2500*time.Millisecond, func() { recent.Set(false) })
+	}
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	ui.Watch(c.Status.Get, func(status, _ player.BackendStatus) {
+		if status == player.Playing {
+			wake()
+		}
+	})
+	hidden := func() bool { return c.Status.Get() == player.Playing && !recent.Get() && !hover.Get() }
+	open := func() bool { return a.video(id).DrawerOpen }
+	toggle := func() { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen }) }
+	for key, fn := range map[ui.Key]func(){ui.KeySpace: c.TogglePlay, ui.KeyLeft: func() { c.SeekRelative(-5 * time.Second) }, ui.KeyRight: func() { c.SeekRelative(5 * time.Second) }, ui.KeyF: a.fullscreen, ui.KeyD: toggle, ui.KeyM: c.ToggleMute, ui.KeyEscape: func() {
+		if a.full.Peek() {
+			a.fullscreen()
+		} else if open() {
+			toggle()
+		}
+	}} {
+		ui.Shortcut(0, key, func() { wake(); fn() })
+	}
+	stage := ui.Themed(ui.Untrack(p.Theme)).Label("放映区").OnPointerMove(func(x, y float32) { wake() }).Style(s.Size(s.Fill), s.Overflow(s.Clip),
+		s.Background(p.CinemaBg),
+		s.When(hidden, s.Cursor(s.CursorNone)))
+	size := stage.Size()
+	layout := func() (s.Transform, bool) {
+		cfg := a.cfg.Get().Player
+		ratio := c.Source.Get().AspectRatio
+		if d := c.Diag.Get(); d.Width > 0 && d.Height > 0 {
+			ratio = float32(d.Width) / float32(d.Height)
+		}
+		return drawerLayout(size.Get(), ratio, cfg.DrawerMode, cfg.AdaptiveFallback)
+	}
+	stage.Children(func() {
+		ui.Video(c.VideoPlayer()).Fit(ui.Contain).Style(s.Size(s.Fill), s.Pose(func() s.Transform {
+			if !open() {
+				return s.Transform{Scale: 1}
+			}
+			pose, _ := layout()
+			return pose
+		}), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
+		ui.Show(func() bool { return c.ErrText.Get() != "" }, func() {
+			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
+		})
+		ui.Show(a.diag.Get, func() { a.diagnostics(p) })
+		ui.Box().Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
+			s.When(func() bool { return open() || hidden() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
+			w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, true) }).OnHover(hover.Set)
+		})
+		ui.Row().Style(s.Position(s.Absolute), s.Bottom(20), s.Left(14), s.Right(14),
+			s.When(open, s.Right(theme.DrawerWidth+14)),
+			s.Justify(s.Center),
+			ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
+			ui.Column().Label("播放控制栏").OnHover(hover.Set).Style(s.Width(s.Fill),
+				s.MaxWidth(650),
+				s.Padding(8, 14, 10),
+				s.Radius(theme.RadiusLG),
+				s.Background(p.OverlaySurface),
+				s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow,
+				s.When(hidden,
+					s.Opacity(0), s.Y(12)), chromeMotion()).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() { a.controls(id, p) })
+		})
+		a.upNext(id, p, open)
+		a.drawer(id, toggle, p, func() bool { _, overlay := layout(); return overlay })
+	})
+}
+
+func (a *App) controls(id tabs.TabID, p theme.Palette) {
+	c := a.ctrl
+	progress := ui.NewSignal(0.0)
+	ui.Watch(func() float64 {
+		if d := c.Duration.Get(); d > 0 {
+			return float64(c.Position.Get()) / float64(d)
+		}
+		return 0
+	}, func(v, _ float64) { progress.Set(v) })
+	preview := ui.NewSignal("")
+	ui.Row().Style(s.Gap(10)).Children(func() {
+		ui.Text(func() string { return stamp(c.Position.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.Width(40))
+		bar := track(progress, p).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { c.Seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
+		bar.OnPointerMove(func(x, y float32) {
+			fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
+			preview.Set(stamp(time.Duration(fraction * float32(c.Duration.Peek()))))
+		}).OnHover(func(in bool) {
+			if !in {
+				preview.Set("")
+			}
+		}).Tooltip(preview.Get)
+		ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.Width(40))
+	})
+	ui.Row().Style(s.Gap(5)).Children(func() {
+		ui.DynamicOn(func() bool { return c.Status.Get() == player.Playing }, func(playing bool) {
+			if playing {
+				w.IconButton(w.Pause, "暂停", c.TogglePlay)
+			} else {
+				w.IconButton(w.Play, "播放", c.TogglePlay)
+			}
+		})
+		w.IconButton(w.SkipForward, "下一个", func() { a.next(id) })
+		ui.DynamicOn(c.Muted.Get, func(muted bool) {
+			if muted {
+				w.IconButton(w.VolumeX, "取消静音", c.ToggleMute)
+			} else {
+				w.IconButton(w.Volume2, "静音", c.ToggleMute)
+			}
+		})
+		volume := ui.NewSignal(c.Volume.Peek())
+		track(volume, p).Label("音量").Style(s.Width(76)).OnChange(func() { c.SetVolume(volume.Peek()) })
+		ui.Spacer()
+		rates := []float64{.75, 1, 1.25, 1.5, 2}
+		ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Label("播放速度").Tooltip("切换播放速度").OnClick(func() { c.SetRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)]) }).Style(theme.Body,
+			s.Padding(8), s.FontWeight(600),
+			s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(p.OverlayHover)))
+		w.IconButton(w.Info, "播放诊断", func() { a.diag.Set(!a.diag.Peek()) }, s.When(a.diag.Get, s.TextColor(p.Accent)))
+		ui.DynamicOn(a.full.Get, func(full bool) {
+			if full {
+				w.IconButton(w.Minimize2, "退出全屏", a.fullscreen)
+			} else {
+				w.IconButton(w.Maximize2, "全屏", a.fullscreen)
+			}
+		})
+	})
+}
+
+// Keep the full hit area while only painting a fine line and thumb.
+func track(value *ui.Signal[float64], p theme.Palette) ui.Element {
+	over := ui.NewSignal(false)
+	el := ui.SliderBase(value, 0, 1).OnHover(over.Set).Style(s.Height(22), s.Cursor(s.CursorPointer))
+	el.Draw(func(b *ui.Painter, r ui.Rect) {
+		h, thumb := float32(3), float32(4)
+		if over.Peek() {
+			h, thumb = 5, 6
+		}
+		mid := r.Y + r.H/2
+		fill := r.W * float32(value.Peek())
+		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: r.W, H: h}, p.Text.Alpha(.24), h/2)
+		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: fill, H: h}, p.Accent, h/2)
+		b.Fill(ui.Rect{X: r.X + fill - thumb, Y: mid - thumb, W: thumb * 2, H: thumb * 2}, p.Text, thumb)
+	})
+	ui.Effect(func() { value.Get(); over.Get(); el.Repaint() })
+	return el
+}
+
+func (a *App) diagnostics(p theme.Palette) {
+	ui.Column().Style(s.Position(s.Absolute), s.Left(18), s.Top(18), s.Width(280), s.Padding(12, 16, 16), s.Gap(8), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), s.Radius(theme.RadiusMD), theme.OverlayShadow, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
+		ui.Row().Children(func() {
+			ui.Text("播放信息").Style(theme.HUDTitle, s.TextColor(p.Text))
+			ui.Spacer()
+			w.IconButton(w.X, "关闭播放信息", func() { a.diag.Set(false) }, s.Size(24))
+		})
+		ui.Box().Style(s.Height(1), s.Background(p.Hairline))
+		metric := func(label string, value func(player.Diagnostics) string) {
+			ui.Row().Children(func() {
+				ui.Text(label).Style(theme.Caption, s.TextColor(p.TextMuted))
+				ui.Spacer()
+				ui.Text(func() string {
+					v := value(a.ctrl.Diag.Get())
+					if v == "" {
+						return "—"
+					}
+					return v
+				}).Style(theme.Mono, s.TextColor(p.Text), s.MaxLines(1))
+			})
+		}
+		metric("播放后端", func(d player.Diagnostics) string { return d.BackendName })
+		metric("渲染路径", func(d player.Diagnostics) string { return d.RenderPath })
+		metric("硬件解码", func(d player.Diagnostics) string { return d.HWDec })
+		metric("视频编码", func(d player.Diagnostics) string { return d.VideoCodec })
+		metric("分辨率", func(d player.Diagnostics) string {
+			if d.Width <= 0 || d.Height <= 0 {
+				return ""
+			}
+			return fmt.Sprintf("%d × %d", d.Width, d.Height)
+		})
+		metric("帧率", func(d player.Diagnostics) string {
+			if d.FPS <= 0 {
+				return ""
+			}
+			return fmt.Sprintf("%.2f fps", d.FPS)
+		})
+		metric("音频模式", func(d player.Diagnostics) string {
+			if d.AudioOnly {
+				return "仅音频"
+			}
+			return "音视频"
+		})
+	})
+}
+
+// Blur replaces the background fill, so tint the sampled image after blurring.
+type frostedOverlay struct{}
+
+func (frostedOverlay) PaintMaterial(p *ui.Painter, r ui.Rect, radii [4]float32) {
+	glass.Blur{Radius: 16}.PaintMaterial(p, r, radii)
+	p.FillRadii(r, radii, s.RGBA(14, 16, 24, .70))
+}
+
+func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
+	switch a.cfg.Get().Player.OverlayMaterial {
+	case "plain":
+		return nil
+	case "frosted":
+		return frostedOverlay{}
+	}
+	if drawer {
+		return glass.Glass{Clarity: .45, Tint: s.RGBA(14, 16, 24, .38)}
+	}
+	return glass.Glass{Clarity: .32, Tint: s.RGBA(16, 18, 26, .44), Interactive: interactive}
+}

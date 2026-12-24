@@ -1,0 +1,183 @@
+package app
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+)
+
+func (a *App) startDynamicQueue() {
+	var videos []tabs.VideoSnapshot
+	for _, post := range posts {
+		if post.video {
+			videos = append(videos, catalog[post.film].snapshot())
+		}
+	}
+	if len(videos) == 0 {
+		return
+	}
+	a.setQueue("动态连播", videos)
+	a.playQueued(videos[0], true)
+}
+
+func (a *App) setQueue(source string, videos []tabs.VideoSnapshot) {
+	a.queueOriginal = videos
+	a.queueSource.Set(source)
+	a.queueSort.Set("default")
+	a.queue.Set(videos)
+}
+
+func (a *App) playQueued(v tabs.VideoSnapshot, open bool) {
+	id := a.tabs.OpenVideo(v, false)
+	a.tabs.UpdateVideo(id, func(t *tabs.VideoSnapshot) {
+		t.DrawerTab = tabs.DrawerTabQueue
+		t.DrawerOpen = open
+		t.PositionSec = 0
+	})
+	if id == a.tabs.PlayingID.Peek() {
+		a.ctrl.Seek(0)
+		a.ctrl.Play()
+	}
+	a.activate(id)
+}
+
+func queueIndex(q []tabs.VideoSnapshot, id string) int {
+	return slices.IndexFunc(q, func(v tabs.VideoSnapshot) bool { return v.ID == id })
+}
+
+// Editing the tab list creates a separate queue, leaving the tab strip intact.
+func (a *App) queueVideos() []tabs.VideoSnapshot {
+	if q := a.queue.Get(); len(q) > 0 {
+		return q
+	}
+	var q []tabs.VideoSnapshot
+	for _, t := range a.tabs.Tabs.Get() {
+		if t.Video != nil {
+			q = append(q, *t.Video)
+		}
+	}
+	return q
+}
+
+func (a *App) editableQueue() ([]tabs.VideoSnapshot, int) {
+	q := a.queueVideos()
+	if len(a.queue.Peek()) == 0 {
+		a.setQueue("标签连播", q)
+	}
+	return slices.Clone(q), queueIndex(q, a.video(a.tabs.PlayingID.Peek()).ID) + 1
+}
+
+func (a *App) sortQueue(mode string) {
+	q, start := a.editableQueue()
+	slices.SortStableFunc(q[start:], func(x, y tabs.VideoSnapshot) int {
+		switch mode {
+		case "short":
+			return cmp.Compare(x.DurationSec, y.DurationSec)
+		case "long":
+			return cmp.Compare(y.DurationSec, x.DurationSec)
+		default:
+			return queueIndex(a.queueOriginal, x.ID) - queueIndex(a.queueOriginal, y.ID)
+		}
+	})
+	a.queueSort.Set(mode)
+	a.queue.Set(q)
+}
+
+func (a *App) playNextInQueue(videoID string) {
+	q, start := a.editableQueue()
+	i := queueIndex(q, videoID)
+	if i <= start {
+		return
+	}
+	v := q[i]
+	copy(q[start+1:i+1], q[start:i])
+	q[start] = v
+	a.queueSort.Set("default")
+	a.queue.Set(q)
+}
+
+func (a *App) moveQueueItem(idx, delta int) {
+	q, start := a.editableQueue()
+	j := idx + delta
+	if idx < start || idx >= len(q) || j < start || j >= len(q) {
+		return
+	}
+	q[idx], q[j] = q[j], q[idx]
+	a.queueSort.Set("default")
+	a.queue.Set(q)
+}
+
+func (a *App) removeQueueItem(idx int) {
+	q, start := a.editableQueue()
+	if idx < start || idx >= len(q) {
+		return
+	}
+	a.queue.Set(slices.Delete(q, idx, idx+1))
+}
+
+type nextVideo struct {
+	video tabs.VideoSnapshot
+	tab   tabs.TabID
+}
+
+func (a *App) resolveNextVideo(id tabs.TabID) (tabs.VideoSnapshot, tabs.TabID, bool) {
+	n := a.nextAt(id, 0)
+	return n.video, n.tab, n != (nextVideo{})
+}
+
+// Skip walks the same sequence as automatic playback, without opening skipped tabs.
+func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
+	t, ok := a.tabs.TabByID(id)
+	if !ok || t.Video == nil {
+		return nextVideo{}
+	}
+	q := a.queue.Get()
+	current := queueIndex(q, t.Video.ID)
+	if current >= 0 {
+		upcoming := q[current+1:]
+		if skip < len(upcoming) {
+			return nextVideo{video: upcoming[skip]}
+		}
+		skip -= len(upcoming)
+	}
+	after := false
+	for _, tab := range a.tabs.Tabs.Get() {
+		if tab.ID == id {
+			after = true
+			continue
+		}
+		if !after || tab.Video == nil {
+			continue
+		}
+		// Reusing existing tabs can put already played items after the queue tail.
+		if current >= 0 && queueIndex(a.queueOriginal, tab.Video.ID) >= 0 {
+			continue
+		}
+		if skip == 0 {
+			return nextVideo{video: *tab.Video, tab: tab.ID}
+		}
+		skip--
+	}
+	if a.cfg.Get().Player.AutoPlayNext == "related" && skip < len(catalog)-1 {
+		return nextVideo{video: catalog[a.relatedIndex(id, skip+1)].snapshot()}
+	}
+	return nextVideo{}
+}
+
+func (a *App) playNext(id tabs.TabID, n nextVideo) {
+	if n.tab != "" {
+		a.activate(n.tab)
+		return
+	}
+	if queueIndex(a.queue.Peek(), n.video.ID) >= 0 {
+		a.playQueued(n.video, a.video(id).DrawerOpen)
+		return
+	}
+	a.open(n.video, true)
+}
+
+func durationLabel(v tabs.VideoSnapshot) string {
+	return stamp(time.Duration(v.DurationSec * float64(time.Second)))
+}

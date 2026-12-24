@@ -1,0 +1,78 @@
+package app
+
+import (
+	"fmt"
+
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *App) queueView(id tabs.TabID, p theme.Palette) {
+	button := func(text, label string, fn func()) ui.Element {
+		return ui.Text(text).Label(label).Tooltip(label).OnClick(fn).Style(theme.Caption, s.Padding(5, 7), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.OverlayHover), s.TextColor(p.Accent)))
+	}
+	ui.Row().Children(func() {
+		ui.Text(func() string {
+			if len(a.queue.Get()) == 0 {
+				return "已打开视频标签"
+			}
+			return fmt.Sprintf("%s · %d 个视频", a.queueSource.Get(), len(a.queue.Get()))
+		}).Style(theme.Caption, s.TextColor(p.Accent), s.Background(p.AccentSoft), s.Padding(5, 8), s.Radius(theme.RadiusXS))
+		ui.Spacer()
+		ui.Show(func() bool { return len(a.queue.Get()) > 0 }, func() {
+			button("清空队列", "清空队列", func() { a.setQueue("", nil) })
+		})
+	})
+	ui.Row().Style(s.Gap(5)).Children(func() {
+		for i, mode := range []string{"default", "short", "long"} {
+			name := []string{"默认", "短片优先", "长片优先"}[i]
+			button(name, name, func() { a.sortQueue(mode) }).Style(s.Background(p.Hairline), s.When(func() bool { return a.queueSort.Get() == mode }, s.Background(p.AccentSoft), s.TextColor(p.Accent)))
+		}
+	})
+	ui.Dynamic(func() {
+		q := a.queueVideos()
+		current := queueIndex(q, a.video(id).ID)
+		for i, v := range q {
+			over := ui.NewSignal(false)
+			ui.Box().OnHover(over.Set).Style(s.Radius(theme.RadiusSM), s.Background(p.Hairline), s.Hover(s.Background(p.OverlayHover)), s.When(i == current, s.Background(p.AccentSoft))).Children(func() {
+				ui.Row().Label("播放队列中的"+v.Title).OnClick(func() {
+					if i == current {
+						a.ctrl.Play()
+					} else if len(a.queue.Peek()) > 0 {
+						a.playQueued(v, true)
+					} else {
+						a.open(v, true)
+					}
+				}).Style(s.Padding(10), s.Gap(8), s.Cursor(s.CursorPointer)).Children(func() {
+					if i == current {
+						ui.Icon(w.Play).Style(s.Size(16), s.TextColor(p.Accent))
+					} else {
+						ui.Text(fmt.Sprint(i+1)).Style(theme.Caption, theme.Tabular, s.Width(16), s.TextAlign(s.Center), s.TextColor(p.TextMuted))
+					}
+					ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+						ui.Text(v.Title).Style(theme.Body, s.MaxLines(1), s.TextColor(p.Text))
+						ui.Text(v.Author).Style(theme.Caption, s.MaxLines(1), s.TextColor(p.TextMuted))
+					})
+					pill(durationLabel(v), p)
+				})
+				if i > current {
+					ui.Show(over.Get, func() {
+						ui.Row().Style(s.Position(s.Absolute), s.Right(6), s.Bottom(4), s.Background(p.DrawerSurface), s.Radius(theme.RadiusXS)).Children(func() {
+							button("下一播", "下一播", func() { a.playNextInQueue(v.ID) })
+							if i > current+1 {
+								button("↑", "上移", func() { a.moveQueueItem(i, -1) })
+							}
+							if i+1 < len(q) {
+								button("↓", "下移", func() { a.moveQueueItem(i, 1) })
+							}
+							button("×", "移除", func() { a.removeQueueItem(i) })
+						})
+					})
+				}
+			})
+		}
+	})
+}

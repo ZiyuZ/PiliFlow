@@ -1,0 +1,103 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.1.0 or v0.1.0-alpha.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Build & Publish Windows Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="$INPUT_TAG"
+          if [[ ! "$tag" =~ ^v ]]; then
+            echo "::error::Release tag must start with 'v': $tag"
+            exit 1
+          fi
+          if [[ "$tag" == *-* ]]; then
+            prerelease=true
+          else
+            prerelease=false
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $tag (prerelease: $prerelease)"
+
+      - name: Install NSIS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nsis
+
+      - name: Fetch libmpv (LGPL, checksum-verified)
+        run: go run ./scripts/fetch-libmpv -out resources/windows-amd64
+
+      - name: Build Windows installer
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: go tool mygo build -platform windows/amd64 -version "$TAG"
+
+      - name: Package release assets
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          dist="$GITHUB_WORKSPACE/dist"
+          mkdir -p "$dist"
+          (cd build/windows-amd64 && zip -r "$dist/piliflow-${version}-windows-amd64-portable.zip" . -x '*-setup-*.exe')
+          cp build/windows-amd64/*-setup-*.exe "$dist/"
+          (cd "$dist" && sha256sum *-setup-*.exe *-portable.zip > SHA256SUMS)
+          ls -la "$dist"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          args=(--title "$TAG" --generate-notes)
+          if [[ "$PRERELEASE" == "true" ]]; then
+            args+=(--prerelease)
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.exe dist/*.zip dist/SHA256SUMS \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/*.exe dist/*.zip dist/SHA256SUMS \
+              --repo "$GITHUB_REPOSITORY" --verify-tag "${args[@]}"
+          fi

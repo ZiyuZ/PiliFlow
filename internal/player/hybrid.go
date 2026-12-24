@@ -1,0 +1,187 @@
+package player
+
+import (
+	"log"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// HybridBackend routes real media (non-empty PathOrURL) to a lazily created
+// real backend (such as libmpv) while keeping MockBackend for simulated
+// catalog cards that have no underlying file or stream. If the real backend
+// fails to initialize, it falls back cleanly to MockBackend.
+type HybridBackend struct {
+	mock        Backend
+	realFactory func() (Backend, error)
+	real        Backend
+	realTried   bool
+
+	active    Backend
+	audioOnly bool
+	eng       *hybridEngine
+}
+
+// NewHybridBackend creates a backend that delegates mock sources to mock and
+// real local/network media to realFactory (created lazily on first real load).
+func NewHybridBackend(mock Backend, realFactory func() (Backend, error)) *HybridBackend {
+	if mock == nil {
+		mock = NewMockBackend()
+	}
+	h := &HybridBackend{
+		mock:        mock,
+		realFactory: realFactory,
+		active:      mock,
+	}
+	h.eng = &hybridEngine{
+		h:      h,
+		volume: 1,
+		rate:   1,
+	}
+	return h
+}
+
+func (h *HybridBackend) Engine() ui.VideoEngine { return h.eng }
+
+func (h *HybridBackend) ensureReal() Backend {
+	if h.real != nil {
+		return h.real
+	}
+	if h.realTried || h.realFactory == nil {
+		return nil
+	}
+	h.realTried = true
+	b, err := h.realFactory()
+	if err != nil {
+		log.Printf("player: real backend unavailable, falling back to mock: %v", err)
+		return nil
+	}
+	h.real = b
+	h.eng.syncChild(b.Engine())
+	return b
+}
+
+func (h *HybridBackend) Load(src MediaSource) error {
+	target := h.mock
+	if src.PathOrURL != "" {
+		if r := h.ensureReal(); r != nil {
+			target = r
+		}
+	}
+	if h.active != target {
+		h.active.Stop()
+		h.active.Engine().SetWake(nil)
+		h.active = target
+		h.eng.syncChild(target.Engine())
+	}
+	target.SetAudioOnly(h.audioOnly)
+	err := target.Load(src)
+	h.eng.fireWake()
+	return err
+}
+
+func (h *HybridBackend) Stop() {
+	h.active.Stop()
+	h.eng.fireWake()
+}
+
+func (h *HybridBackend) SetAudioOnly(on bool) {
+	h.audioOnly = on
+	h.active.SetAudioOnly(on)
+}
+
+func (h *HybridBackend) Diagnostics() Diagnostics {
+	return h.active.Diagnostics()
+}
+
+func (h *HybridBackend) Close() error {
+	var firstErr error
+	if h.real != nil {
+		if err := h.real.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		h.real = nil
+	}
+	if h.mock != nil {
+		if err := h.mock.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+type hybridEngine struct {
+	h       *HybridBackend
+	wakeMu  sync.Mutex
+	wake    func()
+	onFrame func()
+
+	loop   bool
+	rate   float64
+	volume float64
+	muted  bool
+}
+
+var (
+	_ ui.VideoEngine = (*hybridEngine)(nil)
+	_ frameObserver  = (*hybridEngine)(nil)
+)
+
+func (e *hybridEngine) cur() ui.VideoEngine { return e.h.active.Engine() }
+
+func (e *hybridEngine) syncChild(child ui.VideoEngine) {
+	e.wakeMu.Lock()
+	wake := e.wake
+	onFrame := e.onFrame
+	e.wakeMu.Unlock()
+
+	child.SetWake(wake)
+	if obs, ok := child.(frameObserver); ok {
+		obs.SetOnFrame(onFrame)
+	}
+	child.SetLoop(e.loop)
+	child.SetRate(e.rate)
+	child.SetVolume(e.volume)
+	child.SetMuted(e.muted)
+}
+
+func (e *hybridEngine) fireWake() {
+	e.wakeMu.Lock()
+	wake := e.wake
+	e.wakeMu.Unlock()
+	if wake != nil {
+		wake()
+	}
+}
+
+func (e *hybridEngine) SetWake(wake func()) {
+	e.wakeMu.Lock()
+	e.wake = wake
+	e.wakeMu.Unlock()
+	e.cur().SetWake(wake)
+}
+
+func (e *hybridEngine) SetOnFrame(fn func()) {
+	e.wakeMu.Lock()
+	e.onFrame = fn
+	e.wakeMu.Unlock()
+	if obs, ok := e.cur().(frameObserver); ok {
+		obs.SetOnFrame(fn)
+	}
+}
+
+func (e *hybridEngine) Frame(t time.Time) (ui.VideoPicture, bool, bool) { return e.cur().Frame(t) }
+func (e *hybridEngine) Interval() time.Duration                         { return e.cur().Interval() }
+func (e *hybridEngine) State() (ui.VideoState, error)                   { return e.cur().State() }
+func (e *hybridEngine) Size() (int, int)                                { return e.cur().Size() }
+func (e *hybridEngine) Duration() time.Duration                         { return e.cur().Duration() }
+func (e *hybridEngine) Position() time.Duration                         { return e.cur().Position() }
+func (e *hybridEngine) Play()                                           { e.cur().Play() }
+func (e *hybridEngine) Pause()                                          { e.cur().Pause() }
+func (e *hybridEngine) Seek(d time.Duration)                            { e.cur().Seek(d) }
+func (e *hybridEngine) SetLoop(on bool)                                 { e.loop = on; e.cur().SetLoop(on) }
+func (e *hybridEngine) SetRate(r float64)                               { e.rate = r; e.cur().SetRate(r) }
+func (e *hybridEngine) SetVolume(v float64)                             { e.volume = v; e.cur().SetVolume(v) }
+func (e *hybridEngine) SetMuted(on bool)                                { e.muted = on; e.cur().SetMuted(on) }
+func (e *hybridEngine) Close() error                                    { return e.h.Close() }

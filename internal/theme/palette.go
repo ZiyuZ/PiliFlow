@@ -1,0 +1,111 @@
+package theme
+
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type Palette struct {
+	Dark                                                                                        bool
+	Bg, Surface, SurfaceElevated, SurfaceHover, SurfaceActive                                   s.Color
+	RailBg, TitleBarBg, TabActiveBg, TabHoverBg, Hairline, HairlineStrong                       s.Color
+	Text, TextSecondary, TextMuted, TextFaint                                                   s.Color
+	Accent, AccentHover, AccentSoft, AccentText, OnAccent, Danger, DangerHover                  s.Color
+	CinemaBg, OverlaySurface, OverlayBorder, OverlayText, OverlayMuted, OverlayHover            s.Color
+	DrawerSurface, DrawerBorder, DrawerOverlaySurface, DrawerOverlayBorder, HUDSurface, BadgeBg s.Color
+}
+
+// Treat the base palettes as read-only. Resolve returns a customized copy.
+var (
+	Light  = base(false)
+	Dark   = base(true)
+	OnDark = cinema(Dark)
+)
+
+func base(dark bool) Palette {
+	pick := func(light, night string) s.Color {
+		if dark {
+			return s.Hex(night)
+		}
+		return s.Hex(light)
+	}
+	white := s.Hex("#FFFFFF")
+	line := pick("#0F172A", "#FFFFFF")
+	p := Palette{
+		Dark: dark,
+		Bg:   pick("#F7F8FA", "#111318"), Surface: pick("#FFFFFF", "#181B22"),
+		SurfaceElevated: pick("#FFFFFF", "#222630"), SurfaceHover: pick("#EDF0F5", "#252933"),
+		SurfaceActive: pick("#E3E7EE", "#303541"), RailBg: pick("#F1F3F6", "#0D0F14"),
+		TabActiveBg: pick("#FFFFFF", "#242833"), TabHoverBg: line.Alpha(.055),
+		Hairline: line.Alpha(.08), HairlineStrong: line.Alpha(.18),
+		Text: pick("#14171F", "#F3F5F9"), TextSecondary: pick("#414856", "#C4CAD5"),
+		TextMuted: pick("#626A78", "#929AA8"), TextFaint: pick("#858C99", "#707988"),
+		Danger: pick("#C93440", "#FF737A"), DangerHover: s.Hex("#E5484D"),
+		CinemaBg: s.Hex("#08090C"), OverlaySurface: s.RGBA(18, 20, 26, .78),
+		OverlayBorder: white.Alpha(.12), OverlayText: white, OverlayMuted: white.Alpha(.72),
+		OverlayHover: white.Alpha(.11), DrawerSurface: s.RGBA(20, 22, 29, .94),
+		DrawerOverlaySurface: s.RGBA(15, 17, 24, .68), DrawerOverlayBorder: white.Alpha(.16), HUDSurface: s.RGBA(14, 16, 22, .86),
+		DrawerBorder: white.Alpha(.10), BadgeBg: s.RGBA(4, 5, 8, .76),
+	}
+	p.TitleBarBg = p.Bg
+	p.setAccent(pick("#FB7299", "#FF7EA6"))
+	return p
+}
+
+func (p *Palette) setAccent(c s.Color) {
+	p.Accent = c
+	p.AccentSoft = c.Alpha(.14)
+	p.AccentHover = c.Mix(p.Text, .08)
+	p.AccentText = c.Mix(p.Text, .38)
+	p.OnAccent = s.Hex("#20101A")
+	if int(c.R)*299+int(c.G)*587+int(c.B)*114 < 135000 {
+		p.OnAccent = s.Hex("#FFFFFF")
+	}
+}
+
+func cinema(p Palette) Palette {
+	p.Bg, p.Surface, p.SurfaceElevated = p.CinemaBg, p.OverlaySurface, p.DrawerSurface
+	p.Text, p.TextMuted, p.SurfaceHover = p.OverlayText, p.OverlayMuted, p.OverlayHover
+	p.Hairline, p.TitleBarBg = p.OverlayBorder, p.CinemaBg
+	return p
+}
+
+func Resolve(systemDark bool) Palette {
+	p := Light
+	if IsDark(systemDark) {
+		p = Dark
+	}
+	return Current.Get().Apply(p)
+}
+
+func (t Tokens) Apply(p Palette) Palette {
+	if t.Accent != "" {
+		if c, err := s.ParseHex(t.Accent); err == nil {
+			p.setAccent(c)
+		}
+	}
+	p.OverlaySurface = s.RGBA(18, 20, 26, t.OverlayOpacity)
+	if p.Bg == p.CinemaBg {
+		p = cinema(p)
+	}
+	return p
+}
+
+// Theme returns a fresh MyGo theme. MyGo AccentText is ink on a filled control.
+func (p Palette) Theme() *ui.Theme {
+	var t *ui.Theme
+	if p.Dark {
+		t = ui.DarkTheme()
+	} else {
+		t = ui.LightTheme()
+	}
+	t.Background, t.Surface, t.SurfaceHover, t.SurfacePressed = p.Bg, p.Surface, p.SurfaceHover, p.SurfaceActive
+	t.Border, t.BorderStrong = p.Hairline, p.HairlineStrong
+	t.Text, t.TextMuted = p.Text, p.TextMuted
+	t.Accent, t.AccentHover, t.AccentPressed, t.AccentText = p.Accent, p.AccentHover, p.Accent.Mix(p.Text, .15), p.OnAccent
+	t.InactiveAccent, t.Danger = p.TextFaint, p.Danger
+	t.Selection, t.Focus, t.Scrollbar = p.Accent.Alpha(.27), p.Accent.Alpha(.65), p.Text.Alpha(.32)
+	t.Font = "Segoe UI Variable Text, Microsoft YaHei UI, PingFang SC, Noto Sans CJK SC, sans-serif"
+	t.Radius, t.FontSize = RadiusSM*Current.Get().CornerScale, 13.5
+	return t
+}
