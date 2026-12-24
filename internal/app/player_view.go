@@ -34,6 +34,24 @@ func drawerLayout(size ui.Size, ratio float32, mode, fallback string) (s.Transfo
 	return shifted, false
 }
 
+// Glide the bottom control bar on the same GPU Pose spring as the drawer so it
+// never teleports or gets clipped by the drawer at narrower window widths.
+func controlsPose(stageW float32, open, overlay bool) s.Transform {
+	if !open || stageW <= 0 {
+		return s.Transform{Scale: 1}
+	}
+	drawerSpan := float32(theme.DrawerWidth)
+	if overlay {
+		drawerSpan += 12
+	}
+	barW := min(max(float32(1), stageW-28), 650)
+	availW := max(float32(260), stageW-drawerSpan-28)
+	return s.Transform{
+		X:     -drawerSpan / 2,
+		Scale: min(float32(1), availW/barW),
+	}
+}
+
 func (a *App) video(id tabs.TabID) tabs.VideoSnapshot {
 	if t, ok := a.tabs.TabByID(id); ok && t.Video != nil {
 		return *t.Video
@@ -113,8 +131,11 @@ func (a *App) playerView(id tabs.TabID) {
 			w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, true) }).OnHover(hover.Set)
 		})
 		ui.Row().Style(s.Position(s.Absolute), s.Bottom(20), s.Left(14), s.Right(14),
-			s.When(open, s.Right(theme.DrawerWidth+14)),
 			s.Justify(s.Center),
+			s.Pose(func() s.Transform {
+				_, isOverlay := layout()
+				return controlsPose(size.Get().Width, open(), isOverlay)
+			}),
 			ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
 			ui.Column().Label("播放控制栏").OnHover(hover.Set).Style(s.Width(s.Fill),
 				s.MaxWidth(650),

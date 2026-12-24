@@ -37,10 +37,8 @@ func TestBrowsePlaybackAndDrawer(t *testing.T) {
 		t.Fatal("video did not become active")
 	}
 	click("切换右侧抽屉")
-
-	click("切换抽屉模式")
-	if !a.video(id).DrawerOpen || a.cfg.Peek().Player.DrawerMode != "squeeze" {
-		t.Fatal("drawer mode did not change")
+	if !a.video(id).DrawerOpen {
+		t.Fatal("drawer did not open")
 	}
 	click("推荐")
 

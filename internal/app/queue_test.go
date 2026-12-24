@@ -61,10 +61,6 @@ func TestUpNextCountdown(t *testing.T) {
 	}
 	click("动态")
 	click("连播动态视频")
-	click("切换浮层材质")
-	if a.cfg.Peek().Player.OverlayMaterial != "frosted" {
-		t.Fatal("material switch failed")
-	}
 	click("短片优先")
 	q := a.queue.Peek()
 	if len(q) < 3 || q[1].DurationSec >= q[2].DurationSec {

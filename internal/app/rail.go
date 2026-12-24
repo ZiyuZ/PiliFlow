@@ -67,12 +67,7 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 				icon, tip, next = w.Moon, "外观：夜间模式（点击切至跟随系统）", "system"
 			}
 			change := func() { a.change(func(c *store.Config) { c.Appearance.Theme = next }) }
-			ui.Box().Style(s.Size(38)).Children(func() {
-				w.IconButton(icon, tip, change, s.Size(38), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
-				if mode == "system" {
-					ui.Box().OnClick(change).Tooltip(tip).Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Size(16), s.Radius(theme.RadiusPill), s.Background(p.Accent), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Children(func() { ui.Text("A").Style(theme.Micro, s.FontWeight(700), s.TextColor(p.OnAccent)) })
-				}
-			})
+			w.IconButton(icon, tip, change, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
 		})
 		item(tabs.SectionSettings)
 	})

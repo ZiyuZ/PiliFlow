@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -29,7 +28,6 @@ func (a *App) drawer(id tabs.TabID, toggle func(), p theme.Palette, overlay func
 	motion := ui.Untrack(theme.TransitionDrawer)
 	motion.Colors = true
 	index := func() int { return max(0, slices.Index(drawerTabs, a.video(id).DrawerTab)) }
-	mode := func() int { return max(0, slices.Index(modes, a.cfg.Get().Player.DrawerMode)) }
 	ui.Column().Label("视频详情").Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
 		s.Width(theme.DrawerWidth),
 		s.Background(p.DrawerSurface),
@@ -45,24 +43,6 @@ func (a *App) drawer(id tabs.TabID, toggle func(), p theme.Palette, overlay func
 		ui.Row().Style(s.Padding(16, 12, 12), s.Gap(6)).Children(func() {
 			w.SegmentedControl(p, []string{"简介", "评论", "选集", "推荐", "弹幕", "队列"}, index, func(i int) { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = drawerTabs[i] }) }, theme.DrawerWidth-60)
 			w.IconButton(w.X, "关闭抽屉", toggle, s.Size(28))
-		})
-		ui.Row().Style(s.Padding(0, 18, 12), s.Gap(8)).Children(func() {
-			ui.Text("显示方式").Style(theme.Caption, s.TextColor(p.TextMuted))
-			ui.Text(func() string { return modeNames[mode()] }).Label("切换抽屉模式").Tooltip("切换自适应、挤压或覆盖").OnClick(func() { a.change(func(c *store.Config) { c.Player.DrawerMode = modes[(mode()+1)%3] }) }).Style(theme.Caption, s.FontWeight(600),
-				s.TextColor(p.Accent), s.Cursor(s.CursorPointer),
-				s.Padding(5, 10),
-				s.Radius(theme.RadiusXS),
-				s.Background(p.AccentSoft),
-				s.Hover(s.Background(p.OverlayHover)))
-			ui.Spacer()
-			ui.Text("浮层材质").Style(theme.Caption, s.TextColor(p.TextMuted))
-			ui.Text(func() string {
-				return materialNames[max(0, slices.Index(materials, a.cfg.Get().Player.OverlayMaterial))]
-			}).Label("切换浮层材质").Tooltip("液态玻璃 / 毛玻璃 / 纯净").OnClick(func() {
-				a.change(func(c *store.Config) {
-					c.Player.OverlayMaterial = materials[(slices.Index(materials, c.Player.OverlayMaterial)+1)%len(materials)]
-				})
-			}).Style(theme.Caption, s.FontWeight(600), s.TextColor(p.Accent), s.Cursor(s.CursorPointer), s.Padding(5, 10), s.Radius(theme.RadiusXS), s.Background(p.AccentSoft), s.Hover(s.Background(p.OverlayHover)))
 		})
 		ui.DynamicOn(index, func(i int) {
 			ui.ScrollView().Style(s.Size(s.Fill), s.Padding(8, 18, 22), s.Gap(12)).Children(func() { a.drawerBody(id, drawerTabs[i], p) })

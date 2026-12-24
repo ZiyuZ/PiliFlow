@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="resources/icon.png" width="112" alt="PiliFlow Logo">
+  <img src="resources/icon.png" width="112" alt="PiliFlow Logo">
 
-# PiliFlow
+  # PiliFlow
 
-**轻盈、现代的第三方哔哩哔哩原生桌面客户端**
+  **轻盈、现代的第三方哔哩哔哩原生桌面客户端**
 
-[![Status](https://img.shields.io/badge/status-WIP-f59e0b?style=flat-square)](#)
-[![Platform](https://img.shields.io/badge/platform-Windows-181b22?style=flat-square)](#)
-[![Go](https://img.shields.io/badge/Go-1.27%2B-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
-[![MyGo](https://img.shields.io/badge/UI-MyGo%20Native-fb7299?style=flat-square)](https://github.com/egoist/mygo)
-[![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
+  [![Status](https://img.shields.io/badge/status-WIP-f59e0b?style=flat-square)](#)
+  [![Platform](https://img.shields.io/badge/platform-Windows-181b22?style=flat-square)](#)
+  [![Go](https://img.shields.io/badge/Go-1.27%2B-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
+  [![MyGo](https://img.shields.io/badge/UI-MyGo%20Native-fb7299?style=flat-square)](https://github.com/egoist/mygo)
+  [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
 
 </div>
 
