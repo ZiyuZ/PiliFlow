@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -74,6 +75,12 @@ func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card,
 }
 
 func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
+	placeholder := "搜索视频、UP 主，粘贴 B 站链接 / BV 号…"
+	emptyHint := "没有匹配的视频。链接或视频编号可按回车打开。"
+	if dev.Enabled() {
+		placeholder = "搜索视频、UP 主，粘贴 B 站链接 / BV 号，或本地路径…"
+		emptyHint = "没有匹配的视频。链接、视频编号或本地路径可按回车打开。"
+	}
 	input := ui.NewSignal(a.queries[id])
 	var results *feed
 	scroll := ui.NewScrollState()
@@ -120,19 +127,8 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		if q == "" {
 			return
 		}
-		if a.bili != nil {
-			scroll.ScrollTo(0, 0)
-			a.search(id, results, q)
-			return
-		}
-		if a.openLiveTarget(q) {
-			return
-		}
-		if v, ok := parseVideo(q); ok {
-			a.open(v, true)
-		} else if keyword(q) {
-			a.recordQuery(q)
-		}
+		scroll.ScrollTo(0, 0)
+		a.search(id, results, q)
 	}
 	choose := func(q string) { input.Set(q); submit() }
 	page := ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(40, theme.PagePadX))
@@ -143,7 +139,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			ui.Text("PiliFlow").Style(theme.PageTitle, s.TextColor(p.Text))
 			ui.Text("搜索感兴趣的内容，或直接打开视频").Style(theme.Body, s.TextColor(p.TextMuted))
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-				ui.TextInput(input).Placeholder("搜索视频、UP 主，粘贴 B 站链接 / BV 号，或本地路径…").OnSubmit(submit).AutoFocus().Style(s.Grow(1), s.MinWidth(0))
+				ui.TextInput(input).Placeholder(placeholder).OnSubmit(submit).AutoFocus().Style(s.Grow(1), s.MinWidth(0))
 				actionButton(ui.PrimaryButton(""), w.Search, "打开 / 搜索").OnClick(submit)
 			})
 			ui.Dynamic(func() {
@@ -152,7 +148,9 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 					searchChips(list, choose, false)
 				}
 			})
-			actionButton(ui.Button(""), w.FolderOpen, "打开本地视频…").OnClick(a.openFile)
+			if dev.Enabled() {
+				actionButton(ui.Button(""), w.FolderOpen, "打开本地视频…").OnClick(a.openFile)
+			}
 			if results != nil {
 				ui.DynamicOn(results.state.Get, func(d *feedData) {
 					if d == nil {
@@ -191,7 +189,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 					}
 				}
 				if len(items) == 0 {
-					ui.Text("没有匹配的视频。链接、视频编号或本地路径可按回车打开。").Style(theme.Caption, s.TextColor(p.TextMuted))
+					ui.Text(emptyHint).Style(theme.Caption, s.TextColor(p.TextMuted))
 					return
 				}
 				ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
@@ -266,18 +264,36 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 		}
 		return
 	}
-	if keyword(q) {
-		if _, ok := parseVideo(q); !ok {
-			a.recordQuery(q)
+	input := strings.Trim(q, "\"")
+	// Keep local paths out of both online search and search history.
+	localPath := filepath.IsAbs(input) && !targetPrefix.MatchString(input)
+	var v tabs.VideoSnapshot
+	var parsed bool
+	if !localPath || dev.Enabled() {
+		v, parsed = parseVideo(q)
+	}
+	if v.LocalPath != "" || localPath {
+		if f != nil {
+			f.reset()
 		}
+		if !dev.Enabled() || v.LocalPath == "" {
+			a.toast("请输入 B 站视频链接、BV/av 号或搜索关键词")
+		} else if a.tabs.ActiveID.Peek() == id {
+			a.open(v, true)
+		}
+		return
+	}
+	if keyword(q) && !parsed {
+		a.recordQuery(q)
+	}
+	if a.bili == nil {
+		if parsed {
+			a.open(v, true)
+		}
+		return
 	}
 	var target tabs.VideoSnapshot
 	a.request(f, feedData{query: q}, func(ctx context.Context, d *feedData) error {
-		input := strings.Trim(q, "\"")
-		if file, err := os.Stat(input); err == nil && file.Mode().IsRegular() {
-			target = tabs.VideoSnapshot{ID: input, LocalPath: input, Title: filepath.Base(input), Author: "本地视频"}
-			return nil
-		}
 		if isWebLink(input) && !supportedLink(input) {
 			return errUnsupportedLink
 		}

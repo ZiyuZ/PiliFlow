@@ -2,12 +2,14 @@ package app
 
 import (
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -152,6 +154,28 @@ func TestVideoInput(t *testing.T) {
 	path := "ux_test.go"
 	if v, ok := parseVideo(path); !ok || v.LocalPath != path {
 		t.Fatal("local file", v)
+	}
+}
+
+func TestLocalVideoSearchIsDevOnly(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.newTab()
+	id := a.tabs.ActiveID.Peek()
+	view := ui.NewTester(a.View, 1000, 700)
+	defer view.Close()
+	view.Advance(time.Second)
+	if _, found := view.Find("打开本地视频…"); found != dev.Enabled() {
+		t.Fatal("unexpected local file button", view.Texts())
+	}
+	path, err := filepath.Abs("ux_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFeed()
+	a.search(id, f, "\""+path+"\"")
+	if (a.video(a.tabs.ActiveID.Peek()).LocalPath == path) != dev.Enabled() || f.state.Peek() != nil || len(a.searchHistory.Peek()) != 0 {
+		t.Fatal("unexpected local path handling", a.tabs.ActiveID.Peek(), f.state.Peek())
 	}
 }
 
