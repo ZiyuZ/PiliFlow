@@ -14,22 +14,27 @@ import (
 )
 
 type userSpaceState struct {
-	id       tabs.TabID
-	mid      int64
-	cancel   context.CancelFunc
-	card     *ui.Signal[*bili.UserCard]
-	failed   *ui.Signal[bool]
-	followed *ui.Signal[bool]
-	videos   *feed
-	scroll   *ui.ScrollState
-	order    *ui.Signal[string]
+	id        tabs.TabID
+	mid       int64
+	cancel    context.CancelFunc
+	card      *ui.Signal[*bili.UserCard]
+	cardError *ui.Signal[string]
+	followed  *ui.Signal[bool]
+	videos    *feed
+	scroll    *ui.ScrollState
+	order     *ui.Signal[string]
 }
 
 func (a *App) openUser(mid int64, name, face string) {
 	if mid <= 0 {
 		return
 	}
-	a.activate(a.tabs.OpenUser(tabs.UserSnapshot{MID: mid, Name: name, Face: face, Sort: "pubdate"}, true))
+	origin := a.tabs.ActiveID.Peek()
+	id := a.tabs.OpenUser(tabs.UserSnapshot{MID: mid, Name: name, Face: face, Sort: "pubdate"}, true)
+	if id != origin {
+		a.tabOrigin[id] = origin
+	}
+	a.activate(id)
 }
 
 func (a *App) dropUser(id tabs.TabID) {
@@ -48,12 +53,12 @@ func (a *App) loadUserCard(u *userSpaceState) {
 	}
 	ctx, cancel := context.WithCancel(a.session)
 	u.cancel = cancel
-	u.failed.Set(false)
+	u.cardError.Set("")
 	version := a.followVersion[u.mid]
 	client := a.bili
 	fetchPlayback(a, ctx, func(ctx context.Context) (bili.UserCard, error) { return client.FetchUserCard(ctx, u.mid) }, func(card bili.UserCard, err error) {
 		if err != nil {
-			u.failed.Set(true)
+			u.cardError.Set(friendlyError(err))
 			return
 		}
 		u.card.Set(&card)
@@ -96,7 +101,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 	u := a.users[id]
 	if u == nil {
 		order := orders[max(0, slices.Index(orders, t.User.Sort))]
-		u = &userSpaceState{id: id, mid: t.User.MID, card: ui.NewSignal((*bili.UserCard)(nil)), failed: ui.NewSignal(false), followed: ui.NewSignal(false), videos: newFeed(), scroll: ui.NewScrollState(), order: ui.NewSignal(order)}
+		u = &userSpaceState{id: id, mid: t.User.MID, card: ui.NewSignal((*bili.UserCard)(nil)), cardError: ui.NewSignal(""), followed: ui.NewSignal(false), videos: newFeed(), scroll: ui.NewScrollState(), order: ui.NewSignal(order)}
 		a.users[id] = u
 	}
 	ui.OnCleanup(ui.Current().After(0, func() {
@@ -114,8 +119,8 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 	page.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Children(func() {
 			ui.Dynamic(func() {
-				if u.failed.Get() {
-					actionCard(p, w.User, "空间信息加载失败", "", "重试", func() { a.loadUserCard(u) })
+				if message := u.cardError.Get(); message != "" {
+					actionCard(p, w.User, "空间信息加载失败", message, "重试", func() { a.loadUserCard(u) })
 					return
 				}
 				c := u.card.Get()
@@ -131,7 +136,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 							ui.Icon(w.User).Style(s.Size(32), s.AlignSelf(s.Center))
 						}
 					})
-					ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
 						ui.Text(c.Name).Style(theme.PageTitle, s.TextColor(p.Text))
 						if c.Sign != "" {
 							ui.Text(c.Sign).Style(theme.Body, s.TextColor(p.TextSecondary), s.MaxLines(2))

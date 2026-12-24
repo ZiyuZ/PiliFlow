@@ -260,6 +260,16 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	a.fetchSegments(b, pos)
 }
 
+func (a *App) retryDanmaku(b *playback) {
+	if b.dmCtx == nil || b.dmCtx.Err() != nil {
+		return
+	}
+	seg := int(a.ctrl.Position.Peek().Seconds()/360) + 1
+	delete(b.retryAfter, seg)
+	b.dm.Set(nil)
+	a.fetchSegment(b, seg)
+}
+
 func (a *App) fetchSegments(b *playback, pos float64) {
 	if b.dmCtx == nil || b.dmCtx.Err() != nil {
 		return

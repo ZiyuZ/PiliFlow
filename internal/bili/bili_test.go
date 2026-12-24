@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWBISigning(t *testing.T) {
@@ -261,4 +262,259 @@ func TestDynamicPageAndUpdateCount(t *testing.T) {
 	if n, err := c.DynamicUpdateCount(t.Context(), page.UpdateBaseline); err != nil || n != 17 {
 		t.Fatal(n, err)
 	}
+}
+
+func TestGuestCommentsSkipBuvid(t *testing.T) {
+	const navBody = `{"code":0,"data":{"wbi_img":{"img_url":"https://i/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i/4932caff0ff746eab6f01bf08b70ac45.png"}}}`
+	for _, seeded := range []bool{false, true} {
+		name := "clean guest"
+		if seeded {
+			name = "seeded buvid jar"
+		}
+		t.Run(name, func(t *testing.T) {
+			c := NewClient()
+			if seeded {
+				c.SetCookies(AuthCookies{Buvid3: "guest", Buvid4: "device", BNut: "1"})
+			}
+			calls := map[string]int{}
+			c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+				calls[r.URL.Path]++
+				switch r.URL.Path {
+				case "/x/frontend/finger/spi":
+					t.Error("guest comments called EnsureBuvid")
+					return response(`{"code":0,"data":{"b_3":"x","b_4":"y"}}`)
+				case navPath:
+					return response(navBody)
+				case "/x/v2/reply/wbi/main":
+					if r.Header.Get("Cookie") != "" {
+						t.Errorf("guest comments sent cookies: %q", r.Header.Get("Cookie"))
+					}
+					q := r.URL.Query()
+					if len(q.Get("w_rid")) != 32 || q.Get("oid") != "123" || q.Get("mode") != "2" {
+						t.Fatal(q)
+					}
+					if q.Get("next") == "0" {
+						return response(`{"code":0,"data":{"cursor":{"next":20,"all_count":50,"pagination_reply":{"next_offset":"token"}},"replies":[
+						 {"rpid":1,"content":{"message":"a"}},{"rpid":2,"content":{"message":"b"}},
+						 {"rpid":3,"content":{"message":"c"}},{"rpid":4,"content":{"message":"d"}}]}}`)
+					}
+					if q.Get("pagination_str") != `{"offset":"token"}` {
+						t.Fatal(q)
+					}
+					return response(`{"code":0,"data":{"cursor":{"is_end":true,"next":0},"replies":[{"rpid":5,"content":{"message":"e"}}]}}`)
+				default:
+					t.Error(r.URL)
+					return nil
+				}
+			})
+			rows, total, next, err := c.FetchComments(t.Context(), 123, false, 0)
+			if err != nil || len(rows) != 4 || total != 50 || next != 20 {
+				t.Fatal(rows, total, next, err)
+			}
+			rows, _, end, err := c.FetchComments(t.Context(), 123, false, next)
+			if err != nil || len(rows) != 1 || rows[0].RPID != 5 || end != 0 {
+				t.Fatal(rows, end, err)
+			}
+			if calls["/x/v2/reply/wbi/main"] != 2 || calls[navPath] != 1 {
+				t.Fatal(calls)
+			}
+		})
+	}
+}
+
+func TestRegionFeedFallback(t *testing.T) {
+	c := NewClient()
+	c.SetCookies(AuthCookies{Buvid3: "3", Buvid4: "4"})
+	c.mixin, c.expires = "test", time.Now().Add(time.Hour)
+	rankingCalls := map[string]int{}
+	newlistCalls := map[string]int{}
+	archiveJSON := func(bvid string) string {
+		return `{"bvid":"` + bvid + `","aid":42,"title":"T","pic":"//pic","duration":10,"pubdate":5,"owner":{"mid":7,"name":"UP","face":"//face"},"stat":{"view":9,"danmaku":2}}`
+	}
+	c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+		switch r.URL.Path {
+		case "/x/web-interface/newlist":
+			rid, pn := r.URL.Query().Get("rid"), r.URL.Query().Get("pn")
+			newlistCalls[rid]++
+			if r.URL.Query().Get("ps") != "20" || pn == "" {
+				t.Fatal(r.URL)
+			}
+			if rid == "167" && pn == "2" {
+				return response(`{"code":0,"data":{"archives":[` + archiveJSON("BV167P2") + `]}}`)
+			}
+			return response(`{"code":0,"data":{"archives":[` + archiveJSON("BV"+rid+"P1") + `,` + archiveJSON("BV"+rid+"P1B") + `]}}`)
+		case "/x/web-interface/ranking/v2":
+			rid := r.URL.Query().Get("rid")
+			rankingCalls[rid]++
+			if r.URL.Query().Get("w_rid") == "" {
+				t.Fatal(r.URL)
+			}
+			if rid == "36" {
+				return response(`{"code":-400,"message":"请求错误"}`)
+			}
+			var list []string
+			for i := 0; i < 25; i++ {
+				list = append(list, archiveJSON("BVRANK"+num(int64(i))))
+			}
+			return response(`{"code":0,"data":{"list":[` + strings.Join(list, ",") + `]}}`)
+		default:
+			t.Error(r.URL)
+			return nil
+		}
+	})
+	if rows, err := c.RegionFeed(t.Context(), 13, 1); err != nil || len(rows) != 2 || rows[0].BVID != "BV13P1" || rankingCalls["13"] != 0 {
+		t.Fatal(rows, err, rankingCalls)
+	}
+	if rows, err := c.RegionFeed(t.Context(), 13, 2); err != nil || rows != nil {
+		t.Fatal("repeated newlist page should end pagination", rows, err)
+	}
+	if rows, err := c.RegionFeed(t.Context(), 167, 2); err != nil || len(rows) != 1 || rows[0].BVID != "BV167P2" {
+		t.Fatal(rows, err)
+	}
+	if rows, err := c.RegionFeed(t.Context(), 36, 1); err != nil || len(rows) != 2 || rows[0].BVID != "BV36P1" || newlistCalls["36"] != 1 {
+		t.Fatal(rows, err, newlistCalls)
+	}
+	rows, err := c.RegionFeed(t.Context(), 188, 2)
+	if err != nil || len(rows) != 5 || rows[0].BVID != "BVRANK20" || rankingCalls["188"] != 1 {
+		t.Fatal(rows, err, rankingCalls)
+	}
+}
+
+func TestUserVideosRiskParamsAndRetry(t *testing.T) {
+	const navBody = `{"code":0,"data":{"wbi_img":{"img_url":"https://i/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i/4932caff0ff746eab6f01bf08b70ac45.png"}}}`
+	const okBody = `{"code":0,"data":{"page":{"pn":1,"ps":30,"count":31},"list":{"vlist":[{"bvid":"BV","aid":6,"title":"T","author":"UP","mid":7,"pic":"//cover","length":"0:10","play":5,"video_review":2,"created":10}]}}}`
+	checkSpaceRequest := func(t *testing.T, r *http.Request, mid, page string) {
+		t.Helper()
+		if r.URL.Path != "/x/space/wbi/arc/search" {
+			t.Fatal(r.URL)
+		}
+		if r.Referer() != "https://space.bilibili.com/"+mid+"/video" {
+			t.Errorf("referer = %q", r.Referer())
+		}
+		q := r.URL.Query()
+		for k, want := range map[string]string{
+			"mid": mid, "order": "pubdate", "pn": page, "ps": "30", "tid": "0", "keyword": "",
+			"platform": "web", "web_location": "1550101", "order_avoided": "true", "dm_img_list": "[]",
+			"dm_img_str": "V2ViR0wgMS4wIChPcGVuR0wgRVMgMi4wIENocm9taXVtKQ", "dm_cover_img_str": "QU5HTEUgKE5WSURJQSkgRDMxMSk",
+			"dm_img_inter": `{"ds":[],"wh":[0,0,0],"of":[0,0,0]}`,
+		} {
+			if q.Get(k) != want {
+				t.Errorf("%s = %q, want %q", k, q.Get(k), want)
+			}
+		}
+		if !q.Has("keyword") || len(q.Get("w_rid")) != 32 {
+			t.Errorf("keyword present=%v w_rid=%q", q.Has("keyword"), q.Get("w_rid"))
+		}
+	}
+	t.Run("guest params and buvid", func(t *testing.T) {
+		c := NewClient()
+		calls := map[string]int{}
+		c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+			calls[r.URL.Path]++
+			switch r.URL.Path {
+			case "/x/frontend/finger/spi":
+				return response(`{"code":0,"data":{"b_3":"guest3","b_4":"guest4"}}`)
+			case navPath:
+				return response(navBody)
+			case "/x/space/wbi/arc/search":
+				checkSpaceRequest(t, r, "7", "1")
+				if ck, err := r.Cookie("buvid3"); err != nil || ck.Value != "guest3" {
+					t.Errorf("buvid3 cookie = %v %v", ck, err)
+				}
+				return response(okBody)
+			default:
+				t.Error(r.URL)
+				return nil
+			}
+		})
+		p, err := c.FetchUserVideos(t.Context(), 7, "", 0)
+		if err != nil || p.Total != 31 || !p.HasMore || len(p.Items) != 1 || p.Items[0].BVID != "BV" || p.Items[0].Views != 5 {
+			t.Fatal(p, err)
+		}
+		if calls["/x/frontend/finger/spi"] != 1 || calls[navPath] != 1 {
+			t.Fatal(calls)
+		}
+	})
+	t.Run("-352 then success resets WBI", func(t *testing.T) {
+		c := NewClient()
+		c.SetCookies(AuthCookies{Buvid3: "3", Buvid4: "4"})
+		c.mixin, c.expires = "stale", time.Now().Add(time.Hour)
+		attempts, navCalls := 0, 0
+		c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+			switch r.URL.Path {
+			case navPath:
+				navCalls++
+				return response(navBody)
+			case "/x/space/wbi/arc/search":
+				attempts++
+				checkSpaceRequest(t, r, "7", "1")
+				if attempts == 1 {
+					return response(`{"code":-352,"message":"风控校验失败"}`)
+				}
+				return response(okBody)
+			default:
+				t.Error(r.URL)
+				return nil
+			}
+		})
+		p, err := c.FetchUserVideos(t.Context(), 7, "pubdate", 1)
+		if err != nil || !p.HasMore || len(p.Items) != 1 {
+			t.Fatal(p, err)
+		}
+		if attempts != 2 || navCalls != 1 || c.mixin == "stale" {
+			t.Fatal(attempts, navCalls, c.mixin)
+		}
+	})
+	t.Run("HTTP 412 retries once then succeeds", func(t *testing.T) {
+		c := NewClient()
+		c.SetCookies(AuthCookies{Buvid3: "3", Buvid4: "4"})
+		c.mixin, c.expires = "stale", time.Now().Add(time.Hour)
+		attempts, navCalls := 0, 0
+		c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+			switch r.URL.Path {
+			case navPath:
+				navCalls++
+				return response(navBody)
+			case "/x/space/wbi/arc/search":
+				attempts++
+				checkSpaceRequest(t, r, "7", "1")
+				if attempts == 1 {
+					res := response("blocked")
+					res.StatusCode = http.StatusPreconditionFailed
+					return res
+				}
+				return response(okBody)
+			default:
+				t.Error(r.URL)
+				return nil
+			}
+		})
+		p, err := c.FetchUserVideos(t.Context(), 7, "pubdate", 1)
+		if err != nil || len(p.Items) != 1 || attempts != 2 || navCalls != 1 {
+			t.Fatal(p, err, attempts, navCalls)
+		}
+	})
+	t.Run("HTTP 412 stops after one retry", func(t *testing.T) {
+		c := NewClient()
+		c.SetCookies(AuthCookies{Buvid3: "3", Buvid4: "4"})
+		c.mixin, c.expires = "stale", time.Now().Add(time.Hour)
+		attempts := 0
+		c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+			switch r.URL.Path {
+			case navPath:
+				return response(navBody)
+			case "/x/space/wbi/arc/search":
+				attempts++
+				res := response("blocked")
+				res.StatusCode = http.StatusPreconditionFailed
+				return res
+			default:
+				t.Error(r.URL)
+				return nil
+			}
+		})
+		if _, err := c.FetchUserVideos(t.Context(), 7, "pubdate", 1); err == nil || !strings.Contains(err.Error(), "HTTP 412") || attempts != 2 {
+			t.Fatal(err, attempts)
+		}
+	})
 }

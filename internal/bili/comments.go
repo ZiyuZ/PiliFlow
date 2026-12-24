@@ -57,7 +57,7 @@ func (c *Client) FetchComments(ctx context.Context, aid int64, sortByHot bool, n
 			} `json:"pagination_reply"`
 		}
 	}
-	if err := c.signed(ctx, "/x/v2/reply/wbi/main", q, &d); err != nil {
+	if err := c.signedGuest(ctx, "/x/v2/reply/wbi/main", q, &d); err != nil {
 		return nil, 0, 0, err
 	}
 	next := d.Cursor.Next

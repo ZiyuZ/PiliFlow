@@ -40,13 +40,21 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 			a.playNext(id, n)
 		}
 	}
+	var stopTimer func()
+	stopCountdown := func() {
+		if stopTimer != nil {
+			stopTimer()
+			stopTimer = nil
+		}
+	}
+	ui.OnCleanup(stopCountdown)
 	ui.Watch(candidate, func(n, _ nextVideo) {
+		stopCountdown()
 		if n == (nextVideo{}) {
 			cancel()
 			return
 		}
 		seconds.Set(3)
-		var stop func()
 		var tick func()
 		tick = func() {
 			if candidate() != n {
@@ -57,10 +65,9 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 				return
 			}
 			seconds.Set(seconds.Peek() - 1)
-			stop = ctx.After(time.Second, tick)
+			stopTimer = ctx.After(time.Second, tick)
 		}
-		stop = ctx.After(time.Second, tick)
-		ui.OnCleanup(func() { stop() })
+		stopTimer = ctx.After(time.Second, tick)
 	})
 	ui.DynamicOn(candidate, func(n nextVideo) {
 		if n == (nextVideo{}) {

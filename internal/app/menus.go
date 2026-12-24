@@ -15,7 +15,7 @@ import (
 )
 
 func styleMenu(m *ui.Menu) {
-	m.MaxWidth(240)
+	m.MaxWidth(288)
 	if theme.ReduceMotion.Peek() {
 		m.Style(s.Radius(12),
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 100 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}),
@@ -73,6 +73,11 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 	a.remember()
 	if closeGroup(id) == 0 {
 		return
+	}
+	for key := range a.tabOrigin {
+		if _, ok := a.tabs.TabByID(key); !ok {
+			delete(a.tabOrigin, key)
+		}
 	}
 	for key := range a.users {
 		if _, ok := a.tabs.TabByID(key); !ok {

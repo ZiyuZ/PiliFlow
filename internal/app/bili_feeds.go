@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
@@ -15,6 +17,36 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func friendlyError(err error) string {
+	if err == nil {
+		return ""
+	}
+	var api *bili.APIError
+	var network net.Error
+	msg := strings.ToLower(err.Error())
+	var code int
+	if errors.As(err, &api) {
+		code = api.Code
+	} else if fields := strings.Fields(strings.TrimPrefix(msg, "bili:")); len(fields) > 0 {
+		code, _ = strconv.Atoi(fields[0])
+	}
+	switch {
+	case code == -352, strings.Contains(msg, "http 412"):
+		return "触发平台频控校验，请稍后重试或登录后查看"
+	case code == -101:
+		return "需要登录哔哩哔哩账号"
+	case code == -400, code == -404:
+		return "当前内容暂不可用"
+	case errors.As(err, &network), strings.Contains(msg, "timeout"), strings.Contains(msg, "network"), strings.Contains(msg, "connection"), strings.Contains(msg, "offline"):
+		return "网络连接异常，请检查网络后重试"
+	case errors.Is(err, errUnsupportedLink):
+		return errUnsupportedLink.Error()
+	case errors.Is(err, errResolveLink):
+		return errResolveLink.Error()
+	}
+	return "请求失败，请稍后重试"
+}
 
 type onlineState struct {
 	bili            *bili.Client
@@ -35,7 +67,7 @@ type feedData struct {
 	loadingMore         bool
 	regionSearch        string
 	loading             bool
-	errText             string
+	errText, errTitle   string
 	items               []bili.VideoItem
 	posts               []bili.DynamicPost
 	offset              string
@@ -72,7 +104,7 @@ func (a *App) request(f *feed, initial feedData, fetch func(context.Context, *fe
 	f.gen++
 	gen := f.gen
 	initial.loading = !initial.loadingMore
-	initial.errText = ""
+	initial.errText, initial.errTitle = "", ""
 	f.state.Set(&initial)
 	go func(result feedData) {
 		err := fetch(ctx, &result)
@@ -90,7 +122,13 @@ func (a *App) request(f *feed, initial feedData, fetch func(context.Context, *fe
 				if a.auth.Peek().IsSignedIn() {
 					a.expireAuth(err)
 				}
-				result.errText = err.Error()
+				result.errText = friendlyError(err)
+				switch {
+				case errors.Is(err, errUnsupportedLink):
+					result.errTitle = "无法打开链接"
+				case errors.Is(err, errResolveLink):
+					result.errTitle = "链接解析失败"
+				}
 			}
 			f.state.Set(&result)
 			if err == nil && done != nil {
@@ -154,9 +192,9 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 				rows, err = c.HomeFeed(ctx, idx)
 			} else {
 				rows, err = c.RegionFeed(ctx, rid, page)
-				// The legacy region endpoint can return API -404 for every partition.
+				// The legacy region endpoint can return API -400 or -404 for every partition.
 				var apiErr *bili.APIError
-				if errors.As(err, &apiErr) && apiErr.Code == -404 {
+				if errors.As(err, &apiErr) && (apiErr.Code == -404 || apiErr.Code == -400) {
 					d.regionSearch = category
 					rows, err = c.SearchVideos(ctx, category, page)
 				}
@@ -243,11 +281,16 @@ func liveCard(item bili.VideoItem) w.Card {
 
 func (a *App) liveGrid(p theme.Palette, sec tabs.BrowseSection, d *feedData, width func() float32, retry func()) {
 	if d != nil && len(d.items) == 0 && d.errText != "" {
-		title := sections[sec].title
-		if sec == "" {
-			title = "搜索"
+		title, icon := sections[sec].title+"加载失败", sections[sec].icon
+		if sec == tabs.SectionHome && a.category.Peek() != 0 {
+			title = categories[a.category.Peek()] + "加载失败"
+		} else if sec == "" {
+			title, icon = "搜索加载失败", w.Search
+			if d.errTitle != "" {
+				title = d.errTitle
+			}
 		}
-		actionCard(p, w.Compass, title+"加载失败", d.errText, "重试", retry)
+		actionCard(p, icon, title, d.errText, "重试", retry)
 		return
 	}
 	if d != nil && !d.loading && len(d.items) == 0 {
@@ -307,7 +350,7 @@ func (a *App) addWatchLater(v tabs.VideoSnapshot) {
 				if a.expireAuth(err) {
 					return
 				}
-				a.toast("加入稍后再看失败 · " + err.Error())
+				a.toast("加入稍后再看失败 · " + friendlyError(err))
 				return
 			}
 			a.reload(tabs.SectionWatchLater)
@@ -337,7 +380,7 @@ func canAppend(d *feedData) bool { return d != nil && d.more && !d.loading && !d
 func watchScrollBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
 	ui.Watch(func() [2]float32 { return [2]float32{scroll.Y(), scroll.MaxY()} }, func(pos, _ [2]float32) {
 		d := f.state.Peek()
-		if pos[1] > 0 && pos[0] >= pos[1]-280 && canAppend(d) && d.errText == "" {
+		if pos[0] > 40 && pos[1] > 0 && pos[0] >= pos[1]-280 && canAppend(d) && d.errText == "" {
 			trigger()
 		}
 	})

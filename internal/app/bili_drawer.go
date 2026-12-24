@@ -32,7 +32,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				return
 			}
 			if r.err != nil {
-				ui.Text("推荐加载失败").Style(muted)
+				ui.Text("推荐加载失败 · " + friendlyError(r.err)).Style(muted)
 				return
 			}
 			if len(r.items) == 0 {
@@ -48,7 +48,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 		if d == nil {
 			ui.DynamicOn(b.stream.Get, func(st *streamInfo) {
 				if st != nil && st.err != nil {
-					ui.Text("视频信息加载失败").Style(muted)
+					ui.Text("视频信息加载失败 · " + friendlyError(st.err)).Style(muted)
 				} else if tab == tabs.DrawerTabComments {
 					w.CommentSkeleton(p)
 				} else {
@@ -72,10 +72,17 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			if len(d.Pages) == 0 {
 				ui.Text("暂无分集").Style(muted)
 			}
+			if len(d.Pages) == 1 {
+				ui.Text("共 1 集").Style(muted)
+			}
 			for i, page := range d.Pages {
+				title := page.Part
+				if len(d.Pages) == 1 && d.Title != "" {
+					title = d.Title
+				}
 				ui.Row().Style(row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.Hairline), s.TextColor(p.Accent))).OnClick(func() { a.loadPart(b, i, 0, b.qn) }).Children(func() {
 					ui.Text(fmt.Sprintf("P%d", page.Page)).Style(theme.Mono)
-					ui.Text(page.Part).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2))
+					ui.Text(title).Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 					ui.Text(stamp(seconds(float64(page.DurationSec)))).Style(muted)
 				})
 			}
@@ -87,7 +94,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					return
 				}
 				if r.err != nil {
-					ui.Text("弹幕加载失败").Style(muted)
+					ui.Button("弹幕加载失败，点击重试").OnClick(func() { a.retryDanmaku(b) })
 					return
 				}
 				if len(r.items) == 0 {

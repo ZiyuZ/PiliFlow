@@ -177,7 +177,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 }
 
 func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
-	strip := ui.NewScrollState()
+	strip := a.catStrip
 	ui.Row().TrackScroll(strip).Scrollbars(false).OnScroll(func(ev ui.ScrollEvent) bool {
 		if ev.DX != 0 || ev.DY == 0 || strip.MaxX() == 0 {
 			return false

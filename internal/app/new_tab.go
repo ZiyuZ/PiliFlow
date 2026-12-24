@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,7 +16,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) newTab() { a.activate(a.tabs.OpenNewTab()) }
+func (a *App) newTab() {
+	origin := a.tabs.ActiveID.Peek()
+	id := a.tabs.OpenNewTab()
+	a.tabOrigin[id] = origin
+	a.activate(id)
+}
 
 var videoLink = regexp.MustCompile(`(?i)^(?:(?:https?://)?(?:[a-z0-9-]+[.])*bilibili[.]com/video/)?(BV[a-z0-9]+|av[0-9]+)/?(?:[?#].*)?$`)
 var shortLink = regexp.MustCompile(`(?i)^(?:https?://)?b23[.]tv/([a-z0-9_-]+)/?(?:[?#].*)?$`)
@@ -115,7 +121,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			ui.Text("PiliFlow").Style(theme.PageTitle, s.TextColor(p.Text))
 			ui.Text("搜索感兴趣的内容，或直接打开视频").Style(theme.Body, s.TextColor(p.TextMuted))
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-				ui.TextInput(input).Placeholder("搜索视频、UP 主，粘贴 B 站链接 / BV 号，或本地路径…").OnSubmit(submit).AutoFocus().Style(s.Width(s.Fill))
+				ui.TextInput(input).Placeholder("搜索视频、UP 主，粘贴 B 站链接 / BV 号，或本地路径…").OnSubmit(submit).AutoFocus().Style(s.Grow(1), s.MinWidth(0))
 				actionButton(ui.PrimaryButton(""), w.Search, "打开 / 搜索").OnClick(submit)
 			})
 			ui.Row().Style(s.Gap(8)).Children(func() {
@@ -123,15 +129,18 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 				ui.Spacer()
 				ui.Text("热门").Style(theme.Caption, s.TextColor(p.TextMuted))
 				for _, tag := range categories[1:5] {
-					ui.Button(tag).OnClick(func() { input.Set(tag) }).Style(s.Radius(theme.RadiusPill))
+					ui.Button(tag).OnClick(func() { input.Set(tag); submit() }).Style(s.Radius(theme.RadiusPill))
 				}
 			})
 			if results != nil {
 				ui.DynamicOn(results.state.Get, func(d *feedData) {
 					if d == nil {
+						a.discovery(p)
 						return
 					}
-					ui.Text("搜索结果 · "+d.query).Style(theme.SectionTitle, s.TextColor(p.Text))
+					if d.errTitle == "" && !isWebLink(d.query) {
+						ui.Text("搜索结果 · "+d.query).Style(theme.SectionTitle, s.TextColor(p.Text))
+					}
 					a.liveGrid(p, "", d, func() float32 { return 724 }, submit)
 					pageFooter(p, d, more)
 				})
@@ -172,6 +181,53 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	})
 }
 
+func (a *App) discovery(p theme.Palette) {
+	title := "最近观看"
+	items := a.history[:min(6, len(a.history))]
+	if len(items) == 0 {
+		title = "热门推荐"
+		if home := a.feeds[tabs.SectionHome].state.Peek(); home != nil {
+			for _, item := range home.items[:min(6, len(home.items))] {
+				items = append(items, snapshot(item))
+			}
+		}
+	}
+	if len(items) == 0 {
+		w.StateCard(p, w.Search, "发现视频", "点击热门分区开始探索，或粘贴 BV 号、av 号直达视频。", "", nil)
+		return
+	}
+	ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
+	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(theme.CardGap), s.Align(s.Start)).Children(func() {
+		for _, v := range items {
+			a.videoCard(p, v)
+		}
+	})
+}
+
+var (
+	errUnsupportedLink = errors.New("暂不支持该网站链接，请输入 B 站视频链接、BV/av 号或搜索关键词")
+	errResolveLink     = errors.New("无法解析视频链接，请检查地址或网络连接")
+)
+
+func isWebLink(q string) bool {
+	q = strings.ToLower(strings.Trim(q, "\""))
+	return strings.HasPrefix(q, "https://") || strings.HasPrefix(q, "http://")
+}
+
+func supportedLink(input string) bool {
+	u, err := url.Parse(input)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, domain := range []string{"bilibili.com", "b23.tv", "bili2233.cn"} {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
+
 var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|av[0-9]+)$`)
 
 func (a *App) search(id tabs.TabID, f *feed, q string) {
@@ -182,13 +238,16 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 			target = tabs.VideoSnapshot{ID: input, LocalPath: input, Title: filepath.Base(input), Author: "本地视频"}
 			return nil
 		}
-		if targetPrefix.MatchString(input) {
+		if isWebLink(input) && !supportedLink(input) {
+			return errUnsupportedLink
+		}
+		if isWebLink(input) || targetPrefix.MatchString(input) {
 			bvid, aid, ok := a.bili.ResolveVideoTarget(ctx, input)
 			if bvid == "" && aid > 0 && aid < 1<<51 {
 				bvid = bvidForAID(aid)
 			}
 			if !ok || bvid == "" {
-				return errors.New("无法解析视频链接，请检查地址或网络连接")
+				return errResolveLink
 			}
 			target = tabs.VideoSnapshot{ID: bvid, BVID: bvid, AID: aid, Title: bvid, Author: "哔哩哔哩"}
 			return nil

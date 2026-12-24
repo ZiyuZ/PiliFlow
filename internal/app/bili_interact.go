@@ -102,9 +102,9 @@ func (a *App) followButton(mid int64, state *ui.Signal[bool]) {
 	}
 	ui.DynamicOn(state.Get, func(on bool) {
 		if on {
-			ui.Button("已关注").OnClick(toggle)
+			ui.Button("已关注").OnClick(toggle).Style(s.NoShrink(true))
 		} else {
-			ui.PrimaryButton("关注").OnClick(toggle)
+			ui.PrimaryButton("关注").OnClick(toggle).Style(s.NoShrink(true))
 		}
 	})
 }
@@ -113,7 +113,7 @@ func (a *App) writeError(err error) {
 	if a.expireAuth(err) {
 		a.loginOpen.Set(true)
 	} else {
-		a.toast("操作失败 · " + err.Error())
+		a.toast("操作失败 · " + friendlyError(err))
 	}
 }
 
@@ -156,17 +156,19 @@ func (a *App) changeRelation(b *playback, write func(context.Context, bili.Video
 func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) {
 	client, bvid := a.bili, ui.Untrack(func() string { return onlineID(a.video(b.id)) })
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.ButtonBase().Label(d.Author).OnClick(func() { a.openUser(d.AuthorMID, d.Author, d.AuthorFace) }).Style(s.Width(s.Fill), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() {
+		ui.ButtonBase().Label(d.Author).OnClick(func() { a.openUser(d.AuthorMID, d.Author, d.AuthorFace) }).Style(s.Grow(1), s.MinWidth(0), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() {
 			face(d.AuthorFace, d.Author, p)
-			ui.Text(d.Author).Style(theme.Body, s.FontWeight(600), s.MaxLines(1))
+			ui.Text(d.Author).Style(theme.Body, s.FontWeight(600), s.MinWidth(0), s.MaxLines(1))
 		})
 		a.followButton(d.AuthorMID, b.followed)
 	})
-	ui.Row().Style(s.Width(s.Fill), s.Padding(4), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
+	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(6), s.Padding(4), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
 		button := func(icon *ui.SVG, label, text string, on func(bili.VideoRelation) bool) ui.Element {
-			return ui.ButtonBase().Label(label).Tooltip(label).Disabled(b.busy.Get).Style(s.Width(s.Fill), s.Gap(5), s.Padding(9, 0), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return on(b.relation.Get()) }, s.TextColor(p.Accent))).Children(func() {
-				ui.Icon(icon).Style(s.Size(17))
-				ui.Text(text).Style(theme.Caption, s.MaxLines(1))
+			return ui.ButtonBase().Label(label).Tooltip(label).Disabled(b.busy.Get).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(52), s.Justify(s.Center), s.Padding(8, 4), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return on(b.relation.Get()) }, s.TextColor(p.Accent))).Children(func() {
+				ui.Column().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+					ui.Icon(icon).Style(s.Size(16))
+					ui.Text(text).Style(theme.Micro, theme.Tabular, s.MaxLines(1))
+				})
 			})
 		}
 		button(w.ThumbsUp, "点赞", countLabel(d.Likes), func(r bili.VideoRelation) bool { return r.Liked }).OnClick(func() {

@@ -79,7 +79,7 @@ func base(dark bool) Palette {
 		CinemaBg: s.Hex("#08090C"), OverlaySurface: s.RGBA(18, 20, 26, .78),
 		OverlayBorder: white.Alpha(.12), OverlayText: white, OverlayMuted: white.Alpha(.72),
 		OverlayHover: white.Alpha(.11), DrawerSurface: s.RGBA(20, 22, 29, .94),
-		DrawerOverlaySurface: s.RGBA(15, 17, 24, .68), DrawerOverlayBorder: white.Alpha(.16), HUDSurface: s.RGBA(14, 16, 22, .86),
+		DrawerOverlaySurface: s.RGBA(15, 17, 24, .82), DrawerOverlayBorder: white.Alpha(.16), HUDSurface: s.RGBA(14, 16, 22, .86),
 		DrawerBorder: white.Alpha(.10), BadgeBg: s.RGBA(4, 5, 8, .76),
 	}
 	p.TitleBarBg = p.Bg

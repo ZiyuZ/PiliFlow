@@ -45,7 +45,8 @@ type App struct {
 	category               *ui.Signal[int]
 	history                []tabs.VideoSnapshot
 	scroll                 map[tabs.BrowseSection]*ui.ScrollState
-	strip                  *ui.ScrollState
+	strip, catStrip        *ui.ScrollState
+	tabOrigin              map[tabs.TabID]tabs.TabID
 	onClose                func()
 }
 
@@ -54,6 +55,8 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
 	a := &App{auth: ui.NewSignal(AuthSnapshot{Status: AuthGuest}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a.catStrip = ui.NewScrollState()
+	a.tabOrigin = make(map[tabs.TabID]tabs.TabID)
 	a.dynamicUnread = ui.NewSignal(0)
 	a.followVersion = make(map[int64]uint64)
 	a.followPending = make(map[int64]bool)
@@ -264,7 +267,10 @@ func (a *App) activate(id tabs.TabID) {
 }
 
 func (a *App) closeTab(id tabs.TabID) {
-	playing := id == a.tabs.PlayingID.Peek()
+	t, _ := a.tabs.TabByID(id)
+	origin := a.tabOrigin[id]
+	playingID := a.tabs.PlayingID.Peek()
+	playing := id == playingID
 	active := id == a.tabs.ActiveID.Peek()
 	if playing {
 		a.remember()
@@ -272,6 +278,7 @@ func (a *App) closeTab(id tabs.TabID) {
 	if !a.tabs.Close(id) {
 		return
 	}
+	delete(a.tabOrigin, id)
 	a.dropUser(id)
 	delete(a.queries, id)
 	if f := a.searches[id]; f != nil {
@@ -283,7 +290,14 @@ func (a *App) closeTab(id tabs.TabID) {
 		a.ctrl.Stop()
 	}
 	if active {
-		a.activate(a.tabs.ActiveID.Peek())
+		next := a.tabs.ActiveID.Peek()
+		if t.Kind == tabs.KindNewTab || t.Kind == tabs.KindUser {
+			next = tabs.BrowseTabID
+			if from, ok := a.tabs.TabByID(origin); ok && (from.Kind != tabs.KindVideo || origin == playingID) {
+				next = origin
+			}
+		}
+		a.activate(next)
 	}
 }
 

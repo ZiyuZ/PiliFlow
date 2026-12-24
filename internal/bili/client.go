@@ -43,6 +43,8 @@ type Client struct {
 	wbiMu   sync.Mutex
 	mixin   string
 	expires time.Time
+
+	regionFirst map[int][]string
 }
 
 func NewClient() *Client {
@@ -116,7 +118,16 @@ func (c *Client) EnsureBuvid(ctx context.Context) error {
 
 func num(n int64) string { return strconv.FormatInt(n, 10) }
 
+type requestOptions struct {
+	cookies bool
+	headers map[string]string
+}
+
 func (c *Client) request(ctx context.Context, endpoint string, q, form url.Values) ([]byte, []*http.Cookie, error) {
+	return c.doRequest(ctx, endpoint, q, form, requestOptions{cookies: true})
+}
+
+func (c *Client) doRequest(ctx context.Context, endpoint string, q, form url.Values, opts requestOptions) ([]byte, []*http.Cookie, error) {
 	method := http.MethodGet
 	var body io.Reader
 	if form != nil {
@@ -135,14 +146,19 @@ func (c *Client) request(ctx context.Context, endpoint string, q, form url.Value
 	}
 	req.Header.Set("Origin", site)
 	req.Header.Set("Accept-Encoding", "gzip")
+	for k, v := range opts.headers {
+		req.Header.Set(k, v)
+	}
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	c.mu.RLock()
-	cookies := c.jar.Cookies(req.URL)
-	c.mu.RUnlock()
-	for _, cookie := range cookies {
-		req.AddCookie(cookie)
+	if opts.cookies {
+		c.mu.RLock()
+		cookies := c.jar.Cookies(req.URL)
+		c.mu.RUnlock()
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
@@ -150,7 +166,7 @@ func (c *Client) request(ctx context.Context, endpoint string, q, form url.Value
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return nil, nil, fmt.Errorf("bili %s: HTTP %d", req.URL.Path, res.StatusCode)
+		return nil, nil, &HTTPError{Path: req.URL.Path, Status: res.StatusCode}
 	}
 	var r io.Reader = res.Body
 	if strings.EqualFold(res.Header.Get("Content-Encoding"), "gzip") {
@@ -169,6 +185,13 @@ func (c *Client) request(ctx context.Context, endpoint string, q, form url.Value
 	return b, res.Cookies(), err
 }
 
+type HTTPError struct {
+	Path   string
+	Status int
+}
+
+func (e *HTTPError) Error() string { return fmt.Sprintf("bili %s: HTTP %d", e.Path, e.Status) }
+
 type APIError struct {
 	Code    int
 	Message string
@@ -177,7 +200,11 @@ type APIError struct {
 func (e *APIError) Error() string { return fmt.Sprintf("bili: %d %s", e.Code, e.Message) }
 
 func (c *Client) call(ctx context.Context, endpoint string, q, form url.Values, out any) ([]*http.Cookie, error) {
-	b, cookies, err := c.request(ctx, endpoint, q, form)
+	return c.callWithOptions(ctx, endpoint, q, form, out, requestOptions{cookies: true})
+}
+
+func (c *Client) callWithOptions(ctx context.Context, endpoint string, q, form url.Values, out any, opts requestOptions) ([]*http.Cookie, error) {
+	b, cookies, err := c.doRequest(ctx, endpoint, q, form, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -216,9 +243,27 @@ func (c *Client) signed(ctx context.Context, path string, q url.Values, out any)
 	if err := c.EnsureBuvid(ctx); err != nil {
 		return err
 	}
+	return c.signedRequest(ctx, path, q, out, true)
+}
+
+func (c *Client) signedRequest(ctx context.Context, path string, q url.Values, out any, sendCookies bool) error {
+	return c.signedRequestWithHeaders(ctx, path, q, out, sendCookies, nil)
+}
+
+func (c *Client) signedRequestWithHeaders(ctx context.Context, path string, q url.Values, out any, sendCookies bool, headers map[string]string) error {
 	params, err := c.SignWBI(ctx, q)
 	if err != nil {
 		return err
 	}
-	return c.get(ctx, path, params, out)
+	_, err = c.callWithOptions(ctx, api+path, params, nil, out, requestOptions{cookies: sendCookies, headers: headers})
+	return err
+}
+
+// signedGuest signs a guest-safe WBI request without browser identifiers;
+// logged-in sessions keep the regular signed path.
+func (c *Client) signedGuest(ctx context.Context, path string, q url.Values, out any) error {
+	if c.IsLoggedIn() {
+		return c.signed(ctx, path, q, out)
+	}
+	return c.signedRequest(ctx, path, q, out, false)
 }

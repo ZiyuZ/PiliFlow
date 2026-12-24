@@ -173,7 +173,10 @@ func (a *App) playerView(id tabs.TabID) {
 			pose, _ := layout()
 			return pose
 		}), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
-		a.danmaku(id)
+		a.danmaku(id, func() bool {
+			_, overlay := layout()
+			return open() && !overlay
+		})
 		a.subtitleOverlay(id, p, hidden)
 		a.stageGestures(p, wake, func() func() {
 			if _, overlay := layout(); open() && overlay {
@@ -226,7 +229,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 	}, func(v, _ float64) { progress.Set(v) })
 	preview := ui.NewSignal("")
 	ui.Row().Style(s.Gap(10)).Children(func() {
-		ui.Text(func() string { return stamp(c.Position.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.Width(40))
+		ui.Text(func() string { return stamp(c.Position.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.MinWidth(42))
 		bar := track(progress, p).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
 		bar.OnPointerMove(func(x, y float32) {
 			fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
@@ -236,7 +239,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 				preview.Set("")
 			}
 		}).Tooltip(preview.Get)
-		ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.Width(40))
+		ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.MinWidth(42))
 	})
 	ui.Row().Style(s.Gap(5)).Children(func() {
 		ui.DynamicOn(func() bool { return c.Status.Get() == player.Playing }, func(playing bool) {
@@ -363,7 +366,7 @@ func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
 		return frostedOverlay{}
 	}
 	if drawer {
-		return glass.Glass{Clarity: .45, Tint: s.RGBA(14, 16, 24, .38)}
+		return glass.Glass{Clarity: .30, Tint: s.RGBA(14, 16, 24, .56)}
 	}
 	return glass.Glass{Clarity: .32, Tint: s.RGBA(16, 18, 26, .44), Interactive: interactive}
 }

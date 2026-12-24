@@ -3,8 +3,11 @@ package bili
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 func (c *Client) FetchUserCard(ctx context.Context, mid int64) (UserCard, error) {
@@ -57,25 +60,65 @@ func (p *playCount) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+type spaceVideosData struct {
+	List struct {
+		VList []struct {
+			BVID, Title, Author, Pic, Length, Description string
+			AID, MID, Created                             int64
+			Play                                          playCount
+			VideoReview                                   int64 `json:"video_review"`
+		}
+	}
+	Page struct{ PN, PS, Count int }
+}
+
+func retryableSpaceError(err error) bool {
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) && httpErr.Status == http.StatusPreconditionFailed {
+		return true
+	}
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Code == -352
+}
+
 func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order string, page int) (UserVideosPage, error) {
 	if order != "click" && order != "stow" {
 		order = "pubdate"
 	}
 	page = max(1, page)
-	q := url.Values{"mid": {num(mid)}, "order": {order}, "pn": {strconv.Itoa(page)}, "ps": {"30"}, "tid": {"0"}}
-	var d struct {
-		List struct {
-			VList []struct {
-				BVID, Title, Author, Pic, Length, Description string
-				AID, MID, Created                             int64
-				Play                                          playCount
-				VideoReview                                   int64 `json:"video_review"`
+	q := url.Values{
+		"mid": {num(mid)}, "order": {order}, "pn": {strconv.Itoa(page)}, "ps": {"30"},
+		"tid": {"0"}, "keyword": {""}, "platform": {"web"}, "web_location": {"1550101"},
+		"order_avoided": {"true"}, "dm_img_list": {"[]"},
+		"dm_img_str":       {"V2ViR0wgMS4wIChPcGVuR0wgRVMgMi4wIENocm9taXVtKQ"},
+		"dm_cover_img_str": {"QU5HTEUgKE5WSURJQSkgRDMxMSk"},
+		"dm_img_inter":     {`{"ds":[],"wh":[0,0,0],"of":[0,0,0]}`},
+	}
+	headers := map[string]string{"Referer": "https://space.bilibili.com/" + num(mid) + "/video"}
+	if err := c.EnsureBuvid(ctx); err != nil {
+		return UserVideosPage{}, err
+	}
+	var d spaceVideosData
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			c.resetWBI()
+			timer := time.NewTimer(400 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return UserVideosPage{}, ctx.Err()
+			case <-timer.C:
 			}
 		}
-		Page struct{ PN, PS, Count int }
+		d = spaceVideosData{}
+		d.Page.PN, d.Page.PS = page, 30
+		err = c.signedRequestWithHeaders(ctx, "/x/space/wbi/arc/search", q, &d, true, headers)
+		if err == nil || !retryableSpaceError(err) {
+			break
+		}
 	}
-	d.Page.PN, d.Page.PS = page, 30
-	if err := c.signed(ctx, "/x/space/wbi/arc/search", q, &d); err != nil {
+	if err != nil {
 		return UserVideosPage{}, err
 	}
 	result := UserVideosPage{Total: d.Page.Count, HasMore: d.Page.PN*d.Page.PS < d.Page.Count}

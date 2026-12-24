@@ -121,11 +121,19 @@ func (c *Client) HomeFeed(ctx context.Context, freshIdx int) ([]VideoItem, error
 }
 
 func (c *Client) RegionFeed(ctx context.Context, rid, page int) ([]VideoItem, error) {
-	items, err := c.archiveList(ctx, "/x/web-interface/ranking/v2", url.Values{"rid": {strconv.Itoa(rid)}, "type": {"all"}})
-	// Rankings are returned in one batch.
 	page = max(1, page)
+	// ranking/v2 rejects these PGC partitions with -400; newlist returns their
+	// regular BV archives directly.
+	if rid == 13 || rid == 167 {
+		return c.regionArchives(ctx, rid, page)
+	}
+	items, err := c.archiveListSigned(ctx, "/x/web-interface/ranking/v2", url.Values{"rid": {strconv.Itoa(rid)}, "type": {"all"}})
 	if err != nil {
-		return items, err
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && (apiErr.Code == -400 || apiErr.Code == -404) {
+			return c.regionArchives(ctx, rid, page)
+		}
+		return nil, err
 	}
 	if page > (len(items)+19)/20 {
 		return nil, nil
@@ -140,6 +148,54 @@ func (c *Client) archiveList(ctx context.Context, path string, q url.Values) ([]
 		return nil, err
 	}
 	return videos(d.List), nil
+}
+
+func (c *Client) archiveListSigned(ctx context.Context, path string, q url.Values) ([]VideoItem, error) {
+	var d struct{ List []archive }
+	if err := c.signed(ctx, path, q, &d); err != nil {
+		return nil, err
+	}
+	return videos(d.List), nil
+}
+
+func (c *Client) regionArchives(ctx context.Context, rid, page int) ([]VideoItem, error) {
+	q := paging(page)
+	q.Set("rid", strconv.Itoa(rid))
+	var d struct{ Archives []archive }
+	if err := c.get(ctx, "/x/web-interface/newlist", q, &d); err != nil {
+		return nil, err
+	}
+	items := videos(d.Archives)
+	if page == 1 {
+		ids := make([]string, len(items))
+		for i, item := range items {
+			ids[i] = item.BVID
+		}
+		c.mu.Lock()
+		if c.regionFirst == nil {
+			c.regionFirst = make(map[int][]string)
+		}
+		c.regionFirst[rid] = ids
+		c.mu.Unlock()
+		return items, nil
+	}
+	c.mu.RLock()
+	first := c.regionFirst[rid]
+	c.mu.RUnlock()
+	if len(first) == len(items) && len(items) > 0 {
+		same := true
+		for i, item := range items {
+			if item.BVID != first[i] {
+				same = false
+				break
+			}
+		}
+		// newlist can ignore pn for some partitions; stop instead of repeating page 1.
+		if same {
+			return nil, nil
+		}
+	}
+	return items, nil
 }
 
 func (c *Client) Popular(ctx context.Context, page int) ([]VideoItem, error) {

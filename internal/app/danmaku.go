@@ -8,6 +8,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -52,7 +53,7 @@ func (c *danmakuClock) tick(now time.Time, actual, rate float64, playing bool) f
 	return c.clockPos
 }
 
-func (a *App) danmaku(id tabs.TabID) {
+func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 	c := a.ctrl
 	ui.DynamicOn(a.live.Get, func(b *playback) {
 		if b == nil || b.id != id {
@@ -65,7 +66,7 @@ func (a *App) danmaku(id tabs.TabID) {
 			var last float64
 			var data *result[bili.DanmakuItem]
 			var previous laneSettings
-			el := ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Size(s.Fill), s.Overflow(s.Clip))
+			el := ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(0), s.When(docked, s.Right(theme.DrawerWidth)), s.Overflow(s.Clip))
 			ui.Effect(func() { c.Position.Get(); c.Status.Get(); a.cfg.Get(); b.dm.Get(); el.Repaint() })
 			el.Draw(func(p *ui.Painter, r ui.Rect) {
 				cfg := a.cfg.Peek().Player

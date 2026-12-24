@@ -72,7 +72,7 @@ func TestAuthorOpensOnlyUserAndCleansUp(t *testing.T) {
 	id := a.tabs.OpenUser(tabs.UserSnapshot{MID: 42, Name: "测试作者", Sort: "pubdate"}, false)
 	ctx, cancel := context.WithCancel(a.session)
 	defer cancel()
-	u := &userSpaceState{id: id, mid: 42, cancel: cancel, card: ui.NewSignal(&bili.UserCard{Name: "测试作者"}), failed: ui.NewSignal(false), followed: ui.NewSignal(false), videos: newFeed(), scroll: ui.NewScrollState(), order: ui.NewSignal("pubdate")}
+	u := &userSpaceState{id: id, mid: 42, cancel: cancel, card: ui.NewSignal(&bili.UserCard{Name: "测试作者"}), cardError: ui.NewSignal(""), followed: ui.NewSignal(false), videos: newFeed(), scroll: ui.NewScrollState(), order: ui.NewSignal("pubdate")}
 	u.videos.state.Set(&feedData{items: []bili.VideoItem{{Title: "空间投稿", BVID: "BV123"}}})
 	a.users[id] = u
 	view := ui.NewTester(a.View, 1320, 820)
@@ -132,6 +132,155 @@ func TestHeartbeatGatesAndDuplicate(t *testing.T) {
 		t.Fatal("signed-in flush was skipped")
 	}
 	<-a.lastHeartbeat
+}
+
+func TestDrawerOverviewGeometry(t *testing.T) {
+	for _, size := range [][2]float32{{1440, 900}, {960, 640}} {
+		a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+		defer a.ctrl.Close()
+		a.SetBili(bili.NewClient(), func(func()) {})
+		defer a.stopSession()
+		id := a.tabs.OpenVideo(tabs.VideoSnapshot{ID: "BV123", BVID: "BV123", DrawerTab: tabs.DrawerTabOverview, DrawerOpen: true}, true)
+		ctx, cancel := context.WithCancel(a.session)
+		defer cancel()
+		b := newPlayback(ctx, cancel, id)
+		a.live.Set(b)
+		b.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{Title: "标题", Author: "昵称特别特别长的测试作者长名字测试关注按钮", AuthorMID: 7}, Likes: 80000, Coins: 12345, Favorites: 99999})
+		view := ui.NewTester(a.View, size[0], size[1])
+		view.Advance(time.Second)
+		drawer, ok := view.Find("视频详情")
+		if !ok {
+			t.Fatal("missing drawer")
+		}
+		for _, label := range []string{"点赞", "投币", "收藏", "三连", "关注"} {
+			var node ui.AccessInfo
+			for _, candidate := range view.AccessAll() {
+				if candidate.Name == label && candidate.UnclippedBounds.X >= drawer.X && (candidate.Role == ui.RoleButton || candidate.Role == ui.RoleMenuButton) {
+					node = candidate
+					break
+				}
+			}
+			r := node.Bounds
+			if node.Offscreen || r.W < 40 || r.H < 24 || r != node.UnclippedBounds || r.X <= drawer.X || r.Y <= drawer.Y || r.X+r.W >= drawer.X+drawer.W || r.Y+r.H >= drawer.Y+drawer.H {
+				t.Errorf("%v %s: visible=%v full=%v drawer=%v", size, label, r, node.UnclippedBounds, drawer)
+			}
+		}
+		view.Close()
+	}
+}
+
+func TestOnlineNewTabDiscoveryAndLinks(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	dispatch := make(chan func(), 4)
+	a.SetBili(bili.NewClient(), func(fn func()) { dispatch <- fn })
+	defer a.stopSession()
+	a.newTab()
+	view := ui.NewTester(a.View, 960, 640)
+	defer view.Close()
+	view.Advance(time.Second)
+	if _, ok := view.Find("发现视频"); !ok {
+		t.Fatal(view.Texts())
+	}
+	for _, tc := range []struct{ input, title, message string }{
+		{"https://bilibili.com.example.org/video/abc", "无法打开链接", errUnsupportedLink.Error()},
+		{"https://www.bilibili.com/video/invalid", "链接解析失败", errResolveLink.Error()},
+	} {
+		view.Type(tc.input)
+		view.Key(0, ui.KeyEnter)
+		awaitDispatch(t, dispatch)()
+		view.Advance(time.Second)
+		for _, label := range []string{tc.title, tc.message} {
+			if _, ok := view.Find(label); !ok {
+				t.Fatal(view.Texts())
+			}
+		}
+		a.history = []tabs.VideoSnapshot{{ID: "seen", Title: "看过的视频"}}
+		view.Key(ui.Ctrl, ui.KeyA)
+		view.Key(0, ui.KeyBackspace)
+		view.Advance(time.Second)
+		if _, ok := view.Find("看过的视频"); !ok {
+			t.Fatal(view.Texts())
+		}
+	}
+}
+
+func TestNewTabHotChipSubmits(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.SetBili(bili.NewClient(), func(func()) {})
+	a.stopSession() // Check synchronous submission without sending a network request.
+	a.newTab()
+	view := ui.NewTester(a.View, 960, 640)
+	defer view.Close()
+	view.Advance(time.Second)
+	if err := view.Click(categories[1]); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(time.Second)
+	f := a.searches[a.tabs.ActiveID.Peek()]
+	if d := f.state.Peek(); d == nil || d.query != categories[1] || !d.loading {
+		t.Fatal("chip did not submit", d)
+	}
+}
+
+func TestFriendlyError(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{errors.New("bili /x/web-interface/search: HTTP 412"), "触发平台频控校验，请稍后重试或登录后查看"},
+		{&bili.APIError{Code: -352}, "触发平台频控校验，请稍后重试或登录后查看"},
+		{&bili.APIError{Code: -101}, "需要登录哔哩哔哩账号"},
+		{&bili.APIError{Code: -400}, "当前内容暂不可用"},
+		{errors.New("bili: -404 missing"), "当前内容暂不可用"},
+		{context.DeadlineExceeded, "网络连接异常，请检查网络后重试"},
+		{errors.New("bili /x: HTTP 500"), "请求失败，请稍后重试"},
+	} {
+		if got := friendlyError(tc.err); got != tc.want {
+			t.Errorf("%v: got %q want %q", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestCloseNonVideoReturnsToOrigin(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.tabs.OpenVideo(tabs.VideoSnapshot{ID: "old"}, false)
+	a.openUser(42, "作者", "")
+	user := a.tabs.ActiveID.Peek()
+	a.newTab()
+	a.closeTab(a.tabs.ActiveID.Peek())
+	if a.tabs.ActiveID.Peek() != user {
+		t.Fatal("lost user tab origin")
+	}
+	a.closeTab(user)
+	if a.tabs.ActiveID.Peek() != tabs.BrowseTabID || a.tabs.PlayingID.Peek() != "" || a.ctrl.Source.Peek().ID != "" || len(a.tabOrigin) != 0 {
+		t.Fatal("unexpected playback or stale origin")
+	}
+}
+
+func TestShortFeedDoesNotAppendAtTop(t *testing.T) {
+	f := newFeed()
+	f.state.Set(&feedData{more: true})
+	scroll := ui.NewScrollState()
+	calls := 0
+	view := ui.NewTester(func() {
+		watchScrollBottom(scroll, f, func() { calls++ })
+		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill)).Children(func() {
+			ui.Box().Style(s.Height(600), s.NoShrink(true))
+		})
+	}, 640, 480)
+	defer view.Close()
+	view.Advance(time.Second)
+	if scroll.Y() != 0 || scroll.MaxY() <= 0 || scroll.MaxY() > 280 || calls != 0 {
+		t.Fatal(scroll.Y(), scroll.MaxY(), calls)
+	}
+	scroll.ScrollTo(0, 60)
+	view.Advance(time.Second)
+	if calls != 1 {
+		t.Fatal(calls)
+	}
 }
 
 func TestLiveDrawerAndCaptions(t *testing.T) {

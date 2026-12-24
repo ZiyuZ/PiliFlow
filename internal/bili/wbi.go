@@ -76,19 +76,33 @@ type wbiNav struct {
 
 func isKeyRequest(out any) bool { _, ok := out.(*wbiNav); return ok }
 
-func (c *Client) SignWBI(ctx context.Context, params url.Values) (url.Values, error) {
+func (c *Client) wbiKey(ctx context.Context) (string, error) {
 	c.wbiMu.Lock()
 	defer c.wbiMu.Unlock()
 	if time.Now().After(c.expires) {
 		var d wbiNav
 		if err := c.get(ctx, navPath, nil, &d); err != nil {
-			return nil, err
+			return "", err
 		}
 		key := MixinKey(imageKey(d.Images.Img), imageKey(d.Images.Sub))
 		if key == "" {
-			return nil, errors.New("bili: invalid WBI keys")
+			return "", errors.New("bili: invalid WBI keys")
 		}
 		c.mixin, c.expires = key, time.Now().Add(12*time.Hour)
 	}
-	return SignParams(params, c.mixin, time.Now().Unix()), nil
+	return c.mixin, nil
+}
+
+func (c *Client) resetWBI() {
+	c.wbiMu.Lock()
+	c.mixin, c.expires = "", time.Time{}
+	c.wbiMu.Unlock()
+}
+
+func (c *Client) SignWBI(ctx context.Context, params url.Values) (url.Values, error) {
+	key, err := c.wbiKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return SignParams(params, key, time.Now().Unix()), nil
 }
