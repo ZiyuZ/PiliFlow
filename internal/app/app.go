@@ -37,7 +37,7 @@ type App struct {
 	pooled        bool
 	warmPlaybacks map[tabs.TabID]*playback
 	warmOrder     []tabs.TabID // inactive sessions, oldest first
-	userPaused    map[tabs.TabID]bool
+	playIntent    map[tabs.TabID]playIntent
 	lastHeartbeat <-chan struct{}
 	live          *ui.Signal[*playback]
 	onlineState
@@ -69,7 +69,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a := &App{
 		pooled:            pooled,
 		warmPlaybacks:     make(map[tabs.TabID]*playback),
-		userPaused:        make(map[tabs.TabID]bool),
+		playIntent:        make(map[tabs.TabID]playIntent),
 		compiledFilter:    ui.NewSignal(filter.New(cfg.Filter)),
 		update:            newUpdateController(),
 		authController:    newAuthController(),
@@ -227,12 +227,13 @@ func (a *App) background() {
 		b.live.cancelChat()
 		b.live.cancelChat = nil
 	}
-	if a.pipOpen.Peek() {
-		return
-	}
-	if !a.audioMode.Peek() && !a.cfg.Peek().Player.BackgroundAudioOnly {
+	if !a.allowBackgroundPlayback() {
 		a.ctrl.Pause()
 	}
+}
+
+func (a *App) allowBackgroundPlayback() bool {
+	return a.pipOpen.Peek() || a.audioMode.Peek() || a.cfg.Peek().Player.BackgroundAudioOnly
 }
 
 func (a *App) remember() {
@@ -246,6 +247,7 @@ func (a *App) remember() {
 		return
 	}
 	if id := a.tabs.PlayingID.Peek(); id != "" {
+		a.rememberEnd(id)
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) {
 			v.PositionSec = a.ctrl.Position.Peek().Seconds()
 			if d := a.ctrl.Duration.Peek(); d > 0 {
@@ -344,8 +346,8 @@ func (a *App) activate(id tabs.TabID) {
 	if !v.IsLive && !a.paused.Peek() && !a.cfg.Peek().Player.Incognito {
 		a.recordVideo(v)
 	}
-	if _, ok := a.userPaused[id]; !ok {
-		a.userPaused[id] = false
+	if _, ok := a.playIntent[id]; !ok {
+		a.playIntent[id] = resumeOnReturn
 	}
 	a.tabs.SetPlaying(id)
 	a.resetRate()

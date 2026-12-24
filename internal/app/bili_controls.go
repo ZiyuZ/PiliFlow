@@ -97,6 +97,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
 								a.loadLiveStream(b, q.QN)
 								return
 							}
+							a.rememberEnd(id)
 							a.loadPart(b, a.video(id).PartIndex, a.ctrl.Position.Peek().Seconds(), q.QN)
 						}
 					})

@@ -59,7 +59,7 @@ func TestAVSearchRespectsActiveTab(t *testing.T) {
 	dispatch := make(chan func(), 2)
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	defer a.ctrl.Close()
-	a.SetBili(bili.NewClient(), func(fn func()) { dispatch <- fn })
+	a.SetBili(bili.NewClientWithTransport(new(keepAliveTransport)), func(fn func()) { dispatch <- fn })
 	defer a.stopSession()
 	id := a.tabs.OpenNewTab()
 	a.activate(id)

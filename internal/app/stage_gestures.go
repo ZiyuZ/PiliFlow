@@ -185,9 +185,7 @@ func (a *App) seekStep(direction int) {
 	}
 	a.chapterLoop.Set(-1)
 	a.ctrl.SeekRelative(time.Duration(direction*a.cfg.Peek().Player.SeekStepSec) * time.Second)
-	if a.syncSeek != nil {
-		a.syncSeek()
-	}
+	a.afterSeek()
 }
 func (a *App) seek(pos time.Duration) { a.chapterLoop.Set(-1); a.seekWithinChapter(pos) }
 func (a *App) seekWithinChapter(pos time.Duration) {
@@ -195,6 +193,19 @@ func (a *App) seekWithinChapter(pos time.Duration) {
 		return
 	}
 	a.ctrl.Seek(pos)
+	a.afterSeek()
+}
+
+func (a *App) afterSeek() {
+	// A delayed cloud progress response must not override a local seek or
+	// a queue restart, including one made before the stream finishes loading.
+	if b := a.live.Peek(); b.isVOD() {
+		b.vod.skipCloudResume = true
+		b.vod.resumePromptSec.Set(0)
+	}
+	if id := a.tabs.PlayingID.Peek(); a.playIntent[id] == finished {
+		a.playIntent[id] = stayPaused
+	}
 	if a.syncSeek != nil {
 		a.syncSeek()
 	}

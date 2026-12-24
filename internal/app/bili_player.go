@@ -109,6 +109,7 @@ func (a *App) reloadActive() {
 		a.toast("正在重新加载视频…")
 	}
 	position := a.ctrl.Position.Peek().Seconds()
+	a.rememberEnd(id)
 	a.dropWarm(id)
 	if a.tabs.PlayingID.Peek() != id {
 		a.activate(id)
@@ -241,6 +242,9 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	}
 	b.vod.resumePromptSec.Set(0)
 	changed := b.vod.dmCID != cid
+	if changed && b.vod.dmCtx != nil {
+		b.vod.skipCloudResume = false
+	}
 	checkResume := changed || b.vod.dmCtx == nil || b.qn == 0
 	if changed {
 		a.selectSubtitle(b, bili.SubtitleTrack{})
@@ -250,7 +254,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	}
 	var resume time.Duration
 	applyResume := func() {
-		if a.live.Peek() != b || prefs.Incognito || a.cfg.Peek().Player.Incognito || resume == 0 || b.stream.Peek() == nil || b.stream.Peek().err != nil {
+		if a.live.Peek() != b || b.vod.skipCloudResume || prefs.Incognito || a.cfg.Peek().Player.Incognito || resume == 0 || b.stream.Peek() == nil || b.stream.Peek().err != nil {
 			return
 		}
 		if a.cfg.Peek().Player.AutoResume {

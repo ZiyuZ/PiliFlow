@@ -103,8 +103,7 @@ func (a *App) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 	case mygo.MediaPlay:
 		a.userPlay()
 	case mygo.MediaPause, mygo.MediaStop:
-		a.userPaused[id] = true
-		a.ctrl.Pause()
+		a.userPause()
 	case mygo.MediaNext:
 		a.next(id)
 	case mygo.MediaPrevious:
@@ -129,7 +128,7 @@ func (a *App) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 			}
 		}
 		if prev != "" {
-			a.activate(prev)
+			a.playTab(prev, false)
 		}
 	case mygo.MediaSeek:
 		a.seek(pos)

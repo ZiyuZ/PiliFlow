@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo/ui"
 )
@@ -85,12 +86,26 @@ func (a *App) playQueued(v tabs.VideoSnapshot, open bool) {
 	a.tabs.UpdateVideo(id, func(t *tabs.VideoSnapshot) {
 		t.DrawerTab = tabs.DrawerTabQueue
 		t.DrawerOpen = open
-		t.PositionSec = 0
 	})
-	a.userPaused[id] = false
+	a.playTab(id, true)
+}
+
+// An explicit play/next command may reuse a paused or completed tab.
+// Plain tab navigation goes through activate and preserves its intent.
+func (a *App) playTab(id tabs.TabID, restart bool) {
+	restart = restart || a.playIntent[id] == finished
+	if restart {
+		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.PositionSec = 0 })
+	}
+	a.playIntent[id] = resumeOnReturn
 	a.activate(id)
-	if id == a.tabs.PlayingID.Peek() {
+	if id != a.tabs.PlayingID.Peek() {
+		return
+	}
+	if restart {
 		a.seek(0)
+	}
+	if a.playIntent[id] != resumeOnReturn || a.ctrl.Status.Peek() == player.Ended || a.ctrl.Status.Peek() == player.Paused {
 		a.userPlay()
 	}
 }
@@ -257,11 +272,11 @@ func (a *App) playNext(id tabs.TabID, n nextVideo) {
 		return
 	}
 	if n.tab != "" {
-		a.activate(n.tab)
+		a.playTab(n.tab, false)
 	} else if queueIndex(a.queue.Peek(), n.video.ID) >= 0 {
 		a.playQueued(n.video, a.video(id).DrawerOpen)
 	} else {
-		a.open(n.video, true)
+		a.playTab(a.tabs.OpenVideo(n.video, false), false)
 	}
 	if a.cfg.Peek().Navigation.AutoCloseQueuedTab && a.tabs.PlayingID.Peek() != id && a.tabs.PlayingID.Peek() == a.tabs.ActiveID.Peek() {
 		if old, ok := a.tabs.TabByID(id); ok && old.Kind == tabs.KindVideo {

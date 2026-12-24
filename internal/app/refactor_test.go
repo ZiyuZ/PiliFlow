@@ -34,11 +34,8 @@ func (tr *resumeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func resumePlayback(t *testing.T, private, auto bool) (*App, *playback, *resumeTransport) {
 	t.Helper()
-	old := http.DefaultTransport
 	tr := new(resumeTransport)
-	http.DefaultTransport = tr
-	t.Cleanup(func() { http.DefaultTransport = old })
-	a, b, dispatch := batchPlayback(t)
+	a, b, dispatch := playbackWithClient(t, bili.NewClientWithTransport(tr))
 	a.bili.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
 	a.change(func(c *store.Config) {
 		c.Player.BackgroundAudioOnly = true
@@ -58,6 +55,23 @@ func resumePlayback(t *testing.T, private, auto bool) (*App, *playback, *resumeT
 		t.Fatal("initial playback failed", b.stream.Peek(), tr.plays.Load())
 	}
 	return a, b, tr
+}
+
+func TestQueueRestartTakesPriorityOverCloudResume(t *testing.T) {
+	a, b, dispatch := playbackWithClient(t, bili.NewClientWithTransport(new(resumeTransport)))
+	a.bili.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
+	a.change(func(c *store.Config) { c.Player.AutoResume = true })
+	a.tabs.Activate(b.id)
+	a.tabs.SetPlaying(b.id)
+	b.vod.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{BVID: "BV1", CID: 12, DurationSec: 60}})
+	a.loadPart(b, 0, 0, 0)
+	a.playQueued(a.video(b.id), false)
+	for range 3 {
+		awaitDispatch(t, dispatch)()
+	}
+	if st := b.stream.Peek(); st == nil || st.err != nil || a.ctrl.Position.Peek() != 0 || b.vod.resumePromptSec.Peek() != 0 {
+		t.Fatal("late cloud progress replaced queue restart", st, a.ctrl.Position.Peek())
+	}
 }
 
 func TestActivatePreservesBackgroundVOD(t *testing.T) {

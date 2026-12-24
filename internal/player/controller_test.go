@@ -37,6 +37,28 @@ func near(t *testing.T, got, want, tol time.Duration, what string) {
 	}
 }
 
+func TestResumeCannotReplayBetweenFrames(t *testing.T) {
+	b, engine, clk := newMockRig()
+	ctrl := NewController(b)
+	defer ctrl.Close()
+	if err := ctrl.Load(MediaSource{Duration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	engine.Play()
+	clk.Advance(time.Minute)
+	if ctrl.Status.Peek() != Playing {
+		t.Fatal("test requires a stale playing signal")
+	}
+	ctrl.Resume()
+	if ctrl.Status.Peek() != Ended || ctrl.Position.Peek() != time.Minute {
+		t.Fatal("resume rewound a finished source")
+	}
+	ctrl.Play()
+	if ctrl.Position.Peek() != 0 || ctrl.Status.Peek() != Playing {
+		t.Fatal("explicit play did not restart")
+	}
+}
+
 func TestControllerLoadVODAndLive(t *testing.T) {
 	b, eng, clk := newMockRig()
 	ctrl := NewController(b)

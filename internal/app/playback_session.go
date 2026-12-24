@@ -45,6 +45,7 @@ type vodState struct {
 	subCues         *ui.Signal[[]bili.SubtitleCue]
 	cancelSub       context.CancelFunc
 	resumePromptSec *ui.Signal[float64]
+	skipCloudResume bool
 	lastBeat        time.Time
 	lastSec         int64
 	lastCID         int64

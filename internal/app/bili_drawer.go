@@ -103,7 +103,10 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				if len(d.Pages) == 1 && d.Title != "" {
 					title = d.Title
 				}
-				ui.Row().Style(row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.loadPart(b, i, 0, b.qn) }).Children(func() {
+				ui.Row().Style(row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() {
+					a.playIntent[b.id] = resumeOnReturn
+					a.loadPart(b, i, 0, b.qn)
+				}).Children(func() {
 					ui.Text(fmt.Sprintf("P%d", page.Page)).Style(theme.Mono)
 					ui.Text(title).Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 					ui.Text(stamp(seconds(float64(page.DurationSec)))).Style(muted)

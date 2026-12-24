@@ -105,7 +105,12 @@ func (c *Client) clearCooldown(path string) {
 }
 
 func NewClient() *Client {
-	c := &Client{http: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return NewClientWithTransport(nil)
+}
+
+// NewClientWithTransport scopes the HTTP transport to this client.
+func NewClientWithTransport(transport http.RoundTripper) *Client {
+	c := &Client{http: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	c.SetCookies(AuthCookies{})
 	return c
 }

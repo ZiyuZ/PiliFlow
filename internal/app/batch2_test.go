@@ -15,9 +15,13 @@ import (
 )
 
 func batchPlayback(t *testing.T) (*App, *playback, chan func()) {
+	return playbackWithClient(t, bili.NewClient())
+}
+
+func playbackWithClient(t *testing.T, client *bili.Client) (*App, *playback, chan func()) {
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	dispatch := make(chan func(), 4)
-	a.SetBili(bili.NewClient(), func(fn func()) { dispatch <- fn })
+	a.SetBili(client, func(fn func()) { dispatch <- fn })
 	ctx, cancel := context.WithCancel(a.session)
 	b := newPlayback(ctx, cancel, a.tabs.OpenVideo(tabs.VideoSnapshot{ID: "BV1", BVID: "BV1"}, false))
 	b.vod.oid = 7

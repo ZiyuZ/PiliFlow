@@ -133,7 +133,7 @@ func (a *App) watchModes() {
 func (a *App) expireSleep() {
 	a.sleepStop = true
 	a.sleepTimer.Set(0)
-	a.ctrl.Pause()
+	a.userPause()
 	a.syncLoop()
 	if a.toast != nil {
 		a.toast("定时关闭已触发，已暂停播放")

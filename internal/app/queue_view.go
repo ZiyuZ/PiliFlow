@@ -42,7 +42,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 					} else if len(a.queue.Peek()) > 0 {
 						a.playQueued(v, true)
 					} else {
-						a.open(v, true)
+						a.playTab(a.tabs.OpenVideo(v, false), false)
 					}
 				}).Style(s.Padding(7, 10), s.Gap(8), s.Cursor(s.CursorPointer)).Children(func() {
 					if i == current {

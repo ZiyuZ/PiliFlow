@@ -8,6 +8,16 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 )
 
+// A temporary background pause leaves the tab's intent unchanged. EOF must
+// survive slot eviction and differs from a pause when the user presses play.
+type playIntent uint8
+
+const (
+	resumeOnReturn playIntent = iota
+	stayPaused
+	finished
+)
+
 func effectiveKeepAlive(cfg store.Config) int {
 	if cfg.Appearance.LiteMode {
 		return 1
@@ -45,7 +55,7 @@ func (a *App) dropWarm(id tabs.TabID) {
 
 func (a *App) forgetTab(id tabs.TabID) {
 	a.dropWarm(id)
-	delete(a.userPaused, id)
+	delete(a.playIntent, id)
 }
 
 func (a *App) clearWarm() {
@@ -77,10 +87,7 @@ func (a *App) parkPlayback() {
 	}
 	a.ctrl.Pause()
 	b := a.live.Peek()
-	// The engine's EOF state is lost if this slot is later evicted.
-	if !b.isLive() && a.ctrl.Status.Peek() == player.Ended {
-		a.userPaused[id] = true
-	}
+	a.rememberEnd(id)
 	a.live.Set(nil)
 	// Local files have no online session but can keep their loaded slot.
 	if (b == nil || healthyVOD(b)) && a.ctrl.HasWarmSlot(string(id)) {
@@ -117,24 +124,41 @@ func (a *App) activatePlayback(id tabs.TabID, v tabs.VideoSnapshot) bool {
 	return false
 }
 
+func (a *App) rememberEnd(id tabs.TabID) {
+	if id == a.tabs.PlayingID.Peek() && a.ctrl.Status.Peek() == player.Ended && !a.live.Peek().isLive() {
+		a.playIntent[id] = finished
+	}
+}
+
 func (a *App) loadMedia(id tabs.TabID, src player.MediaSource) error {
-	if a.userPaused[id] {
+	if a.playIntent[id] != resumeOnReturn || (a.tabs.ActiveID.Peek() != id && !a.allowBackgroundPlayback()) {
 		return a.ctrl.LoadPaused(src)
 	}
 	return a.ctrl.Load(src)
 }
 
 func (a *App) restorePlay(id tabs.TabID) {
-	if a.userPaused[id] || a.ctrl.Status.Peek() == player.Ended {
+	if a.playIntent[id] != resumeOnReturn {
 		a.ctrl.Pause()
 		return
 	}
-	a.ctrl.Play()
+	a.ctrl.Resume()
+	a.rememberEnd(id)
+}
+
+func (a *App) userPause() {
+	if id := a.tabs.PlayingID.Peek(); id != "" && a.playIntent[id] != finished {
+		a.playIntent[id] = stayPaused
+	}
+	a.ctrl.Pause()
 }
 
 func (a *App) userPlay() {
 	if id := a.tabs.PlayingID.Peek(); id != "" {
-		a.userPaused[id] = false
+		if a.playIntent[id] == finished {
+			a.seek(0)
+		}
+		a.playIntent[id] = resumeOnReturn
 	}
 	a.ctrl.Play()
 }
@@ -148,11 +172,13 @@ func (a *App) togglePlaying() {
 	case player.Paused, player.Ended:
 		a.userPlay()
 	case player.Loading, player.Buffering:
-		a.userPaused[id] = !a.userPaused[id]
-		a.restorePlay(id)
+		if a.playIntent[id] == resumeOnReturn {
+			a.userPause()
+		} else {
+			a.userPlay()
+		}
 	case player.Playing:
-		a.userPaused[id] = true
-		a.ctrl.Pause()
+		a.userPause()
 	default:
 		a.ctrl.TogglePlay()
 	}

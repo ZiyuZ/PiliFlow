@@ -52,7 +52,7 @@ func TestKeepAliveBrowse(t *testing.T) {
 		id := a.tabs.PlayingID.Peek()
 		a.ctrl.Seek(12 * time.Second)
 		a.jump(tabs.SectionSettings)
-		if enabled || (a.ctrl.Status.Peek() == player.Playing) != bg || a.userPaused[id] {
+		if enabled || (a.ctrl.Status.Peek() == player.Playing) != bg || a.playIntent[id] != resumeOnReturn {
 			t.Fatal(bg, enabled, a.ctrl.Status.Peek())
 		}
 		a.activate(id)
@@ -62,11 +62,11 @@ func TestKeepAliveBrowse(t *testing.T) {
 		a.toggleVideo(id)
 		a.jump(tabs.SectionHome)
 		a.activate(id)
-		if !a.userPaused[id] || a.ctrl.Status.Peek() != player.Paused || enabled {
+		if a.playIntent[id] != stayPaused || a.ctrl.Status.Peek() != player.Paused || enabled {
 			t.Fatal("explicit pause", bg)
 		}
 		a.mediaCommand(mygo.MediaPlay, 0)
-		if a.userPaused[id] || a.ctrl.Status.Peek() != player.Playing {
+		if a.playIntent[id] != resumeOnReturn || a.ctrl.Status.Peek() != player.Playing {
 			t.Fatal("media play")
 		}
 	}
@@ -111,11 +111,48 @@ func TestEndedVideoStaysStoppedOnReturn(t *testing.T) {
 	}
 }
 
+func TestSleepAndExplicitNextAcrossTabs(t *testing.T) {
+	for _, slots := range []int{1, 2} {
+		cfg := store.DefaultConfig()
+		cfg.Player.KeepAliveTabs = slots
+		pool := player.NewPoolBackend(slots, nil)
+		a := New(cfg, "", tabs.NewManager(), func() player.Backend { return pool })
+		defer a.ctrl.Close()
+		a.open(catalog[0].snapshot(), true)
+		first := a.tabs.PlayingID.Peek()
+		a.ctrl.Seek(13 * time.Second)
+		a.expireSleep()
+		a.jump(tabs.SectionHome)
+		a.activate(first)
+		if a.ctrl.Status.Peek() != player.Paused || a.ctrl.Position.Peek() != 13*time.Second {
+			t.Fatal("return undid sleep timer", slots)
+		}
+		a.open(catalog[1].snapshot(), true)
+		second := a.tabs.PlayingID.Peek()
+		pool.Engine().Play()
+		a.ctrl.Seek(a.ctrl.Duration.Peek())
+		a.activate(first)
+		if a.ctrl.Status.Peek() != player.Paused {
+			t.Fatal("switching videos undid sleep timer", slots)
+		}
+		a.next(first)
+		if a.tabs.PlayingID.Peek() != second || a.ctrl.Status.Peek() != player.Playing || a.ctrl.Position.Peek() >= time.Second {
+			t.Fatal("next did not restart finished tab", slots, a.ctrl.Status.Peek())
+		}
+		pool.Engine().Play()
+		a.ctrl.Seek(a.ctrl.Duration.Peek())
+		a.activate(first)
+		a.activate(second)
+		a.seek(9 * time.Second)
+		a.userPlay()
+		if a.ctrl.Position.Peek() != 9*time.Second {
+			t.Fatal("manual seek after EOF was lost", slots, a.ctrl.Position.Peek())
+		}
+	}
+}
+
 func TestKeepAlivePool(t *testing.T) {
 	tr := new(keepAliveTransport)
-	old := http.DefaultTransport
-	http.DefaultTransport = tr
-	defer func() { http.DefaultTransport = old }()
 	cfg := store.DefaultConfig()
 	cfg.Player.Incognito = true
 	pool := player.NewPoolBackend(3, nil)
@@ -123,7 +160,7 @@ func TestKeepAlivePool(t *testing.T) {
 	defer a.ctrl.Close()
 	defer func() { _ = a.cfgSaver.Close(a.cfg.Peek()) }()
 	dispatch := make(chan func(), 128)
-	client := bili.NewClient()
+	client := bili.NewClientWithTransport(tr)
 	client.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
 	a.SetBili(client, func(fn func()) { dispatch <- fn })
 	defer a.stopSession()
@@ -155,11 +192,11 @@ func TestKeepAlivePool(t *testing.T) {
 	a.mediaCommand(mygo.MediaPause, 0)
 	a.activate(second.id)
 	a.activate(first.id)
-	if a.live.Peek() != first || a.ctrl.Status.Peek() != player.Paused || !a.userPaused[first.id] {
+	if a.live.Peek() != first || a.ctrl.Status.Peek() != player.Paused || a.playIntent[first.id] != stayPaused {
 		t.Fatal("warm pause")
 	}
 	a.closeTab(second.id)
-	if _, ok := a.userPaused[second.id]; ok || second.ctx.Err() == nil || a.ctrl.HasWarmSlot(string(second.id)) || len(a.warmPlaybacks) != 0 {
+	if _, ok := a.playIntent[second.id]; ok || second.ctx.Err() == nil || a.ctrl.HasWarmSlot(string(second.id)) || len(a.warmPlaybacks) != 0 {
 		t.Fatal("warm close")
 	}
 	a.reloadActive()

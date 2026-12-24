@@ -138,17 +138,40 @@ func (c *Controller) load(src MediaSource, autoplay bool) error {
 
 // Play resumes playback, or restarts from the beginning after the end.
 func (c *Controller) Play() {
+	c.play(true)
+}
+
+// Resume continues an interrupted source without replaying a finished one.
+func (c *Controller) Resume() {
+	c.play(false)
+}
+
+func (c *Controller) play(replay bool) {
 	if c.closed || !c.loaded {
 		return
 	}
-	st, _ := c.backend.Engine().State()
+	eng := c.backend.Engine()
+	st, _ := eng.State()
 	if st == ui.VideoFailed {
 		c.sync()
 		return
 	}
-	// A cold reload at the end can be paused before the engine emits EOF.
-	if st == ui.VideoEnded || (!c.playing && c.Duration.Peek() > 0 && c.Position.Peek() >= c.Duration.Peek()) {
+	// The engine can finish between frames, before the UI signals update.
+	atEnd := st == ui.VideoEnded
+	if !atEnd && !c.playing && c.Source.Peek().Kind == KindVOD {
+		duration := eng.Duration()
+		atEnd = duration > 0 && eng.Position() >= duration
+	}
+	if atEnd {
+		if !replay {
+			c.Pause()
+			return
+		}
 		c.player.Seek(0)
+	} else if ui.Untrack(c.player.Ended) && c.Source.Peek().Kind == KindVOD {
+		// MyGo shares one player across pool slots. Clear the previous slot's
+		// EOF before Play can rewind the newly selected slot.
+		c.player.Seek(eng.Position())
 	}
 	c.player.Play()
 	c.playing = true

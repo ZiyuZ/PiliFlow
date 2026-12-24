@@ -320,7 +320,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 					if v.PositionSec >= 1 {
 						ui.Text("上次看到 "+stamp(seconds(v.PositionSec))).Style(theme.Body, theme.Tabular, s.TextColor(p.TextSecondary))
 					}
-					ui.PrimaryButton("继续播放").OnClick(func() { a.userPaused[id] = false; a.activate(id) })
+					ui.PrimaryButton("继续播放").OnClick(func() { a.playTab(id, false) })
 				})
 			})
 		})
@@ -663,8 +663,7 @@ func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
 
 func (a *App) toggleVideo(id tabs.TabID) {
 	if a.tabs.PlayingID.Peek() != id {
-		a.userPaused[id] = false
-		a.activate(id)
+		a.playTab(id, false)
 		return
 	}
 	a.togglePlaying()

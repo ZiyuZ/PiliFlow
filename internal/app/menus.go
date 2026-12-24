@@ -75,7 +75,7 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 	if closeGroup(id) == 0 {
 		return
 	}
-	for key := range a.userPaused {
+	for key := range a.playIntent {
 		if _, ok := a.tabs.TabByID(key); !ok {
 			a.forgetTab(key)
 		}

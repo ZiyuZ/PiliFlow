@@ -23,7 +23,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 	}
 	previous := a.ctrl.Status.Peek()
 	ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
-		if status == player.Ended && previous != player.Ended && canAdvance() {
+		if status == player.Ended && previous != player.Ended && a.playIntent[id] == resumeOnReturn && canAdvance() {
 			if _, _, ok := a.resolveNextVideo(id); ok {
 				skip.Set(0)
 			}

@@ -357,9 +357,9 @@ func TestAcquireTimeoutRecovery(t *testing.T) {
 
 func TestDimensionsViewportCap(t *testing.T) {
 	cases := []struct {
-		name                   string
+		name                     string
 		srcW, srcH, viewW, viewH int
-		wantW, wantH           int
+		wantW, wantH             int
 	}{
 		{"unset uses source", 1920, 1080, 0, 0, 1920, 1080},
 		{"4K capped to 1080p viewport", 3840, 2160, 1920, 1080, 1920, 1080},
@@ -407,7 +407,8 @@ func TestWindowsViewportAndHiddenSkip(t *testing.T) {
 	if err = b.Load(player.MediaSource{PathOrURL: file}); err != nil {
 		t.Fatal(err)
 	}
-	b.Play()
+	// Wait for the paused first frame before starting the three-second clip.
+	// Initializing the first shared texture can otherwise consume the clip.
 	deadline := time.Now().Add(6 * time.Second)
 	for time.Now().Before(deadline) {
 		_, changed, ok := b.Frame(time.Now())
@@ -422,6 +423,7 @@ func TestWindowsViewportAndHiddenSkip(t *testing.T) {
 	}
 
 	// Hide video: GPU drawing stops (changed == false) while playback position keeps advancing.
+	b.Play()
 	b.SetVideoHidden(true)
 	startPos := b.Position()
 	advanced := false
