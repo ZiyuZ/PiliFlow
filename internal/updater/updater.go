@@ -255,12 +255,19 @@ func (c *Client) toReleaseInfo(r apiRelease) ReleaseInfo {
 		Prerelease:  r.Prerelease,
 	}
 	archToken := "windows-" + strings.ToLower(c.goarch())
-	for _, a := range r.Assets {
-		lower := strings.ToLower(a.Name)
-		if strings.Contains(lower, archToken) && strings.HasSuffix(lower, "-portable.zip") {
-			info.AssetName = a.Name
-			info.AssetURL = a.BrowserDownloadURL
-			info.AssetSize = a.Size
+	// Prefer the lightweight exe-only update archive when published; fall back
+	// to the full portable zip for releases without a dedicated update asset.
+	for _, suffix := range []string{"-update.zip", "-portable.zip"} {
+		for _, a := range r.Assets {
+			lower := strings.ToLower(a.Name)
+			if strings.Contains(lower, archToken) && strings.HasSuffix(lower, suffix) {
+				info.AssetName = a.Name
+				info.AssetURL = a.BrowserDownloadURL
+				info.AssetSize = a.Size
+				break
+			}
+		}
+		if info.AssetURL != "" {
 			break
 		}
 	}

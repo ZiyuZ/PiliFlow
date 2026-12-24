@@ -118,6 +118,30 @@ func TestCheckLatest(t *testing.T) {
 	}
 }
 
+func TestCheckPrefersUpdateZip(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": "v0.3.0",
+			"assets": []map[string]any{
+				{"name": "piliflow-0.3.0-windows-amd64-portable.zip", "browser_download_url": "https://example.test/portable.zip", "size": 45_000_000},
+				{"name": "piliflow-0.3.0-windows-amd64-update.zip", "browser_download_url": "https://example.test/update.zip", "size": 7_000_000},
+				{"name": "SHA256SUMS", "browser_download_url": "https://example.test/SHA256SUMS", "size": 256},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	client := &Client{APIBase: srv.URL, Owner: "ZiyuZ", Repo: "PiliFlow", HTTP: srv.Client(), GOOS: "windows", GOARCH: "amd64"}
+	info, newer, err := client.Check(context.Background(), "0.2.0", false)
+	if err != nil || !newer || info == nil {
+		t.Fatalf("unexpected result: info=%+v newer=%v err=%v", info, newer, err)
+	}
+	if info.AssetName != "piliflow-0.3.0-windows-amd64-update.zip" || info.AssetSize != 7_000_000 {
+		t.Fatalf("expected lightweight update zip, got %+v", info)
+	}
+}
+
 func TestCheckLatestNotFoundAndErrors(t *testing.T) {
 	status := http.StatusNotFound
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -79,8 +79,9 @@ jobs:
           dist="$GITHUB_WORKSPACE/dist"
           mkdir -p "$dist"
           (cd build/windows-amd64 && zip -r "$dist/piliflow-${version}-windows-amd64-portable.zip" . -x '*-setup-*.exe')
+          (cd build/windows-amd64 && zip "$dist/piliflow-${version}-windows-amd64-update.zip" *.exe -x '*-setup-*.exe')
           cp build/windows-amd64/*-setup-*.exe "$dist/"
-          (cd "$dist" && sha256sum *-setup-*.exe *-portable.zip > SHA256SUMS)
+          (cd "$dist" && sha256sum *-setup-*.exe *-portable.zip *-update.zip > SHA256SUMS)
           ls -la "$dist"
 
       - name: Publish GitHub Release
