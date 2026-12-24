@@ -22,13 +22,11 @@ type Credit struct {
 	LicenseText  string
 }
 
-const libmpvLicenseNotice = `libmpv 动态加载与源码获取声明（Dynamic loading & source availability）
+const libmpvLicenseNotice = `libmpv 开源许可与源码说明
 
-本应用在运行时动态加载 libmpv（不静态链接），用户可自行替换为兼容版本的 libmpv-2.dll。
-libmpv 依据 GNU Lesser General Public License v2.1 或更高版本授权。
-libmpv 源码 / Source code: https://github.com/mpv-player/mpv
-Windows 构建 / Windows builds: https://github.com/zhongfly/mpv-winbuild
-用户可自行替换兼容版本的 libmpv 动态库。
+PiliFlow 在运行时动态加载开源媒体播放引擎 libmpv（GNU LGPL v2.1 或更高版本），用户可在安装目录自行替换为兼容版本的 libmpv-2.dll。
+上游源码：https://github.com/mpv-player/mpv
+构建脚本：https://github.com/ZiyuZ/PiliFlow/blob/main/.github/workflows/build-libmpv.yml
 
 `
 
@@ -46,8 +44,8 @@ func Credits() []Credit {
 		},
 		{
 			Name:         "libmpv",
-			Role:         "媒体播放引擎（动态加载）",
-			License:      "LGPL-2.1+（动态加载）",
+			Role:         "媒体播放引擎",
+			License:      "LGPL-2.1+",
 			URL:          "https://mpv.io",
 			LicenseTitle: "GNU LGPL v2.1 (libmpv)",
 			LicenseText:  libmpvLicenseNotice + LGPL21LicenseText,

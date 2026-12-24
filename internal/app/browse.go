@@ -202,52 +202,54 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 		if a.bili != nil && sec == tabs.SectionFavorites {
 			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() { a.folderActions(p, scroll) })
 		}
-		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), a.centeredContent(), s.Padding(6, theme.PagePadX, 24)).Children(func() {
-			if f := a.feeds[sec]; f != nil {
-				ui.DynamicOn(f.state.Get, func(d *feedData) {
-					ui.Column().Style(s.Width(s.Fill)).Children(func() {
-						a.liveGrid(p, feedScope(sec), sec, d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadFeed(sec, d.folderID, false) })
-						pageFooter(p, d, func() { a.loadFeed(sec, 0, true) })
+		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() {
+				if f := a.feeds[sec]; f != nil {
+					ui.DynamicOn(f.state.Get, func(d *feedData) {
+						ui.Column().Style(s.Width(s.Fill)).Children(func() {
+							a.liveGrid(p, feedScope(sec), sec, d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadFeed(sec, d.folderID, false) })
+							pageFooter(p, d, func() { a.loadFeed(sec, 0, true) })
+						})
 					})
-				})
-				return
-			}
-			if sec == tabs.SectionWatchLater || sec == tabs.SectionHot {
-				a.videoList(p, sec, func() float32 { return size.Get().Width - 2*theme.PagePadX })
-				return
-			}
-			ui.Box().Style(s.Columns(func() s.TrackList {
-				return s.Repeat(a.cardColumns(size.Get().Width-2*theme.PagePadX), s.Fr(1))
-			}), s.Gap(theme.CardGap), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-				ui.DynamicOn(a.category.Get, func(category int) {
-					show := func(v tabs.VideoSnapshot) {
-						ui.Show(func() bool { return sec != tabs.SectionHome || !a.blocked(v) }, func() { a.videoCard(p, v) })
-					}
-					if sec == tabs.SectionHistory {
-						for _, v := range a.history {
-							show(v)
+					return
+				}
+				if sec == tabs.SectionWatchLater || sec == tabs.SectionHot {
+					a.videoList(p, sec, func() float32 { return size.Get().Width - 2*theme.PagePadX })
+					return
+				}
+				ui.Box().Style(s.Columns(func() s.TrackList {
+					return s.Repeat(a.cardColumns(size.Get().Width-2*theme.PagePadX), s.Fr(1))
+				}), s.Gap(theme.CardGap), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+					ui.DynamicOn(a.category.Get, func(category int) {
+						show := func(v tabs.VideoSnapshot) {
+							ui.Show(func() bool { return sec != tabs.SectionHome || !a.blocked(v) }, func() { a.videoCard(p, v) })
 						}
-						if len(a.history) > 0 {
-							return
-						}
-					}
-					for i, f := range catalog {
-						switch sec {
-						case tabs.SectionHome:
-							if category != 0 && f.category != category {
-								continue
+						if sec == tabs.SectionHistory {
+							for _, v := range a.history {
+								show(v)
 							}
-						case tabs.SectionFavorites:
-							if i%3 != 0 {
-								continue
-							}
-						case tabs.SectionHistory:
-							if i%4 != 2 {
-								continue
+							if len(a.history) > 0 {
+								return
 							}
 						}
-						show(f.snapshot())
-					}
+						for i, f := range catalog {
+							switch sec {
+							case tabs.SectionHome:
+								if category != 0 && f.category != category {
+									continue
+								}
+							case tabs.SectionFavorites:
+								if i%3 != 0 {
+									continue
+								}
+							case tabs.SectionHistory:
+								if i%4 != 2 {
+									continue
+								}
+							}
+							show(f.snapshot())
+						}
+					})
 				})
 			})
 		})

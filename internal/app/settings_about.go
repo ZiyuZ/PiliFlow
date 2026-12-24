@@ -324,9 +324,9 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 				ui.Button("复制许可证").OnClick(func() { mygo.Clipboard.WriteText(selected.LicenseText); a.toast("已复制许可证") })
 				w.IconButton(w.X, "关闭许可证", func() { show.Set(false) })
 			})
-			ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(16, 18), s.Radius(theme.RadiusMD), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
 				for _, paragraph := range strings.Split(selected.LicenseText, "\n\n") {
-					ui.Text(paragraph).Style(theme.Mono, s.Width(s.Fill), s.TextColor(p.Text), s.PaddingBottom(12))
+					ui.Text(paragraph).Style(theme.Mono, s.Width(s.Fill), s.TextColor(p.TextSecondary), s.PaddingBottom(12))
 				}
 			})
 		})
