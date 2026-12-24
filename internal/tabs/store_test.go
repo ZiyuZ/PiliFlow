@@ -69,6 +69,130 @@ func TestCloseMoveAndReopen(t *testing.T) {
 	}
 }
 
+func TestInsertRightPolicy(t *testing.T) {
+	m := NewManager()
+	a := m.OpenVideo(VideoSnapshot{ID: "a"}, true)
+	b := m.OpenVideo(VideoSnapshot{ID: "b"}, false)
+	m.SetPolicies("right", "right")
+	c := m.OpenVideo(VideoSnapshot{ID: "c"}, false)
+	ids := func() []TabID {
+		var out []TabID
+		for _, tab := range m.Tabs.Get() {
+			out = append(out, tab.ID)
+		}
+		return out
+	}
+	got := ids()
+	want := []TabID{BrowseTabID, a, c, b}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("insert right order = %v, want %v", got, want)
+	}
+	m.Activate(b)
+	n := m.OpenNewTab()
+	u := m.OpenUser(UserSnapshot{MID: 7, Name: "Alice"}, false)
+	got = ids()
+	want = []TabID{BrowseTabID, a, c, b, n, u}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("right of active order = %v, want %v", got, want)
+	}
+	m.SetPolicies("invalid", "invalid")
+	m.Activate(a)
+	end := m.OpenNewTab()
+	got = ids()
+	if got[len(got)-1] != end {
+		t.Fatalf("invalid policy did not fall back to append: %v", got)
+	}
+}
+
+func TestCloseFocusPolicies(t *testing.T) {
+	open := func() (*Manager, TabID, TabID, TabID) {
+		m := NewManager()
+		a := m.OpenVideo(VideoSnapshot{ID: "a"}, false)
+		b := m.OpenVideo(VideoSnapshot{ID: "b"}, false)
+		c := m.OpenVideo(VideoSnapshot{ID: "c"}, false)
+		return m, a, b, c
+	}
+
+	m, a, b, c := open()
+	m.SetPolicies("end", "right")
+	m.Activate(b)
+	if !m.Close(b) || m.ActiveID.Get() != c {
+		t.Fatalf("right close focus = %v, want %v", m.ActiveID.Get(), c)
+	}
+	if !m.Close(c) || m.ActiveID.Get() != a {
+		t.Fatalf("right close clamped to last = %v, want %v", m.ActiveID.Get(), a)
+	}
+
+	m, a, b, c = open()
+	m.SetPolicies("end", "left")
+	m.Activate(b)
+	if !m.Close(b) || m.ActiveID.Get() != a {
+		t.Fatalf("left close focus = %v, want %v", m.ActiveID.Get(), a)
+	}
+	m.Activate(c)
+	if !m.Close(c) || m.ActiveID.Get() != a {
+		t.Fatalf("left close at end = %v, want %v", m.ActiveID.Get(), a)
+	}
+
+	m, a, b, c = open()
+	m.SetPolicies("end", "recent")
+	m.Activate(a)
+	m.Activate(b)
+	m.Activate(c)
+	if !m.Close(c) || m.ActiveID.Get() != b {
+		t.Fatalf("recent close focus = %v, want %v", m.ActiveID.Get(), b)
+	}
+	m.Activate(c)
+	if !m.Close(b) || m.ActiveID.Get() != a {
+		t.Fatalf("recent close focus after prune = %v, want %v", m.ActiveID.Get(), a)
+	}
+}
+
+func TestOpenUserDedupeUpdateAndSession(t *testing.T) {
+	m := NewManager()
+	u := UserSnapshot{MID: 42, Name: "Alice", Face: "https://cdn/face.jpg", Sign: "hello", Sort: "1"}
+	id := m.OpenUser(u, false)
+	tab, ok := m.TabByID(id)
+	if !ok || tab.Kind != KindUser || tab.Title != "Alice" || tab.User == nil || *tab.User != u || m.ActiveID.Get() != BrowseTabID {
+		t.Fatalf("open user: %+v", tab)
+	}
+	if again := m.OpenUser(UserSnapshot{MID: 42, Name: "Alice Renamed"}, false); again != id || len(m.Tabs.Get()) != 2 {
+		t.Fatalf("duplicate user tab: id=%v count=%d", again, len(m.Tabs.Get()))
+	}
+	m.UpdateUser(id, func(user *UserSnapshot) { user.Name = "Alice B"; user.Sign = "updated" })
+	tab, _ = m.TabByID(id)
+	if tab.Title != "Alice B" || tab.User.Name != "Alice B" || tab.User.Sign != "updated" {
+		t.Fatalf("updated user: %+v %+v", tab, tab.User)
+	}
+	different := m.OpenUser(UserSnapshot{MID: 0, Name: "No MID"}, false)
+	if different == id || len(m.Tabs.Get()) != 3 {
+		t.Fatalf("zero-MID users must not dedupe: %v", different)
+	}
+	video := m.OpenVideo(VideoSnapshot{ID: "v", BVID: "BV1", CID: 9, Author: "Alice", AuthorMID: 42}, true)
+
+	path := filepath.Join(t.TempDir(), "session.json")
+	if err := store.SaveSession(path, m.ExportSession()); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.LoadSession(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := NewManager()
+	restored.RestoreSession(s)
+	rt, ok := restored.TabByID(id)
+	if !ok || rt.User == nil || *rt.User != *tab.User {
+		t.Fatalf("restored user: %+v %+v", rt, rt.User)
+	}
+	rv, ok := restored.TabByID(video)
+	if !ok || rv.Video == nil || rv.Video.AuthorMID != 42 {
+		t.Fatalf("restored video author mid: %+v", rv.Video)
+	}
+	if m := restored.OpenUser(UserSnapshot{MID: 99, Name: "New"}, false); m == id {
+		t.Fatal("restored next counter collided with user tab")
+	}
+}
+
 func TestPlaybackAndRailNavigation(t *testing.T) {
 	m := NewManager()
 	a := m.OpenVideo(VideoSnapshot{ID: "a"}, true)

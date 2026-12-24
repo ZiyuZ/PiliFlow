@@ -9,3 +9,5 @@ type Backend struct{ player.Backend }
 func FindLibrary() (string, error) { return "", ErrUnsupported }
 
 func New(Config) (*Backend, error) { return nil, ErrUnsupported }
+
+func (b *Backend) SetHWDec(string) error { return ErrUnsupported }

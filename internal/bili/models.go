@@ -1,5 +1,48 @@
 package bili
 
+type VideoRelation struct {
+	Liked     bool
+	Coins     int
+	Favorited bool
+}
+
+type FavFolderWithState struct {
+	ID         int64
+	Title      string
+	MediaCount int
+	Favored    bool
+}
+
+type SubtitleTrack struct {
+	ID               int64
+	Lan, LanDoc, URL string
+	IsAI             bool
+}
+
+type SubtitleCue struct {
+	From, To float64
+	Content  string
+}
+
+type PlayerInfo struct {
+	LastPlayTimeMS int64
+	LastPlayCID    int64
+	Subtitles      []SubtitleTrack
+}
+
+type UserCard struct {
+	MID                               int64
+	Name, Face, Sign                  string
+	Follower, Following, ArchiveCount int64
+	Followed                          bool
+}
+
+type UserVideosPage struct {
+	Items   []VideoItem
+	Total   int
+	HasMore bool
+}
+
 type VideoItem struct {
 	BVID                    string
 	AID, CID                int64

@@ -18,9 +18,11 @@ type HybridBackend struct {
 	real        Backend
 	realTried   bool
 
-	active    Backend
-	audioOnly bool
-	eng       *hybridEngine
+	active        Backend
+	audioOnly     bool
+	hwdec         string
+	renderQuality string
+	eng           *hybridEngine
 }
 
 // NewHybridBackend creates a backend that delegates mock sources to mock and
@@ -59,6 +61,20 @@ func (h *HybridBackend) ensureReal() Backend {
 	}
 	h.real = b
 	h.eng.syncChild(b.Engine())
+	if h.hwdec != "" {
+		if setter, ok := b.(hwdecSetter); ok {
+			if err := setter.SetHWDec(h.hwdec); err != nil {
+				log.Printf("player: applying hardware decode mode %q: %v", h.hwdec, err)
+			}
+		}
+	}
+	if h.renderQuality != "" {
+		if setter, ok := b.(renderQualitySetter); ok {
+			if err := setter.SetRenderQuality(h.renderQuality); err != nil {
+				log.Printf("player: applying render quality %q: %v", h.renderQuality, err)
+			}
+		}
+	}
 	return b
 }
 
@@ -89,6 +105,32 @@ func (h *HybridBackend) Stop() {
 func (h *HybridBackend) SetAudioOnly(on bool) {
 	h.audioOnly = on
 	h.active.SetAudioOnly(on)
+}
+
+// SetHWDec remembers the desired hardware decoding mode and forwards it to
+// the real backend once it has been created.
+func (h *HybridBackend) SetHWDec(mode string) error {
+	h.hwdec = mode
+	if h.real == nil {
+		return nil
+	}
+	if setter, ok := h.real.(hwdecSetter); ok {
+		return setter.SetHWDec(mode)
+	}
+	return nil
+}
+
+// SetRenderQuality remembers the desired rendering quality preset and forwards
+// it to the real backend once initialized.
+func (h *HybridBackend) SetRenderQuality(mode string) error {
+	h.renderQuality = mode
+	if h.real == nil {
+		return nil
+	}
+	if setter, ok := h.real.(renderQualitySetter); ok {
+		return setter.SetRenderQuality(mode)
+	}
+	return nil
 }
 
 func (h *HybridBackend) Diagnostics() Diagnostics {

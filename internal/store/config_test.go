@@ -51,6 +51,99 @@ func TestConfigDefaultsAndAtomicReplacement(t *testing.T) {
 	}
 }
 
+func TestConfigNewFieldsDefaultsAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Appearance.AccentColor != "pink" || cfg.Appearance.LiteMode ||
+		cfg.Navigation.StartupPage != "home" || cfg.Navigation.NewTabPosition != "end" ||
+		cfg.Navigation.CloseFocus != "right" || cfg.Navigation.AutoCloseQueuedTab || cfg.Navigation.CloseBehavior != "quit" ||
+		cfg.Player.PreferredQuality != 0 || cfg.Player.PreferredCodec != "auto" ||
+		!cfg.Player.ReportHistory || !cfg.Player.AutoResume || cfg.Player.SeekStepSec != 10 || cfg.Player.VolumeStepPct != 5 ||
+		cfg.Player.HardwareDecode != "auto" {
+		t.Fatalf("unexpected new defaults: %+v", cfg)
+	}
+
+	valid := `[appearance]
+accent_color = "blue"
+lite_mode = true
+[navigation]
+startup_page = "restore"
+new_tab_position = "right"
+close_focus = "recent"
+auto_close_queued_tab = true
+close_behavior = "tray"
+[player]
+preferred_quality = 116
+preferred_codec = "hevc"
+report_history = false
+auto_resume = false
+seek_step_sec = 30
+volume_step_pct = 10
+hardware_decode = "no"
+`
+	if err := os.WriteFile(path, []byte(valid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Appearance.AccentColor != "blue" || !cfg.Appearance.LiteMode ||
+		cfg.Navigation.StartupPage != "restore" || cfg.Navigation.NewTabPosition != "right" ||
+		cfg.Navigation.CloseFocus != "recent" || !cfg.Navigation.AutoCloseQueuedTab || cfg.Navigation.CloseBehavior != "tray" ||
+		cfg.Player.PreferredQuality != 116 || cfg.Player.PreferredCodec != "hevc" ||
+		cfg.Player.ReportHistory || cfg.Player.AutoResume || cfg.Player.SeekStepSec != 30 || cfg.Player.VolumeStepPct != 10 ||
+		cfg.Player.HardwareDecode != "no" {
+		t.Fatalf("valid new fields not loaded: %+v", cfg)
+	}
+
+	invalid := `[appearance]
+accent_color = "neon"
+[navigation]
+startup_page = "somewhere"
+new_tab_position = "left"
+close_focus = "up"
+close_behavior = "explode"
+[player]
+preferred_quality = 999
+preferred_codec = "vp9"
+seek_step_sec = 7
+volume_step_pct = 3
+hardware_decode = "maybe"
+`
+	if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, DefaultConfig()) {
+		t.Fatalf("invalid new fields did not fall back: %+v", cfg)
+	}
+}
+
+func TestSessionUserAndAuthorMIDRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
+	in := SessionSnapshot{Tabs: []SessionTab{
+		{ID: "video-1", Kind: "video", Video: &SessionVideo{ID: "bv1", AuthorMID: 42}},
+		{ID: "user-1", Kind: "user", Title: "Alice", User: &SessionUser{MID: 42, Name: "Alice", Face: "face", Sign: "sign", Sort: "1"}},
+	}}
+	if err := SaveSession(path, in); err != nil {
+		t.Fatal(err)
+	}
+	out, err := LoadSession(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(out, in) {
+		t.Fatalf("session round trip: got %+v want %+v", out, in)
+	}
+}
+
 func TestLoadPlaybackRates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	for raw, want := range map[string][]float64{"[]": DefaultConfig().Player.PlaybackRates, "[2.25, 0.5, 2.25, 8.0]": {.5, 1, 2.25}} {

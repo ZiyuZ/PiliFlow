@@ -22,6 +22,41 @@ var (
 	OnDark = cinema(Dark)
 )
 
+// Reactive appearance choices. Defaults match the classic PiliFlow palette.
+var (
+	AccentChoice = ui.NewSignal("pink")
+	SystemAccent = ui.NewSignal(s.Color{})
+	LiteMode     = ui.NewSignal(false)
+)
+
+// AccentColorFor maps a user accent choice to its light or dark variant.
+// System accents fall back to pink when the platform color is unavailable.
+func AccentColorFor(choice string, dark bool, system s.Color) s.Color {
+	pick := func(light, night string) s.Color {
+		if dark {
+			return s.Hex(night)
+		}
+		return s.Hex(light)
+	}
+	switch choice {
+	case "blue":
+		return pick("#2563EB", "#60A5FA")
+	case "green":
+		return pick("#059669", "#34D399")
+	case "amber":
+		return pick("#D97706", "#FBBF24")
+	case "system":
+		if system.IsSet() {
+			return system
+		}
+		return pick("#FB7299", "#FF7EA6")
+	case "pink":
+		return pick("#FB7299", "#FF7EA6")
+	default:
+		return pick("#FB7299", "#FF7EA6")
+	}
+}
+
 func base(dark bool) Palette {
 	pick := func(light, night string) s.Color {
 		if dark {
@@ -75,6 +110,15 @@ func Resolve(systemDark bool) Palette {
 	if IsDark(systemDark) {
 		p = Dark
 	}
+	p.setAccent(AccentColorFor(AccentChoice.Get(), p.Dark, SystemAccent.Get()))
+	return Current.Get().Apply(p)
+}
+
+// ResolveCinema returns the dark cinema palette with the active accent
+// choice and token overrides applied, so cinema controls match the app.
+func ResolveCinema() Palette {
+	p := OnDark
+	p.setAccent(AccentColorFor(AccentChoice.Get(), p.Dark, SystemAccent.Get()))
 	return Current.Get().Apply(p)
 }
 

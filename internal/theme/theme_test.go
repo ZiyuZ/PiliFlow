@@ -31,6 +31,67 @@ func TestTokenOverrides(t *testing.T) {
 	}
 }
 
+func TestAccentPresetsSystemAndCinema(t *testing.T) {
+	defer AccentChoice.Set(AccentChoice.Peek())
+	defer SystemAccent.Set(SystemAccent.Peek())
+	defer Current.Set(Current.Peek())
+	defer Appearance.Set(Appearance.Peek())
+
+	presets := map[string][2]string{
+		"pink":  {"#FB7299", "#FF7EA6"},
+		"blue":  {"#2563EB", "#60A5FA"},
+		"green": {"#059669", "#34D399"},
+		"amber": {"#D97706", "#FBBF24"},
+	}
+	for choice, colors := range presets {
+		AccentChoice.Set(choice)
+		Appearance.Set(ModeLight)
+		if got := Resolve(false).Accent; got != s.Hex(colors[0]) {
+			t.Errorf("%s light accent = %v, want %s", choice, got, colors[0])
+		}
+		if got := ResolveCinema().Accent; got != s.Hex(colors[1]) {
+			t.Errorf("%s cinema accent = %v, want %s", choice, got, colors[1])
+		}
+		Appearance.Set(ModeDark)
+		if got := Resolve(false).Accent; got != s.Hex(colors[1]) {
+			t.Errorf("%s dark accent = %v, want %s", choice, got, colors[1])
+		}
+	}
+
+	// System accent uses the platform color when available and otherwise
+	// falls back to the pink preset.
+	AccentChoice.Set("system")
+	Appearance.Set(ModeLight)
+	SystemAccent.Set(s.Color{})
+	if got := Resolve(false).Accent; got != s.Hex("#FB7299") {
+		t.Fatalf("system accent fallback light = %v, want pink", got)
+	}
+	Appearance.Set(ModeDark)
+	if got := Resolve(false).Accent; got != s.Hex("#FF7EA6") {
+		t.Fatalf("system accent fallback dark = %v, want pink", got)
+	}
+	platform := s.Hex("#12AB34")
+	SystemAccent.Set(platform)
+	if got := Resolve(false).Accent; got != platform {
+		t.Fatalf("system accent = %v, want %v", got, platform)
+	}
+	if got := ResolveCinema().Accent; got != platform {
+		t.Fatalf("cinema system accent = %v, want %v", got, platform)
+	}
+
+	// Token overrides still win over the chosen accent.
+	tokens := Defaults()
+	tokens.Accent = "#304FFE"
+	Current.Set(tokens)
+	AccentChoice.Set("amber")
+	if got := Resolve(false).Accent; got != s.Hex("#304FFE") {
+		t.Fatalf("token accent override = %v, want #304FFE", got)
+	}
+	if got := ResolveCinema().Accent; got != s.Hex("#304FFE") {
+		t.Fatalf("cinema token accent override = %v, want #304FFE", got)
+	}
+}
+
 func TestMotionPreferences(t *testing.T) {
 	defer Current.Set(Current.Peek())
 	defer ReduceMotion.Set(ReduceMotion.Peek())

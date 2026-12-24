@@ -60,27 +60,36 @@ type dashTrack struct {
 
 func (t dashTrack) url() string { return mediaURL(first(t.BaseURL, t.Base, first(t.Backup...))) }
 
-func (t dashTrack) codecRank() int {
+func (t dashTrack) codecRank(preferCodec string) int {
 	switch {
 	case t.Codecid == 7 || strings.HasPrefix(t.Codecs, "avc"):
+		if preferCodec == "av1" {
+			return 1
+		}
 		return 3
 	case t.Codecid == 12 || strings.HasPrefix(t.Codecs, "hev") || strings.HasPrefix(t.Codecs, "hvc"):
+		if preferCodec == "hevc" {
+			return 4
+		}
 		return 2
 	case t.Codecid == 13 || strings.HasPrefix(t.Codecs, "av01"):
+		if preferCodec == "av1" {
+			return 4
+		}
 		return 1
 	}
 	return 0
 }
 
-func (t dashTrack) betterThan(other dashTrack, qn int) bool {
+func (t dashTrack) betterThan(other dashTrack, qn int, codec string) bool {
 	if t.ID != other.ID {
-		if t.ID == qn {
-			return true
+		if qn > 0 && (t.ID > qn || other.ID > qn) {
+			return t.ID < other.ID
 		}
-		return other.ID != qn && t.ID > other.ID
+		return t.ID > other.ID
 	}
-	if t.codecRank() != other.codecRank() {
-		return t.codecRank() > other.codecRank()
+	if a, b := t.codecRank(codec), other.codecRank(codec); a != b {
+		return a > b
 	}
 	return t.Bandwidth > other.Bandwidth
 }
@@ -98,7 +107,7 @@ type playData struct {
 	Durl []struct{ URL string }
 }
 
-func (d playData) stream(qn int) (PlayStream, error) {
+func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 	labels := map[int]string{}
 	for i, id := range d.Accept {
 		if i < len(d.Labels) {
@@ -117,7 +126,7 @@ func (d playData) stream(qn int) (PlayStream, error) {
 			continue
 		}
 		available[v.ID] = true
-		if video.url() == "" || v.betterThan(video, qn) {
+		if video.url() == "" || v.betterThan(video, qn, preferCodec) {
 			video = v
 		}
 	}
@@ -147,6 +156,10 @@ func (d playData) stream(qn int) (PlayStream, error) {
 }
 
 func (c *Client) FetchPlayStream(ctx context.Context, bvid string, cid int64, preferQN int) (PlayStream, error) {
+	return c.FetchPlayStreamWithPrefs(ctx, bvid, cid, preferQN, "auto")
+}
+
+func (c *Client) FetchPlayStreamWithPrefs(ctx context.Context, bvid string, cid int64, preferQN int, preferCodec string) (PlayStream, error) {
 	requested := preferQN
 	if requested <= 0 {
 		requested = 127
@@ -156,7 +169,7 @@ func (c *Client) FetchPlayStream(ctx context.Context, bvid string, cid int64, pr
 	if err := c.signed(ctx, "/x/player/wbi/playurl", q, &d); err != nil {
 		return PlayStream{}, err
 	}
-	s, err := d.stream(preferQN)
+	s, err := d.stream(preferQN, preferCodec)
 	if err != nil {
 		return PlayStream{}, err
 	}

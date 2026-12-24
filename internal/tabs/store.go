@@ -16,6 +16,9 @@ type Manager struct {
 	BrowseScroll        map[BrowseSection]float32
 	ClosedCount         *ui.Signal[int]
 	closed              []closedTab
+	recent              []TabID
+	insertPos           string
+	closeFocus          string
 	next                uint64
 }
 type closedTab struct {
@@ -36,6 +39,54 @@ func NewManager() *Manager {
 		BrowseSec:    ui.NewSignal(SectionHome),
 		BrowseScroll: make(map[BrowseSection]float32),
 		ClosedCount:  ui.NewSignal(0),
+		insertPos:    "end",
+		closeFocus:   "right",
+	}
+}
+
+// SetPolicies configures where new tabs open ("end" or "right" of active)
+// and which tab receives focus when the active tab closes ("right", "left"
+// or "recent"). Invalid values fall back to the defaults.
+func (m *Manager) SetPolicies(insertPos, closeFocus string) {
+	if insertPos != "right" {
+		insertPos = "end"
+	}
+	if closeFocus != "left" && closeFocus != "recent" {
+		closeFocus = "right"
+	}
+	m.insertPos, m.closeFocus = insertPos, closeFocus
+}
+
+func (m *Manager) insertTab(list []Tab, tab Tab) []Tab {
+	if m.insertPos != "right" {
+		return append(slices.Clip(list), tab)
+	}
+	pos := 1
+	if i := indexOf(list, m.ActiveID.Peek()); i >= 0 {
+		pos = i + 1
+	}
+	pos = min(max(pos, 1), len(list))
+	return slices.Insert(slices.Clone(list), pos, tab)
+}
+
+func (m *Manager) pruneRecent(list []Tab) {
+	m.recent = slices.DeleteFunc(m.recent, func(id TabID) bool { return indexOf(list, id) < 0 })
+}
+
+func (m *Manager) touchRecent(id TabID) {
+	if id == "" {
+		return
+	}
+	list := m.Tabs.Peek()
+	if indexOf(list, id) < 0 {
+		return
+	}
+	m.pruneRecent(list)
+	m.recent = slices.DeleteFunc(m.recent, func(other TabID) bool { return other == id })
+	m.recent = append(m.recent, id)
+	const maxRecent = 64
+	if len(m.recent) > maxRecent {
+		m.recent = slices.Delete(m.recent, 0, len(m.recent)-maxRecent)
 	}
 }
 func indexOf(list []Tab, id TabID) int {
@@ -52,6 +103,7 @@ func (m *Manager) ActiveTab() (Tab, bool) { return m.TabByID(m.ActiveID.Get()) }
 func (m *Manager) Activate(id TabID) {
 	if indexOf(m.Tabs.Peek(), id) >= 0 {
 		m.ActiveID.Set(id)
+		m.touchRecent(id)
 	}
 }
 func (m *Manager) JumpToBrowse(sec BrowseSection) {
@@ -62,6 +114,7 @@ func (m *Manager) JumpToBrowse(sec BrowseSection) {
 		m.BrowseSec.Set(sec)
 	}
 	m.ActiveID.Set(BrowseTabID)
+	m.touchRecent(BrowseTabID)
 }
 
 func matchingVideo(list []Tab, v VideoSnapshot) TabID {
@@ -86,10 +139,42 @@ func (m *Manager) OpenVideo(v VideoSnapshot, activate bool) TabID {
 		if v.DrawerTab == "" {
 			v.DrawerTab = DrawerTabOverview
 		}
-		m.Tabs.Set(append(slices.Clip(list), Tab{ID: id, Kind: KindVideo, Title: v.Title, Video: &v, CreatedAt: time.Now()}))
+		m.Tabs.Set(m.insertTab(list, Tab{ID: id, Kind: KindVideo, Title: v.Title, Video: &v, CreatedAt: time.Now()}))
 	}
 	if activate {
 		m.ActiveID.Set(id)
+		m.touchRecent(id)
+	}
+	return id
+}
+
+// OpenUser opens or focuses a user tab. A non-zero MID deduplicates tabs
+// regardless of display-name changes.
+func (m *Manager) OpenUser(u UserSnapshot, activate bool) TabID {
+	list := m.Tabs.Peek()
+	id := TabID("")
+	if u.MID > 0 {
+		for _, t := range list {
+			if t.User != nil && t.User.MID == u.MID {
+				id = t.ID
+				break
+			}
+		}
+	}
+	if id == "" {
+		for {
+			m.next++
+			id = TabID("user-" + strconv.FormatUint(m.next, 10))
+			if indexOf(list, id) < 0 {
+				break
+			}
+		}
+		user := u
+		m.Tabs.Set(m.insertTab(list, Tab{ID: id, Kind: KindUser, Title: u.Name, User: &user, CreatedAt: time.Now()}))
+	}
+	if activate {
+		m.ActiveID.Set(id)
+		m.touchRecent(id)
 	}
 	return id
 }
@@ -105,12 +190,43 @@ func (m *Manager) Close(id TabID) bool {
 	if m.PlayingID.Peek() == id {
 		m.ClearPlaying()
 	}
-	if m.ActiveID.Peek() == id {
-		m.ActiveID.Set(list[min(i, len(list)-1)].ID)
-	}
 	m.Tabs.Set(list)
+	m.pruneRecent(list)
+	if m.ActiveID.Peek() == id {
+		next := m.closeFocusTarget(list, i)
+		m.ActiveID.Set(next)
+		m.touchRecent(next)
+	}
 	m.ClosedCount.Set(len(m.closed))
 	return true
+}
+
+func (m *Manager) closeFocusTarget(list []Tab, i int) TabID {
+	switch m.closeFocus {
+	case "left":
+		return list[max(0, i-1)].ID
+	case "recent":
+		for j := len(m.recent) - 1; j >= 0; j-- {
+			if indexOf(list, m.recent[j]) >= 0 {
+				return m.recent[j]
+			}
+		}
+	}
+	return list[min(i, len(list)-1)].ID
+}
+
+func (m *Manager) UpdateUser(id TabID, fn func(*UserSnapshot)) {
+	list := m.Tabs.Peek()
+	i := indexOf(list, id)
+	if i < 0 || list[i].User == nil {
+		return
+	}
+	u := *list[i].User
+	fn(&u)
+	list = slices.Clone(list)
+	list[i].User = &u
+	list[i].Title = u.Name
+	m.Tabs.Set(list)
 }
 
 func (m *Manager) pushClosed(t Tab, index int) {
@@ -147,13 +263,15 @@ func (m *Manager) closeGroup(anchor TabID, rightOnly bool) int {
 		return 0
 	}
 	kept = append(slices.Clip(list[:first]), kept...)
-	if indexOf(kept, m.ActiveID.Peek()) < 0 {
-		m.ActiveID.Set(anchor)
-	}
 	if m.PlayingID.Peek() != "" && indexOf(kept, m.PlayingID.Peek()) < 0 {
 		m.ClearPlaying()
 	}
 	m.Tabs.Set(kept)
+	m.pruneRecent(kept)
+	if indexOf(kept, m.ActiveID.Peek()) < 0 {
+		m.ActiveID.Set(anchor)
+		m.touchRecent(anchor)
+	}
 	m.ClosedCount.Set(len(m.closed))
 	return closed
 }
@@ -170,11 +288,13 @@ func (m *Manager) ReopenClosed() (TabID, bool) {
 	if c.tab.Video != nil {
 		if id := matchingVideo(list, *c.tab.Video); id != "" {
 			m.ActiveID.Set(id)
+			m.touchRecent(id)
 			return id, true
 		}
 	}
-	m.Tabs.Set(slices.Insert(slices.Clip(list), min(c.index, len(list)), c.tab))
+	m.Tabs.Set(slices.Insert(slices.Clone(list), min(c.index, len(list)), c.tab))
 	m.ActiveID.Set(c.tab.ID)
+	m.touchRecent(c.tab.ID)
 	return c.tab.ID, true
 }
 func (m *Manager) Move(fromIdx, toIdx int) bool {
@@ -216,7 +336,7 @@ func (m *Manager) OpenNewTab() TabID {
 		if indexOf(list, id) >= 0 {
 			continue
 		}
-		m.Tabs.Set(append(slices.Clip(list), Tab{ID: id, Kind: KindNewTab, Title: "新标签页", CreatedAt: time.Now()}))
+		m.Tabs.Set(m.insertTab(list, Tab{ID: id, Kind: KindNewTab, Title: "新标签页", CreatedAt: time.Now()}))
 		m.Activate(id)
 		return id
 	}

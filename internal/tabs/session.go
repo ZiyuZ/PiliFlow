@@ -19,10 +19,13 @@ func (m *Manager) ExportSession() store.SessionSnapshot {
 		}
 		item := store.SessionTab{ID: string(t.ID), Kind: string(t.Kind), Title: t.Title, ScrollY: t.ScrollY}
 		if v := t.Video; v != nil {
-			item.Video = &store.SessionVideo{ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive}
+			item.Video = &store.SessionVideo{ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, AuthorMID: v.AuthorMID, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive}
 			if !strings.Contains(v.LocalPath, "://") {
 				item.Video.LocalPath = v.LocalPath
 			}
+		}
+		if u := t.User; u != nil {
+			item.User = &store.SessionUser{MID: u.MID, Name: u.Name, Face: u.Face, Sign: u.Sign, Sort: u.Sort}
 		}
 		s.Tabs = append(s.Tabs, item)
 	}
@@ -50,21 +53,35 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 			if v == nil {
 				continue
 			}
-			t.Video = &VideoSnapshot{ID: v.ID, BVID: v.BVID, CID: v.CID, Title: item.Title, Author: v.Author, LocalPath: v.LocalPath, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: DrawerTab(v.DrawerTab), IsLive: v.IsLive}
+			t.Video = &VideoSnapshot{ID: v.ID, BVID: v.BVID, CID: v.CID, Title: item.Title, Author: v.Author, AuthorMID: v.AuthorMID, LocalPath: v.LocalPath, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: DrawerTab(v.DrawerTab), IsLive: v.IsLive}
 			if matchingVideo(list, *t.Video) != "" {
 				continue
 			}
-		case KindNewTab, KindSearch, KindUser, KindCollection:
+		case KindUser:
+			if item.User != nil {
+				t.User = &UserSnapshot{MID: item.User.MID, Name: item.User.Name, Face: item.User.Face, Sign: item.User.Sign, Sort: item.User.Sort}
+				if t.Title == "" {
+					t.Title = t.User.Name
+				}
+			}
+		case KindNewTab, KindSearch, KindCollection:
 		default:
 			continue
 		}
-		prefix := "video-"
-		if t.Kind == KindNewTab {
+		prefix := ""
+		switch t.Kind {
+		case KindVideo:
+			prefix = "video-"
+		case KindNewTab:
 			prefix = "new-"
+		case KindUser:
+			prefix = "user-"
 		}
-		if suffix, ok := strings.CutPrefix(item.ID, prefix); ok {
-			if n, err := strconv.ParseUint(suffix, 10, 64); err == nil {
-				m.next = max(m.next, n)
+		if prefix != "" {
+			if suffix, ok := strings.CutPrefix(item.ID, prefix); ok {
+				if n, err := strconv.ParseUint(suffix, 10, 64); err == nil {
+					m.next = max(m.next, n)
+				}
 			}
 		}
 		list = append(list, t)
@@ -78,6 +95,7 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 		m.BrowseScroll[BrowseSection(k)] = y
 	}
 	m.closed = nil
+	m.recent = []TabID{active}
 	m.ClearPlaying()
 	m.ClosedCount.Set(0)
 	m.Tabs.Set(list)

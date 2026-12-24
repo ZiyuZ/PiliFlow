@@ -78,6 +78,9 @@ func New(cfg Config) (*Backend, error) {
 		"vo": "libmpv", "hwdec": cfg.HWDec, "hwdec-codecs": "all", "keep-open": "yes", "idle": "yes",
 		"audio-pitch-correction": "yes", "ytdl": "no", "osc": "no", "osd-level": "0",
 		"input-default-bindings": "no", "input-vo-keyboard": "no", "pause": "yes",
+		"cache": "yes", "demuxer-max-bytes": "64MiB", "demuxer-max-back-bytes": "32MiB",
+		"hr-seek": "yes", "network-timeout": "15", "vd-lavc-dr": "yes",
+		"demuxer-lavf-o": "reconnect=1,reconnect_streamed=1,reconnect_delay_max=3",
 	} {
 		if err := l.check(k, l.option(b.handle, k, v)); err != nil {
 			return nil, err
@@ -89,6 +92,10 @@ func New(cfg Config) (*Backend, error) {
 	if agent := l.getString(b.handle, "user-agent"); agent != nil {
 		b.defaultAgent = windows.BytePtrToString(agent)
 		l.free(agent)
+	}
+	if version := l.getString(b.handle, "mpv-version"); version != nil {
+		b.diag.EngineVersion = windows.BytePtrToString(version)
+		l.free(version)
 	}
 	callbacks.Store(b.id, b)
 	b.gpu, err = newDevice()
@@ -106,6 +113,11 @@ func New(cfg Config) (*Backend, error) {
 		}
 		if err = b.property("hwdec", "no"); err != nil {
 			return nil, err
+		}
+	}
+	if b.gpu != nil {
+		if err := b.SetRenderQuality(cfg.RenderQuality); err != nil {
+			log.Printf("mpv: render quality %q: %v", cfg.RenderQuality, err)
 		}
 	}
 	for i, p := range properties {
@@ -187,6 +199,33 @@ func (b *Backend) State() (ui.VideoState, error) {
 
 func (b *Backend) property(k, v string) error { return b.lib.check(k, b.lib.setString(b.handle, k, v)) }
 
+// SetHWDec switches libmpv's hardware decoding mode at runtime. Auto maps to
+// d3d11va when the D3D11 render context is active and to software otherwise.
+func (b *Backend) SetHWDec(mode string) error {
+	val := "d3d11va,auto"
+	switch mode {
+	case "", "auto":
+	case "no", "none":
+		val = "no"
+	default:
+		val = mode
+	}
+	if b.gpu == nil || val == "no" {
+		val = "no"
+	}
+	if err := b.property("hwdec", val); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	if val == "no" {
+		b.diag.HWDec = "none"
+	} else {
+		b.diag.HWDec = val
+	}
+	b.mu.Unlock()
+	return nil
+}
+
 func (b *Backend) fail(err error) {
 	if err != nil {
 		b.mu.Lock()
@@ -251,6 +290,39 @@ func (b *Backend) SetAudioOnly(v bool) {
 	b.hasFrame = false
 	b.mu.Unlock()
 	b.notify()
+}
+
+// SetRenderQuality tunes libmpv's local scaling and debanding options.
+// Valid modes are "lite", "standard" (default), and "high".
+func (b *Backend) SetRenderQuality(mode string) error {
+	if b.closing.Load() || b.handle == 0 || b.gpu == nil {
+		return nil
+	}
+	var opts map[string]string
+	switch mode {
+	case "lite":
+		opts = map[string]string{
+			"scale": "bilinear", "dscale": "bilinear", "cscale": "bilinear",
+			"correct-downscaling": "no", "deband": "no", "dither-depth": "no",
+		}
+	case "high":
+		opts = map[string]string{
+			"scale": "ewa_lanczossharp", "dscale": "mitchell", "cscale": "ewa_lanczossharp",
+			"correct-downscaling": "yes", "deband": "yes", "dither-depth": "auto",
+		}
+	default:
+		opts = map[string]string{
+			"scale": "spline36", "dscale": "mitchell", "cscale": "bilinear",
+			"correct-downscaling": "yes", "deband": "no", "dither-depth": "auto",
+		}
+	}
+	var firstErr error
+	for k, v := range opts {
+		if err := b.property(k, v); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // Pass lists as mpv_node arrays so commas in cookies and path separators in
@@ -345,7 +417,7 @@ func (b *Backend) Stop() {
 	active := b.active
 	b.active, b.loaded, b.buffering, b.ended, b.hasFrame = false, false, false, false, false
 	b.pos, b.duration, b.failure = 0, 0, nil
-	b.diag = player.Diagnostics{BackendName: "libmpv", RenderPath: b.diag.RenderPath, AudioOnly: b.diag.AudioOnly, HWDec: "none"}
+	b.diag = player.Diagnostics{BackendName: "libmpv", EngineVersion: b.diag.EngineVersion, RenderPath: b.diag.RenderPath, AudioOnly: b.diag.AudioOnly, HWDec: "none"}
 	b.mu.Unlock()
 	if active {
 		b.fail(b.command("stop"))

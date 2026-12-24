@@ -31,3 +31,15 @@ type Backend interface {
 type frameObserver interface {
 	SetOnFrame(func())
 }
+
+// hwdecSetter is an optional extension implemented by backends that can
+// change their hardware decoding mode at runtime.
+type hwdecSetter interface {
+	SetHWDec(mode string) error
+}
+
+// renderQualitySetter is an optional extension implemented by backends that
+// support runtime scaling / debanding quality presets ("lite", "standard", "high").
+type renderQualitySetter interface {
+	SetRenderQuality(mode string) error
+}

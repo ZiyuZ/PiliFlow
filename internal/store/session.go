@@ -21,12 +21,21 @@ type SessionTab struct {
 	Title   string        `json:"title"`
 	ScrollY float32       `json:"scroll_y,omitempty"`
 	Video   *SessionVideo `json:"video,omitempty"`
+	User    *SessionUser  `json:"user,omitempty"`
+}
+type SessionUser struct {
+	MID  int64  `json:"mid"`
+	Name string `json:"name"`
+	Face string `json:"face,omitempty"`
+	Sign string `json:"sign,omitempty"`
+	Sort string `json:"sort,omitempty"`
 }
 type SessionVideo struct {
 	ID          string  `json:"id"`
 	BVID        string  `json:"bvid,omitempty"`
 	CID         int64   `json:"cid,omitempty"`
 	Author      string  `json:"author,omitempty"`
+	AuthorMID   int64   `json:"author_mid,omitempty"`
 	LocalPath   string  `json:"local_path,omitempty"`
 	PositionSec float64 `json:"position_sec"`
 	PartIndex   int     `json:"part_index,omitempty"`

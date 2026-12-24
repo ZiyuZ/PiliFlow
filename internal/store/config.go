@@ -19,11 +19,18 @@ type Config struct {
 type AppearanceConfig struct {
 	Theme        string `toml:"theme"`
 	ReduceMotion bool   `toml:"reduce_motion"`
+	AccentColor  string `toml:"accent_color"`
+	LiteMode     bool   `toml:"lite_mode"`
 }
 type NavigationConfig struct {
-	ClickOpensInBackground  bool `toml:"click_opens_in_background"`
-	AutoHideTitleBarInVideo bool `toml:"auto_hide_title_bar_in_video"`
-	AutoHideRailInVideo     bool `toml:"auto_hide_rail_in_video"`
+	ClickOpensInBackground  bool   `toml:"click_opens_in_background"`
+	AutoHideTitleBarInVideo bool   `toml:"auto_hide_title_bar_in_video"`
+	AutoHideRailInVideo     bool   `toml:"auto_hide_rail_in_video"`
+	StartupPage             string `toml:"startup_page"`
+	NewTabPosition          string `toml:"new_tab_position"`
+	CloseFocus              string `toml:"close_focus"`
+	AutoCloseQueuedTab      bool   `toml:"auto_close_queued_tab"`
+	CloseBehavior           string `toml:"close_behavior"`
 }
 type PlayerConfig struct {
 	DanmakuFontSize     int       `toml:"danmaku_font_size"`
@@ -54,17 +61,25 @@ type PlayerConfig struct {
 	PlaybackRate        float64   `toml:"playback_rate"`
 	HardwareDecode      string    `toml:"hardware_decode"`
 	BackgroundAudioOnly bool      `toml:"background_audio_only"`
+	PreferredQuality    int       `toml:"preferred_quality"`
+	PreferredCodec      string    `toml:"preferred_codec"`
+	RenderQuality       string    `toml:"render_quality"`
+	ReportHistory       bool      `toml:"report_history"`
+	AutoResume          bool      `toml:"auto_resume"`
+	SeekStepSec         int       `toml:"seek_step_sec"`
+	VolumeStepPct       int       `toml:"volume_step_pct"`
 }
 
 func DefaultConfig() Config {
 	return Config{
-		Appearance: AppearanceConfig{Theme: "system"},
-		Navigation: NavigationConfig{ClickOpensInBackground: true},
+		Appearance: AppearanceConfig{Theme: "system", AccentColor: "pink"},
+		Navigation: NavigationConfig{ClickOpensInBackground: true, StartupPage: "home", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit"},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85,
 			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
-			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true},
+			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
+			PreferredQuality: 0, PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5},
 	}
 }
 
@@ -79,6 +94,22 @@ func (ConfigStore) Load(path string) (Config, error) {
 	if err != nil {
 		return DefaultConfig(), err
 	}
+	defaults := DefaultConfig()
+	if !slices.Contains([]string{"pink", "blue", "green", "amber", "system"}, cfg.Appearance.AccentColor) {
+		cfg.Appearance.AccentColor = defaults.Appearance.AccentColor
+	}
+	if !slices.Contains([]string{"home", "hot", "dynamic", "restore"}, cfg.Navigation.StartupPage) {
+		cfg.Navigation.StartupPage = defaults.Navigation.StartupPage
+	}
+	if !slices.Contains([]string{"end", "right"}, cfg.Navigation.NewTabPosition) {
+		cfg.Navigation.NewTabPosition = defaults.Navigation.NewTabPosition
+	}
+	if !slices.Contains([]string{"right", "left", "recent"}, cfg.Navigation.CloseFocus) {
+		cfg.Navigation.CloseFocus = defaults.Navigation.CloseFocus
+	}
+	if cfg.Navigation.CloseBehavior != "tray" {
+		cfg.Navigation.CloseBehavior = defaults.Navigation.CloseBehavior
+	}
 	switch cfg.Player.OverlayMaterial {
 	case "liquid", "frosted", "plain":
 	default:
@@ -90,33 +121,51 @@ func (ConfigStore) Load(path string) (Config, error) {
 		cfg.Player.AutoPlayNext = DefaultConfig().Player.AutoPlayNext
 	}
 	cfg.Player.PlaybackRates = NormalizeRates(cfg.Player.PlaybackRates)
-	p, defaults := &cfg.Player, DefaultConfig().Player
+	p, pdefaults := &cfg.Player, defaults.Player
 	if !slices.Contains([]float64{1.5, 2.5, 4, 6, 0}, p.ControlsHideSec) {
-		p.ControlsHideSec = defaults.ControlsHideSec
+		p.ControlsHideSec = pdefaults.ControlsHideSec
 	}
 	if !slices.Contains([]int{18, 22, 26, 30}, p.DanmakuFontSize) {
-		p.DanmakuFontSize = defaults.DanmakuFontSize
+		p.DanmakuFontSize = pdefaults.DanmakuFontSize
 	}
 	if !slices.Contains([]float64{.25, .5, .75, 1}, p.DanmakuArea) {
-		p.DanmakuArea = defaults.DanmakuArea
+		p.DanmakuArea = pdefaults.DanmakuArea
 	}
 	if !slices.Contains([]string{"slow", "normal", "fast"}, p.DanmakuSpeed) {
-		p.DanmakuSpeed = defaults.DanmakuSpeed
+		p.DanmakuSpeed = pdefaults.DanmakuSpeed
 	}
 	if !slices.Contains([]string{"stroke", "shadow", "none"}, p.DanmakuOutline) {
-		p.DanmakuOutline = defaults.DanmakuOutline
+		p.DanmakuOutline = pdefaults.DanmakuOutline
 	}
 	if !(p.DanmakuOpacity > 0 && p.DanmakuOpacity <= 1) {
-		p.DanmakuOpacity = defaults.DanmakuOpacity
+		p.DanmakuOpacity = pdefaults.DanmakuOpacity
 	}
 	if !slices.Contains(p.PlaybackRates, p.LongPressRate) {
-		p.LongPressRate = defaults.LongPressRate
+		p.LongPressRate = pdefaults.LongPressRate
 		if !slices.Contains(p.PlaybackRates, p.LongPressRate) {
 			p.LongPressRate = 1
 		}
 	}
 	if !(p.PlaybackRate >= .25 && p.PlaybackRate <= 5) {
 		p.PlaybackRate = 1
+	}
+	if p.HardwareDecode != "auto" && p.HardwareDecode != "no" {
+		p.HardwareDecode = pdefaults.HardwareDecode
+	}
+	if !slices.Contains([]int{0, 120, 116, 112, 80, 64}, p.PreferredQuality) {
+		p.PreferredQuality = pdefaults.PreferredQuality
+	}
+	if !slices.Contains([]string{"auto", "hevc", "avc", "av1"}, p.PreferredCodec) {
+		p.PreferredCodec = pdefaults.PreferredCodec
+	}
+	if !slices.Contains([]string{"lite", "standard", "high"}, p.RenderQuality) {
+		p.RenderQuality = pdefaults.RenderQuality
+	}
+	if !slices.Contains([]int{5, 10, 15, 30}, p.SeekStepSec) {
+		p.SeekStepSec = pdefaults.SeekStepSec
+	}
+	if !slices.Contains([]int{2, 5, 10}, p.VolumeStepPct) {
+		p.VolumeStepPct = pdefaults.VolumeStepPct
 	}
 	return cfg, nil
 }

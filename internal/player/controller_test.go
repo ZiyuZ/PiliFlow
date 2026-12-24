@@ -189,6 +189,53 @@ func TestControllerLoadVODAndLive(t *testing.T) {
 	}
 }
 
+type hwdecBackend struct {
+	*MockBackend
+	modes []string
+	err   error
+}
+
+func (b *hwdecBackend) SetHWDec(mode string) error {
+	b.modes = append(b.modes, mode)
+	return b.err
+}
+
+func TestControllerAndHybridHWDec(t *testing.T) {
+	b := &hwdecBackend{MockBackend: NewMockBackend()}
+	ctrl := NewController(b)
+	defer ctrl.Close()
+	ctrl.SetHWDec("no")
+	ctrl.SetHWDec("auto")
+	if len(b.modes) != 2 || b.modes[0] != "no" || b.modes[1] != "auto" {
+		t.Fatalf("controller hwdec modes = %v", b.modes)
+	}
+
+	var real *hwdecBackend
+	h := NewHybridBackend(NewMockBackend(), func() (Backend, error) {
+		real = &hwdecBackend{MockBackend: NewMockBackend()}
+		return real, nil
+	})
+	defer h.Close()
+	if err := h.SetHWDec("no"); err != nil {
+		t.Fatal(err)
+	}
+	if real != nil {
+		t.Fatal("real backend created too early")
+	}
+	if err := h.Load(MediaSource{ID: "real", PathOrURL: "file:///sample.mp4"}); err != nil {
+		t.Fatal(err)
+	}
+	if real == nil || len(real.modes) != 1 || real.modes[0] != "no" {
+		t.Fatalf("stored hwdec not applied after lazy init: %+v", real)
+	}
+	if err := h.SetHWDec("auto"); err != nil {
+		t.Fatal(err)
+	}
+	if len(real.modes) != 2 || real.modes[1] != "auto" {
+		t.Fatalf("hwdec not forwarded to initialized backend: %v", real.modes)
+	}
+}
+
 func TestControllerBackgroundAudioOnly(t *testing.T) {
 	b, eng, _ := newMockRig()
 	ctrl := NewController(b)

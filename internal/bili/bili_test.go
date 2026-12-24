@@ -168,18 +168,18 @@ func TestStreamSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := d.stream(80)
+	s, err := d.stream(80, "auto")
 	if err != nil || s.VideoURL != "avc" || s.AudioURL != "b" || s.Width != 1920 || s.QualityLabel != "1080P" || len(s.Qualities) != 2 {
 		t.Fatal(s, err)
 	}
-	if s, err = d.stream(64); err != nil || s.VideoURL != "4k" {
+	if s, err = d.stream(64, "auto"); err != nil || s.VideoURL != "avc" {
 		t.Fatal(s, err)
 	}
 	d = playData{}
 	if err = json.Unmarshal([]byte(`{"quality":64,"durl":[{"url":"mp4"}]}`), &d); err != nil {
 		t.Fatal(err)
 	}
-	if s, err = d.stream(64); err != nil || s.VideoURL != "mp4" || s.AudioURL != "" {
+	if s, err = d.stream(64, "auto"); err != nil || s.VideoURL != "mp4" || s.AudioURL != "" {
 		t.Fatal(s, err)
 	}
 }

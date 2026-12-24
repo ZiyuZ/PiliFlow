@@ -218,6 +218,36 @@ func (c *Controller) SetRate(r float64) {
 	c.Rate.Set(c.player.Rate())
 }
 
+// SetHWDec changes the hardware decoding mode when the backend supports
+// runtime switching.
+func (c *Controller) SetHWDec(mode string) {
+	if c.closed {
+		return
+	}
+	var err error
+	if setter, ok := c.backend.(hwdecSetter); ok {
+		err = setter.SetHWDec(mode)
+	}
+	c.sync()
+	if err != nil {
+		c.ErrText.Set(err.Error())
+	}
+}
+
+// SetRenderQuality updates the local scaling/debanding quality preset
+// ("lite", "standard", "high") when supported by the backend.
+func (c *Controller) SetRenderQuality(mode string) {
+	if c.closed {
+		return
+	}
+	if setter, ok := c.backend.(renderQualitySetter); ok {
+		if err := setter.SetRenderQuality(mode); err != nil {
+			c.ErrText.Set(err.Error())
+		}
+	}
+	c.sync()
+}
+
 // SetAudioOnly switches background audio-only mode: video frames stop
 // rendering while the audio clock keeps running.
 func (c *Controller) SetAudioOnly(on bool) {

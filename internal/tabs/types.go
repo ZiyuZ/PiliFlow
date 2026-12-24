@@ -54,12 +54,18 @@ type VideoSnapshot struct {
 	CoverURL                           string
 	AID, CID                           int64
 	Title, Author, CoverKey, LocalPath string
+	AuthorMID                          int64
 	DurationSec, PositionSec           float64
 	PartIndex                          int
 	Quality                            string
 	DrawerOpen                         bool
 	DrawerTab                          DrawerTab
 	IsLive                             bool
+}
+type UserSnapshot struct {
+	MID        int64
+	Name, Face string
+	Sign, Sort string
 }
 type Tab struct {
 	ID        TabID
@@ -68,6 +74,7 @@ type Tab struct {
 	Pinned    bool
 	Section   BrowseSection
 	Video     *VideoSnapshot
+	User      *UserSnapshot
 	ScrollY   float32
 	CreatedAt time.Time
 }
