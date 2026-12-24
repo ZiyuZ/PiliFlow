@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -16,6 +17,8 @@ import (
 )
 
 type App struct {
+	danmakuScorer                danmaku.Scorer
+	scorerVersion                *ui.Signal[int]
 	audioMode, pipOpen           *ui.Signal[bool]
 	chapterLoop                  *ui.Signal[int]
 	pip                          *mygo.Window
@@ -71,6 +74,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
 	a := &App{auth: ui.NewSignal(AuthSnapshot{Status: AuthGuest}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a.scorerVersion = ui.NewSignal(0)
 	a.audioMode = ui.NewSignal(false)
 	a.pipOpen = ui.NewSignal(false)
 	a.chapterLoop = ui.NewSignal(-1)

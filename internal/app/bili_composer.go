@@ -94,17 +94,18 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 				return
 			}
 			b.sending.Set(true)
+			size, color := b.dmSize.Peek(), b.dmColor.Peek()
 			mode := []int{1, 5, 4}[b.mode.Peek()]
 			client, aid, cid, at := a.bili, b.detail.Peek().AID, b.dmCID, a.ctrl.Position.Peek()
 			fetchPlayback(a, b.dmCtx, func(ctx context.Context) (string, error) {
-				return msg, client.PostDanmaku(ctx, aid, cid, at.Milliseconds(), msg, mode, 25, 0xffffff)
+				return msg, client.PostDanmaku(ctx, aid, cid, at.Milliseconds(), msg, mode, size, color)
 			}, func(body string, err error) {
 				b.sending.Set(false)
 				if err != nil {
 					a.writeError(err)
 					return
 				}
-				item := bili.DanmakuItem{ID: -time.Now().UnixNano(), TimeSec: a.ctrl.Position.Peek().Seconds(), Text: body, Mode: mode, FontSize: 25, Color: 0xffffff}
+				item := bili.DanmakuItem{ID: -time.Now().UnixNano(), TimeSec: a.ctrl.Position.Peek().Seconds(), Text: body, Mode: mode, FontSize: size, Color: color}
 				var items []bili.DanmakuItem
 				if old := b.dm.Peek(); old != nil {
 					items = old.items
@@ -118,6 +119,24 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 				}
 			})
 		}
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5), s.MarginBottom(6)).Children(func() {
+			for _, opt := range []struct {
+				size  int
+				label string
+			}{{18, "小 18"}, {25, "标准 25"}} {
+				ui.Button(opt.label).Label("字号 "+opt.label).Style(theme.Caption, s.Padding(4, 7), s.Radius(theme.RadiusSM), s.When(func() bool { return b.dmSize.Get() == opt.size }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { b.dmSize.Set(opt.size) })
+			}
+			ui.Spacer()
+			for _, sw := range []struct {
+				name  string
+				value uint32
+			}{{"白", 0xffffff}, {"粉", 0xfb7299}, {"红", 0xfe0302}, {"橙", 0xff7204}, {"黄", 0xffff00}, {"绿", 0x00cd00}, {"蓝", 0x1982ff}, {"紫", 0xcc0273}} {
+				v := sw.value
+				ui.ButtonBase().Label("弹幕颜色 "+sw.name).Style(s.Size(22), s.Align(s.Center), s.Justify(s.Center), s.Radius(11), s.Cursor(s.CursorPointer), s.When(func() bool { return b.dmColor.Get() == v }, s.BorderWidth(2), s.BorderColor(p.Accent))).OnClick(func() { b.dmColor.Set(v) }).Children(func() {
+					ui.Box().Style(s.Size(14), s.Radius(7), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Background(s.RGBA(uint8(v>>16), uint8(v>>8), uint8(v), 1)))
+				})
+			}
+		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.MarginBottom(10)).Children(func() {
 			ui.TextInput(b.bullet).Placeholder("发送弹幕…").OnSubmit(send).Style(s.Width(s.Fill))
 			labels := []string{"滚动", "顶部", "底部"}

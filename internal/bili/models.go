@@ -175,5 +175,6 @@ type DanmakuItem struct {
 	TimeSec        float64
 	Mode, FontSize int
 	Color          uint32
+	MidHash        string
 	Text           string
 }

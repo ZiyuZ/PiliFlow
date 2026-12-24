@@ -1,0 +1,118 @@
+package app
+
+import (
+	"fmt"
+	"maps"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// The fetchers publish immutable snapshots. Discard results overtaken by a page,
+// segment, duration update or a switch to a different episode.
+func (a *App) watchAirdrops(id tabs.TabID) {
+	ctx := ui.Current()
+	var revision int
+	ui.OnCleanup(func() { revision++ })
+	ui.Effect(func() {
+		revision++
+		b := a.live.Get()
+		if b == nil || b.id != id {
+			return
+		}
+		dm, comments := b.dm.Get(), b.comments.Get()
+		duration := a.ctrl.Duration.Get().Seconds()
+		if duration <= 0 {
+			duration = b.dmDuration
+		}
+		var items []bili.DanmakuItem
+		var list []bili.Comment
+		if dm != nil {
+			items = dm.items
+		}
+		if comments != nil {
+			list = comments.items
+		}
+		ticket, cid := revision, b.dmCID
+		go func() {
+			points := danmaku.DetectAirdrops(items, list, duration)
+			if b.ctx.Err() != nil {
+				return
+			}
+			ctx.Post(func() {
+				if ticket == revision && b.ctx.Err() == nil && b.dmCID == cid && a.live.Peek() == b {
+					b.airdrops.Set(points)
+				}
+			})
+		}()
+	})
+}
+
+func (a *App) timelineDrops() []danmaku.AirdropPoint {
+	if b := a.live.Get(); b != nil && a.cfg.Get().Player.DanmakuAirdrop {
+		return b.airdrops.Get()
+	}
+	return nil
+}
+
+func (a *App) jumpDrop(b *playback, pt danmaku.AirdropPoint) {
+	b.dismissDrop(pt)
+	a.seek(seconds(pt.TargetSec))
+	if a.toast != nil {
+		a.toast("已空降至 " + stamp(seconds(pt.TargetSec)))
+	}
+}
+
+func (b *playback) dismissDrop(pt danmaku.AirdropPoint) {
+	seen := maps.Clone(b.dismissedDrops.Peek())
+	seen[pt.TargetSec] = true
+	b.dismissedDrops.Set(seen)
+}
+
+func (a *App) airdropPrompt(id tabs.TabID, p theme.Palette, open func() bool) {
+	ui.DynamicOn(a.live.Get, func(b *playback) {
+		if b == nil || b.id != id {
+			return
+		}
+		active := func() danmaku.AirdropPoint {
+			if a.cfg.Get().Player.DanmakuAirdrop && b.resumePromptSec.Get() <= 0 {
+				pos := a.ctrl.Position.Get().Seconds()
+				seen := b.dismissedDrops.Get()
+				for _, pt := range b.airdrops.Get() {
+					if pos >= pt.TriggerSec-2 && pos < pt.TargetSec-3 && !seen[pt.TargetSec] {
+						return pt
+					}
+				}
+			}
+			return danmaku.AirdropPoint{}
+		}
+		ui.DynamicOn(active, func(pt danmaku.AirdropPoint) {
+			if pt.TargetSec == 0 {
+				return
+			}
+			ui.Row().Label("空降提示").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(18), s.Bottom(186), s.When(open, s.Left(12)), s.Padding(5, 7, 5, 14), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
+				ui.Text(fmt.Sprintf("%s → %s（%d 人指路）", pt.Label, stamp(seconds(pt.TargetSec)), pt.Votes)).Style(theme.Caption, s.TextColor(p.Text))
+				ui.PrimaryButton("空降").Style(s.Padding(5, 12), s.Radius(theme.RadiusPill)).OnClick(func() { a.jumpDrop(b, pt) })
+				ui.ButtonBase().Label("关闭空降提示").Style(s.Padding(4, 6), s.Radius(theme.RadiusPill), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).OnClick(func() { b.dismissDrop(pt) }).Children(func() { ui.Text("×").Style(s.TextColor(p.TextSecondary)) })
+			})
+		})
+	})
+}
+
+func (a *App) airdropChips(b *playback, p theme.Palette) {
+	ui.Dynamic(func() {
+		points := b.airdrops.Get()
+		if len(points) == 0 {
+			return
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5), s.MarginBottom(8)).Children(func() {
+			for _, pt := range points {
+				ui.Button(pt.Label+" → "+stamp(seconds(pt.TargetSec))).Style(theme.Caption, s.Padding(5, 9), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText)).OnClick(func() { a.jumpDrop(b, pt) })
+			}
+		})
+	})
+}

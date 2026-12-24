@@ -74,12 +74,12 @@ func TestShortRedirect(t *testing.T) {
 }
 
 func TestDecodeDanmaku(t *testing.T) {
-	// id 300, progress 1500ms, top, 25px, white, unknown hash and fixed32.
-	elem := []byte{8, 0xac, 2, 16, 0xdc, 11, 24, 5, 32, 25, 40, 255, 255, 255, 7, 50, 1, 'x', 58, 3, 0xe5, 0x97, 0xa8, 69, 0, 0, 0, 0}
+	// id 300, progress 1500ms, top, 25px, white, mid hash "hash", text "嗨", fixed32.
+	elem := []byte{8, 0xac, 2, 16, 0xdc, 11, 24, 5, 32, 25, 40, 255, 255, 255, 7, 50, 4, 'h', 'a', 's', 'h', 58, 3, 0xe5, 0x97, 0xa8, 69, 0, 0, 0, 0}
 	data := append([]byte{10, byte(len(elem))}, elem...)
 	data = append(data, 16, 1, 10, 3, 58, 1, 'B')
 	items, err := DecodeDanmaku(data)
-	if err != nil || len(items) != 2 || items[0] != (DanmakuItem{300, 1.5, 5, 25, 0xffffff, "嗨"}) || items[1].Text != "B" {
+	if err != nil || len(items) != 2 || items[0] != (DanmakuItem{ID: 300, TimeSec: 1.5, Mode: 5, FontSize: 25, Color: 0xffffff, MidHash: "hash", Text: "嗨"}) || items[1].Text != "B" {
 		t.Fatal(items, err)
 	}
 	for _, bad := range [][]byte{{10, 2, 8}, {10, 1, 8}, {10, 2, 58, 4}, {0}, {10, 1, 15}, bytes.Repeat([]byte{255}, 11)} {

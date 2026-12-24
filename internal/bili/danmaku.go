@@ -98,7 +98,7 @@ func decodeElem(w wire) (DanmakuItem, error) {
 		if err != nil {
 			return d, err
 		}
-		if (f <= 5 && k != 0) || (f == 7 && k != 2) {
+		if (f >= 1 && f <= 5 && k != 0) || ((f == 6 || f == 7) && k != 2) {
 			return d, fmt.Errorf("bili: invalid wire type for field %d", f)
 		}
 		switch f {
@@ -112,6 +112,11 @@ func decodeElem(w wire) (DanmakuItem, error) {
 			d.FontSize = int(v)
 		case 5:
 			d.Color = uint32(v)
+		case 6:
+			if !utf8.Valid(b) {
+				return d, errors.New("bili: invalid danmaku mid hash")
+			}
+			d.MidHash = string(b)
 		case 7:
 			if !utf8.Valid(b) {
 				return d, errors.New("bili: invalid danmaku text")

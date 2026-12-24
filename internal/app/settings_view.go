@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -181,11 +182,44 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("文字描边", "浅色画面推荐使用描边", []string{"描边", "阴影", "无"}, []string{"stroke", "shadow", "none"}, func(c *store.Config) *string { return &c.Player.DanmakuOutline })
 					settingSlider(a, p, "滚动速度", "数值越大弹幕越快（1.0× 为默认速度）", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
 					settingSlider(a, p, "显示区域", "占视频画面高度的比例", w.SliderInputOptions{Min: 10, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuArea })
+					w.SettingsRow("同屏密度上限", "0 表示不限，开启后最少 10 条", func() {
+						w.SliderInput(p, w.SliderInputOptions{Label: "同屏密度上限", Min: 0, Max: 100, Step: 5, Unit: "条", ZeroLabel: "不限", Value: func() float64 { return float64(a.cfg.Get().Player.DanmakuDensity) }, OnChange: func(v float64) {
+							a.change(func(c *store.Config) {
+								if v > 0 && v < 10 {
+									if c.Player.DanmakuDensity == 0 {
+										v = 10
+									} else {
+										v = 0
+									}
+								}
+								c.Player.DanmakuDensity = int(v)
+							})
+						}})
+					})
 				})
-				group("屏蔽", func() {
+				group("智能合并与空降（Pakku 引擎）", func() {
+					toggle("合并重复弹幕", "将相近时间内的重复或近似弹幕合并为 ×N", func(c *store.Config) *bool { return &c.Player.DanmakuMerge })
+					ui.DynamicOn(func() bool { return a.cfg.Get().Player.DanmakuMerge }, func(on bool) {
+						if !on {
+							w.SettingsRow("合并时间窗口", "开启合并后可调整", func() { ui.Text("合并已关闭").Style(theme.Caption, s.TextColor(p.TextMuted)) })
+							return
+						}
+						settingSlider(a, p, "合并时间窗口", "在此时间范围内合并相似弹幕", w.SliderInputOptions{Min: 5, Max: 120, Step: 5, Unit: "秒"}, 1, func(c *store.Config) *int { return &c.Player.DanmakuMergeWindowSec })
+					})
+					toggle("合并弹幕按热度适度放大", "重复次数越多，字号越大", func(c *store.Config) *bool { return &c.Player.DanmakuEnlargeMerged })
+					toggle("弹幕语义空降提示", "本地分析弹幕与高赞评论中的空降坐标，无需外部服务", func(c *store.Config) *bool { return &c.Player.DanmakuAirdrop })
+				})
+				group("屏蔽规则", func() {
 					toggle("屏蔽顶部弹幕", "隐藏顶部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockTop })
 					toggle("屏蔽底部弹幕", "隐藏底部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockBottom })
 					toggle("屏蔽滚动弹幕", "隐藏横向移动的弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockScroll })
+					a.danmakuRuleEditor(p, "关键词屏蔽", false)
+					a.danmakuRuleEditor(p, "正则屏蔽", true)
+					w.SettingsRow("已屏蔽发送者", "按发送者哈希屏蔽弹幕", func() {
+						count := func() int { return len(a.cfg.Get().Player.DanmakuBlockUsers) }
+						ui.Text(func() string { return strconv.Itoa(count()) + " 人" }).Style(theme.Caption, s.TextColor(p.TextMuted))
+						ui.Button("清空").Disabled(func() bool { return count() == 0 }).OnClick(func() { a.change(func(c *store.Config) { c.Player.DanmakuBlockUsers = nil }) })
+					})
 				})
 			}
 		})
@@ -306,6 +340,84 @@ func (a *App) accentSettings(p theme.Palette) {
 					ui.Text(opt.name).Style(theme.Caption, s.FontWeight(500))
 				})
 			}
+		})
+	})
+}
+
+func (a *App) blockSender(hash string) {
+	if hash == "" || slices.Contains(a.cfg.Peek().Player.DanmakuBlockUsers, hash) {
+		return
+	}
+	a.change(func(c *store.Config) {
+		c.Player.DanmakuBlockUsers = append(slices.Clip(c.Player.DanmakuBlockUsers), hash)
+	})
+	if a.toast != nil {
+		a.toast("已屏蔽该发送者的弹幕")
+	}
+}
+
+func danmakuRules(c *store.Config, regex bool) *[]string {
+	if regex {
+		return &c.Player.DanmakuBlockRegex
+	}
+	return &c.Player.DanmakuBlockKeywords
+}
+
+func (a *App) addDanmakuRule(value string, regex bool) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	if regex {
+		if _, err := regexp.Compile(value); err != nil {
+			return err
+		}
+	}
+	a.change(func(c *store.Config) {
+		rules := danmakuRules(c, regex)
+		if !slices.Contains(*rules, value) {
+			*rules = append(slices.Clip(*rules), value)
+		}
+	})
+	return nil
+}
+
+func (a *App) danmakuRuleEditor(p theme.Palette, title string, regex bool) {
+	input, problem := ui.NewSignal(""), ui.NewSignal("")
+	add := func() {
+		if err := a.addDanmakuRule(input.Peek(), regex); err != nil {
+			problem.Set("正则表达式无效 · " + err.Error())
+			return
+		}
+		input.Set("")
+		problem.Set("")
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Text(title).Style(theme.Body, s.FontWeight(500))
+			ui.TextInput(input).Placeholder("输入后按回车添加").OnSubmit(add).Label(title + "输入").Style(s.Width(s.Fill))
+			ui.Button("添加").Label("添加" + title).Disabled(func() bool { return strings.TrimSpace(input.Get()) == "" }).OnClick(add)
+		})
+		ui.Show(func() bool { return problem.Get() != "" }, func() { ui.Text(problem.Get).Style(theme.Caption, s.TextColor(p.Danger)) })
+		ui.Dynamic(func() {
+			cfg := a.cfg.Get()
+			values := *danmakuRules(&cfg, regex)
+			if len(values) == 0 {
+				return
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5)).Children(func() {
+				for _, value := range values {
+					ui.ButtonBase().Label("移除"+value).Tooltip(value).Style(s.Gap(6), s.Padding(4, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText), s.Cursor(s.CursorPointer)).OnClick(func() {
+						a.change(func(c *store.Config) {
+							rules := danmakuRules(c, regex)
+							*rules = slices.DeleteFunc(slices.Clone(*rules), func(v string) bool { return v == value })
+						})
+					}).Children(func() {
+						ui.Text(value).Style(theme.Caption, s.MaxLines(1), s.MaxWidth(240))
+						ui.Icon(w.X).Style(s.Size(12))
+					})
+				}
+			})
 		})
 	})
 }

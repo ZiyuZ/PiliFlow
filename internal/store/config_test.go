@@ -270,3 +270,80 @@ func TestLoadPlaybackRates(t *testing.T) {
 		}
 	}
 }
+
+func TestBatch4DanmakuConfigAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Player
+	if !p.DanmakuMerge || p.DanmakuMergeWindowSec != 30 || !p.DanmakuEnlargeMerged ||
+		p.DanmakuDensity != 0 || !p.DanmakuAirdrop ||
+		len(p.DanmakuBlockKeywords) != 0 || len(p.DanmakuBlockRegex) != 0 || len(p.DanmakuBlockUsers) != 0 {
+		t.Fatalf("unexpected danmaku defaults: %+v", p)
+	}
+
+	raw := `[player]
+danmaku_merge = false
+danmaku_merge_window_sec = 45
+danmaku_enlarge_merged = false
+danmaku_density = 60
+danmaku_airdrop = false
+danmaku_block_keywords = [" spoiler ", "", "spoiler", "广告", " "]
+danmaku_block_regex = [" ^\\d+$ ", "", "^\\d+$", "广告"]
+danmaku_block_users = [" deadbeef ", "", "DEADBEEF", "cafebabe"]
+`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = cfg.Player
+	if p.DanmakuMerge || p.DanmakuMergeWindowSec != 45 || p.DanmakuEnlargeMerged ||
+		p.DanmakuDensity != 60 || p.DanmakuAirdrop {
+		t.Fatalf("danmaku fields not loaded: %+v", p)
+	}
+	if !reflect.DeepEqual(p.DanmakuBlockKeywords, []string{"spoiler", "广告"}) ||
+		!reflect.DeepEqual(p.DanmakuBlockRegex, []string{`^\d+$`, "广告"}) ||
+		!reflect.DeepEqual(p.DanmakuBlockUsers, []string{"deadbeef", "DEADBEEF", "cafebabe"}) {
+		t.Fatalf("danmaku strings not normalized: %+v", p)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil || !reflect.DeepEqual(again, cfg) {
+		t.Fatalf("danmaku config round trip: %+v %v", again, err)
+	}
+
+	invalid := `[player]
+danmaku_merge_window_sec = 4
+danmaku_density = 9
+`
+	if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil || !reflect.DeepEqual(cfg, DefaultConfig()) {
+		t.Fatalf("invalid danmaku fields did not fall back: %+v %v", cfg, err)
+	}
+	for _, tc := range []struct {
+		raw          string
+		window, dens int
+	}{
+		{"danmaku_merge_window_sec = 5\ndanmaku_density = 10\n", 5, 10},
+		{"danmaku_merge_window_sec = 120\ndanmaku_density = 100\n", 120, 100},
+		{"danmaku_merge_window_sec = 30\ndanmaku_density = 0\n", 30, 0},
+	} {
+		if err := os.WriteFile(path, []byte("[player]\n"+tc.raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err = Load(path)
+		if err != nil || cfg.Player.DanmakuMergeWindowSec != tc.window || cfg.Player.DanmakuDensity != tc.dens {
+			t.Fatalf("boundary config %q: %+v %v", tc.raw, cfg.Player, err)
+		}
+	}
+}

@@ -41,49 +41,57 @@ type NavigationConfig struct {
 	CloseBehavior           string `toml:"close_behavior"`
 }
 type PlayerConfig struct {
-	DanmakuFontSize     int       `toml:"danmaku_font_size"`
-	DanmakuSpeed        string    `toml:"danmaku_speed"`
-	DanmakuSpeedScale   float64   `toml:"danmaku_speed_scale"`
-	DanmakuArea         float64   `toml:"danmaku_area"`
-	DanmakuOutline      string    `toml:"danmaku_outline"`
-	DanmakuBold         bool      `toml:"danmaku_bold"`
-	DanmakuBlockTop     bool      `toml:"danmaku_block_top"`
-	DanmakuBlockBottom  bool      `toml:"danmaku_block_bottom"`
-	DanmakuBlockScroll  bool      `toml:"danmaku_block_scroll"`
-	RememberRate        bool      `toml:"remember_rate"`
-	DanmakuEnabled      bool      `toml:"danmaku_enabled"`
-	DanmakuOpacity      float64   `toml:"danmaku_opacity"`
-	PlaybackRates       []float64 `toml:"playback_rates"`
-	LongPressRate       float64   `toml:"long_press_rate"`
-	ClickTogglePlay     bool      `toml:"click_toggle_play"`
-	DoubleClickZones    bool      `toml:"double_click_zones"`
-	DragGestures        bool      `toml:"drag_gestures"`
-	WheelVolume         bool      `toml:"wheel_volume"`
-	OverlayMaterial     string    `toml:"overlay_material"`
-	AutoPlayNext        string    `toml:"auto_play_next"`
-	DrawerHoverReveal   bool      `toml:"drawer_hover_reveal"`
-	ControlsHideSec     float64   `toml:"controls_hide_sec"`
-	DrawerMode          string    `toml:"drawer_mode"`
-	AdaptiveFallback    string    `toml:"adaptive_fallback"`
-	Volume              float64   `toml:"volume"`
-	Muted               bool      `toml:"muted"`
-	PlaybackRate        float64   `toml:"playback_rate"`
-	HardwareDecode      string    `toml:"hardware_decode"`
-	BackgroundAudioOnly bool      `toml:"background_audio_only"`
-	PreferredQuality    int       `toml:"preferred_quality"`
-	PreferredCodec      string    `toml:"preferred_codec"`
-	RenderQuality       string    `toml:"render_quality"`
-	ReportHistory       bool      `toml:"report_history"`
-	AutoResume          bool      `toml:"auto_resume"`
-	SeekStepSec         int       `toml:"seek_step_sec"`
-	VolumeStepPct       int       `toml:"volume_step_pct"`
-	LoopMode            string    `toml:"loop_mode"`
-	AspectMode          string    `toml:"aspect_mode"`
-	SubtitleFontSize    int       `toml:"subtitle_font_size"`
-	SubtitleBgOpacity   float64   `toml:"subtitle_bg_opacity"`
-	SubtitleBottomPx    int       `toml:"subtitle_bottom_px"`
-	SubtitlePref        string    `toml:"subtitle_pref"`
-	Incognito           bool      `toml:"incognito"`
+	DanmakuFontSize       int       `toml:"danmaku_font_size"`
+	DanmakuSpeed          string    `toml:"danmaku_speed"`
+	DanmakuSpeedScale     float64   `toml:"danmaku_speed_scale"`
+	DanmakuArea           float64   `toml:"danmaku_area"`
+	DanmakuOutline        string    `toml:"danmaku_outline"`
+	DanmakuBold           bool      `toml:"danmaku_bold"`
+	DanmakuBlockTop       bool      `toml:"danmaku_block_top"`
+	DanmakuBlockBottom    bool      `toml:"danmaku_block_bottom"`
+	DanmakuBlockScroll    bool      `toml:"danmaku_block_scroll"`
+	RememberRate          bool      `toml:"remember_rate"`
+	DanmakuEnabled        bool      `toml:"danmaku_enabled"`
+	DanmakuOpacity        float64   `toml:"danmaku_opacity"`
+	DanmakuMerge          bool      `toml:"danmaku_merge"`
+	DanmakuMergeWindowSec int       `toml:"danmaku_merge_window_sec"`
+	DanmakuEnlargeMerged  bool      `toml:"danmaku_enlarge_merged"`
+	DanmakuDensity        int       `toml:"danmaku_density"`
+	DanmakuAirdrop        bool      `toml:"danmaku_airdrop"`
+	DanmakuBlockKeywords  []string  `toml:"danmaku_block_keywords"`
+	DanmakuBlockRegex     []string  `toml:"danmaku_block_regex"`
+	DanmakuBlockUsers     []string  `toml:"danmaku_block_users"`
+	PlaybackRates         []float64 `toml:"playback_rates"`
+	LongPressRate         float64   `toml:"long_press_rate"`
+	ClickTogglePlay       bool      `toml:"click_toggle_play"`
+	DoubleClickZones      bool      `toml:"double_click_zones"`
+	DragGestures          bool      `toml:"drag_gestures"`
+	WheelVolume           bool      `toml:"wheel_volume"`
+	OverlayMaterial       string    `toml:"overlay_material"`
+	AutoPlayNext          string    `toml:"auto_play_next"`
+	DrawerHoverReveal     bool      `toml:"drawer_hover_reveal"`
+	ControlsHideSec       float64   `toml:"controls_hide_sec"`
+	DrawerMode            string    `toml:"drawer_mode"`
+	AdaptiveFallback      string    `toml:"adaptive_fallback"`
+	Volume                float64   `toml:"volume"`
+	Muted                 bool      `toml:"muted"`
+	PlaybackRate          float64   `toml:"playback_rate"`
+	HardwareDecode        string    `toml:"hardware_decode"`
+	BackgroundAudioOnly   bool      `toml:"background_audio_only"`
+	PreferredQuality      int       `toml:"preferred_quality"`
+	PreferredCodec        string    `toml:"preferred_codec"`
+	RenderQuality         string    `toml:"render_quality"`
+	ReportHistory         bool      `toml:"report_history"`
+	AutoResume            bool      `toml:"auto_resume"`
+	SeekStepSec           int       `toml:"seek_step_sec"`
+	VolumeStepPct         int       `toml:"volume_step_pct"`
+	LoopMode              string    `toml:"loop_mode"`
+	AspectMode            string    `toml:"aspect_mode"`
+	SubtitleFontSize      int       `toml:"subtitle_font_size"`
+	SubtitleBgOpacity     float64   `toml:"subtitle_bg_opacity"`
+	SubtitleBottomPx      int       `toml:"subtitle_bottom_px"`
+	SubtitlePref          string    `toml:"subtitle_pref"`
+	Incognito             bool      `toml:"incognito"`
 }
 
 // DefaultShortcuts returns the clean default keyboard shortcut bindings.
@@ -119,6 +127,18 @@ func normalizeShortcuts(input map[string]string) map[string]string {
 	return out
 }
 
+func normalizeUniqueStrings(input []string) []string {
+	var out []string
+	for _, s := range input {
+		s = strings.TrimSpace(s)
+		if s == "" || slices.Contains(out, s) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 func normalizeFilter(f FilterConfig) FilterConfig {
 	var keywords []string
 	for _, kw := range f.BlockedKeywords {
@@ -142,7 +162,7 @@ func DefaultConfig() Config {
 	return Config{
 		Appearance: AppearanceConfig{Theme: "system", AccentColor: "pink"},
 		Navigation: NavigationConfig{ClickOpensInBackground: true, StartupPage: "home", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit"},
-		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85,
+		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
 			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
@@ -269,6 +289,15 @@ func (ConfigStore) Load(path string) (Config, error) {
 	if !slices.Contains([]string{"off", "prefer_human", "auto"}, p.SubtitlePref) {
 		p.SubtitlePref = pdefaults.SubtitlePref
 	}
+	if p.DanmakuMergeWindowSec < 5 || p.DanmakuMergeWindowSec > 120 {
+		p.DanmakuMergeWindowSec = pdefaults.DanmakuMergeWindowSec
+	}
+	if p.DanmakuDensity != 0 && (p.DanmakuDensity < 10 || p.DanmakuDensity > 100) {
+		p.DanmakuDensity = pdefaults.DanmakuDensity
+	}
+	p.DanmakuBlockKeywords = normalizeUniqueStrings(p.DanmakuBlockKeywords)
+	p.DanmakuBlockRegex = normalizeUniqueStrings(p.DanmakuBlockRegex)
+	p.DanmakuBlockUsers = normalizeUniqueStrings(p.DanmakuBlockUsers)
 	cfg.Shortcuts = normalizeShortcuts(cfg.Shortcuts)
 	cfg.Filter = normalizeFilter(cfg.Filter)
 	return cfg, nil

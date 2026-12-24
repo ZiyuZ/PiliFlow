@@ -265,6 +265,8 @@ func (a *App) playerView(id tabs.TabID) {
 				s.When(hidden,
 					s.Opacity(0), s.Y(12)), chromeMotion()).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() { a.controls(id, p) })
 		})
+		a.watchAirdrops(id)
+		a.airdropPrompt(id, p, open)
 		a.upNext(id, p, open)
 		a.drawer(id, open, dismiss, p, func() bool { _, overlay := layout(); return overlay })
 	})
@@ -363,6 +365,11 @@ func track(value *ui.Signal[float64], p theme.Palette, app ...*App) ui.Element {
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: fill, H: h}, p.Accent, h/2)
 		if len(app) > 0 {
 			if d := app[0].ctrl.Duration.Peek().Seconds(); d > 0 {
+				for _, pt := range app[0].timelineDrops() {
+					if pt.TriggerSec >= 0 && pt.TriggerSec < d {
+						b.Fill(ui.Rect{X: r.X + r.W*float32(pt.TriggerSec/d) - 1.5, Y: mid - 4, W: 3, H: 8}, s.RGBA(255, 185, 64, .9), 1)
+					}
+				}
 				for _, ch := range app[0].chapters() {
 					if ch.From > 0 && ch.From < d {
 						b.Fill(ui.Rect{X: r.X + r.W*float32(ch.From/d) - 1, Y: mid - 4, W: 2, H: 8}, p.Text.Alpha(.78), 1)
@@ -375,6 +382,7 @@ func track(value *ui.Signal[float64], p theme.Palette, app ...*App) ui.Element {
 	ui.Effect(func() {
 		if len(app) > 0 {
 			app[0].chapters()
+			app[0].timelineDrops()
 			app[0].ctrl.Duration.Get()
 		}
 		value.Get()

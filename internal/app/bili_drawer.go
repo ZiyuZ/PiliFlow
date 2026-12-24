@@ -4,9 +4,11 @@ import (
 	"fmt"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -95,13 +97,14 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				a.seasonBlock(d, p)
 			}
 		case tabs.DrawerTabDanmaku:
+			a.airdropChips(b, p)
 			a.danmakuComposer(b, p)
-			ui.DynamicOn(b.dm.Get, func(r *result[bili.DanmakuItem]) {
+			ui.DynamicOn(func() *bulletCache { return a.processedBullets(b) }, func(r *bulletCache) {
 				if r == nil {
 					w.CompactRowSkeleton(p)
 					return
 				}
-				if r.err != nil {
+				if r.raw.err != nil {
 					ui.Button("弹幕加载失败，点击重试").OnClick(func() { a.retryDanmaku(b) })
 					return
 				}
@@ -109,11 +112,17 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					ui.Text("暂无弹幕").Style(muted)
 					return
 				}
-				ui.List(r.items, func(item bili.DanmakuItem) int64 { return item.ID }, func(item bili.DanmakuItem, _ ui.ListRow) {
+				ui.List(r.items, func(item danmaku.Bullet) int64 { return item.ID }, func(item danmaku.Bullet, _ ui.ListRow) {
 					at := seconds(item.TimeSec)
-					ui.Row().Style(row, s.Width(s.Fill)).OnClick(func() { a.seek(at) }).Children(func() {
+					ui.Row().Style(row, s.Width(s.Fill)).PopoverMenu(func(m *ui.Menu) {
+						styleMenu(m)
+						m.Item("跳转到此时间").OnClick(func() { a.seek(at) })
+						m.Item("复制弹幕文本").OnClick(func() { mygo.Clipboard.WriteText(item.RawText) })
+						m.Item("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })
+						m.Item("屏蔽关键词（此文本）").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
+					}).OnClick(func() { a.seek(at) }).Children(func() {
 						ui.Text(stamp(at)).Style(theme.Mono, s.TextColor(p.Accent))
-						ui.Text(item.Text).Style(theme.Body, s.Width(s.Fill), s.MaxLines(1))
+						ui.Text(item.DisplayText).Style(theme.Body, s.Width(s.Fill), s.MaxLines(1))
 					})
 				}).RowHeight(42).Style(s.Size(s.Fill))
 			})

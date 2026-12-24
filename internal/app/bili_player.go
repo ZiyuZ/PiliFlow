@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo/ui"
@@ -14,6 +15,11 @@ import (
 
 type playback struct {
 	interactionState
+	processed            *bulletCache
+	airdrops             *ui.Signal[[]danmaku.AirdropPoint]
+	dismissedDrops       *ui.Signal[map[float64]bool]
+	dmSize               *ui.Signal[int]
+	dmColor              *ui.Signal[uint32]
 	chapters             *ui.Signal[[]bili.VideoChapter]
 	threads              map[int64]*replyThread
 	replyRoot            int64
@@ -102,13 +108,16 @@ func fetchPlayback[T any](a *App, ctx context.Context, fetch func(context.Contex
 func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) *playback {
 	return &playback{
 		interactionState: newInteractionState(),
-		chapters:         ui.NewSignalFunc([]bili.VideoChapter(nil), nil),
-		threads:          make(map[int64]*replyThread),
-		subtitles:        ui.NewSignalFunc([]bili.SubtitleTrack(nil), nil),
-		activeSub:        ui.NewSignal(int64(0)),
-		subCues:          ui.NewSignalFunc([]bili.SubtitleCue(nil), nil),
-		resumePromptSec:  ui.NewSignal(0.0),
-		id:               id, ctx: ctx, cancel: cancel,
+		airdrops:         ui.NewSignalFunc([]danmaku.AirdropPoint(nil), nil),
+		dismissedDrops:   ui.NewSignalFunc(map[float64]bool{}, nil),
+		dmSize:           ui.NewSignal(25), dmColor: ui.NewSignal(uint32(0xffffff)),
+		chapters:        ui.NewSignalFunc([]bili.VideoChapter(nil), nil),
+		threads:         make(map[int64]*replyThread),
+		subtitles:       ui.NewSignalFunc([]bili.SubtitleTrack(nil), nil),
+		activeSub:       ui.NewSignal(int64(0)),
+		subCues:         ui.NewSignalFunc([]bili.SubtitleCue(nil), nil),
+		resumePromptSec: ui.NewSignal(0.0),
+		id:              id, ctx: ctx, cancel: cancel,
 		detail:   ui.NewSignal((*bili.VideoDetail)(nil)),
 		stream:   ui.NewSignal((*streamInfo)(nil)),
 		related:  ui.NewSignal((*result[bili.VideoItem])(nil)),
@@ -271,6 +280,8 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		a.resetRate()
 	}
 	b.dmCtx, b.cancelDanmaku = context.WithCancel(b.ctx)
+	b.airdrops.Set(nil)
+	b.dismissedDrops.Set(map[float64]bool{})
 	b.dmCID, b.dmDuration = cid, float64(duration)
 	b.segments = make(map[int]bool)
 	b.retryAfter = make(map[int]time.Time)
