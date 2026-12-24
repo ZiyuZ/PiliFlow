@@ -48,9 +48,13 @@ func TestNewTabAndSections(t *testing.T) {
 	}
 	click("设置")
 	click("交互与倍速")
-	click("1.75×")
-	if !slices.Contains(a.cfg.Peek().Player.PlaybackRates, 1.75) {
-		t.Fatal("preset disabled")
+	click("2.5×")
+	if a.cfg.Peek().Player.LongPressRate != 2.5 {
+		t.Fatal("long press speed not selected")
+	}
+	click("移除2.5×")
+	if cfg := a.cfg.Peek().Player; slices.Contains(cfg.PlaybackRates, 2.5) || cfg.LongPressRate != 2 {
+		t.Fatal("removed speed still active", cfg)
 	}
 	if len(v.Untracked())+len(v.OwnedWrites())+len(v.StaticEffects()) != 0 {
 		t.Fatal(v.Untracked(), v.OwnedWrites(), v.StaticEffects())
@@ -140,5 +144,76 @@ func TestVideoInput(t *testing.T) {
 	path := "ux_test.go"
 	if v, ok := parseVideo(path); !ok || v.LocalPath != path {
 		t.Fatal("local file", v)
+	}
+}
+
+func TestAccountPreview(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	v := ui.NewTester(a.View, 920, 580)
+	defer v.Close()
+	click := func(label string) {
+		t.Helper()
+		if err := v.Click(label); err != nil {
+			t.Fatal(err, v.Texts())
+		}
+		v.Advance(350 * time.Millisecond)
+	}
+	v.Advance(time.Second)
+	click("登录哔哩哔哩账号")
+	v.Advance(2 * time.Second)
+	click("刷新二维码")
+	click("手机验证码")
+	click("获取验证码")
+	if _, ok := v.Find("请检查区号和手机号"); !ok {
+		t.Fatal("invalid phone accepted", v.Texts())
+	}
+	click("手机号")
+	v.Type("13800138000")
+	click("获取验证码")
+	click("验证码")
+	v.Type("123456")
+	click("登录")
+	if !a.account.Peek().LoggedIn {
+		t.Fatal("preview login failed", v.Texts())
+	}
+	click("账号设置")
+	click("退出登录")
+	if a.account.Peek().LoggedIn || a.loginOpen.Peek() {
+		t.Fatal("logout failed")
+	}
+	if len(v.Untracked())+len(v.OwnedWrites())+len(v.StaticEffects()) != 0 {
+		t.Fatal(v.Untracked(), v.OwnedWrites(), v.StaticEffects())
+	}
+}
+
+func TestResponsiveVideoLists(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	v := ui.NewTester(a.View, 920, 820)
+	defer v.Close()
+	for _, sec := range []tabs.BrowseSection{tabs.SectionHot, tabs.SectionWatchLater} {
+		a.jump(sec)
+		videos := savedVideos()
+		if sec == tabs.SectionHot {
+			videos = nil
+			for _, f := range rankedFilms() {
+				videos = append(videos, f.snapshot())
+			}
+		}
+		for i, width := range []float32{920, 1320, 1680} {
+			v.Resize(width, 820)
+			v.Advance(400 * time.Millisecond)
+			first, ok := v.Find(videos[0].Title)
+			if !ok {
+				t.Fatal("first video missing")
+			}
+			for j := 1; j <= i+1; j++ {
+				r, ok := v.Find(videos[j].Title)
+				if !ok || (r.Y == first.Y) != (j <= i) {
+					t.Fatalf("%s width %.0f: expected %d columns, first %v, card %d %v", sections[sec].title, width, i+1, first, j, r)
+				}
+			}
+		}
 	}
 }

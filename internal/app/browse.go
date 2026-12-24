@@ -27,13 +27,16 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 		a.dynamicFeed(p, scroll)
 		return
 	}
+	if sec == tabs.SectionSettings {
+		a.settings(p)
+		return
+	}
 	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18))
 	size := page.Size()
 	page.Children(func() {
 		ui.Row().Style(s.Padding(0, theme.PagePadX), s.Gap(14)).Children(func() {
 			ui.Text(sections[sec].title).Style(theme.PageTitle, s.TextColor(p.Text))
 			if sec == tabs.SectionHome {
-				w.SegmentedAuto(p, a.category, categories).Label("首页分类").OnChange(func() { scroll.ScrollTo(0, 0) })
 				ui.Spacer()
 				ui.Button("").Label("批量后台打开 15 个视频").Tooltip("批量后台打开 15 个视频").OnClick(func() {
 					for _, f := range catalog[:15] {
@@ -48,7 +51,7 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 					ui.Text("批量后台打开 15 个视频").Style(theme.Caption, s.TextColor(p.TextSecondary))
 				})
 			} else if sec == tabs.SectionWatchLater {
-				ui.Text("稍后再看 · 待细化专属交互").Style(theme.Caption, s.TextColor(p.TextMuted))
+				ui.Text("待播清单").Style(theme.Caption, s.TextColor(p.TextMuted))
 				ui.Spacer()
 				ui.PrimaryButton("全部连播").OnClick(func() {
 					videos := savedVideos()
@@ -59,17 +62,39 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 				})
 			} else if sec == tabs.SectionHot {
 				ui.Text("按播放量排序").Style(theme.Caption, s.TextColor(p.TextMuted))
-			} else if sec != tabs.SectionSettings {
+			} else {
 				ui.Text(map[tabs.BrowseSection]string{tabs.SectionFavorites: "我的收藏", tabs.SectionHistory: "最近观看", tabs.SectionDevPreview: "控件与动效"}[sec]).Style(theme.Caption)
 			}
 		})
+		if sec == tabs.SectionHome {
+			strip := ui.NewScrollState()
+			ui.Row().Style(s.Padding(0, theme.PagePadX)).Children(func() {
+				ui.Row().TrackScroll(strip).Scrollbars(false).OnScroll(func(ev ui.ScrollEvent) bool {
+					if ev.DX != 0 || ev.DY == 0 || strip.MaxX() == 0 {
+						return false
+					}
+					x := strip.X()
+					if target, _, ok := strip.Target(); ok {
+						x = target
+					}
+					x = min(strip.MaxX(), max(0, x+ev.DY))
+					if ev.Precise || theme.ReduceMotion.Peek() {
+						strip.ScrollTo(x, 0)
+					} else {
+						strip.ScrollTo(x, 0, theme.AnimTab)
+					}
+					return true
+				}).Style(s.Width(s.Fill), s.Overflow(s.ScrollX), s.Gap(6)).Children(func() {
+					for i, label := range categories {
+						ui.ButtonBase().Label(label).OnClick(func() { a.category.Set(i); scroll.ScrollTo(0, 0) }).Style(s.NoShrink(true), s.Padding(7, 15), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(func() bool { return a.category.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() { ui.Text(label).Style(theme.Body, s.FontWeight(500)) })
+					}
+				})
+			})
+		}
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24)).Children(func() {
-			if sec == tabs.SectionSettings {
-				a.settings(p)
-				return
-			}
+
 			if sec == tabs.SectionWatchLater || sec == tabs.SectionHot {
-				a.videoList(p, sec)
+				a.videoList(p, sec, func() float32 { return size.Get().Width - 2*theme.PagePadX })
 				return
 			}
 			ui.Box().Style(s.Columns(func() s.TrackList {
@@ -118,6 +143,7 @@ func rankedFilms() []film {
 	slices.SortStableFunc(list, func(a, b film) int { return cmp.Compare(views(b), views(a)) })
 	return list
 }
+
 func savedVideos() []tabs.VideoSnapshot {
 	var videos []tabs.VideoSnapshot
 	for i, f := range catalog {
@@ -127,7 +153,8 @@ func savedVideos() []tabs.VideoSnapshot {
 	}
 	return videos
 }
-func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection) {
+
+func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection, availW func() float32) {
 	videos := savedVideos()
 	if sec == tabs.SectionHot {
 		videos = nil
@@ -135,7 +162,10 @@ func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection) {
 			videos = append(videos, f.snapshot())
 		}
 	}
-	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(940), s.AlignSelf(s.Center), s.Gap(10)).Children(func() {
+	ui.Box().Style(s.Columns(func() s.TrackList {
+		cols := max(1, int((availW()+theme.CardGap)/460))
+		return s.Repeat(cols, s.Fr(1))
+	}), s.Gap(12), s.Width(s.Fill)).Children(func() {
 		for i, v := range videos {
 			c := card(v)
 			ui.ButtonBase().Label(v.Title).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
@@ -145,16 +175,20 @@ func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection) {
 			}).Style(s.Width(s.Fill), s.Padding(12), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionHover))).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 					if sec == tabs.SectionHot {
-						color := p.TextMuted
+						color, bg := p.TextMuted, p.TabHoverBg
 						if i < 3 {
-							color = p.AccentText
+							color, bg = p.AccentText, p.AccentSoft
 						}
-						ui.Text(fmt.Sprintf("#%d", i+1)).Style(theme.SectionTitle, s.TextColor(color), s.Width(42), s.AlignSelf(s.Center))
+						ui.Text(fmt.Sprintf("#%d", i+1)).Style(theme.Body, theme.Tabular, s.FontWeight(700), s.Background(bg), s.Radius(theme.RadiusSM), s.Padding(6, 0), s.TextAlign(s.Center), s.TextColor(color), s.Width(36), s.AlignSelf(s.Center))
 					}
-					ui.Column().Style(s.Width(152)).Children(func() { w.Cover(c) })
+					ui.Column().Style(s.Width(136)).Children(func() { w.Cover(c) })
 					ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.AlignSelf(s.Center)).Children(func() {
 						ui.Text(v.Title).Style(theme.CardTitle, s.TextColor(p.Text))
-						ui.Text(v.Author+"  ·  "+c.Views+"播放").Style(theme.Caption, s.TextColor(p.TextMuted))
+						meta := c.Duration
+						if sec == tabs.SectionHot {
+							meta = c.Views + "播放"
+						}
+						ui.Text(v.Author+"  ·  "+meta).Style(theme.Caption, s.TextColor(p.TextMuted))
 					})
 				})
 			})

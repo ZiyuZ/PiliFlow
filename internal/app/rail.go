@@ -58,6 +58,13 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 		if dev.Enabled() {
 			item(tabs.SectionDevPreview)
 		}
+		ui.DynamicOn(a.account.Get, func(info accountInfo) {
+			tip := "登录哔哩哔哩账号"
+			if info.LoggedIn {
+				tip = info.displayName()
+			}
+			ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(func() { a.loginOpen.Set(true) }).Style(s.Size(36), s.Radius(theme.RadiusPill), s.Cursor(s.CursorPointer), s.Hover(s.Opacity(.8))).Children(func() { accountAvatar(p, info, 36) })
+		})
 		ui.DynamicOn(func() string { return a.cfg.Get().Appearance.Theme }, func(mode string) {
 			icon, tip, next := w.Monitor, "外观：跟随系统（点击切至日间）", "light"
 			switch mode {

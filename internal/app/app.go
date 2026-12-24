@@ -25,6 +25,8 @@ type App struct {
 	ctrl                   *player.Controller
 	full, diag, top, edge  *ui.Signal[bool]
 	queries                map[tabs.TabID]string
+	account                *ui.Signal[accountInfo]
+	loginOpen              *ui.Signal[bool]
 	settingsPage           *ui.Signal[int]
 	category               *ui.Signal[int]
 	history                []tabs.VideoSnapshot
@@ -37,7 +39,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	if factory == nil {
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
-	a := &App{cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a := &App{account: ui.NewSignal(accountInfo{}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
 	a.queue = ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil)
 	a.queueSource = ui.NewSignal("")
 	a.queueSort = ui.NewSignal("default")
@@ -229,6 +231,7 @@ func (a *App) View() {
 			})
 			a.rail(p, hideRail, hideTop)
 			a.titlebar(p, hideTop)
+			a.accountDialog(p)
 		})
 	})
 }

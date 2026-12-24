@@ -88,7 +88,7 @@ func TestBrowsePlaybackAndDrawer(t *testing.T) {
 	if len(m.Tabs.Peek()) != 16 || m.ActiveID.Peek() != tabs.BrowseTabID {
 		t.Fatal("batch open did not preserve browse")
 	}
-	click("竖屏测试")
+	click("竖屏")
 	click(catalog[4].title)
 	if m.ActiveID.Peek() == tabs.BrowseTabID {
 		t.Fatal("foreground preference ignored")

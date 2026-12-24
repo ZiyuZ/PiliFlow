@@ -3,10 +3,15 @@ package ui
 import "github.com/egoist/mygo/ui"
 
 func glyph(path string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="` + path + `" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="` + path + `" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
 }
 
 var (
+	User          = glyph("M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2")
+	QrCode        = glyph("M3 3h6v6H3ZM15 3h6v6h-6ZM3 15h6v6H3ZM14 14h3v3h4M14 20h2M21 21h.01M21 13h.01")
+	Smartphone    = glyph("M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM12 18h.01")
+	Zap           = glyph("M13 2 3 14h8l-1 8 11-12h-9Z")
+	LogOut        = glyph("M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M16 7l5 5-5 5M21 12H9")
 	Home          = glyph("M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z")
 	Dynamic       = glyph("M4 4a16 16 0 0 1 16 16M4 11a9 9 0 0 1 9 9M6 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z")
 	WatchLater    = glyph("M3 5h18M3 11h7M3 17h5M21 16a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM16 13v3l2 1")
