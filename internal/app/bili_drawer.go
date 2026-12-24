@@ -96,7 +96,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				}
 				ui.List(r.items, func(item bili.DanmakuItem) int64 { return item.ID }, func(item bili.DanmakuItem, _ ui.ListRow) {
 					at := seconds(item.TimeSec)
-					ui.Row().Style(row, s.Width(s.Fill)).OnClick(func() { a.ctrl.Seek(at) }).Children(func() {
+					ui.Row().Style(row, s.Width(s.Fill)).OnClick(func() { a.seek(at) }).Children(func() {
 						ui.Text(stamp(at)).Style(theme.Mono, s.TextColor(p.Accent))
 						ui.Text(item.Text).Style(theme.Body, s.Width(s.Fill), s.MaxLines(1))
 					})

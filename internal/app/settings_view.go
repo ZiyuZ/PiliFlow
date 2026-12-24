@@ -14,13 +14,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var materials = []string{"liquid", "frosted", "plain"}
-var materialNames = []string{"液态玻璃", "毛玻璃", "纯净"}
 var modes = []string{"adaptive", "squeeze", "overlay"}
 var modeNames = []string{"自适应", "挤压", "覆盖"}
 
 func (a *App) settings(p theme.Palette) {
-	pages := []section{{"外观", w.Sun}, {"浏览与导航", w.Compass}, {"播放与抽屉", w.Play}, {"交互与倍速", w.Zap}, {"账号", w.User}, {"弹幕", w.MessageSquare}}
+	pages := []section{{"外观", w.Sun}, {"浏览与导航", w.Compass}, {"播放与画质", w.Play}, {"交互与倍速", w.Zap}, {"账号", w.User}, {"弹幕", w.MessageSquare}, {"数据与关于", w.Info}}
 	ui.Row().Style(s.Size(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(204), s.Height(s.Fill), s.Background(p.RailBg), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Hairline), s.Padding(20, 12), s.Gap(4)).Children(func() {
 			ui.Text("设置").Style(theme.PageTitle, s.TextColor(p.Text), s.Padding(0, 12, 16))
@@ -51,9 +49,31 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			ui.Switch(on, "").Label(title).OnChange(func() { a.change(func(c *store.Config) { *field(c) = on.Peek() }) })
 		})
 	}
+	segments := func(names, values []string, field func(*store.Config) *string, disabled bool, override string) {
+		width := max(206, len(names)*80+6)
+		w.SegmentedControl(p, names, func() int {
+			c := a.cfg.Get()
+			value := *field(&c)
+			if disabled {
+				value = override
+			}
+			return max(0, slices.Index(values, value))
+		}, func(i int) {
+			if !disabled {
+				a.change(func(c *store.Config) { *field(c) = values[i] })
+			}
+		}, float32(width))
+	}
 	choice := func(title, desc string, names, values []string, field func(*store.Config) *string) {
+		w.SettingsRow(title, desc, func() { segments(names, values, field, false, "") })
+	}
+	managed := func(title, desc string, control func(bool)) {
+		disabled := a.cfg.Peek().Appearance.LiteMode
 		w.SettingsRow(title, desc, func() {
-			w.SegmentedControl(p, names, func() int { c := a.cfg.Get(); return max(0, slices.Index(values, *field(&c))) }, func(i int) { a.change(func(c *store.Config) { *field(c) = values[i] }) }, float32(len(names)*76+6))
+			if disabled {
+				ui.Text("已由性能模式接管").Style(theme.Caption, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
+			}
+			ui.Row().Disabled(disabled).Children(func() { control(disabled) })
 		})
 	}
 	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(680), s.Gap(14), s.AlignSelf(s.Center)).Children(func() {
@@ -63,40 +83,60 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			case 0:
 				group("", func() {
 					choice("主题", "影院始终使用深色背景", []string{"跟随系统", "浅色", "深色"}, []string{"system", "light", "dark"}, func(c *store.Config) *string { return &c.Appearance.Theme })
-					toggle("减少动效", "减少位移和缩放，只保留短暂淡入淡出", func(c *store.Config) *bool { return &c.Appearance.ReduceMotion })
-				})
-			case 1:
-				group("", func() {
-					toggle("单击视频时在后台打开", "保留当前浏览位置，中键始终在后台打开", func(c *store.Config) *bool { return &c.Navigation.ClickOpensInBackground })
-					toggle("播放时自动隐藏顶栏", "将鼠标移到窗口顶部即可显示标签页", func(c *store.Config) *bool { return &c.Navigation.AutoHideTitleBarInVideo })
-					toggle("播放时自动隐藏侧栏", "将鼠标移到窗口左侧即可显示导航", func(c *store.Config) *bool { return &c.Navigation.AutoHideRailInVideo })
-				})
-			case 2:
-				group("", func() {
-					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
-					choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
-					toggle("鼠标移至右边缘自动呼出抽屉", "移开后自动收起，按 D 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
-					w.SettingsRow("控制栏自动隐藏", "播放时鼠标停止移动后的等待时间", func() {
-						delays := []float64{1.5, 2.5, 4, 6, 0}
-						names := []string{"1.5 秒", "2.5 秒", "4 秒", "6 秒", "不自动隐藏"}
-						selected := ui.NewSignal(names[max(0, slices.Index(delays, a.cfg.Peek().Player.ControlsHideSec))])
-						ui.Select(selected, names).Label("控制栏自动隐藏").Style(s.Width(144)).OnChange(func() {
-							if i := slices.Index(names, selected.Peek()); i >= 0 {
-								a.change(func(c *store.Config) { c.Player.ControlsHideSec = delays[i] })
+					a.accentSettings(p)
+					toggle("性能模式", "关闭玻璃模糊、复杂过渡动效与高开销画面缩放，降低显卡占用", func(c *store.Config) *bool { return &c.Appearance.LiteMode })
+					managed("减少动效", "减少位移和缩放，只保留短暂淡入淡出", func(disabled bool) {
+						on := ui.NewSignal(disabled || a.cfg.Peek().Appearance.ReduceMotion)
+						ui.Switch(on, "").Label("减少动效").OnChange(func() {
+							if !disabled {
+								a.change(func(c *store.Config) { c.Appearance.ReduceMotion = on.Peek() })
 							}
 						})
 					})
-					choice("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", materialNames, materials, func(c *store.Config) *string { return &c.Player.OverlayMaterial })
+				})
+			case 1:
+				group("", func() {
+					settingSelect(a, "启动默认页", "下次启动时生效，恢复标签页时保持暂停", []string{"首页", "热榜", "动态", "恢复上次标签页"}, []string{"home", "hot", "dynamic", "restore"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
+					toggle("单击视频时在后台打开", "保留当前浏览位置，中键始终在后台打开", func(c *store.Config) *bool { return &c.Navigation.ClickOpensInBackground })
+					choice("新标签插入位置", "", []string{"标签栏末尾", "当前标签右侧"}, []string{"end", "right"}, func(c *store.Config) *string { return &c.Navigation.NewTabPosition })
+					choice("关闭标签后焦点落到", "", []string{"右侧标签", "左侧标签", "上次活跃"}, []string{"right", "left", "recent"}, func(c *store.Config) *string { return &c.Navigation.CloseFocus })
+					toggle("队列连播完自动关闭已播完的标签页", "切换至下一条视频后关闭上一条", func(c *store.Config) *bool { return &c.Navigation.AutoCloseQueuedTab })
+					toggle("播放时自动隐藏顶栏", "将鼠标移到窗口顶部即可显示标签页", func(c *store.Config) *bool { return &c.Navigation.AutoHideTitleBarInVideo })
+					toggle("播放时自动隐藏侧栏", "将鼠标移到窗口左侧即可显示导航", func(c *store.Config) *bool { return &c.Navigation.AutoHideRailInVideo })
+					choice("关闭窗口行为", "托盘不可用时直接退出", []string{"直接退出", "最小化到托盘"}, []string{"quit", "tray"}, func(c *store.Config) *string { return &c.Navigation.CloseBehavior })
+				})
+			case 2:
+				group("视频源与解码", func() {
+					settingSelect(a, "默认清晰度", "选择 B 站视频源的优先清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
+					choice("偏好视频编码", "视频源可用时优先选择此编码", []string{"自动", "HEVC", "AVC", "AV1"}, []string{"auto", "hevc", "avc", "av1"}, func(c *store.Config) *string { return &c.Player.PreferredCodec })
+					choice("硬件解码", "自动模式优先使用显卡解码", []string{"自动", "关闭（软解）"}, []string{"auto", "no"}, func(c *store.Config) *string { return &c.Player.HardwareDecode })
+					managed("画面渲染质量", "调整本地画面缩放和去色带效果，不改变视频源清晰度", func(disabled bool) {
+						segments([]string{"性能", "均衡", "高质"}, []string{"lite", "standard", "high"}, func(c *store.Config) *string { return &c.Player.RenderQuality }, disabled, "lite")
+					})
+				})
+				group("播放与历史", func() {
+					toggle("上报观看历史", "关闭后不向 B 站上报播放进度（无痕观看）", func(c *store.Config) *bool { return &c.Player.ReportHistory })
+					toggle("自动续播上次观看进度", "自动跳转到云端或本地上次观看位置", func(c *store.Config) *bool { return &c.Player.AutoResume })
 					choice("播完自动连播", "先播队列和后续标签，连播推荐会在末尾继续播放", []string{"连播队列", "连播推荐", "停止"}, []string{"queue", "related", "off"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
 					toggle("后台标签保持音频播放", "返回浏览页时停止渲染画面，仅继续播放声音", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
 				})
-
+				group("抽屉与浮层", func() {
+					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
+					choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
+					toggle("鼠标移至右边缘自动呼出抽屉", "移开后自动收起，按 D 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
+					settingSelect(a, "控制栏自动隐藏", "播放时鼠标停止移动后的等待时间", []string{"1.5 秒", "2.5 秒", "4 秒", "6 秒", "不自动隐藏"}, []float64{1.5, 2.5, 4, 6, 0}, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
+					managed("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", func(disabled bool) {
+						segments([]string{"液态玻璃", "毛玻璃", "纯净"}, []string{"liquid", "frosted", "plain"}, func(c *store.Config) *string { return &c.Player.OverlayMaterial }, disabled, "plain")
+					})
+				})
 			case 3:
-				group("画面手势", func() {
+				group("画面手势与步进", func() {
+					settingSteps(a, p, "快进 / 快退步进", "用于方向键和分区双击", []string{"5 秒", "10 秒", "15 秒", "30 秒"}, []int{5, 10, 15, 30}, func(c *store.Config) *int { return &c.Player.SeekStepSec })
+					settingSteps(a, p, "滚轮音量步进", "用于滚轮和上下方向键", []string{"2%", "5%", "10%"}, []int{2, 5, 10}, func(c *store.Config) *int { return &c.Player.VolumeStepPct })
 					toggle("单击画面切换播放/暂停", "仅在视频画面上生效", func(c *store.Config) *bool { return &c.Player.ClickTogglePlay })
-					toggle("分区双击（左退10s / 中全屏 / 右进10s）", "按画面宽度三等分", func(c *store.Config) *bool { return &c.Player.DoubleClickZones })
+					toggle("分区双击（左退 / 中全屏 / 右进）", "按画面宽度三等分", func(c *store.Config) *bool { return &c.Player.DoubleClickZones })
 					toggle("画布拖动（左右进退 / 右侧调音量）", "松开后跳转至预览位置", func(c *store.Config) *bool { return &c.Player.DragGestures })
-					toggle("画面滚轮调节音量", "每次调节 5%", func(c *store.Config) *bool { return &c.Player.WheelVolume })
+					toggle("画面滚轮调节音量", "按所选音量步进调节", func(c *store.Config) *bool { return &c.Player.WheelVolume })
 				})
 				group("播放倍速", func() {
 					toggle("记忆播放倍速", "下次打开视频或重启时沿用上次选择的倍速", func(c *store.Config) *bool { return &c.Player.RememberRate })
@@ -119,6 +159,8 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 			case 4:
 				group("", func() { a.accountSettings(p) })
+			case 6:
+				a.aboutSettings(p, group)
 			case 5:
 				group("显示", func() {
 					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
@@ -229,4 +271,39 @@ func removeRate(c *store.Config, r float64) {
 		}
 	}
 	c.Player.LongPressRate = best
+}
+
+func settingSelect[T comparable](a *App, title, desc string, names []string, values []T, field func(*store.Config) *T) {
+	w.SettingsRow(title, desc, func() {
+		cfg := a.cfg.Peek()
+		selected := ui.NewSignal(names[max(0, slices.Index(values, *field(&cfg)))])
+		ui.Select(selected, names).Label(title).Style(s.Width(158)).OnChange(func() {
+			if i := slices.Index(names, selected.Peek()); i >= 0 {
+				a.change(func(c *store.Config) { *field(c) = values[i] })
+			}
+		})
+	})
+}
+
+func settingSteps(a *App, p theme.Palette, title, desc string, names []string, values []int, field func(*store.Config) *int) {
+	w.SettingsRow(title, desc, func() {
+		w.SegmentedControl(p, names, func() int { c := a.cfg.Get(); return max(0, slices.Index(values, *field(&c))) }, func(i int) { a.change(func(c *store.Config) { *field(c) = values[i] }) }, float32(len(names)*65))
+	})
+}
+
+func (a *App) accentSettings(p theme.Palette) {
+	ui.Column().Style(s.Padding(10, 16), s.Gap(10), s.Width(s.Fill)).Children(func() {
+		ui.Text("主题强调色").Style(theme.Body, s.FontWeight(500))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Wrap(true)).Children(func() {
+			for _, opt := range []struct{ key, name string }{{"pink", "珊瑚粉"}, {"blue", "冰川蓝"}, {"green", "翠绿"}, {"amber", "琥珀金"}, {"system", "跟随系统"}} {
+				dot := theme.AccentColorFor(opt.key, false, theme.SystemAccent.Peek())
+				ui.ButtonBase().Label("强调色 · "+opt.name).OnClick(func() { a.change(func(c *store.Config) { c.Appearance.AccentColor = opt.key }) }).Style(
+					s.Height(32), s.Padding(0, 11), s.Gap(6), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)),
+					s.When(func() bool { return theme.AccentChoice.Get() == opt.key }, s.BorderColor(p.Accent), s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() {
+					ui.Box().Style(s.Size(13), s.Radius(theme.RadiusPill), s.Background(dot))
+					ui.Text(opt.name).Style(theme.Caption, s.FontWeight(500))
+				})
+			}
+		})
+	})
 }

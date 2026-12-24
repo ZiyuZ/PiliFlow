@@ -94,7 +94,7 @@ func (a *App) resumePrompt(id tabs.TabID, p theme.Palette) {
 			}
 			dismiss := func() { b.resumePromptSec.Set(0) }
 			ui.Row().OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(22), s.Bottom(124), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).Children(func() {
-				ui.Button("从 " + stamp(seconds(sec)) + " 续播").OnClick(func() { a.ctrl.Seek(seconds(sec)); dismiss() })
+				ui.Button("从 " + stamp(seconds(sec)) + " 续播").OnClick(func() { a.seek(seconds(sec)); dismiss() })
 				w.IconButton(w.X, "忽略续播", dismiss, s.Size(26))
 			})
 		})

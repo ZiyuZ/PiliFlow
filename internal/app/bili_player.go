@@ -190,7 +190,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 			return
 		}
 		if a.cfg.Peek().Player.AutoResume {
-			a.ctrl.Seek(resume)
+			a.seek(resume)
 			a.toast("已从上次进度 " + stamp(resume) + " 续播")
 		} else {
 			b.resumePromptSec.Set(resume.Seconds())

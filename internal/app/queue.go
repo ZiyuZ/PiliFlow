@@ -47,7 +47,7 @@ func (a *App) playQueued(v tabs.VideoSnapshot, open bool) {
 		t.PositionSec = 0
 	})
 	if id == a.tabs.PlayingID.Peek() {
-		a.ctrl.Seek(0)
+		a.seek(0)
 		a.ctrl.Play()
 	}
 	a.activate(id)
@@ -180,13 +180,16 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 func (a *App) playNext(id tabs.TabID, n nextVideo) {
 	if n.tab != "" {
 		a.activate(n.tab)
-		return
-	}
-	if queueIndex(a.queue.Peek(), n.video.ID) >= 0 {
+	} else if queueIndex(a.queue.Peek(), n.video.ID) >= 0 {
 		a.playQueued(n.video, a.video(id).DrawerOpen)
-		return
+	} else {
+		a.open(n.video, true)
 	}
-	a.open(n.video, true)
+	if a.cfg.Peek().Navigation.AutoCloseQueuedTab && a.tabs.PlayingID.Peek() != id && a.tabs.PlayingID.Peek() == a.tabs.ActiveID.Peek() {
+		if old, ok := a.tabs.TabByID(id); ok && old.Kind == tabs.KindVideo {
+			a.closeTab(id)
+		}
+	}
 }
 
 func durationLabel(v tabs.VideoSnapshot) string {

@@ -28,6 +28,8 @@ func Enabled() bool { return true }
 
 // Options configures the dev helpers attached to the tab manager.
 type Options struct {
+	// SkipSession leaves persistence to the production session manager.
+	SkipSession bool
 	// SessionPath stores the automatic dev session snapshot.
 	SessionPath string
 	// TokensPath is watched for design token hot reload.
@@ -37,6 +39,8 @@ type Options struct {
 	// ctx.Post or an equivalent queue. When nil, callbacks run inline.
 	Dispatch func(func())
 }
+
+func (o *Options) DisableSession() { o.SkipSession = true }
 
 func (o *Options) normalize() {
 	if o.SessionPath == "" {
@@ -62,18 +66,20 @@ func Attach(mgr *tabs.Manager, opts Options) (cleanup func()) {
 		return func() {}
 	}
 
-	restoreSession(mgr, opts.SessionPath)
+	var saver *sessionSaver
+	if !opts.SkipSession {
+		restoreSession(mgr, opts.SessionPath)
 
-	saver := newSessionSaver(opts.SessionPath, saveDebounce)
-	ui.Effect(func() {
-		// Subscribe to every signal that feeds ExportSession. ExportSession
-		// itself reads with Peek so this explicit read defines the dependencies.
-		_ = mgr.Tabs.Get()
-		_ = mgr.ActiveID.Get()
-		_ = mgr.BrowseSec.Get()
-		saver.schedule(mgr.ExportSession())
-	})
-
+		saver = newSessionSaver(opts.SessionPath, saveDebounce)
+		ui.Effect(func() {
+			// Subscribe to every signal that feeds ExportSession. ExportSession
+			// itself reads with Peek so this explicit read defines the dependencies.
+			_ = mgr.Tabs.Get()
+			_ = mgr.ActiveID.Get()
+			_ = mgr.BrowseSec.Get()
+			saver.schedule(mgr.ExportSession())
+		})
+	}
 	dispatch := opts.Dispatch
 	stopWatch := theme.WatchFile(opts.TokensPath, func(t theme.Tokens) {
 		dispatch(func() { theme.Current.Set(t) })
@@ -83,7 +89,9 @@ func Attach(mgr *tabs.Manager, opts Options) (cleanup func()) {
 	return func() {
 		once.Do(func() {
 			stopWatch()
-			saver.close(mgr.ExportSession())
+			if saver != nil {
+				saver.close(mgr.ExportSession())
+			}
 		})
 	}
 }

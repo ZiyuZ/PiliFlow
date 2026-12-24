@@ -71,7 +71,7 @@ func (a *App) next(id tabs.TabID) {
 
 func (a *App) playerView(id tabs.TabID) {
 	c := a.ctrl
-	p := theme.Current.Peek().Apply(theme.OnDark)
+	p := ui.Untrack(theme.ResolveCinema)
 	ctx := ui.Current()
 	recent, hover := ui.NewSignal(true), ui.NewSignal(false)
 	var cancel func()
@@ -110,13 +110,17 @@ func (a *App) playerView(id tabs.TabID) {
 		preview.Set(false)
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
 	}
-	for key, fn := range map[ui.Key]func(){ui.KeySpace: c.TogglePlay, ui.KeyLeft: func() { c.SeekRelative(-5 * time.Second) }, ui.KeyRight: func() { c.SeekRelative(5 * time.Second) }, ui.KeyF: a.fullscreen, ui.KeyD: toggle, ui.KeyM: c.ToggleMute, ui.KeyEscape: func() {
-		if open() {
-			dismiss()
-		} else if a.full.Peek() {
-			a.fullscreen()
-		}
-	}} {
+	for key, fn := range map[ui.Key]func(){
+		ui.KeySpace: func() { a.toggleVideo(id) },
+		ui.KeyLeft:  func() { a.seekStep(-1) }, ui.KeyRight: func() { a.seekStep(1) },
+		ui.KeyUp: func() { a.volumeStep(1) }, ui.KeyDown: func() { a.volumeStep(-1) },
+		ui.KeyF: a.fullscreen, ui.KeyD: toggle, ui.KeyM: c.ToggleMute, ui.KeyEscape: func() {
+			if open() {
+				dismiss()
+			} else if a.full.Peek() {
+				a.fullscreen()
+			}
+		}} {
 		ui.Shortcut(0, key, func() { wake(); fn() })
 	}
 	stage := ui.Themed(ui.Untrack(p.Theme)).Label("放映区").Style(s.Size(s.Fill), s.Overflow(s.Clip),
@@ -176,7 +180,7 @@ func (a *App) playerView(id tabs.TabID) {
 				return dismiss
 			}
 			if a.cfg.Peek().Player.ClickTogglePlay {
-				return c.TogglePlay
+				return func() { a.toggleVideo(id) }
 			}
 			return nil
 		})
@@ -223,7 +227,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 	preview := ui.NewSignal("")
 	ui.Row().Style(s.Gap(10)).Children(func() {
 		ui.Text(func() string { return stamp(c.Position.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.Width(40))
-		bar := track(progress, p).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { c.Seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
+		bar := track(progress, p).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
 		bar.OnPointerMove(func(x, y float32) {
 			fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
 			preview.Set(stamp(time.Duration(fraction * float32(c.Duration.Peek()))))
@@ -239,7 +243,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 			if playing {
 				w.IconButton(w.Pause, "暂停", c.TogglePlay)
 			} else {
-				w.IconButton(w.Play, "播放", c.TogglePlay)
+				w.IconButton(w.Play, "播放", func() { a.toggleVideo(id) })
 			}
 		})
 		w.IconButton(w.SkipForward, "下一个", func() { a.next(id) })
@@ -348,7 +352,11 @@ func (frostedOverlay) PaintMaterial(p *ui.Painter, r ui.Rect, radii [4]float32) 
 }
 
 func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
-	switch a.cfg.Get().Player.OverlayMaterial {
+	cfg := a.cfg.Get()
+	if cfg.Appearance.LiteMode {
+		return nil
+	}
+	switch cfg.Player.OverlayMaterial {
 	case "plain":
 		return nil
 	case "frosted":
@@ -358,4 +366,12 @@ func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
 		return glass.Glass{Clarity: .45, Tint: s.RGBA(14, 16, 24, .38)}
 	}
 	return glass.Glass{Clarity: .32, Tint: s.RGBA(16, 18, 26, .44), Interactive: interactive}
+}
+
+func (a *App) toggleVideo(id tabs.TabID) {
+	if a.tabs.PlayingID.Peek() != id {
+		a.activate(id)
+		return
+	}
+	a.ctrl.TogglePlay()
 }

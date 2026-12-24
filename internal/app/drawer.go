@@ -102,7 +102,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		}
 		for i, line := range lines {
 			at := func() time.Duration { return a.ctrl.Duration.Get() * time.Duration(i) / time.Duration(len(lines)) }
-			ui.Row().Label(line).OnClick(func() { a.ctrl.Seek(at()) }).Style(row).Children(func() {
+			ui.Row().Label(line).OnClick(func() { a.seek(at()) }).Style(row).Children(func() {
 				ui.Text(func() string { return stamp(at()) }).Style(theme.Mono, s.TextColor(p.Accent))
 				ui.Text(line).Style(theme.Body, s.MaxLines(1))
 			})

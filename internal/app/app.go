@@ -15,6 +15,10 @@ import (
 )
 
 type App struct {
+	tray                         *mygo.Tray
+	syncSeek                     func()
+	appliedHWDec, appliedQuality string
+
 	followVersion map[int64]uint64
 	followPending map[int64]bool
 	lastHeartbeat <-chan struct{}
@@ -83,7 +87,26 @@ func (a *App) chooseRate(rate float64) {
 
 func (a *App) appearance(cfg store.Config) {
 	theme.Appearance.Set(map[string]theme.Mode{"light": theme.ModeLight, "dark": theme.ModeDark}[cfg.Appearance.Theme])
-	theme.ReduceMotion.Set(cfg.Appearance.ReduceMotion)
+	theme.AccentChoice.Set(cfg.Appearance.AccentColor)
+	theme.LiteMode.Set(cfg.Appearance.LiteMode)
+	theme.ReduceMotion.Set(cfg.Appearance.ReduceMotion || cfg.Appearance.LiteMode)
+	a.tabs.SetPolicies(cfg.Navigation.NewTabPosition, cfg.Navigation.CloseFocus)
+	// Avoid reconfiguring the active decoder for unrelated settings changes.
+	if mode := cfg.Player.HardwareDecode; mode != a.appliedHWDec {
+		a.ctrl.SetHWDec(mode)
+		a.appliedHWDec = mode
+	}
+	if quality := effectiveRenderQuality(cfg); quality != a.appliedQuality {
+		a.ctrl.SetRenderQuality(quality)
+		a.appliedQuality = quality
+	}
+}
+
+func effectiveRenderQuality(cfg store.Config) string {
+	if cfg.Appearance.LiteMode {
+		return "lite"
+	}
+	return cfg.Player.RenderQuality
 }
 
 func (a *App) change(fn func(*store.Config)) {
@@ -109,7 +132,9 @@ func (a *App) Run() {
 	}
 	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "PiliFlow", Width: 1320, Height: 820, MinWidth: 920, MinHeight: 580, StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.View)})
 	a.win.OnResize(func() { a.full.Set(a.win.IsFullScreen()) })
+	shutdown := a.attachDesktop()
 	a.win.OnClosed(func() {
+		shutdown()
 		a.remember()
 		if a.lastHeartbeat != nil {
 			select {
@@ -257,8 +282,8 @@ func (a *App) closeTab(id tabs.TabID) {
 
 func (a *App) View() {
 	ctx := ui.Current()
+	a.toast = ctx.Toast
 	if a.bili != nil {
-		a.toast = ctx.Toast
 		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
 			if status == player.Paused {
 				a.heartbeat(a.live.Peek(), true)
@@ -283,9 +308,18 @@ func (a *App) View() {
 		p       theme.Palette
 		reduced bool
 		tokens  theme.Tokens
+		accent  string
+		lite    bool
 	}
+	ui.Effect(func() {
+		accent := ctx.Theme().Accent
+		if accent.IsSet() && accent != theme.SystemAccent.Peek() {
+			ctx.Post(func() { theme.SystemAccent.Set(accent) })
+		}
+	})
 	ui.DynamicOn(func() appearance {
-		return appearance{theme.Resolve(ctx.Theme().Dark), theme.ReduceMotion.Get(), theme.Current.Get()}
+		desktop := ctx.Theme()
+		return appearance{theme.Resolve(desktop.Dark), theme.ReduceMotion.Get(), theme.Current.Get(), theme.AccentChoice.Get(), theme.LiteMode.Get()}
 	}, func(k appearance) {
 		p := k.p
 		ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Overflow(s.Clip)).Children(func() {
@@ -296,6 +330,7 @@ func (a *App) View() {
 			hideRail := func() bool {
 				return video() && (a.full.Get() || a.cfg.Get().Navigation.AutoHideRailInVideo && a.ctrl.Status.Get() == player.Playing)
 			}
+			a.rail(p, hideRail, hideTop)
 			ui.Row().Style(s.Size(s.Fill),
 				s.When(func() bool { return !hideTop() }, s.PaddingTop(theme.TitleBarHeight)),
 				s.When(func() bool { return !hideRail() }, s.PaddingLeft(theme.RailWidth))).Children(func() {
@@ -311,7 +346,6 @@ func (a *App) View() {
 					}
 				})
 			})
-			a.rail(p, hideRail, hideTop)
 			a.titlebar(p, hideTop)
 			a.accountDialog(p)
 		})

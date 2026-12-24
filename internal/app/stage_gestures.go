@@ -63,7 +63,8 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			return false
 		}
 		wake()
-		setVolume(c.Volume.Peek()-math.Copysign(.05, float64(e.DY)), true)
+		a.volumeStep(-math.Copysign(1, float64(e.DY)))
+		show(fmt.Sprintf("音量 %.0f%%", 100*c.Volume.Peek()), true)
 		return true
 	})
 	click := func(px, py float64) {
@@ -73,11 +74,11 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			if cfg.DoubleClickZones && math.Hypot(px-lastX, py-lastY) <= 12 {
 				switch {
 				case px < width/3:
-					c.SeekRelative(-10 * time.Second)
-					show("-10 秒", true)
+					a.seekStep(-1)
+					show(fmt.Sprintf("-%d 秒", cfg.SeekStepSec), true)
 				case px > 2*width/3:
-					c.SeekRelative(10 * time.Second)
-					show("+10 秒", true)
+					a.seekStep(1)
+					show(fmt.Sprintf("+%d 秒", cfg.SeekStepSec), true)
 				default:
 					a.fullscreen()
 				}
@@ -155,7 +156,7 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 				click(px, py)
 			} else if prior != idle {
 				if prior == seeking {
-					c.Seek(target)
+					a.seek(target)
 				}
 				show("", false)
 			}
@@ -171,4 +172,20 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			})
 		})
 	})
+}
+
+func (a *App) seekStep(direction int) {
+	a.ctrl.SeekRelative(time.Duration(direction*a.cfg.Peek().Player.SeekStepSec) * time.Second)
+	if a.syncSeek != nil {
+		a.syncSeek()
+	}
+}
+func (a *App) seek(pos time.Duration) {
+	a.ctrl.Seek(pos)
+	if a.syncSeek != nil {
+		a.syncSeek()
+	}
+}
+func (a *App) volumeStep(direction float64) {
+	a.ctrl.SetVolume(a.ctrl.Volume.Peek() + direction*float64(a.cfg.Peek().Player.VolumeStepPct)/100)
 }

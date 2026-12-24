@@ -28,7 +28,7 @@ func chromeMotion() s.Attr {
 }
 
 func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
-	ui.Column().OnHover(a.edge.Set).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0),
+	ui.Column().OnHover(a.edge.Set).Style(s.ZIndex(1), s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0),
 		s.Width(theme.RailWidth),
 		s.Background(p.RailBg),
 		s.Align(s.Center),
