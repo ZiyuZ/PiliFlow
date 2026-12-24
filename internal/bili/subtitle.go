@@ -189,8 +189,44 @@ func (c *Client) FetchPlayerInfo(ctx context.Context, bvid string, cid int64) (P
 	return info, nil
 }
 
+var allowedMediaHosts = []string{
+	"hdslb.com",
+	"bilibili.com",
+	"bilivideo.com",
+	"biliapi.net",
+}
+
+// IsAllowedMediaHost reports whether rawURL is an https URL on a known
+// Bilibili media/API host. Callers fetching remote media or subtitle URLs
+// should validate through this helper to avoid SSRF to arbitrary or private
+// hosts.
+func IsAllowedMediaHost(rawURL string) bool {
+	normalized := mediaURL(strings.TrimSpace(rawURL))
+	if normalized == "" {
+		return false
+	}
+	u, err := url.Parse(normalized)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return false
+	}
+	for _, domain := range allowedMediaHosts {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) FetchSubtitleCues(ctx context.Context, subtitleURL string) ([]SubtitleCue, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, mediaURL(subtitleURL), nil)
+	target := mediaURL(strings.TrimSpace(subtitleURL))
+	if c.http.Transport == nil && !IsAllowedMediaHost(target) {
+		return nil, errors.New("bili: subtitle URL host not allowed")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
 	}

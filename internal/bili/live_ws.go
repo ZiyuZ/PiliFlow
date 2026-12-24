@@ -20,7 +20,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/andybalholm/brotli"
 )
@@ -34,18 +36,27 @@ const (
 	wsOpPong         = 0xA
 
 	wsGUID       = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-	wsMaxMessage = 32 << 20
+	wsMaxMessage = 4 << 20
+
+	maxLiveDecompressed = 4 << 20
+	maxLiveMessages     = 500
+	maxLiveTextRunes    = 512
+	maxLiveTextBytes    = 2 << 10
+
+	wsWriteTimeout = 8 * time.Second
+	wsReadTimeout  = 75 * time.Second
 )
 
 type wsConn struct {
-	conn   net.Conn
-	br     *bufio.Reader
-	mu     sync.Mutex
-	closed bool
+	conn      net.Conn
+	br        *bufio.Reader
+	mu        sync.Mutex
+	closed    atomic.Bool
+	closeOnce sync.Once
 }
 
 func (c *wsConn) writeFrameLocked(opcode byte, payload []byte) error {
-	if c.closed {
+	if c.closed.Load() {
 		return net.ErrClosed
 	}
 	var hdr [14]byte
@@ -81,22 +92,37 @@ func (c *wsConn) writeFrameLocked(opcode byte, payload []byte) error {
 func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err := c.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout)); err != nil {
+		return err
+	}
 	return c.writeFrameLocked(opcode, payload)
 }
 
+// Close is safe to call concurrently with blocked reads or writes. It never
+// waits for the write lock: if a write is already in flight it simply expires
+// the connection deadline and closes the underlying socket, unblocking every
+// blocked operation immediately.
 func (c *wsConn) Close() error {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return nil
-	}
-	_ = c.writeFrameLocked(wsOpClose, nil)
-	c.closed = true
-	c.mu.Unlock()
-	return c.conn.Close()
+	var closeErr error
+	c.closeOnce.Do(func() {
+		if c.mu.TryLock() {
+			if !c.closed.Load() {
+				_ = c.conn.SetWriteDeadline(time.Now().Add(150 * time.Millisecond))
+				_ = c.writeFrameLocked(wsOpClose, nil)
+				c.closed.Store(true)
+			}
+			c.mu.Unlock()
+		} else {
+			c.closed.Store(true)
+		}
+		_ = c.conn.SetDeadline(time.Now())
+		closeErr = c.conn.Close()
+	})
+	return closeErr
 }
 
 func (c *wsConn) readFrame() (bool, byte, []byte, error) {
+	_ = c.conn.SetReadDeadline(time.Now().Add(wsReadTimeout))
 	var hdr [2]byte
 	if _, err := io.ReadFull(c.br, hdr[:]); err != nil {
 		return false, 0, nil, err
@@ -211,8 +237,18 @@ func dialWS(ctx context.Context, rawURL string, headers http.Header) (*wsConn, e
 			port = "80"
 		}
 	}
-	dialer := net.Dialer{Timeout: 10 * time.Second}
-	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+	netDialer := &net.Dialer{Timeout: 10 * time.Second}
+	addr := net.JoinHostPort(host, port)
+	var conn net.Conn
+	if scheme == "wss" {
+		dialer := &tls.Dialer{
+			NetDialer: netDialer,
+			Config:    &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12},
+		}
+		conn, err = dialer.DialContext(ctx, "tcp", addr)
+	} else {
+		conn, err = netDialer.DialContext(ctx, "tcp", addr)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -226,13 +262,6 @@ func dialWS(ctx context.Context, rawURL string, headers http.Header) (*wsConn, e
 		stopCancel()
 		_ = conn.Close()
 		return nil, err
-	}
-	if scheme == "wss" {
-		tlsConn := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
-		if err := tlsConn.HandshakeContext(ctx); err != nil {
-			return fail(err)
-		}
-		conn = tlsConn
 	}
 
 	keyBytes := make([]byte, 16)
@@ -298,17 +327,77 @@ func encodeLivePacket(proto uint16, op uint32, body []byte) []byte {
 }
 
 // decodeLivePackets decodes one or more Bilibili live packets, decompressing
-// zlib (ver=2) and brotli (ver=3) batches recursively.
+// zlib (ver=2) and brotli (ver=3) batches recursively under a shared size and
+// message-count budget.
 func decodeLivePackets(data []byte) ([]LiveMessage, error) {
-	return decodeLivePacketsDepth(data, 0)
+	if len(data) > maxLiveDecompressed {
+		return nil, errors.New("bili: live frame exceeds size limit")
+	}
+	return decodeLivePacketsBudget(data, 0, &liveDecodeBudget{
+		remainingBytes: maxLiveDecompressed,
+		remainingMsgs:  maxLiveMessages,
+	})
 }
 
+// decodeLivePacketsDepth is kept for internal callers/tests; each top-level
+// call gets its own fresh decode budget.
 func decodeLivePacketsDepth(data []byte, depth int) ([]LiveMessage, error) {
+	return decodeLivePacketsBudget(data, depth, &liveDecodeBudget{
+		remainingBytes: maxLiveDecompressed,
+		remainingMsgs:  maxLiveMessages,
+	})
+}
+
+type liveDecodeBudget struct {
+	remainingBytes int
+	remainingMsgs  int
+}
+
+func readLiveDecompressed(r io.Reader, budget *liveDecodeBudget) ([]byte, error) {
+	if budget.remainingBytes <= 0 {
+		return nil, errors.New("bili: live payload exceeds decompression limit")
+	}
+	inner, err := io.ReadAll(io.LimitReader(r, int64(budget.remainingBytes)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(inner) > budget.remainingBytes {
+		return nil, errors.New("bili: live payload exceeds decompression limit")
+	}
+	budget.remainingBytes -= len(inner)
+	return inner, nil
+}
+
+func capLiveText(s string) string {
+	if len(s) <= maxLiveTextBytes && utf8.RuneCountInString(s) <= maxLiveTextRunes {
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count >= maxLiveTextRunes || i >= maxLiveTextBytes {
+			return s[:i]
+		}
+		count++
+	}
+	if len(s) > maxLiveTextBytes {
+		cut := maxLiveTextBytes
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		return s[:cut]
+	}
+	return s
+}
+
+func decodeLivePacketsBudget(data []byte, depth int, budget *liveDecodeBudget) ([]LiveMessage, error) {
 	if depth > 4 {
 		return nil, errors.New("bili: live packet nesting too deep")
 	}
 	var out []LiveMessage
 	for off := 0; off < len(data); {
+		if budget.remainingMsgs <= 0 {
+			break
+		}
 		if len(data)-off < 16 {
 			return nil, io.ErrUnexpectedEOF
 		}
@@ -324,7 +413,8 @@ func decodeLivePacketsDepth(data []byte, depth int) ([]LiveMessage, error) {
 
 		switch {
 		case op == 3:
-			if len(body) >= 4 {
+			if len(body) >= 4 && budget.remainingMsgs > 0 {
+				budget.remainingMsgs--
 				out = append(out, LiveMessage{
 					Kind:       "popularity",
 					Popularity: binary.BigEndian.Uint32(body[:4]),
@@ -334,7 +424,8 @@ func decodeLivePacketsDepth(data []byte, depth int) ([]LiveMessage, error) {
 		case op == 5:
 			switch ver {
 			case 0, 1:
-				if msg, ok := decodeLiveCommand(body); ok {
+				if msg, ok := decodeLiveCommand(body); ok && budget.remainingMsgs > 0 {
+					budget.remainingMsgs--
 					out = append(out, msg)
 				}
 			case 2:
@@ -342,7 +433,7 @@ func decodeLivePacketsDepth(data []byte, depth int) ([]LiveMessage, error) {
 				if err != nil {
 					return nil, err
 				}
-				inner, err := io.ReadAll(io.LimitReader(zr, wsMaxMessage))
+				inner, err := readLiveDecompressed(zr, budget)
 				closeErr := zr.Close()
 				if err != nil {
 					return nil, err
@@ -350,18 +441,18 @@ func decodeLivePacketsDepth(data []byte, depth int) ([]LiveMessage, error) {
 				if closeErr != nil {
 					return nil, closeErr
 				}
-				msgs, err := decodeLivePacketsDepth(inner, depth+1)
+				msgs, err := decodeLivePacketsBudget(inner, depth+1, budget)
 				if err != nil {
 					return nil, err
 				}
 				out = append(out, msgs...)
 			case 3:
 				br := brotli.NewReader(bytes.NewReader(body))
-				inner, err := io.ReadAll(io.LimitReader(br, wsMaxMessage))
+				inner, err := readLiveDecompressed(br, budget)
 				if err != nil {
 					return nil, err
 				}
-				msgs, err := decodeLivePacketsDepth(inner, depth+1)
+				msgs, err := decodeLivePacketsBudget(inner, depth+1, budget)
 				if err != nil {
 					return nil, err
 				}
@@ -406,6 +497,7 @@ func decodeLiveCommand(body []byte) (LiveMessage, bool) {
 	if err := json.Unmarshal(raw.Info[1], &text); err != nil {
 		return LiveMessage{}, false
 	}
+	text = capLiveText(text)
 	var user []json.RawMessage
 	if err := json.Unmarshal(raw.Info[2], &user); err != nil || len(user) < 2 {
 		return LiveMessage{}, false
@@ -451,7 +543,7 @@ func normalizeWSHost(host string) string {
 	return host
 }
 
-func runLiveConn(ctx context.Context, rawHost string, roomID, uid int64, buvid string, info LiveDanmakuInfo, onMessage func(LiveMessage)) error {
+func runLiveConn(ctx context.Context, rawHost string, roomID, uid int64, buvid string, info LiveDanmakuInfo, onBatch func([]LiveMessage)) error {
 	headers := http.Header{}
 	for k, v := range LiveHeaders() {
 		headers.Set(k, v)
@@ -461,8 +553,12 @@ func runLiveConn(ctx context.Context, rawHost string, roomID, uid int64, buvid s
 		return err
 	}
 	done := make(chan struct{})
-	defer conn.Close()
-	defer close(done)
+	var wg sync.WaitGroup
+	defer func() {
+		close(done)
+		_ = conn.Close()
+		wg.Wait()
+	}()
 
 	auth, err := json.Marshal(liveAuthPayload{
 		UID:      uid,
@@ -480,14 +576,18 @@ func runLiveConn(ctx context.Context, rawHost string, roomID, uid int64, buvid s
 		return err
 	}
 
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		select {
 		case <-ctx.Done():
 			_ = conn.Close()
 		case <-done:
 		}
 	}()
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -517,17 +617,16 @@ func runLiveConn(ctx context.Context, rawHost string, roomID, uid int64, buvid s
 		if err != nil {
 			continue
 		}
-		if onMessage != nil {
-			for _, msg := range msgs {
-				onMessage(msg)
-			}
+		if onBatch != nil && len(msgs) > 0 {
+			onBatch(msgs)
 		}
 	}
 }
 
-// ConnectLiveDanmaku connects to the live danmaku stream, reconnecting with
-// bounded backoff until ctx is cancelled.
-func ConnectLiveDanmaku(ctx context.Context, roomID, uid int64, buvid string, info LiveDanmakuInfo, onMessage func(LiveMessage)) error {
+// ConnectLiveDanmakuBatch connects to the live danmaku stream, reconnecting
+// with bounded backoff until ctx is cancelled. All messages decoded from one
+// WebSocket frame are delivered together in a single batch callback.
+func ConnectLiveDanmakuBatch(ctx context.Context, roomID, uid int64, buvid string, info LiveDanmakuInfo, onBatch func([]LiveMessage)) error {
 	hosts := make([]string, 0, len(info.Hosts))
 	for _, h := range info.Hosts {
 		if norm := normalizeWSHost(h); norm != "" {
@@ -543,7 +642,7 @@ func ConnectLiveDanmaku(ctx context.Context, roomID, uid int64, buvid string, in
 			if ctx.Err() != nil {
 				return nil
 			}
-			_ = runLiveConn(ctx, host, roomID, uid, buvid, info, onMessage)
+			_ = runLiveConn(ctx, host, roomID, uid, buvid, info, onBatch)
 			if ctx.Err() != nil {
 				return nil
 			}
@@ -561,4 +660,18 @@ func ConnectLiveDanmaku(ctx context.Context, roomID, uid int64, buvid string, in
 		}
 	}
 	return nil
+}
+
+// ConnectLiveDanmaku connects to the live danmaku stream, reconnecting with
+// bounded backoff until ctx is cancelled, delivering messages one at a time.
+func ConnectLiveDanmaku(ctx context.Context, roomID, uid int64, buvid string, info LiveDanmakuInfo, onMessage func(LiveMessage)) error {
+	var onBatch func([]LiveMessage)
+	if onMessage != nil {
+		onBatch = func(msgs []LiveMessage) {
+			for _, msg := range msgs {
+				onMessage(msg)
+			}
+		}
+	}
+	return ConnectLiveDanmakuBatch(ctx, roomID, uid, buvid, info, onBatch)
 }

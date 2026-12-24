@@ -80,6 +80,9 @@ func (s BackendStatus) String() string {
 	}
 }
 
+// VideoSize isolates layout changes from frame statistics.
+type VideoSize struct{ Width, Height int }
+
 // Diagnostics reports how the active backend is playing, for the
 // developer diagnostics overlay.
 type Diagnostics struct {

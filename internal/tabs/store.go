@@ -13,13 +13,15 @@ type Manager struct {
 	Tabs                *ui.Signal[[]Tab]
 	ActiveID, PlayingID *ui.Signal[TabID]
 	BrowseSec           *ui.Signal[BrowseSection]
-	BrowseScroll        map[BrowseSection]float32
-	ClosedCount         *ui.Signal[int]
-	closed              []closedTab
-	recent              []TabID
-	insertPos           string
-	closeFocus          string
-	next                uint64
+	// BrowseScroll is tracked for session restore tests; it is explicit
+	// manager state because only export/restore reads it.
+	BrowseScroll map[BrowseSection]float32
+	ClosedCount  *ui.Signal[int]
+	closed       []closedTab
+	recent       []TabID
+	insertPos    string
+	closeFocus   string
+	next         uint64
 }
 type closedTab struct {
 	tab   Tab

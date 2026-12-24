@@ -32,9 +32,10 @@ type Controller struct {
 	backend Backend
 	player  *ui.VideoPlayer
 
-	loaded  bool
-	playing bool
-	closed  bool
+	loaded     bool
+	playing    bool
+	closed     bool
+	lastDiagAt time.Time
 
 	Source    *ui.Signal[MediaSource]
 	Status    *ui.Signal[BackendStatus]
@@ -45,6 +46,7 @@ type Controller struct {
 	Rate      *ui.Signal[float64]
 	AudioOnly *ui.Signal[bool]
 	Loop      *ui.Signal[bool]
+	VideoSize *ui.Signal[VideoSize]
 	Diag      *ui.Signal[Diagnostics]
 	ErrText   *ui.Signal[string]
 }
@@ -56,20 +58,23 @@ func NewController(backend Backend) *Controller {
 		panic("player: NewController requires a Backend")
 	}
 	player := ui.NewEngineVideoPlayer(backend.Engine())
+	d := backend.Diagnostics()
 	c := &Controller{
-		backend:   backend,
-		player:    player,
-		Source:    ui.NewSignalFunc(MediaSource{}, mediaSourceEqual),
-		Status:    ui.NewSignal(Idle),
-		Position:  ui.NewSignal(time.Duration(0)),
-		Duration:  ui.NewSignal(time.Duration(0)),
-		Volume:    ui.NewSignal(player.Volume()),
-		Muted:     ui.NewSignal(player.Muted()),
-		Rate:      ui.NewSignal(player.Rate()),
-		AudioOnly: ui.NewSignal(false),
-		Loop:      ui.NewSignal(false),
-		Diag:      ui.NewSignal(backend.Diagnostics()),
-		ErrText:   ui.NewSignal(""),
+		lastDiagAt: time.Now(),
+		VideoSize:  ui.NewSignal(VideoSize{d.Width, d.Height}),
+		backend:    backend,
+		player:     player,
+		Source:     ui.NewSignalFunc(MediaSource{}, mediaSourceEqual),
+		Status:     ui.NewSignal(Idle),
+		Position:   ui.NewSignal(time.Duration(0)),
+		Duration:   ui.NewSignal(time.Duration(0)),
+		Volume:     ui.NewSignal(player.Volume()),
+		Muted:      ui.NewSignal(player.Muted()),
+		Rate:       ui.NewSignal(player.Rate()),
+		AudioOnly:  ui.NewSignal(false),
+		Loop:       ui.NewSignal(false),
+		Diag:       ui.NewSignal(d),
+		ErrText:    ui.NewSignal(""),
 	}
 	if obs, ok := backend.Engine().(frameObserver); ok {
 		obs.SetOnFrame(c.sync)
@@ -93,7 +98,7 @@ func (c *Controller) Load(src MediaSource) error {
 		c.ErrText.Set(err.Error())
 		c.Position.Set(0)
 		c.Duration.Set(0)
-		c.Diag.Set(c.backend.Diagnostics())
+		c.syncDiagnostics(true)
 		c.Status.Set(Error)
 		return err
 	}
@@ -110,7 +115,7 @@ func (c *Controller) Load(src MediaSource) error {
 		c.player.Seek(start)
 	}
 	c.player.Play()
-	c.sync()
+	c.syncState(true)
 	return nil
 }
 
@@ -231,7 +236,7 @@ func (c *Controller) SetHWDec(mode string) {
 	if setter, ok := c.backend.(hwdecSetter); ok {
 		err = setter.SetHWDec(mode)
 	}
-	c.sync()
+	c.syncState(true)
 	if err != nil {
 		c.ErrText.Set(err.Error())
 	}
@@ -248,7 +253,7 @@ func (c *Controller) SetRenderQuality(mode string) {
 			c.ErrText.Set(err.Error())
 		}
 	}
-	c.sync()
+	c.syncState(true)
 }
 
 // SetLoop turns looping on or off and mirrors the state into Loop.
@@ -279,7 +284,7 @@ func (c *Controller) SetAudioOnly(on bool) {
 	}
 	c.backend.SetAudioOnly(on)
 	c.AudioOnly.Set(on)
-	c.sync()
+	c.syncState(true)
 }
 
 // Stop stops playback and unloads the active media, keeping Source metadata.
@@ -294,7 +299,7 @@ func (c *Controller) Stop() {
 	c.Position.Set(0)
 	c.Duration.Set(0)
 	c.ErrText.Set("")
-	c.Diag.Set(c.backend.Diagnostics())
+	c.syncDiagnostics(true)
 	c.Status.Set(Idle)
 }
 
@@ -307,8 +312,8 @@ func (c *Controller) Close() error {
 	if obs, ok := c.backend.Engine().(frameObserver); ok {
 		obs.SetOnFrame(nil)
 	}
-	err := c.backend.Close()
 	c.player.Close()
+	err := c.backend.Close()
 	c.loaded = false
 	c.playing = false
 	c.Position.Set(0)
@@ -318,7 +323,26 @@ func (c *Controller) Close() error {
 
 // sync mirrors the engine's current state into the reactive signals. It
 // must run on the main thread.
-func (c *Controller) sync() {
+func (c *Controller) sync() { c.syncState(false) }
+
+func (c *Controller) syncDiagnostics(force bool) {
+	d := c.backend.Diagnostics()
+	size := VideoSize{d.Width, d.Height}
+	resized := size != c.VideoSize.Peek()
+	if resized {
+		c.VideoSize.Set(size)
+	}
+	old := c.Diag.Peek()
+	now := time.Now()
+	if force || resized || old.BackendName != d.BackendName || old.RenderPath != d.RenderPath ||
+		old.HWDec != d.HWDec || old.VideoCodec != d.VideoCodec || old.AudioOnly != d.AudioOnly ||
+		now.Sub(c.lastDiagAt) >= 250*time.Millisecond {
+		c.lastDiagAt = now
+		c.Diag.Set(d)
+	}
+}
+
+func (c *Controller) syncState(force bool) {
 	if c.closed || c.backend == nil {
 		return
 	}
@@ -337,7 +361,11 @@ func (c *Controller) sync() {
 	}
 	c.Position.Set(pos)
 	c.Duration.Set(dur)
-	c.Diag.Set(c.backend.Diagnostics())
+	status := c.statusFor(st)
+	if err != nil {
+		status = Error
+	}
+	c.syncDiagnostics(force || status != c.Status.Peek())
 	if err != nil {
 		c.ErrText.Set(err.Error())
 		c.Status.Set(Error)
@@ -346,7 +374,7 @@ func (c *Controller) sync() {
 	if c.ErrText.Peek() != "" {
 		c.ErrText.Set("")
 	}
-	c.Status.Set(c.statusFor(st))
+	c.Status.Set(status)
 }
 
 func (c *Controller) statusFor(st ui.VideoState) BackendStatus {

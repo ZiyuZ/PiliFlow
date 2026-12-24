@@ -68,10 +68,15 @@ func (w *wire) field() (int, int, uint64, []byte, error) {
 	return field, kind, 0, data, nil
 }
 
+const (
+	maxDanmakuItems     = 50000
+	maxDanmakuTextBytes = 512
+)
+
 func DecodeDanmaku(data []byte) ([]DanmakuItem, error) {
 	w := wire(data)
 	var items []DanmakuItem
-	for len(w) > 0 {
+	for len(w) > 0 && len(items) < maxDanmakuItems {
 		field, kind, _, b, err := w.field()
 		if err != nil {
 			return nil, err
@@ -120,6 +125,13 @@ func decodeElem(w wire) (DanmakuItem, error) {
 		case 7:
 			if !utf8.Valid(b) {
 				return d, errors.New("bili: invalid danmaku text")
+			}
+			if len(b) > maxDanmakuTextBytes {
+				cut := maxDanmakuTextBytes
+				for cut > 0 && !utf8.RuneStart(b[cut]) {
+					cut--
+				}
+				b = b[:cut]
 			}
 			d.Text = string(b)
 		}

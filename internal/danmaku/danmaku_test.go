@@ -246,3 +246,30 @@ func TestProcessLargeStream(t *testing.T) {
 	}
 	t.Logf("processed 10000 items in %v into %d bullets", time.Since(start), len(got))
 }
+
+func TestDetectAirdropsScale(t *testing.T) {
+	const total = 5000
+	comments := make([]bili.Comment, 0, total)
+	for i := 0; i < 3000; i++ {
+		comments = append(comments, bili.Comment{Likes: 50, Content: "空降 02:35"})
+	}
+	for i := 0; i < 2000; i++ {
+		comments = append(comments, bili.Comment{Likes: 50, Content: "空降 04:10"})
+	}
+	start := time.Now()
+	pts := DetectAirdrops(nil, comments, 300)
+	elapsed := time.Since(start)
+	t.Logf("DetectAirdrops with %d votes took %v", total, elapsed)
+	if elapsed >= 20*time.Millisecond {
+		t.Fatalf("DetectAirdrops with %d votes took %v, want < 20ms", total, elapsed)
+	}
+	if len(pts) != 2 {
+		t.Fatalf("expected 2 airdrop points, got %+v", pts)
+	}
+	if math.Abs(pts[0].TargetSec-155) > 0.01 || pts[0].Votes != 3000 || math.Abs(pts[0].TriggerSec-65) > 0.01 {
+		t.Fatalf("first point wrong: %+v", pts[0])
+	}
+	if math.Abs(pts[1].TargetSec-250) > 0.01 || pts[1].Votes != 2000 || math.Abs(pts[1].TriggerSec-160) > 0.01 {
+		t.Fatalf("second point wrong: %+v", pts[1])
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -128,8 +129,15 @@ func openLibrary(path string) (*library, error) {
 			return nil, fmt.Errorf("mpv_%s: %w", name, err)
 		}
 		purego.RegisterFunc(target, addr)
+		runtime.KeepAlive(target)
 	}
 	return l, nil
+}
+
+func (l *library) readString(handle uintptr, key string) *byte {
+	p := l.getString(handle, key)
+	runtime.KeepAlive(key)
+	return p
 }
 
 func (l *library) check(op string, code int32) error {
@@ -148,5 +156,7 @@ func (b *Backend) command(args ...string) error {
 		}
 		argv[i] = p
 	}
-	return b.lib.check(args[0], b.lib.command(b.handle, &argv[0]))
+	code := b.lib.command(b.handle, &argv[0])
+	runtime.KeepAlive(argv)
+	return b.lib.check(args[0], code)
 }

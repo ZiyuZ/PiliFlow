@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -121,12 +123,13 @@ func TestWindowsPlayback(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(func() bool { return b.Position() >= time.Second && b.Diagnostics().Width == 64 })
-	paused := b.lib.getString(b.handle, "pause")
+	paused := b.lib.readString(b.handle, "pause")
 	if paused == nil {
 		t.Fatal("missing pause property")
 	}
 	pauseValue := windows.BytePtrToString(paused)
 	b.lib.free(paused)
+	runtime.KeepAlive(paused)
 	if pauseValue != "yes" {
 		t.Fatal("replacement media did not start paused")
 	}
@@ -138,5 +141,138 @@ func TestWindowsPlayback(t *testing.T) {
 	}
 	if _, ok := callbacks.Load(b.id); ok || b.handle != 0 || b.render != 0 || b.gpu != nil {
 		t.Fatal("native resources still attached")
+	}
+}
+
+// Hold a screenshot inside the native call so Close must drain an in-flight
+// operation, even on machines without libmpv or a GPU.
+func TestConcurrentClose(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	terminated := make(chan struct{})
+	var once sync.Once
+	lib := &library{
+		setString: func(uintptr, string, string) int32 { return 0 },
+		command: func(uintptr, **byte) int32 {
+			once.Do(func() { close(started) })
+			<-release
+			return 0
+		},
+		terminate: func(uintptr) { close(terminated) },
+	}
+	b := &Backend{lib: lib, handle: 1, gpu: &device{}, active: true}
+	var wg sync.WaitGroup
+	path := filepath.Join(t.TempDir(), "frame.png")
+	for _, op := range []func() error{
+		func() error { return b.SetHWDec("auto") },
+		func() error { return b.SetRenderQuality("high") },
+		func() error { return b.Screenshot(path) },
+	} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 100 {
+				if err := op(); err != nil && !errors.Is(err, errClosed) {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	<-started
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := b.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for !b.closing.Load() && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
+	if !b.closing.Load() {
+		t.Error("close never started")
+	}
+	select {
+	case <-terminated:
+		t.Error("terminated during screenshot")
+	default:
+	}
+	close(release)
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("close deadlocked")
+	}
+	if !b.closed || b.handle != 0 || b.gpu != nil {
+		t.Fatal("resources retained")
+	}
+	for range 3 {
+		for _, err := range []error{b.SetHWDec("auto"), b.SetRenderQuality("lite"), b.Screenshot(path)} {
+			if !errors.Is(err, errClosed) {
+				t.Fatalf("after close: %v", err)
+			}
+		}
+		if err := b.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAcquireTimeoutRecovery(t *testing.T) {
+	d, err := newDevice()
+	if err != nil {
+		t.Skipf("D3D11 unavailable: %v", err)
+	}
+	defer d.close()
+	// Use real shared textures and a deterministic render loop. Fail software
+	// creation to check that no stale GPU frame survives a failed fallback.
+	lib := &library{
+		update:       func(uintptr) uint64 { return 1 },
+		render:       func(uintptr, *param) int32 { return 0 },
+		swap:         func(uintptr) {},
+		setString:    func(uintptr, string, string) int32 { return 0 },
+		callback:     func(uintptr, uintptr, uintptr) {},
+		freeRender:   func(uintptr) {},
+		createRender: func(*uintptr, uintptr, *param) int32 { return -1 },
+		errorString:  func(int32) string { return "test error" },
+	}
+	b := &Backend{lib: lib, gpu: d, handle: 1, render: 2, active: true, loaded: true, diag: player.Diagnostics{Width: 64, Height: 48}}
+	draw := func() {
+		if _, changed, ok := b.Frame(time.Now()); !changed || !ok || b.acquireTimeouts != 0 {
+			t.Fatal("successful draw did not reset timeout count")
+		}
+	}
+	changeKey := func(from, to uintptr) {
+		t.Helper()
+		s, err := d.target(64, 48)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.mutex.call(8, from, 100) != 0 || s.mutex.call(9, to) != 0 {
+			t.Fatal("could not change mutex key")
+		}
+	}
+	skip := func(n int) {
+		t.Helper()
+		for i := 1; i <= n; i++ {
+			if _, changed, ok := b.Frame(time.Now()); changed || !ok || b.gpu == nil || b.acquireTimeouts != i {
+				t.Fatalf("lost frame on timeout %d", i)
+			}
+		}
+	}
+	draw()
+	changeKey(0, 1)
+	skip(1)
+	changeKey(1, 0)
+	draw()
+	changeKey(0, 1)
+	skip(4)
+	if _, changed, ok := b.Frame(time.Now()); changed || ok || b.hasFrame || b.gpu != nil || b.render != 0 || b.failure == nil {
+		t.Fatal("failed fallback retained GPU state")
 	}
 }

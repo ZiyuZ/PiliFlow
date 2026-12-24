@@ -1,6 +1,9 @@
 package theme
 
 import (
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -90,6 +93,41 @@ func TestAccentPresetsSystemAndCinema(t *testing.T) {
 	if got := ResolveCinema().Accent; got != s.Hex("#304FFE") {
 		t.Fatalf("cinema token accent override = %v, want #304FFE", got)
 	}
+}
+
+func TestWatchFileStopNonBlocking(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theme.toml")
+	if err := os.WriteFile(path, []byte("accent = '#304ffe'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startedOnce, releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
+
+	stop := WatchFile(path, func(Tokens) {
+		startedOnce.Do(func() { close(started) })
+		<-release
+	})
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("watch callback did not start")
+	}
+
+	stopped := make(chan struct{})
+	go func() {
+		stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stop blocked on an in-flight onUpdate callback")
+	}
+	stop() // idempotent and still non-blocking
+	unblock()
 }
 
 func TestMotionPreferences(t *testing.T) {

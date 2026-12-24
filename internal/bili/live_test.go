@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -618,5 +619,266 @@ func TestParseLiveTarget(t *testing.T) {
 		if got, ok := ParseLiveTarget(input); ok {
 			t.Errorf("ParseLiveTarget(%q) = (%d, true), want false", input, got)
 		}
+	}
+}
+
+func TestWSConnCloseUnblocksBlockedWrite(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	ws := &wsConn{conn: client, br: bufio.NewReader(client)}
+
+	started := make(chan struct{})
+	writeErr := make(chan error, 1)
+	go func() {
+		close(started)
+		writeErr <- ws.writeFrame(wsOpBinary, bytes.Repeat([]byte("x"), 128))
+	}()
+	<-started
+	time.Sleep(50 * time.Millisecond) // let the write block on the stalled peer
+
+	closed := make(chan error, 1)
+	go func() { closed <- ws.Close() }()
+	select {
+	case <-closed:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("wsConn.Close blocked while a write was stalled")
+	}
+	select {
+	case err := <-writeErr:
+		if err == nil {
+			t.Fatal("blocked write unexpectedly succeeded after Close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("blocked write did not unblock after Close")
+	}
+}
+
+func TestWSConnCloseUnblocksBlockedRead(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	ws := &wsConn{conn: client, br: bufio.NewReader(client)}
+	readErr := make(chan error, 1)
+	go func() {
+		_, _, _, err := ws.readFrame()
+		readErr <- err
+	}()
+	time.Sleep(30 * time.Millisecond)
+
+	closed := make(chan error, 1)
+	go func() { closed <- ws.Close() }()
+	select {
+	case <-closed:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("wsConn.Close blocked while a read was stalled")
+	}
+	select {
+	case err := <-readErr:
+		if err == nil {
+			t.Fatal("blocked read unexpectedly succeeded after Close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("blocked read did not unblock after Close")
+	}
+}
+
+func TestDecodeLivePacketsDecompressionBomb(t *testing.T) {
+	bomb := bytes.Repeat([]byte("A"), maxLiveDecompressed+4096)
+	if msgs, err := decodeLivePackets(encodeLivePacket(2, 5, zlibCompress(t, bomb))); err == nil {
+		t.Fatalf("zlib bomb decoded into %d messages without error", len(msgs))
+	}
+	if msgs, err := decodeLivePackets(encodeLivePacket(3, 5, brotliCompress(t, bomb))); err == nil {
+		t.Fatalf("brotli bomb decoded into %d messages without error", len(msgs))
+	}
+}
+
+func TestDecodeLivePacketsMessageAndTextCaps(t *testing.T) {
+	long := strings.Repeat("弹", 800) // 2400 bytes and 800 runes
+	var packets []byte
+	for i := 0; i < maxLiveMessages+50; i++ {
+		packets = append(packets, encodeLivePacket(0, 5, []byte(liveDanmuJSON(long, "甲", int64(i), 0xFFFFFF)))...)
+	}
+	msgs, err := decodeLivePackets(packets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != maxLiveMessages {
+		t.Fatalf("got %d messages, want cap %d", len(msgs), maxLiveMessages)
+	}
+	if n := len(msgs[0].Text); n > maxLiveTextBytes {
+		t.Fatalf("text length = %d bytes, want <= %d", n, maxLiveTextBytes)
+	}
+	if r := len([]rune(msgs[0].Text)); r > maxLiveTextRunes {
+		t.Fatalf("text length = %d runes, want <= %d", r, maxLiveTextRunes)
+	}
+}
+
+func TestConnectLiveDanmakuBatchSingleCallback(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	runtime.GC()
+	time.Sleep(20 * time.Millisecond)
+	baseGoroutines := runtime.NumGoroutine()
+
+	srvErr := make(chan error, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			srvErr <- err
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+		br := bufio.NewReader(conn)
+		req, err := http.ReadRequest(br)
+		if err != nil {
+			srvErr <- err
+			return
+		}
+		defer req.Body.Close()
+		key := req.Header.Get("Sec-WebSocket-Key")
+		resp := "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + testWSAccept(key) + "\r\n\r\n"
+		if _, err := io.WriteString(conn, resp); err != nil {
+			srvErr <- err
+			return
+		}
+		if _, _, err := readClientFrame(br); err != nil { // auth packet
+			srvErr <- err
+			return
+		}
+		inner := append(
+			encodeLivePacket(0, 5, []byte(liveDanmuJSON("批量一", "甲", 1, 0xFFFFFF))),
+			encodeLivePacket(0, 5, []byte(liveDanmuJSON("批量二", "乙", 2, 0xFF0000)))...,
+		)
+		inner = append(inner, encodeLivePacket(0, 5, []byte(liveDanmuJSON("批量三", "丙", 3, 0x00FF00)))...)
+		if err := writeServerFrame(conn, wsOpBinary, encodeLivePacket(3, 5, brotliCompress(t, inner))); err != nil {
+			srvErr <- err
+			return
+		}
+		for {
+			op, _, err := readClientFrame(br)
+			if err != nil {
+				srvErr <- nil
+				return
+			}
+			if op == wsOpClose {
+				srvErr <- nil
+				return
+			}
+		}
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	batches := make(chan []LiveMessage, 4)
+	done := make(chan error, 1)
+	wsURL := "ws://" + ln.Addr().String() + "/sub"
+	go func() {
+		done <- ConnectLiveDanmakuBatch(ctx, 12345, 42, "buvid3-test", LiveDanmakuInfo{Token: "test-token", Hosts: []string{wsURL}}, func(msgs []LiveMessage) {
+			batches <- append([]LiveMessage(nil), msgs...)
+		})
+	}()
+
+	var got []LiveMessage
+	select {
+	case got = <-batches:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for danmaku batch")
+	}
+	if len(got) != 3 || got[0].Text != "批量一" || got[1].Text != "批量二" || got[2].Text != "批量三" {
+		t.Fatalf("unexpected batch: %+v", got)
+	}
+	select {
+	case extra := <-batches:
+		t.Fatalf("expected one batch callback, got extra %+v", extra)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("ConnectLiveDanmakuBatch returned error on cancel: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ConnectLiveDanmakuBatch did not exit after cancel")
+	}
+	select {
+	case err := <-srvErr:
+		if err != nil {
+			t.Fatalf("mock server: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("mock server did not finish")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if runtime.NumGoroutine() <= baseGoroutines {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := runtime.NumGoroutine(); n > baseGoroutines {
+		t.Fatalf("goroutine leak: before=%d after=%d", baseGoroutines, n)
+	}
+}
+
+func TestIsAllowedMediaHost(t *testing.T) {
+	allowed := []string{
+		"https://i0.hdslb.com/sub.json",
+		"//i0.hdslb.com/sub.json",
+		"https://api.bilibili.com/x/player",
+		"https://www.bilibili.com/sub",
+		"https://upos.bilivideo.com/sub",
+		"https://hdslb.com/sub",
+		"https://sub.biliapi.net/sub",
+	}
+	for _, u := range allowed {
+		if !IsAllowedMediaHost(u) {
+			t.Errorf("IsAllowedMediaHost(%q) = false, want true", u)
+		}
+	}
+	rejected := []string{
+		"",
+		"http://i0.hdslb.com/sub.json",
+		"https://evil.com/sub.json",
+		"https://hdslb.com.evil.com/sub.json",
+		"https://evil-hdslb.com/sub.json",
+		"https://127.0.0.1/sub.json",
+		"https://localhost/sub.json",
+		"https://user:pass@i0.hdslb.com/sub.json",
+		"ftp://i0.hdslb.com/sub.json",
+		"/relative/path",
+	}
+	for _, u := range rejected {
+		if IsAllowedMediaHost(u) {
+			t.Errorf("IsAllowedMediaHost(%q) = true, want false", u)
+		}
+	}
+	c := NewClient()
+	if _, err := c.FetchSubtitleCues(context.Background(), "https://evil.example.com/sub.json"); err == nil {
+		t.Fatal("untrusted subtitle host should be rejected")
+	}
+	if _, err := c.FetchSubtitleCues(context.Background(), "http://i0.hdslb.com/sub.json"); err == nil {
+		t.Fatal("http subtitle URL should be rejected")
+	}
+}
+
+func TestDanmakuLengthLimits(t *testing.T) {
+	c := NewClient()
+	if err := c.PostDanmaku(context.Background(), 1, 2, 0, " ", 0, 0, 0); err == nil {
+		t.Fatal("blank VOD danmaku should fail")
+	}
+	if err := c.PostDanmaku(context.Background(), 1, 2, 0, strings.Repeat("弹", 101), 0, 0, 0); err == nil {
+		t.Fatal("101-rune VOD danmaku should fail")
+	}
+	if err := c.SendLiveDanmaku(context.Background(), 1, " ", 0); err == nil {
+		t.Fatal("blank live danmaku should fail")
+	}
+	if err := c.SendLiveDanmaku(context.Background(), 1, strings.Repeat("弹", 41), 0); err == nil {
+		t.Fatal("41-rune live danmaku should fail")
 	}
 }

@@ -8,7 +8,24 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 )
 
+// ExportSession exports the full session snapshot. Call ExportSessionOptions
+// with incognito set to omit private browsing state.
 func (m *Manager) ExportSession() store.SessionSnapshot {
+	return m.ExportSessionOptions(false)
+}
+
+// ExportSessionOptions exports the session snapshot. In incognito mode all
+// video, user, search, and collection tabs are omitted and the active tab is
+// reset to browse, so no titles, BVIDs, local paths, or playback positions are
+// persisted.
+func (m *Manager) ExportSessionOptions(incognito bool) store.SessionSnapshot {
+	if incognito {
+		return store.SessionSnapshot{
+			ActiveID:      string(BrowseTabID),
+			BrowseSection: string(m.BrowseSec.Peek()),
+			BrowseScroll:  make(map[string]float32),
+		}
+	}
 	s := store.SessionSnapshot{ActiveID: string(m.ActiveID.Peek()), BrowseSection: string(m.BrowseSec.Peek()), BrowseScroll: make(map[string]float32)}
 	for sec, y := range m.BrowseScroll {
 		s.BrowseScroll[string(sec)] = y

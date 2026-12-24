@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const liveAPI = "https://api.live.bilibili.com"
@@ -39,10 +40,11 @@ func LiveHeaders() map[string]string {
 	}
 }
 
+// LiveHeaders delegates to the package-level header set for compatibility.
 func (c *Client) LiveHeaders() map[string]string { return LiveHeaders() }
 
 func (c *Client) liveGet(ctx context.Context, path string, q url.Values, out any) error {
-	_, err := c.callWithOptions(ctx, liveAPI+path, q, nil, out, requestOptions{cookies: true, headers: c.LiveHeaders()})
+	_, err := c.callWithOptions(ctx, liveAPI+path, q, nil, out, requestOptions{cookies: true, headers: LiveHeaders()})
 	return err
 }
 
@@ -406,7 +408,7 @@ func (c *Client) FetchLivePlayStream(ctx context.Context, roomID int64, preferQN
 		QN:        chosenQN,
 		QNLabel:   label(chosenQN),
 		Qualities: qualities,
-		Headers:   c.LiveHeaders(),
+		Headers:   LiveHeaders(),
 	}, nil
 }
 
@@ -424,7 +426,7 @@ func (c *Client) FetchLiveDanmakuInfo(ctx context.Context, roomID int64) (LiveDa
 			Port    int    `json:"port"`
 		} `json:"host_list"`
 	}
-	if _, err := c.callWithOptions(ctx, liveAPI+"/xlive/web-room/v1/index/getDanmuInfo", params, nil, &d, requestOptions{cookies: true, headers: c.LiveHeaders()}); err != nil {
+	if _, err := c.callWithOptions(ctx, liveAPI+"/xlive/web-room/v1/index/getDanmuInfo", params, nil, &d, requestOptions{cookies: true, headers: LiveHeaders()}); err != nil {
 		return LiveDanmakuInfo{}, err
 	}
 	info := LiveDanmakuInfo{Token: d.Token}
@@ -453,6 +455,9 @@ func (c *Client) SendLiveDanmaku(ctx context.Context, roomID int64, msg string, 
 	if strings.TrimSpace(msg) == "" {
 		return errors.New("bili: empty danmaku")
 	}
+	if utf8.RuneCountInString(msg) > 40 {
+		return errors.New("bili: live danmaku too long (max 40 characters)")
+	}
 	csrf, err := c.requireCSRF()
 	if err != nil {
 		return err
@@ -471,6 +476,6 @@ func (c *Client) SendLiveDanmaku(ctx context.Context, roomID int64, msg string, 
 		"csrf":       {csrf},
 		"csrf_token": {csrf},
 	}
-	_, err = c.callWithOptions(ctx, liveAPI+"/msg/send", nil, form, nil, requestOptions{cookies: true, headers: c.LiveHeaders()})
+	_, err = c.callWithOptions(ctx, liveAPI+"/msg/send", nil, form, nil, requestOptions{cookies: true, headers: LiveHeaders()})
 	return err
 }

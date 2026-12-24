@@ -238,21 +238,29 @@ func DetectAirdrops(items []bili.DanmakuItem, comments []bili.Comment, durationS
 		}
 	}
 
-	// Resolve comment votes with unknown triggers.
+	// Resolve comment votes with unknown triggers. Sorting targets once lets
+	// each comment vote check for corroborating votes inside ±3.5s using two
+	// binary searches (O(V log V)) instead of scanning all votes (O(V²)).
+	sortedTargets := make([]float64, len(votes))
+	for i := range votes {
+		sortedTargets[i] = votes[i].target
+	}
+	sort.Float64s(sortedTargets)
+
 	resolved := make([]vote, 0, len(votes))
-	for i, v := range votes {
+	for _, v := range votes {
 		if v.triggerUnset {
 			allowed := v.pinnedExplicit
-			if !allowed {
-				for j, other := range votes {
-					if i == j {
-						continue
-					}
-					if math.Abs(other.target-v.target) <= clusterToleranceSec {
-						allowed = true
-						break
-					}
-				}
+			if !allowed && len(sortedTargets) > 1 {
+				lo := sort.Search(len(sortedTargets), func(i int) bool {
+					return sortedTargets[i] >= v.target-clusterToleranceSec
+				})
+				hi := sort.Search(len(sortedTargets), func(i int) bool {
+					return sortedTargets[i] > v.target+clusterToleranceSec
+				})
+				// The window always contains v itself, so a count of at
+				// least two means another vote corroborates it.
+				allowed = hi-lo >= 2
 			}
 			if !allowed {
 				continue

@@ -3,7 +3,9 @@
 package mpv
 
 import (
+	"errors"
 	"fmt"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -13,10 +15,11 @@ import (
 )
 
 var (
-	createDevice   = windows.NewLazySystemDLL("d3d11.dll").NewProc("D3D11CreateDevice")
-	iidMultithread = windows.GUID{Data1: 0x9b7e4e00, Data2: 0x342c, Data3: 0x4106, Data4: [8]byte{0xa1, 0x9f, 0x4f, 0x27, 4, 0xf6, 0x89, 0xf0}}
-	iidMutex       = windows.GUID{Data1: 0x9d8e1289, Data2: 0xd7b3, Data3: 0x465f, Data4: [8]byte{0x81, 0x26, 0x25, 0x0e, 0x34, 0x9a, 0xf8, 0x5d}}
-	iidResource    = windows.GUID{Data1: 0x30961379, Data2: 0x4609, Data3: 0x4a41, Data4: [8]byte{0x99, 0x8e, 0x54, 0xfe, 0x56, 0x7e, 0xe0, 0xc1}}
+	errAcquireTimeout = errors.New("D3D11 keyed mutex unavailable")
+	createDevice      = windows.NewLazySystemDLL("d3d11.dll").NewProc("D3D11CreateDevice")
+	iidMultithread    = windows.GUID{Data1: 0x9b7e4e00, Data2: 0x342c, Data3: 0x4106, Data4: [8]byte{0xa1, 0x9f, 0x4f, 0x27, 4, 0xf6, 0x89, 0xf0}}
+	iidMutex          = windows.GUID{Data1: 0x9d8e1289, Data2: 0xd7b3, Data3: 0x465f, Data4: [8]byte{0x81, 0x26, 0x25, 0x0e, 0x34, 0x9a, 0xf8, 0x5d}}
+	iidResource       = windows.GUID{Data1: 0x30961379, Data2: 0x4609, Data3: 0x4a41, Data4: [8]byte{0x99, 0x8e, 0x54, 0xfe, 0x56, 0x7e, 0xe0, 0xc1}}
 )
 
 type comObject struct{ vtable *[112]uintptr }
@@ -26,6 +29,8 @@ func (o *comObject) call(slot int, args ...uintptr) uint32 {
 	a := make([]uintptr, 1, len(args)+1)
 	a[0] = uintptr(unsafe.Pointer(o))
 	hr, _, _ := syscall.SyscallN(o.vtable[slot], append(a, args...)...)
+	runtime.KeepAlive(o)
+	runtime.KeepAlive(args)
 	return uint32(hr)
 }
 
@@ -38,6 +43,8 @@ func (o *comObject) release() {
 func (o *comObject) query(id *windows.GUID) (*comObject, error) {
 	var out *comObject
 	hr := o.call(0, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(&out)))
+	runtime.KeepAlive(id)
+	runtime.KeepAlive(&out)
 	return out, hresult("QueryInterface", hr)
 }
 
@@ -68,7 +75,10 @@ func newDevice() (*device, error) {
 	d := new(device)
 	const hardware, bgraSupport, sdk = 1, 0x20, 7
 	hr, _, _ := createDevice.Call(0, hardware, 0, bgraSupport, 0, 0, sdk, uintptr(unsafe.Pointer(&d.dev)), 0, uintptr(unsafe.Pointer(&d.ctx)))
+	runtime.KeepAlive(&d.dev)
+	runtime.KeepAlive(&d.ctx)
 	if err := hresult("D3D11CreateDevice", uint32(hr)); err != nil {
+		d.close()
 		return nil, err
 	}
 	mt, err := d.dev.query(&iidMultithread)
@@ -109,7 +119,7 @@ func (d *device) target(w, h int) (*slot, error) {
 	if s.w == w && s.h == h {
 		return s, nil
 	}
-	s.close()
+	var next slot
 	const (
 		bgra8          = 87
 		shaderResource = 8
@@ -120,26 +130,38 @@ func (d *device) target(w, h int) (*slot, error) {
 		sharedWrite    = 1
 	)
 	desc := textureDesc{width: uint32(w), height: uint32(h), mips: 1, array: 1, format: bgra8, samples: 1, bind: shaderResource | renderTarget, misc: keyedMutex | ntHandle}
-	hr := d.dev.call(5, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&s.texture)))
+	hr := d.dev.call(5, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&next.texture)))
+	runtime.KeepAlive(&desc)
+	runtime.KeepAlive(&next.texture)
 	if err := hresult("CreateTexture2D", hr); err != nil {
+		next.close()
 		return nil, err
 	}
 	var err error
-	s.mutex, err = s.texture.query(&iidMutex)
+	next.mutex, err = next.texture.query(&iidMutex)
 	if err != nil {
+		next.close()
 		return nil, err
 	}
-	res, err := s.texture.query(&iidResource)
+	res, err := next.texture.query(&iidResource)
 	if err != nil {
+		next.close()
 		return nil, err
 	}
 	defer res.release()
-	hr = res.call(13, 0, sharedRead|sharedWrite, 0, uintptr(unsafe.Pointer(&s.handle)))
+	hr = res.call(13, 0, sharedRead|sharedWrite, 0, uintptr(unsafe.Pointer(&next.handle)))
+	runtime.KeepAlive(&next.handle)
 	if err := hresult("CreateSharedHandle", hr); err != nil {
+		next.close()
 		return nil, err
 	}
-	s.shared = video.ShareTexture(uintptr(s.handle))
-	s.w, s.h = w, h
+	next.shared = video.ShareTexture(uintptr(next.handle))
+	next.w, next.h = w, h
+	if s.texture != nil {
+		d.ctx.call(111) // Flush
+		s.close()
+	}
+	*s = next
 	return s, nil
 }
 
@@ -151,10 +173,20 @@ func (d *device) draw(b *Backend, w, h int) (ui.VideoPicture, error) {
 	// mpv_d3d11_fbo contains one ID3D11Texture2D*.
 	var block int32
 	params := []param{{d3dFBO, unsafe.Pointer(&s.texture)}, {blockForTarget, unsafe.Pointer(&block)}, {}}
-	if err := hresult("AcquireSync", s.mutex.call(8, 0, 100)); err != nil {
+	acquire := s.mutex.call(8, 0, 100)
+	if acquire == 0x102 || acquire == 0x80 { // WAIT_TIMEOUT or WAIT_ABANDONED
+		if err := hresult("GetDeviceRemovedReason", d.dev.call(39)); err != nil {
+			return ui.VideoPicture{}, err
+		}
+		return ui.VideoPicture{}, errAcquireTimeout
+	}
+	if err := hresult("AcquireSync", acquire); err != nil {
 		return ui.VideoPicture{}, err
 	}
 	code := b.lib.render(b.render, &params[0])
+	runtime.KeepAlive(params)
+	runtime.KeepAlive(&block)
+	runtime.KeepAlive(&s.texture)
 	d.ctx.call(111) // Flush
 	hr := s.mutex.call(9, 0)
 	if err := hresult("ReleaseSync", hr); err != nil {

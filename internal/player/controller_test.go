@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -504,4 +505,99 @@ func TestControllerSwitchSourceAndAttachment(t *testing.T) {
 	tt.Frame()
 	tt.Advance(1 * time.Second)
 	near(t, ctrl.Position.Peek(), 4*time.Second, 120*time.Millisecond, "D Position after 1s")
+}
+
+type diagnosticsBackend struct {
+	*MockBackend
+	diag Diagnostics
+}
+
+func (b *diagnosticsBackend) Diagnostics() Diagnostics { return b.diag }
+
+func TestVideoSizeAndDiagnosticsThrottle(t *testing.T) {
+	b := &diagnosticsBackend{NewMockBackend(), Diagnostics{Width: 640, Height: 360, FPS: 24}}
+	c := NewController(b)
+	defer c.Close()
+	if got := c.VideoSize.Peek(); got != (VideoSize{640, 360}) {
+		t.Fatal(got)
+	}
+	if err := c.Load(MediaSource{Duration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 60; i++ {
+		b.diag.FPS = 24 + float64(i)
+		c.sync()
+	}
+	if got := c.Diag.Peek().FPS; got != 24 {
+		t.Fatalf("FPS escaped throttle: %v", got)
+	}
+	b.diag.Width, b.diag.Height = 1280, 720
+	c.sync()
+	if got := c.VideoSize.Peek(); got != (VideoSize{1280, 720}) || c.Diag.Peek() != b.diag {
+		t.Fatalf("resize delayed: %v %+v", got, c.Diag.Peek())
+	}
+	b.diag.FPS = 30
+	c.Pause()
+	if c.Diag.Peek() != b.diag {
+		t.Fatal("status change delayed")
+	}
+	b.diag.FPS = 60
+	c.lastDiagAt = time.Now().Add(-250 * time.Millisecond)
+	c.sync()
+	if c.Diag.Peek() != b.diag {
+		t.Fatal("stale diagnostics after throttle interval")
+	}
+	b.diag.FPS = 50
+	c.SetRenderQuality("lite")
+	if c.Diag.Peek() != b.diag {
+		t.Fatal("quality change delayed")
+	}
+}
+
+type closeOrderEngine struct {
+	*MockEngine
+	calls []string
+}
+
+func (e *closeOrderEngine) SetOnFrame(f func()) {
+	if f == nil {
+		e.calls = append(e.calls, "observer")
+	}
+	e.MockEngine.SetOnFrame(f)
+}
+func (e *closeOrderEngine) SetWake(f func()) {
+	if f == nil {
+		e.calls = append(e.calls, "wake")
+	}
+	e.MockEngine.SetWake(f)
+}
+func (e *closeOrderEngine) Close() error {
+	e.calls = append(e.calls, "engine")
+	return e.MockEngine.Close()
+}
+
+type closeOrderBackend struct {
+	*MockBackend
+	eng *closeOrderEngine
+}
+
+func (b *closeOrderBackend) Engine() ui.VideoEngine { return b.eng }
+func (b *closeOrderBackend) Close() error {
+	b.eng.calls = append(b.eng.calls, "backend")
+	return nil
+}
+
+func TestControllerCloseOrder(t *testing.T) {
+	mock := NewMockBackend()
+	eng := &closeOrderEngine{MockEngine: mock.engine}
+	c := NewController(&closeOrderBackend{mock, eng})
+	eng.calls = nil
+	for range 2 {
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(eng.calls, []string{"observer", "wake", "engine", "backend"}) {
+		t.Fatalf("close order: %v", eng.calls)
+	}
 }

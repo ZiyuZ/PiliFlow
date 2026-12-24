@@ -2,9 +2,9 @@ package theme
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -51,27 +51,43 @@ func ParseTokens(data []byte) (Tokens, error) {
 // WatchFile delivers the first valid snapshot and subsequent semantic changes
 // on a worker goroutine. Dispatch Current.Set to the UI thread in onUpdate.
 // Missing files at startup disable watching. Invalid edits keep the prior state.
-// The returned stop waits for callbacks, so call it outside onUpdate.
+// The returned stop is non-blocking and safe to call from the UI thread: it
+// signals the watcher to stop and returns immediately without waiting for an
+// in-flight onUpdate callback (which may itself be waiting on the main thread).
 func WatchFile(path string, onUpdate func(Tokens)) (stop func()) {
 	data, err := os.ReadFile(path)
 	if err != nil || onUpdate == nil {
 		return func() {}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
+	stopCh := make(chan struct{})
+	var once sync.Once
 	go func() {
-		defer close(done)
 		ticker := time.NewTicker(300 * time.Millisecond)
 		defer ticker.Stop()
 		var last Tokens
 		for {
+			select {
+			case <-stopCh:
+				return
+			default:
+			}
 			if t, err := ParseTokens(data); err == nil && t != last {
 				last = t
+				select {
+				case <-stopCh:
+					return
+				default:
+				}
 				onUpdate(t)
+				select {
+				case <-stopCh:
+					return
+				default:
+				}
 			}
 			for {
 				select {
-				case <-ctx.Done():
+				case <-stopCh:
 					return
 				case <-ticker.C:
 				}
@@ -83,5 +99,5 @@ func WatchFile(path string, onUpdate func(Tokens)) (stop func()) {
 			}
 		}
 	}()
-	return func() { cancel(); <-done }
+	return func() { once.Do(func() { close(stopCh) }) }
 }

@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,12 @@ var (
 )
 
 type Backend struct {
+	// opMu pins native resources for each operation. Never re-enter it:
+	// Close may be waiting for the write lock.
+	opMu               sync.RWMutex
+	closed             bool
+	frameMu            sync.Mutex // serializes rendering and GPU-dependent settings
+	acquireTimeouts    int
 	lib                *library
 	handle, render, id uintptr
 	gpu                *device
@@ -84,20 +91,25 @@ func New(cfg Config) (*Backend, error) {
 		"hr-seek": "yes", "network-timeout": "15", "vd-lavc-dr": "yes",
 		"demuxer-lavf-o": "reconnect=1,reconnect_streamed=1,reconnect_delay_max=3",
 	} {
-		if err := l.check(k, l.option(b.handle, k, v)); err != nil {
+		code := l.option(b.handle, k, v)
+		runtime.KeepAlive(k)
+		runtime.KeepAlive(v)
+		if err := l.check(k, code); err != nil {
 			return nil, err
 		}
 	}
 	if err := l.check("initialize", l.initialize(b.handle)); err != nil {
 		return nil, err
 	}
-	if agent := l.getString(b.handle, "user-agent"); agent != nil {
+	if agent := l.readString(b.handle, "user-agent"); agent != nil {
 		b.defaultAgent = windows.BytePtrToString(agent)
 		l.free(agent)
+		runtime.KeepAlive(agent)
 	}
-	if version := l.getString(b.handle, "mpv-version"); version != nil {
+	if version := l.readString(b.handle, "mpv-version"); version != nil {
 		b.diag.EngineVersion = windows.BytePtrToString(version)
 		l.free(version)
+		runtime.KeepAlive(version)
 	}
 	callbacks.Store(b.id, b)
 	b.gpu, err = newDevice()
@@ -123,7 +135,9 @@ func New(cfg Config) (*Backend, error) {
 		}
 	}
 	for i, p := range properties {
-		if err := l.check(p.name, l.observe(b.handle, uint64(i+1), p.name, p.format)); err != nil {
+		code := l.observe(b.handle, uint64(i+1), p.name, p.format)
+		runtime.KeepAlive(p.name)
+		if err := l.check(p.name, code); err != nil {
 			return nil, err
 		}
 	}
@@ -135,10 +149,33 @@ func New(cfg Config) (*Backend, error) {
 
 func (b *Backend) Engine() ui.VideoEngine { return b }
 
-func (b *Backend) SetOnFrame(f func()) { b.onFrame = f }
+var errClosed = errors.New("mpv closed")
+
+func (b *Backend) enter() bool {
+	b.opMu.RLock()
+	if b.closed || b.closing.Load() || b.handle == 0 {
+		b.opMu.RUnlock()
+		return false
+	}
+	return true
+}
+
+func (b *Backend) SetOnFrame(f func()) {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+
+	b.mu.Lock()
+	b.onFrame = f
+	b.mu.Unlock()
+}
 
 func (b *Backend) SetWake(f func()) {
 	b.mu.Lock()
+	if b.closing.Load() {
+		f = nil
+	}
 	b.wake = f
 	active := b.active
 	b.mu.Unlock()
@@ -199,11 +236,23 @@ func (b *Backend) State() (ui.VideoState, error) {
 	}
 }
 
-func (b *Backend) property(k, v string) error { return b.lib.check(k, b.lib.setString(b.handle, k, v)) }
+func (b *Backend) property(k, v string) error {
+	code := b.lib.setString(b.handle, k, v)
+	runtime.KeepAlive(k)
+	runtime.KeepAlive(v)
+	return b.lib.check(k, code)
+}
 
 // SetHWDec switches libmpv's hardware decoding mode at runtime. Auto maps to
 // d3d11va when the D3D11 render context is active and to software otherwise.
 func (b *Backend) SetHWDec(mode string) error {
+	if !b.enter() {
+		return errClosed
+	}
+	defer b.opMu.RUnlock()
+	b.frameMu.Lock()
+	defer b.frameMu.Unlock()
+
 	val := "d3d11va,auto"
 	switch mode {
 	case "", "auto":
@@ -237,21 +286,48 @@ func (b *Backend) fail(err error) {
 	}
 }
 
-func (b *Backend) Play() { b.fail(b.property("pause", "no")) }
+func (b *Backend) Play() {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+	b.fail(b.property("pause", "no"))
+}
 
-func (b *Backend) Pause() { b.fail(b.property("pause", "yes")) }
+func (b *Backend) Pause() {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+	b.fail(b.property("pause", "yes"))
+}
 
 func (b *Backend) SetMuted(v bool) {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+
 	b.fail(b.property("mute", map[bool]string{true: "yes", false: "no"}[v]))
 }
 
 func (b *Backend) SetLoop(v bool) {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+
 	b.fail(b.property("loop-file", map[bool]string{true: "inf", false: "no"}[v]))
 }
 
 func number(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
 func (b *Backend) SetRate(v float64) {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+
 	if v <= 0 {
 		v = 1
 	}
@@ -259,10 +335,20 @@ func (b *Backend) SetRate(v float64) {
 }
 
 func (b *Backend) SetVolume(v float64) {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+
 	b.fail(b.property("volume", number(math.Round(min(1, max(0, v))*10000)/100)))
 }
 
 func (b *Backend) Seek(t time.Duration) {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+
 	b.mu.Lock()
 	if !b.active || b.live {
 		b.mu.Unlock()
@@ -281,15 +367,17 @@ func (b *Backend) Seek(t time.Duration) {
 
 // Screenshot saves the current video frame to path as a PNG.
 func (b *Backend) Screenshot(path string) error {
+	if !b.enter() {
+		return errClosed
+	}
+	defer b.opMu.RUnlock()
+
 	if strings.TrimSpace(path) == "" {
 		return errors.New("mpv: empty screenshot path")
 	}
 	b.mu.Lock()
 	active := b.active
 	b.mu.Unlock()
-	if b.closing.Load() {
-		return errors.New("mpv closed")
-	}
 	if !active {
 		return errors.New("mpv: no active media")
 	}
@@ -302,6 +390,11 @@ func (b *Backend) Screenshot(path string) error {
 }
 
 func (b *Backend) SetAudioOnly(v bool) {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+
 	if b.Diagnostics().AudioOnly == v {
 		return
 	}
@@ -319,7 +412,14 @@ func (b *Backend) SetAudioOnly(v bool) {
 // SetRenderQuality tunes libmpv's local scaling and debanding options.
 // Valid modes are "lite", "standard" (default), and "high".
 func (b *Backend) SetRenderQuality(mode string) error {
-	if b.closing.Load() || b.handle == 0 || b.gpu == nil {
+	if !b.enter() {
+		return errClosed
+	}
+	defer b.opMu.RUnlock()
+	b.frameMu.Lock()
+	defer b.frameMu.Unlock()
+
+	if b.gpu == nil {
 		return nil
 	}
 	var opts map[string]string
@@ -372,14 +472,21 @@ func (b *Backend) setList(name string, values []string) error {
 	}
 	list := nodeList{count: int32(len(nodes)), values: unsafe.SliceData(nodes)}
 	n := node{unsafe.Pointer(&list), 7}
-	return b.lib.check(name, b.lib.set(b.handle, name, 6, unsafe.Pointer(&n)))
+	code := b.lib.set(b.handle, name, 6, unsafe.Pointer(&n))
+	runtime.KeepAlive(name)
+	runtime.KeepAlive(&n)
+	runtime.KeepAlive(&list)
+	runtime.KeepAlive(nodes)
+	return b.lib.check(name, code)
 }
 
 func (b *Backend) Load(src player.MediaSource) error {
-	if b.closing.Load() {
-		return errors.New("mpv closed")
+	if !b.enter() {
+		return errClosed
 	}
-	b.Stop()
+	defer b.opMu.RUnlock()
+
+	b.stop()
 	if src.PathOrURL == "" {
 		return errors.New("mpv: empty media path")
 	}
@@ -434,9 +541,15 @@ func (b *Backend) Load(src player.MediaSource) error {
 }
 
 func (b *Backend) Stop() {
-	if b.closing.Load() {
+	if !b.enter() {
 		return
 	}
+	defer b.opMu.RUnlock()
+
+	b.stop()
+}
+
+func (b *Backend) stop() {
 	b.mu.Lock()
 	active := b.active
 	b.active, b.loaded, b.buffering, b.ended, b.hasFrame = false, false, false, false, false
@@ -457,6 +570,9 @@ func (b *Backend) Close() error {
 			b.lib.wakeup(b.handle)
 			<-b.done
 		}
+		b.opMu.Lock()
+		defer b.opMu.Unlock()
+		b.closed = true
 		b.freeRenderer()
 		if b.handle != 0 {
 			b.lib.terminate(b.handle)
@@ -468,8 +584,13 @@ func (b *Backend) Close() error {
 		}
 		b.picture = ui.VideoPicture{}
 		b.pixels = nil
+		b.mu.Lock()
+		b.hasFrame = false
 		b.onFrame = nil
-		b.closeErr = windows.FreeLibrary(b.lib.dll)
+		b.mu.Unlock()
+		if b.lib != nil && b.lib.dll != 0 {
+			b.closeErr = windows.FreeLibrary(b.lib.dll)
+		}
 	})
 	return b.closeErr
 }

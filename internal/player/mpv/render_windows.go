@@ -3,7 +3,9 @@
 package mpv
 
 import (
+	"errors"
 	"log"
+	"runtime"
 	"time"
 	"unsafe"
 
@@ -21,7 +23,12 @@ func (b *Backend) createRenderer(api string) error {
 		path = "d3d11-shared"
 	}
 	var ctx uintptr
-	if err := b.lib.check("create "+api, b.lib.createRender(&ctx, b.handle, &params[0])); err != nil {
+	code := b.lib.createRender(&ctx, b.handle, &params[0])
+	runtime.KeepAlive(&ctx)
+	runtime.KeepAlive(params)
+	runtime.KeepAlive(name)
+	runtime.KeepAlive(b.gpu)
+	if err := b.lib.check("create "+api, code); err != nil {
 		return err
 	}
 	b.render = ctx
@@ -42,16 +49,23 @@ func (b *Backend) freeRenderer() {
 
 func (b *Backend) fallback(cause error) error {
 	log.Printf("mpv: switching to software BGRA: %v", cause)
-	if err := b.property("vid", "no"); err != nil {
-		return err
-	}
+	disableErr := b.property("vid", "no")
+	b.picture = ui.VideoPicture{}
+	b.mu.Lock()
+	b.hasFrame = false
+	b.diag.RenderPath = ""
+	b.mu.Unlock()
 	b.freeRenderer()
+	if b.gpu != nil {
+		b.gpu.close()
+		b.gpu = nil
+	}
+	if disableErr != nil {
+		return disableErr
+	}
 	if err := b.createRenderer("sw"); err != nil {
 		return err
 	}
-	b.gpu.close()
-	b.gpu = nil
-	b.hasFrame = false
 	if err := b.property("hwdec", "no"); err != nil {
 		return err
 	}
@@ -67,10 +81,21 @@ func dimensions(w, h int) (int, int) {
 }
 
 func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
-	if b.onFrame != nil {
-		defer b.onFrame()
+	if !b.enter() {
+		return ui.VideoPicture{}, false, false
 	}
 	b.mu.Lock()
+	observer := b.onFrame
+	b.mu.Unlock()
+	// An observer may itself close the player. Release both locks first.
+	if observer != nil {
+		defer observer()
+	}
+	defer b.opMu.RUnlock()
+	b.frameMu.Lock()
+	defer b.frameMu.Unlock()
+	b.mu.Lock()
+	hasFrame := b.hasFrame
 	ready := b.active && b.loaded && !b.diag.AudioOnly && b.failure == nil
 	w, h := dimensions(b.diag.Width, b.diag.Height)
 	b.mu.Unlock()
@@ -78,13 +103,19 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 		return ui.VideoPicture{}, false, false
 	}
 	if b.lib.update(b.render)&1 == 0 {
-		return b.picture, false, b.hasFrame
+		return b.picture, false, hasFrame
 	}
 	var pic ui.VideoPicture
 	var err error
 	if b.gpu != nil {
 		pic, err = b.gpu.draw(b, w, h)
 		if err != nil {
+			if errors.Is(err, errAcquireTimeout) {
+				b.acquireTimeouts++
+				if b.acquireTimeouts < 5 {
+					return b.picture, false, hasFrame
+				}
+			}
 			b.fail(b.fallback(err))
 			return ui.VideoPicture{}, false, false
 		}
@@ -96,7 +127,11 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 		}
 	}
 	b.lib.swap(b.render)
-	b.picture, b.hasFrame = pic, true
+	b.acquireTimeouts = 0
+	b.picture = pic
+	b.mu.Lock()
+	b.hasFrame = true
+	b.mu.Unlock()
 	return pic, true, true
 }
 
@@ -117,7 +152,15 @@ func (b *Backend) drawSoftware(w, h int) (ui.VideoPicture, error) {
 		{swStride, unsafe.Pointer(&stride)}, {swPointer, unsafe.Pointer(&pix[0])},
 		{blockForTarget, unsafe.Pointer(&block)}, {},
 	}
-	if err := b.lib.check("render sw", b.lib.render(b.render, &params[0])); err != nil {
+	code := b.lib.render(b.render, &params[0])
+	runtime.KeepAlive(params)
+	runtime.KeepAlive(pix)
+	runtime.KeepAlive(b.pixels)
+	runtime.KeepAlive(&size)
+	runtime.KeepAlive(&format)
+	runtime.KeepAlive(&stride)
+	runtime.KeepAlive(&block)
+	if err := b.lib.check("render sw", code); err != nil {
 		return ui.VideoPicture{}, err
 	}
 	// bgr0's padding byte is unspecified. MyGo expects opaque BGRA.

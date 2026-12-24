@@ -41,7 +41,8 @@ type NavigationConfig struct {
 	CloseBehavior           string `toml:"close_behavior"`
 }
 type PlayerConfig struct {
-	DanmakuFontSize       int       `toml:"danmaku_font_size"`
+	DanmakuFontSize int `toml:"danmaku_font_size"`
+	// Deprecated: migrated to DanmakuSpeedScale on Load.
 	DanmakuSpeed          string    `toml:"danmaku_speed"`
 	DanmakuSpeedScale     float64   `toml:"danmaku_speed_scale"`
 	DanmakuArea           float64   `toml:"danmaku_area"`
@@ -292,8 +293,12 @@ func (ConfigStore) Load(path string) (Config, error) {
 	if p.DanmakuMergeWindowSec < 5 || p.DanmakuMergeWindowSec > 120 {
 		p.DanmakuMergeWindowSec = pdefaults.DanmakuMergeWindowSec
 	}
-	if p.DanmakuDensity != 0 && (p.DanmakuDensity < 10 || p.DanmakuDensity > 100) {
-		p.DanmakuDensity = pdefaults.DanmakuDensity
+	if p.DanmakuDensity < 0 {
+		p.DanmakuDensity = 0
+	} else if p.DanmakuDensity > 0 && p.DanmakuDensity < 10 {
+		p.DanmakuDensity = 10
+	} else if p.DanmakuDensity > 100 {
+		p.DanmakuDensity = 100
 	}
 	p.DanmakuBlockKeywords = normalizeUniqueStrings(p.DanmakuBlockKeywords)
 	p.DanmakuBlockRegex = normalizeUniqueStrings(p.DanmakuBlockRegex)

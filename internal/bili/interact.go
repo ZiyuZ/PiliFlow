@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func (c *Client) requireCSRF() (string, error) {
@@ -159,6 +160,9 @@ func (c *Client) PostComment(ctx context.Context, aid int64, message string, roo
 func (c *Client) PostDanmaku(ctx context.Context, aid, cid, progressMS int64, msg string, mode, fontSize int, color uint32) error {
 	if strings.TrimSpace(msg) == "" {
 		return errors.New("bili: empty danmaku")
+	}
+	if utf8.RuneCountInString(msg) > 100 {
+		return errors.New("bili: danmaku too long (max 100 characters)")
 	}
 	if mode <= 0 {
 		mode = 1
