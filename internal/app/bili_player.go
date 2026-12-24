@@ -160,39 +160,6 @@ func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 
 func seconds(n float64) time.Duration { return time.Duration(n * float64(time.Second)) }
 
-func (a *App) loadAuthorVideos(b *playback, detail *bili.VideoDetail) {
-	videos := b.vod.authorVideos
-	next := feedData{loading: true}
-	if prev := videos.Peek(); prev != nil {
-		if !canAppend(prev) && prev.errText == "" {
-			return
-		}
-		next = *prev
-		next.loading, next.loadingMore, next.errText = prev.page == 0, prev.page > 0, ""
-	}
-	videos.Set(&next)
-	client, current := a.bili, onlineID(a.video(b.id))
-	fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.UserVideosPage, error) {
-		return client.FetchUserVideos(ctx, detail.AuthorMID, "pubdate", next.page+1)
-	}, func(page bili.UserVideosPage, err error) {
-		d := next
-		d.loading, d.loadingMore = false, false
-		if err != nil {
-			d.errText = friendlyError(err)
-		} else {
-			var rows []bili.VideoItem
-			for _, v := range page.Items {
-				if v.BVID != "" && v.BVID != current && (detail.AID == 0 || v.AID != detail.AID) {
-					rows = append(rows, v)
-				}
-			}
-			d.appendPage(rows)
-			d.more = page.HasMore
-		}
-		videos.Set(&d)
-	})
-}
-
 func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	if !b.isVOD() || b.ctx.Err() != nil || b.vod.detail.Peek() == nil {
 		return

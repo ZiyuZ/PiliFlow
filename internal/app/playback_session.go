@@ -57,7 +57,9 @@ type vodState struct {
 	retryAfter      map[int]time.Time
 	detail          *ui.Signal[*bili.VideoDetail]
 	related         *ui.Signal[*result[bili.VideoItem]]
-	authorVideos    *ui.Signal[*feedData]
+	relatedScroll   *ui.ScrollState
+	authorVideos    *feed
+	authorScroll    *ui.ScrollState
 	airdropGen      uint64
 }
 
@@ -107,7 +109,9 @@ func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) 
 		resumePromptSec:  ui.NewSignal(0.0),
 		detail:           ui.NewSignal((*bili.VideoDetail)(nil)),
 		related:          ui.NewSignal((*result[bili.VideoItem])(nil)),
-		authorVideos:     ui.NewSignal((*feedData)(nil)),
+		relatedScroll:    ui.NewScrollState(),
+		authorVideos:     newFeed(),
+		authorScroll:     ui.NewScrollState(),
 		dmColor:          ui.NewSignal(uint32(0xffffff)),
 	}
 	return b

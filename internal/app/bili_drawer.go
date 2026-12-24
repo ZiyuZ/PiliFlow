@@ -41,7 +41,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			if len(r.items) == 0 {
 				ui.Text("暂无推荐").Style(muted)
 			}
-			a.drawerVideos(r.items, "推荐", p)
+			a.drawerVideos(func() []bili.VideoItem { return r.items }, "推荐", b.vod.relatedScroll, p)
 		})
 		return
 	}
@@ -181,21 +181,29 @@ func (a *App) authorDrawer(b *playback, detail *bili.VideoDetail, p theme.Palett
 		return
 	}
 	videos := b.vod.authorVideos
-	load := func() { a.loadAuthorVideos(b, detail) }
+	load := func() {
+		d := videos.state.Peek()
+		if d != nil && (d.loading || d.loadingMore || !d.more && d.errText == "") {
+			return
+		}
+		a.loadSubmissions(b.ctx, videos, detail.AuthorMID, "pubdate", d != nil && d.page > 0, detail)
+	}
 	ui.OnCleanup(ui.Current().After(0, func() {
-		if videos.Peek() == nil {
+		if videos.state.Peek() == nil {
 			load()
 		}
 	}))
-	ui.Text(detail.Author+" · 最新投稿").Style(theme.SectionTitle, s.MaxLines(1))
-	ui.DynamicOn(videos.Get, func(d *feedData) {
+	ui.Text(detail.Author+" · 最新投稿").Style(theme.SectionTitle, s.MaxLines(1), s.Shrink(0))
+	ui.Show(func() bool { return videos.state.Get().hasItems() }, func() {
+		a.drawerVideos(func() []bili.VideoItem { return videos.state.Get().items }, "投稿", b.vod.authorScroll, p)
+	})
+	ui.DynamicOn(videos.state.Get, func(d *feedData) {
 		if d == nil || d.loading {
 			for range 3 {
 				w.CompactRowSkeleton(p)
 			}
 			return
 		}
-		a.drawerVideos(d.items, "投稿", p)
 		if d.errText != "" {
 			ui.Text("投稿加载失败 · " + d.errText).Style(muted)
 			ui.Button("重试").OnClick(load)

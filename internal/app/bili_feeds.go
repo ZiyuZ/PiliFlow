@@ -100,12 +100,16 @@ func (f *feed) reset() {
 	f.state.Set(nil)
 }
 
-// Only the main thread changes feed state. Each request owns its result until dispatch.
 func (a *App) request(f *feed, initial feedData, fetch func(context.Context, *feedData) error, done func(*feedData)) {
+	a.requestWithContext(a.session, f, initial, fetch, done)
+}
+
+// Only the main thread changes feed state. Each request owns its result until dispatch.
+func (a *App) requestWithContext(parent context.Context, f *feed, initial feedData, fetch func(context.Context, *feedData) error, done func(*feedData)) {
 	if f.cancel != nil {
 		f.cancel()
 	}
-	ctx, cancel := context.WithCancel(a.session)
+	ctx, cancel := context.WithCancel(parent)
 	f.cancel = cancel
 	f.gen++
 	gen := f.gen

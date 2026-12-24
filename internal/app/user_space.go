@@ -75,22 +75,41 @@ func (a *App) loadUserCard(u *userSpaceState) {
 }
 
 func (a *App) loadUserVideos(u *userSpaceState, more bool) {
+	a.loadSubmissions(a.session, u.videos, u.mid, u.order.Peek(), more, nil)
+}
+
+// Space and drawer use the same paging and retry rules. Only the drawer
+// excludes the playing video and ties its requests to a playback lifetime.
+func (a *App) loadSubmissions(parent context.Context, videos *feed, mid int64, order string, more bool, current *bili.VideoDetail) {
+	if parent.Err() != nil {
+		return
+	}
 	var data feedData
 	if more {
-		d := u.videos.state.Peek()
+		d := videos.state.Peek()
 		if !canAppend(d) {
 			return
 		}
 		data = *d
 		data.loadingMore = true
 	}
-	order, client := u.order.Peek(), a.bili
-	a.request(u.videos, data, func(ctx context.Context, d *feedData) error {
-		page, err := client.FetchUserVideos(ctx, u.mid, order, d.page+1)
+	client := a.bili
+	a.requestWithContext(parent, videos, data, func(ctx context.Context, d *feedData) error {
+		page, err := client.FetchUserVideos(ctx, mid, order, d.page+1)
 		if err != nil {
 			return err
 		}
-		d.appendPage(page.Items)
+		rows := slices.DeleteFunc(page.Items, func(v bili.VideoItem) bool {
+			return v.BVID == "" || current != nil && (v.BVID == current.BVID || current.AID > 0 && v.AID == current.AID)
+		})
+		if current != nil {
+			for i := range rows {
+				if rows[i].Author == "" {
+					rows[i].Author = current.Author
+				}
+			}
+		}
+		d.appendPage(rows)
 		d.more = page.HasMore
 		return nil
 	}, nil)

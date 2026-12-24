@@ -125,6 +125,9 @@ func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order string, p
 	}
 	result := UserVideosPage{Total: d.Page.Count, HasMore: d.Page.PN*d.Page.PS < d.Page.Count}
 	for _, v := range d.List.VList {
+		if v.MID == 0 {
+			v.MID = mid
+		}
 		result.Items = append(result.Items, VideoItem{
 			BVID: v.BVID, AID: v.AID, Title: v.Title, Author: v.Author, AuthorMID: v.MID, CoverURL: mediaURL(v.Pic),
 			DurationSec: duration(v.Length), Views: int64(v.Play), Danmaku: v.VideoReview, PubDate: v.Created, Desc: v.Description,

@@ -16,7 +16,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var drawerTabs = []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabRelated, tabs.DrawerTabAuthor, tabs.DrawerTabDanmaku, tabs.DrawerTabQueue}
+func drawerTabs(v tabs.VideoSnapshot, online bool) ([]tabs.DrawerTab, []string) {
+	if v.IsLive {
+		return []tabs.DrawerTab{tabs.DrawerTabDanmaku, tabs.DrawerTabOverview}, []string{"直播聊天", "直播间简介"}
+	}
+	if v.LocalPath != "" {
+		return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabQueue}, []string{"简介", "队列"}
+	}
+	choices := []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabRelated}
+	labels := []string{"简介", "评论", "选集", "推荐"}
+	if online {
+		choices = append(choices, tabs.DrawerTabAuthor)
+		labels = append(labels, "投稿")
+	}
+	return append(choices, tabs.DrawerTabDanmaku, tabs.DrawerTabQueue), append(labels, "弹幕", "队列")
+}
 
 func (a *App) relatedIndex(id tabs.TabID, offset int) int {
 	v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
@@ -67,21 +81,9 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 
 	motion := ui.Untrack(theme.TransitionDrawer)
 	motion.Colors = true
-	choices := drawerTabs
-	labels := []string{"简介", "评论", "选集", "推荐", "投稿", "弹幕", "队列"}
 	video := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
-	live := video.IsLive
-	if live {
-		choices = []tabs.DrawerTab{tabs.DrawerTabDanmaku, tabs.DrawerTabOverview}
-		labels = []string{"直播聊天", "直播间简介"}
-	} else if video.LocalPath != "" {
-		choices = []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabQueue}
-		labels = []string{"简介", "队列"}
-	} else if a.bili == nil || onlineID(video) == "" {
-		i := slices.Index(choices, tabs.DrawerTabAuthor)
-		choices = slices.Delete(slices.Clone(choices), i, i+1)
-		labels = slices.Delete(labels, i, i+1)
-	}
+	online := a.bili != nil && onlineID(video) != ""
+	choices, labels := drawerTabs(video, online)
 	index := func() int { return max(0, slices.Index(choices, a.video(id).DrawerTab)) }
 	ui.Themed(ui.Untrack(p.Theme)).Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
 		s.Width(theme.DrawerWidth),
@@ -100,7 +102,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 			w.IconButton(w.X, "关闭抽屉", dismiss, s.Size(28))
 		})
 		ui.DynamicOn(index, func(i int) {
-			if live {
+			if video.IsLive {
 				ui.DynamicOn(a.live.Get, func(b *playback) {
 					if b != nil && b.id == id && b.isLive() {
 						ui.Show(open, func() { a.liveRoomDrawer(b, i == 0, p) })
@@ -108,20 +110,20 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 				})
 				return
 			}
-			if choices[i] == tabs.DrawerTabDanmaku && a.bili != nil && onlineID(ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })) != "" {
-				ui.Column().Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(6)).Children(func() { a.drawerBody(id, choices[i], p) })
+			tab := choices[i]
+			if online && (tab == tabs.DrawerTabDanmaku || tab == tabs.DrawerTabRelated || tab == tabs.DrawerTabAuthor) {
+				// Lists own their scrolling and need a bounded viewport.
+				ui.Column().Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(6)).Children(func() {
+					ui.Show(open, func() { a.drawerBody(id, tab, p) })
+				})
 				return
 			}
 			gap := float32(4)
-			if choices[i] == tabs.DrawerTabOverview {
+			if tab == tabs.DrawerTabOverview {
 				gap = 10
 			}
 			ui.ScrollView().Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() {
-				if choices[i] == tabs.DrawerTabAuthor {
-					ui.Show(open, func() { a.drawerBody(id, choices[i], p) })
-					return
-				}
-				a.drawerBody(id, choices[i], p)
+				a.drawerBody(id, tab, p)
 			})
 		})
 	})
@@ -207,13 +209,26 @@ func (a *App) openRelated(v tabs.VideoSnapshot) {
 	a.open(v, !a.cfg.Peek().Navigation.OpenRelatedInBackground)
 }
 
-func (a *App) drawerVideos(items []bili.VideoItem, label string, p theme.Palette) {
-	for _, item := range items {
-		v := snapshot(item)
-		ui.Show(func() bool { return !a.blockedIn(filter.ScopeRelated, v) }, func() {
-			a.drawerVideoCard(v, liveCard(item), item.Danmaku, label, p)
-		})
-	}
+func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *ui.ScrollState, p theme.Palette) {
+	visible := ui.NewMemoFunc(func() []bili.VideoItem {
+		rows := items()
+		out := make([]bili.VideoItem, 0, len(rows))
+		seen := make(map[string]bool, len(rows))
+		for _, item := range rows {
+			if item.BVID == "" || seen[item.BVID] || a.blockedIn(filter.ScopeRelated, snapshot(item)) {
+				continue
+			}
+			seen[item.BVID] = true
+			out = append(out, item)
+		}
+		return out
+	}, slices.Equal[[]bili.VideoItem])
+	ui.Show(func() bool { return len(items()) > 0 && len(visible.Get()) == 0 }, func() {
+		ui.Text("视频已全部过滤").Style(theme.Caption, s.TextColor(p.TextMuted))
+	})
+	ui.List(visible, func(item bili.VideoItem) string { return item.BVID }, func(item bili.VideoItem, _ ui.ListRow) {
+		a.drawerVideoCard(snapshot(item), liveCard(item), item.Danmaku, label, p)
+	}).EstimatedRowHeight(88).Style(s.Width(s.Fill), s.Height(0), s.MinHeight(0), s.Grow(1)).TrackScroll(scroll)
 }
 
 func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku int64, label string, p theme.Palette) {

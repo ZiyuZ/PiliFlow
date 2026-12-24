@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -40,11 +41,8 @@ func (tr *authorTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestAuthorDrawerAndVideoMetadata(t *testing.T) {
-	old := http.DefaultTransport
 	requests := make(chan url.Values, 8)
-	http.DefaultTransport = &authorTransport{requests: requests}
-	defer func() { http.DefaultTransport = old }()
-	a, b, dispatch := batchPlayback(t)
+	a, b, dispatch := playbackWithClient(t, bili.NewClientWithTransport(&authorTransport{requests: requests}))
 	a.bili.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
 	detail := b.vod.detail.Peek()
 	detail.Author, detail.AuthorMID = "视频作者", 42
@@ -76,7 +74,7 @@ func TestAuthorDrawerAndVideoMetadata(t *testing.T) {
 		t.Helper()
 		awaitDispatch(t, dispatch)()
 		if len(requests) == 0 {
-			t.Fatal("no submissions request", b.vod.authorVideos.Peek())
+			t.Fatal("no submissions request", b.vod.authorVideos.state.Peek())
 		}
 		q := <-requests
 		if q.Get("mid") != "42" || q.Get("order") != "pubdate" || q.Get("pn") != pn {
@@ -85,7 +83,7 @@ func TestAuthorDrawerAndVideoMetadata(t *testing.T) {
 		step()
 	}
 	step()
-	if b.vod.authorVideos.Peek() != nil {
+	if b.vod.authorVideos.state.Peek() != nil {
 		t.Fatal("hidden drawer fetched submissions")
 	}
 	open.Set(true)
@@ -99,8 +97,8 @@ func TestAuthorDrawerAndVideoMetadata(t *testing.T) {
 	click("重试")
 	page("2")
 	check("更早的投稿")
-	items := b.vod.authorVideos.Peek().items
-	if len(items) != 2 || items[0].BVID != "BV2" || items[1].BVID != "BV3" {
+	items := b.vod.authorVideos.state.Peek().items
+	if len(items) != 2 || items[0].BVID != "BV2" || items[1].BVID != "BV3" || items[1].AuthorMID != 42 || items[1].Author != detail.Author {
 		t.Fatal(items)
 	}
 	click("推荐")
@@ -109,6 +107,65 @@ func TestAuthorDrawerAndVideoMetadata(t *testing.T) {
 	check("更早的投稿")
 	if len(requests) > 0 || len(view.Untracked())+len(view.OwnedWrites())+len(view.StaticEffects()) != 0 {
 		t.Fatal(len(requests), view.Untracked(), view.OwnedWrites(), view.StaticEffects())
+	}
+}
+
+func TestDrawerListVirtualizationAndFiltering(t *testing.T) {
+	a, b, _ := batchPlayback(t)
+	items := make([]bili.VideoItem, 300)
+	for i := range items {
+		items[i] = bili.VideoItem{BVID: fmt.Sprintf("BV%d", i+2), Title: fmt.Sprintf("视频 %d", i), DurationSec: 60}
+	}
+	b.vod.detail.Peek().AuthorMID = 42
+	b.vod.authorVideos.state.Set(&feedData{items: items, page: 10, more: true})
+	a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) { v.DrawerTab = tabs.DrawerTabAuthor })
+	open := ui.NewSignal(true)
+	p := theme.Resolve(false)
+	view := ui.NewTester(func() {
+		a.drawerPanel(b.id, open.Get, func() { open.Set(false) }, p, func() bool { return false })
+	}, 400, 640)
+	defer view.Close()
+	step := func() { view.Advance(500 * time.Millisecond) }
+	step()
+	if _, ok := view.Find("视频 0"); !ok || len(view.Texts()) > 100 {
+		t.Fatal("expected just the visible rows", len(view.Texts()))
+	}
+	if r, ok := view.Find("加载更多"); !ok || r.Y+r.H > 640 {
+		t.Fatal("pagination outside drawer", r)
+	}
+	scroll := b.vod.authorScroll
+	scroll.ScrollTo(0, 3000)
+	step()
+	if scroll.Y() < 2500 {
+		t.Fatal("long list did not scroll", scroll.Y(), scroll.MaxY())
+	}
+	open.Set(false)
+	step()
+	open.Set(true)
+	step()
+	if scroll.Y() < 2500 {
+		t.Fatal("lost position on reopening", scroll.Y())
+	}
+	scroll.ScrollTo(0, 0)
+	b.vod.authorVideos.state.Set(&feedData{items: items[:1], page: 1})
+	a.dismissVideo(snapshot(items[0]))
+	step()
+	if _, ok := view.Find("视频已全部过滤"); !ok {
+		t.Fatal("blank filtered list", view.Texts())
+	}
+}
+
+func TestAuthorPageIgnoredAfterPlaybackEnds(t *testing.T) {
+	tr := &authorTransport{requests: make(chan url.Values, 1)}
+	a, b, dispatch := playbackWithClient(t, bili.NewClientWithTransport(tr))
+	a.bili.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
+	f := b.vod.authorVideos
+	a.loadSubmissions(b.ctx, f, 42, "pubdate", false, b.vod.detail.Peek())
+	late := awaitDispatch(t, dispatch)
+	a.endPlayback()
+	late()
+	if f.state.Peek().hasItems() {
+		t.Fatal("cancelled playback accepted a late page")
 	}
 }
 
