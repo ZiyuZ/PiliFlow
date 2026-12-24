@@ -70,6 +70,43 @@ func TestDynamicCommentMetadataFallback(t *testing.T) {
 	}
 }
 
+func TestDynamicFeedOpusDrawTextAndFeatureFlag(t *testing.T) {
+	c := NewClient()
+	var gotFeatures string
+	c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+		gotFeatures = r.URL.Query().Get("features")
+		return response(`{"code":0,"data":{"items":[
+			{"id_str":"10","type":"DYNAMIC_TYPE_DRAW",
+			 "modules":{"module_author":{"name":"图文作者"},
+			 "module_dynamic":{"desc":null,"major":{"type":"MAJOR_TYPE_OPUS","opus":{
+			   "title":"单图标题",
+			   "summary":{"text":"单图正文内容"},
+			   "pics":[{"url":"http://i0.hdslb.com/bfs/new_dyn/one.jpg"}]
+			 }}}}},
+			{"id_str":"11","type":"DYNAMIC_TYPE_DRAW",
+			 "modules":{"module_author":{"name":"富文本作者"},
+			 "module_dynamic":{"desc":null,"major":{"type":"MAJOR_TYPE_OPUS","opus":{
+			   "title":"",
+			   "summary":{"text":"","rich_text_nodes":[{"orig_text":"节点1 "},{"text":"节点2"}]},
+			   "pics":[{"url":"http://i0.hdslb.com/bfs/new_dyn/two.jpg"}]
+			 }}}}}
+		]}}`)
+	})
+	page, err := c.DynamicFeedPage(t.Context(), "")
+	if err != nil || len(page.Posts) != 2 {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	if gotFeatures != dynamicFeedFeatures {
+		t.Fatalf("features = %q, want %q", gotFeatures, dynamicFeedFeatures)
+	}
+	if p := page.Posts[0]; p.Type != "draw" || p.Text != "单图标题\n单图正文内容" || len(p.Images) != 1 {
+		t.Fatalf("opus single-image post = %+v", p)
+	}
+	if p := page.Posts[1]; p.Type != "draw" || p.Text != "节点1 节点2" || len(p.Images) != 1 {
+		t.Fatalf("opus rich_text_nodes post = %+v", p)
+	}
+}
+
 func TestCommentAPIsByType(t *testing.T) {
 	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

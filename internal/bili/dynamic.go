@@ -55,6 +55,29 @@ func (f *flexInt64) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+type richTextBlock struct {
+	Text          string `json:"text"`
+	RichTextNodes []struct {
+		Text     string `json:"text"`
+		OrigText string `json:"orig_text"`
+	} `json:"rich_text_nodes"`
+}
+
+func (b richTextBlock) plainText() string {
+	if s := strings.TrimSpace(b.Text); s != "" {
+		return b.Text
+	}
+	var out strings.Builder
+	for _, n := range b.RichTextNodes {
+		if n.OrigText != "" {
+			out.WriteString(n.OrigText)
+		} else {
+			out.WriteString(n.Text)
+		}
+	}
+	return out.String()
+}
+
 type dynamicRow struct {
 	ID    string `json:"id_str"`
 	Type  string
@@ -73,7 +96,7 @@ type dynamicRow struct {
 		} `json:"module_author"`
 		Stat    struct{ Forward, Comment, Like struct{ Count flexInt64 } } `json:"module_stat"`
 		Dynamic struct {
-			Desc  struct{ Text string }
+			Desc  richTextBlock `json:"desc"`
 			Major struct {
 				Archive struct {
 					Aid                      json.Number
@@ -87,9 +110,12 @@ type dynamicRow struct {
 					Covers      []string
 				}
 				Opus struct {
-					Title   string
-					Summary struct{ Text string }
+					Title   string        `json:"title"`
+					Summary richTextBlock `json:"summary"`
 					Pics    []struct{ URL string }
+				}
+				Common struct {
+					Title, Desc, Cover string
 				}
 			}
 		} `json:"module_dynamic"`
@@ -110,6 +136,17 @@ func displayCount(s string) int64 {
 func (r dynamicRow) post() DynamicPost {
 	a, s, d := r.Modules.Author, r.Modules.Stat, r.Modules.Dynamic
 	m := d.Major
+	descText := d.Desc.plainText()
+	opusText := m.Opus.Summary.plainText()
+	bodyText := first(descText, opusText, m.Article.Desc, m.Common.Desc)
+	isArticle := r.Type == "DYNAMIC_TYPE_ARTICLE" || m.Article.Title != ""
+	if !isArticle && descText == "" && strings.TrimSpace(m.Opus.Title) != "" {
+		if strings.TrimSpace(opusText) != "" {
+			bodyText = strings.TrimSpace(m.Opus.Title) + "\n" + opusText
+		} else {
+			bodyText = strings.TrimSpace(m.Opus.Title)
+		}
+	}
 	p := DynamicPost{
 		ID:          r.ID,
 		Type:        "text",
@@ -117,7 +154,7 @@ func (r dynamicRow) post() DynamicPost {
 		AuthorMID:   int64(a.Mid),
 		AuthorFace:  mediaURL(a.Face),
 		TimeLabel:   a.Time,
-		Text:        first(d.Desc.Text, m.Opus.Summary.Text, m.Article.Desc),
+		Text:        bodyText,
 		Shares:      int64(s.Forward.Count),
 		Comments:    int64(s.Comment.Count),
 		Likes:       int64(s.Like.Count),
@@ -129,6 +166,12 @@ func (r dynamicRow) post() DynamicPost {
 	}
 	for _, v := range m.Opus.Pics {
 		p.Images = append(p.Images, mediaURL(v.URL))
+	}
+	if len(p.Images) == 0 && m.Common.Cover != "" {
+		p.Images = append(p.Images, mediaURL(m.Common.Cover))
+	}
+	if p.Text == "" && m.Common.Title != "" {
+		p.Text = m.Common.Title
 	}
 	switch {
 	case r.Type == "DYNAMIC_TYPE_FORWARD" || r.Orig != nil:
@@ -191,6 +234,10 @@ type DynamicFeedPage struct {
 	HasMore        bool
 }
 
+// Request Opus payloads so modern graphic-text dynamics include summary text
+// instead of returning desc: null with only legacy draw image entries.
+const dynamicFeedFeatures = "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,onlyfansAssetsV2,forwardListHidden,ugcDelete"
+
 func (c *Client) DynamicFeedPage(ctx context.Context, offset string) (DynamicFeedPage, error) {
 	var d struct {
 		Items          []dynamicRow
@@ -198,7 +245,12 @@ func (c *Client) DynamicFeedPage(ctx context.Context, offset string) (DynamicFee
 		UpdateBaseline string `json:"update_baseline"`
 		HasMore        bool   `json:"has_more"`
 	}
-	q := url.Values{"offset": {offset}, "type": {"all"}, "timezone_offset": {"-480"}}
+	q := url.Values{
+		"offset":          {offset},
+		"type":            {"all"},
+		"timezone_offset": {"-480"},
+		"features":        {dynamicFeedFeatures},
+	}
 	if err := c.get(ctx, "/x/polymer/web-dynamic/v1/feed/all", q, &d); err != nil {
 		return DynamicFeedPage{}, err
 	}
