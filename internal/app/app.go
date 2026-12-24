@@ -163,8 +163,8 @@ func (a *App) change(fn func(*store.Config)) {
 func (a *App) SetOnClose(fn func()) { a.onClose = fn }
 
 func (a *App) Run() {
+	a.checkMPV()
 	if a.bili != nil {
-		a.checkMPV()
 		a.restoreSession()
 	}
 	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "PiliFlow", Width: 1320, Height: 820, MinWidth: 920, MinHeight: 580, StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.View)})
@@ -294,7 +294,7 @@ func (a *App) activate(id tabs.TabID) {
 	// HybridBackend caches a failed first initialization. Wait for the DLL
 	// before dispatching any real source to it.
 	if m := a.mpvSetup; m != nil && m.missing.Peek() {
-		m.open.Set(true)
+		a.openMPVManager()
 		return
 	}
 	a.ctrl.SetAudioOnly(a.audioMode.Peek())

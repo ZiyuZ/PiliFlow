@@ -57,15 +57,12 @@ jobs:
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           echo "Release tag: $tag (prerelease: $prerelease)"
 
-      - name: Build Windows app and setup stub
+      - name: Build Windows app
         env:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           go tool mygo build -platform windows/amd64 -skip-installer -version "$TAG"
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags release \
-            -ldflags "-H=windowsgui -s -w -X github.com/ZiyuZ/PiliFlow/internal/version.Override=$TAG" \
-            -o build/piliflow-setup-stub.exe ./cmd/piliflow-setup
 
       - name: Package release assets
         env:
@@ -77,9 +74,8 @@ jobs:
           dist="$GITHUB_WORKSPACE/dist"
           mkdir -p "$dist"
           cp build/windows-amd64/PiliFlow.exe LICENSE "$stage/"
-          go run ./scripts/pack-setup -stub build/piliflow-setup-stub.exe -src "$stage" \
-            -out "$dist/piliflow-${version}-windows-amd64-setup.exe"
-          (cd "$stage" && zip -9 "$dist/piliflow-${version}-windows-amd64-portable.zip" *)
+          cp build/windows-amd64/PiliFlow.exe "$dist/piliflow-${version}-windows-amd64-setup.exe"
+          (cd "$stage" && zip -9 "$dist/piliflow-${version}-windows-amd64-portable.zip" PiliFlow.exe LICENSE)
           (cd "$dist" && sha256sum *-setup.exe *-portable.zip > SHA256SUMS)
           ls -la "$dist"
 

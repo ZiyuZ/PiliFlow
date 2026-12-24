@@ -116,6 +116,22 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 		})
 	})
 	group("播放引擎诊断", func() {
+		if m := a.mpvSetup; m != nil {
+			ui.DynamicOn(m.installedPath.Get, func(path string) {
+				label := "管理 / 替换"
+				if path == "" {
+					path = "未安装（首次播放时可一键下载）"
+					label = "下载引擎"
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(10, 16), s.Gap(12)).Children(func() {
+					ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(4)).Children(func() {
+						ui.Text("播放引擎文件").Style(theme.Body, s.FontWeight(500))
+						ui.Text(path).Tooltip(path).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill), s.MaxLines(2))
+					})
+					ui.Button(label).OnClick(a.openMPVManager)
+				})
+			})
+		}
 		metric := func(name string, value func() string) {
 			w.SettingsRow(name, "", func() { ui.Text(value).Style(theme.Caption, s.TextColor(p.TextSecondary)) })
 		}

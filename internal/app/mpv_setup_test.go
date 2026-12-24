@@ -75,3 +75,40 @@ func TestMPVSetupDownloadAndResume(t *testing.T) {
 		t.Fatal(err, m.failure.Peek(), calls, a.ctrl.Source.Peek())
 	}
 }
+func TestMPVManagerFromSettings(t *testing.T) {
+	for _, present := range []bool{false, true} {
+		a := New(store.DefaultConfig(), "", tabs.NewManager(), func() player.Backend { return player.NewMockBackend() })
+		defer a.ctrl.Close()
+		m := newMPVSetup(t.TempDir(), installer.MPVSource{})
+		a.mpvSetup = m
+		label, action := "下载引擎", "自动下载（推荐）"
+		if present {
+			label, action = "管理 / 替换", "重新下载"
+			m.installedPath.Set(filepath.Join(m.dir, "libmpv-2.dll"))
+			m.missing.Set(false)
+		}
+		a.jump(tabs.SectionSettings)
+		v := ui.NewTester(a.View, 1100, 800)
+		defer v.Close()
+		v.Advance(time.Second)
+		for _, button := range []string{"数据与诊断", label} {
+			if err := v.Click(button); err != nil {
+				t.Fatal(button, err)
+			}
+			v.Advance(time.Second)
+		}
+		if _, ok := v.Find(action); !ok || !m.open.Peek() {
+			t.Fatal(action)
+		}
+		if present {
+			d := a.ctrl.Diag.Peek()
+			d.BackendName = "libmpv"
+			a.ctrl.Diag.Set(d)
+			a.installMPV("")
+			v.Advance(time.Second)
+			if _, ok := v.Find(mpvLocked); !ok || m.busy.Peek() {
+				t.Fatal("missing lock guidance")
+			}
+		}
+	}
+}

@@ -280,12 +280,15 @@ func quoteCommandPath(path string) string {
 
 // RegisterUninstall writes the per-user Windows "Apps & features" registration.
 func RegisterUninstall(meta InstallMeta) error {
+	return registerUninstallAt(meta, uninstallRegistryPath)
+}
+func registerUninstallAt(meta InstallMeta, keyPath string) error {
 	if meta.Dir == "" {
 		return errors.New("installer: install directory is empty")
 	}
 	key, _, err := registry.CreateKey(
 		registry.CURRENT_USER,
-		uninstallRegistryPath,
+		keyPath,
 		registry.QUERY_VALUE|registry.SET_VALUE|registry.CREATE_SUB_KEY,
 	)
 	if err != nil {
@@ -294,7 +297,6 @@ func RegisterUninstall(meta InstallMeta) error {
 	defer key.Close()
 
 	appPath := filepath.Join(meta.Dir, "PiliFlow.exe")
-	uninstallPath := filepath.Join(meta.Dir, "uninstall.exe")
 
 	stringValues := []struct {
 		name  string
@@ -305,8 +307,8 @@ func RegisterUninstall(meta InstallMeta) error {
 		{"Publisher", publisherName},
 		{"InstallLocation", meta.Dir},
 		{"DisplayIcon", appPath + ",0"},
-		{"UninstallString", quoteCommandPath(uninstallPath) + " --uninstall"},
-		{"QuietUninstallString", quoteCommandPath(uninstallPath) + " --uninstall --quiet"},
+		{"UninstallString", quoteCommandPath(appPath) + " --uninstall"},
+		{"QuietUninstallString", quoteCommandPath(appPath) + " --uninstall --quiet"},
 		{"URLInfoAbout", projectURL},
 	}
 	for _, v := range stringValues {
@@ -392,12 +394,14 @@ func ScheduleSelfDelete(selfExePath, installDir string) error {
 	if strings.ContainsAny(self, "\"\r\n") || strings.ContainsAny(dir, "\"\r\n") {
 		return errors.New("installer: path contains unsupported characters")
 	}
-	script := `ping 127.0.0.1 -n 3 > nul & del /F /Q "` + self + `" & rmdir "` + dir + `"`
-	cmd := exec.Command("cmd.exe", "/C", script)
+	script := `ping 127.0.0.1 -n 3 > nul & del /F /Q "%PILIFLOW_SELF%" & rmdir "%PILIFLOW_DIR%"`
+	cmd := exec.Command("cmd.exe")
+	cmd.Env = append(os.Environ(), "PILIFLOW_SELF="+self, "PILIFLOW_DIR="+dir)
 	// Run from outside the install directory so cmd.exe does not hold a
 	// working-directory lock that would prevent rmdir from removing it.
 	cmd.Dir = os.TempDir()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CmdLine:       `cmd.exe /D /V:OFF /C ` + script,
 		HideWindow:    true,
 		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
 	}

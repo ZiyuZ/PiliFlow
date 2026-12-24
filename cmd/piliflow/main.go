@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -42,6 +45,24 @@ func (t *imageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func main() {
+	exe, err := os.Executable()
+	if err == nil {
+		opts, handled, parseErr := app.ParseSetupMode(os.Args[1:], exe)
+		err = parseErr
+		if err == nil && handled {
+			err = app.RunSetupMode(opts)
+			if err == nil {
+				return
+			}
+		}
+	}
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}

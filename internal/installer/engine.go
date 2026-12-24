@@ -7,17 +7,19 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 )
 
 // Stage identifies a phase of the install or uninstall workflow.
 type Stage = string
 
 const (
-	// StagePrepare covers reading and validating the SFX archive.
+	// StagePrepare covers validating the installation paths.
 	StagePrepare Stage = "prepare"
-	// StageExtract covers decompressing payload files and creating the uninstaller.
-	StageExtract Stage = "extract"
+	// StageCopy covers copying the application executable.
+	StageCopy Stage = "copy"
 	// StageLibMPV covers downloading or installing the libmpv runtime component.
 	StageLibMPV Stage = "libmpv"
 	// StageShortcuts covers creating or removing Start Menu and Desktop shortcuts.
@@ -50,11 +52,12 @@ type InstallMeta struct {
 	EstimatedKB uint32
 }
 
-// InstallOptions configures a self-extracting installation.
+// InstallOptions configures a single-binary installation.
 type InstallOptions struct {
 	ExePath               string
 	InstallDir            string
 	Version               string
+	LicenseText           string
 	CreateDesktopShortcut bool
 	// SkipLibMPV disables the libmpv setup step (useful for tests or custom
 	// offline flows).
@@ -68,9 +71,10 @@ type InstallOptions struct {
 
 // UninstallOptions configures uninstallation.
 type UninstallOptions struct {
-	SelfExePath    string
-	InstallDir     string
-	RemoveUserData bool
+	SelfExePath     string
+	DeferSelfDelete bool // GUI schedules cleanup after its completion window closes.
+	InstallDir      string
+	RemoveUserData  bool
 }
 
 func emitProgress(onProgress func(Progress), p Progress) {
@@ -79,8 +83,110 @@ func emitProgress(onProgress func(Progress), p Progress) {
 	}
 }
 
-// Install unpacks the SFX executable into opts.InstallDir, creates the
-// uninstaller copy, shortcuts, and Windows uninstall registration.
+var ErrChecksumMismatch = errors.New("installer: libmpv checksum mismatch")
+
+// DownloadLibMPV also supports explicit replacement. Keep the existing DLL
+// usable until the new archive has passed checksum verification.
+func DownloadLibMPV(ctx context.Context, dir string, src MPVSource, report func(int64, int64)) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !HasLibMPV(dir) {
+		return EnsureLibMPV(ctx, dir, src, report)
+	}
+	stage, err := os.MkdirTemp(dir, ".mpv-update-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if err := EnsureLibMPV(ctx, stage, src, report); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, name := range []string{"license.lgpl", "libmpv.license", mpvDLLName} {
+		err := os.Rename(filepath.Join(stage, name), filepath.Join(dir, name))
+		if err != nil && (name == mpvDLLName || !errors.Is(err, os.ErrNotExist)) {
+			return err
+		}
+	}
+	return nil
+}
+
+const errFileLockedMessage = "请先关闭正在运行的 PiliFlow 后重试"
+
+func samePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	x, e1 := filepath.Abs(a)
+	y, e2 := filepath.Abs(b)
+	if e1 != nil || e2 != nil {
+		return false
+	}
+	if x == y || runtime.GOOS == "windows" && strings.EqualFold(x, y) {
+		return true
+	}
+	i, e1 := os.Stat(x)
+	j, e2 := os.Stat(y)
+	return e1 == nil && e2 == nil && os.SameFile(i, j)
+}
+
+type copyProgress struct {
+	ctx      context.Context
+	file     *os.File
+	progress Progress
+	report   func(Progress)
+}
+
+func (r *copyProgress) Read(buf []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.file.Read(buf)
+	if n > 0 {
+		r.progress.Done += int64(n)
+		emitProgress(r.report, r.progress)
+	}
+	return n, err
+}
+
+func installFiles(ctx context.Context, opts InstallOptions, report func(Progress)) (int64, error) {
+	emitProgress(report, Progress{Stage: StagePrepare, Detail: "正在检查安装目录"})
+	info, err := os.Stat(opts.ExePath)
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, errors.New("安装源必须是普通文件")
+	}
+	if err := os.MkdirAll(opts.InstallDir, 0o755); err != nil {
+		return 0, err
+	}
+	dest := filepath.Join(opts.InstallDir, "PiliFlow.exe")
+	if !samePath(opts.ExePath, dest) {
+		src, err := os.Open(opts.ExePath)
+		if err != nil {
+			return 0, err
+		}
+		defer src.Close()
+		r := &copyProgress{ctx, src, Progress{Stage: StageCopy, Detail: "正在复制 PiliFlow.exe", Total: info.Size()}, report}
+		if err := writeFileAtomic(dest, r, 0o755); err != nil {
+			var link *os.LinkError
+			if errors.As(err, &link) && link.Op == "rename" && (errors.Is(err, os.ErrPermission) || runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(32))) {
+				return 0, fmt.Errorf("%s: %w", errFileLockedMessage, err)
+			}
+			return 0, err
+		}
+	}
+	if opts.LicenseText != "" {
+		_ = writeFileAtomic(filepath.Join(opts.InstallDir, "LICENSE"), strings.NewReader(opts.LicenseText), 0o644)
+	}
+	return info.Size(), nil
+}
+
+// Install copies the running app and registers its shortcuts and uninstall command.
 func Install(ctx context.Context, opts InstallOptions, onProgress func(Progress)) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -98,52 +204,21 @@ func Install(ctx context.Context, opts InstallOptions, onProgress func(Progress)
 		return errors.New("installer: install directory is empty")
 	}
 
-	emitProgress(onProgress, Progress{Stage: StagePrepare, Detail: "正在读取安装包信息"})
-	trailer, err := ReadTrailer(opts.ExePath)
+	var err error
+	opts.InstallDir, err = filepath.Abs(opts.InstallDir)
 	if err != nil {
-		return fmt.Errorf("installer: read setup archive: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
 		return err
 	}
-
-	if err := os.MkdirAll(opts.InstallDir, 0o755); err != nil {
-		return fmt.Errorf("installer: create install directory %s: %w", opts.InstallDir, err)
+	size, err := installFiles(ctx, opts, onProgress)
+	if err != nil {
+		return err
 	}
-
-	emitProgress(onProgress, Progress{
-		Stage:  StageExtract,
-		Detail: "正在解压安装文件",
-		Total:  trailer.UncompressedSize,
-	})
-	if err := ExtractPayload(ctx, opts.ExePath, trailer, opts.InstallDir, func(done, total int64, currentFile string) {
-		emitProgress(onProgress, Progress{
-			Stage:  StageExtract,
-			Detail: currentFile,
-			Done:   done,
-			Total:  total,
-		})
-	}); err != nil {
-		return fmt.Errorf("installer: extract payload: %w", err)
-	}
-
-	emitProgress(onProgress, Progress{
-		Stage:  StageExtract,
-		Detail: "正在创建卸载程序",
-		Done:   trailer.UncompressedSize,
-		Total:  trailer.UncompressedSize,
-	})
-	uninstallPath := filepath.Join(opts.InstallDir, "uninstall.exe")
-	if err := CopyStub(opts.ExePath, trailer.PayloadOffset, uninstallPath); err != nil {
-		return fmt.Errorf("installer: create uninstaller: %w", err)
-	}
-
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
 	if !opts.SkipLibMPV {
-		if err := installLibMPVStep(ctx, opts, trailer, onProgress); err != nil {
+		if err := installLibMPVStep(ctx, opts, onProgress); err != nil {
 			return err
 		}
 	}
@@ -155,8 +230,6 @@ func Install(ctx context.Context, opts InstallOptions, onProgress func(Progress)
 	emitProgress(onProgress, Progress{
 		Stage:  StageShortcuts,
 		Detail: "正在创建快捷方式",
-		Done:   trailer.UncompressedSize,
-		Total:  trailer.UncompressedSize,
 	})
 	appPath := filepath.Join(opts.InstallDir, "PiliFlow.exe")
 	startMenuPath := StartMenuShortcutPath()
@@ -180,13 +253,11 @@ func Install(ctx context.Context, opts InstallOptions, onProgress func(Progress)
 	emitProgress(onProgress, Progress{
 		Stage:  StageRegister,
 		Detail: "正在注册卸载信息",
-		Done:   trailer.UncompressedSize,
-		Total:  trailer.UncompressedSize,
 	})
 	meta := InstallMeta{
 		Dir:         opts.InstallDir,
 		Version:     opts.Version,
-		EstimatedKB: estimateInstallKB(trailer),
+		EstimatedKB: estimateInstallKB(size, opts),
 	}
 	if err := RegisterUninstall(meta); err != nil {
 		return fmt.Errorf("installer: register uninstall information: %w", err)
@@ -195,13 +266,11 @@ func Install(ctx context.Context, opts InstallOptions, onProgress func(Progress)
 	emitProgress(onProgress, Progress{
 		Stage:  StageDone,
 		Detail: "安装完成",
-		Done:   trailer.UncompressedSize,
-		Total:  trailer.UncompressedSize,
 	})
 	return nil
 }
 
-func installLibMPVStep(ctx context.Context, opts InstallOptions, trailer Trailer, onProgress func(Progress)) error {
+func installLibMPVStep(ctx context.Context, opts InstallOptions, onProgress func(Progress)) error {
 	if opts.LocalLibMPVPath != "" {
 		emitProgress(onProgress, Progress{Stage: StageLibMPV, Detail: "正在安装本地 libmpv 组件"})
 		if err := InstallLocalLibMPV(opts.LocalLibMPVPath, opts.InstallDir); err != nil {
@@ -210,8 +279,6 @@ func installLibMPVStep(ctx context.Context, opts InstallOptions, trailer Trailer
 		emitProgress(onProgress, Progress{
 			Stage:  StageLibMPV,
 			Detail: "libmpv 组件安装完成",
-			Done:   trailer.UncompressedSize,
-			Total:  trailer.UncompressedSize,
 		})
 		return nil
 	}
@@ -236,14 +303,16 @@ func installLibMPVStep(ctx context.Context, opts InstallOptions, trailer Trailer
 	emitProgress(onProgress, Progress{
 		Stage:  StageLibMPV,
 		Detail: "libmpv 组件安装完成",
-		Done:   trailer.UncompressedSize,
-		Total:  trailer.UncompressedSize,
 	})
 	return nil
 }
 
-func estimateInstallKB(t Trailer) uint32 {
-	total := t.PayloadOffset + t.UncompressedSize + t.PayloadOffset
+func estimateInstallKB(total int64, opts InstallOptions) uint32 {
+	if opts.SkipLibMPV {
+		total += 30 << 20
+	} else if info, err := os.Stat(filepath.Join(opts.InstallDir, mpvDLLName)); err == nil {
+		total += info.Size()
+	}
 	if total <= 0 {
 		return 1
 	}
@@ -260,6 +329,7 @@ func estimateInstallKB(t Trailer) uint32 {
 // installedFileNames lists the program files owned by the installer. User data
 // and unknown extra files are left untouched (except optional RemoveUserData).
 var installedFileNames = []string{
+	"uninstall.exe",
 	"PiliFlow.exe",
 	"PiliFlow.exe.old",
 	"PiliFlow.exe.new",
@@ -267,6 +337,33 @@ var installedFileNames = []string{
 	"LICENSE",
 	"libmpv.LICENSE",
 	"LICENSE.LGPL",
+}
+
+func removeInstalledFiles(ctx context.Context, opts UninstallOptions, onProgress func(Progress)) error {
+	var firstErr error
+	for i, name := range installedFileNames {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		path := filepath.Join(opts.InstallDir, name)
+		emitProgress(onProgress, Progress{
+			Stage:  StageRemoveFiles,
+			Detail: name,
+			Done:   int64(i + 1),
+			Total:  int64(len(installedFileNames)),
+		})
+		if samePath(path, opts.SelfExePath) {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
+			if filepath.Ext(name) == ".exe" || filepath.Ext(name) == ".dll" {
+				firstErr = fmt.Errorf("%s: %s: %w", errFileLockedMessage, path, err)
+			} else {
+				firstErr = fmt.Errorf("installer: remove %s: %w", path, err)
+			}
+		}
+	}
+	return firstErr
 }
 
 // Uninstall removes shortcuts, registry registration, installed files,
@@ -304,25 +401,7 @@ func Uninstall(ctx context.Context, opts UninstallOptions, onProgress func(Progr
 
 	if opts.InstallDir != "" {
 		emitProgress(onProgress, Progress{Stage: StageRemoveFiles, Detail: "正在删除安装文件"})
-		for i, name := range installedFileNames {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			path := filepath.Join(opts.InstallDir, name)
-			emitProgress(onProgress, Progress{
-				Stage:  StageRemoveFiles,
-				Detail: name,
-				Done:   int64(i + 1),
-				Total:  int64(len(installedFileNames)),
-			})
-			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				if isExecutableOrDLL(name) {
-					recordErr(fmt.Errorf("%s: %s: %w", errFileLockedMessage, path, err))
-				} else {
-					recordErr(fmt.Errorf("installer: remove %s: %w", path, err))
-				}
-			}
-		}
+		recordErr(removeInstalledFiles(ctx, opts, onProgress))
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -350,8 +429,10 @@ func Uninstall(ctx context.Context, opts UninstallOptions, onProgress func(Progr
 
 	emitProgress(onProgress, Progress{Stage: StageCleanup, Detail: "正在完成卸载"})
 	if opts.SelfExePath != "" && pathWithinDir(opts.SelfExePath, opts.InstallDir) {
-		if err := ScheduleSelfDelete(opts.SelfExePath, opts.InstallDir); err != nil {
-			recordErr(fmt.Errorf("installer: schedule uninstaller cleanup: %w", err))
+		if !opts.DeferSelfDelete && firstErr == nil {
+			if err := ScheduleSelfDelete(opts.SelfExePath, opts.InstallDir); err != nil {
+				recordErr(fmt.Errorf("installer: schedule uninstaller cleanup: %w", err))
+			}
 		}
 	} else if opts.InstallDir != "" {
 		if err := os.Remove(opts.InstallDir); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -374,6 +455,9 @@ func Uninstall(ctx context.Context, opts UninstallOptions, onProgress func(Progr
 func isDirNotEmptyError(err error) bool {
 	if err == nil {
 		return false
+	}
+	if runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(145)) {
+		return true
 	}
 	lower := strings.ToLower(err.Error())
 	return strings.Contains(lower, "not empty") || strings.Contains(lower, "directory is not empty") || strings.Contains(lower, "dir not empty")
