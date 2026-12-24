@@ -23,12 +23,12 @@ const (
 	ignored
 )
 
-func (a *App) stageGestures(p theme.Palette, wake func()) {
+func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() func()) {
 	ctx, c := ui.Current(), a.ctrl
 	hud := ui.NewSignal("")
 	fast := ui.NewSignal(false)
 	var mode gesture
-	var hold, hide, pending func()
+	var hold, hide, pending, action func()
 	var x, y, width, lastX, lastY, rate, volume float64
 	var start, target time.Duration
 	stop := func(timer *func()) {
@@ -83,20 +83,22 @@ func (a *App) stageGestures(p theme.Palette, wake func()) {
 				}
 				return
 			}
-			if cfg.ClickTogglePlay {
-				c.TogglePlay()
+			if action != nil {
+				action()
 			}
 		}
+		// Capture the intended action before waiting for a possible double click.
+		action = singleClick()
 		if cfg.DoubleClickZones {
 			lastX, lastY = px, py
 			pending = ctx.After(280*time.Millisecond, func() {
 				pending = nil
-				if cfg.ClickTogglePlay {
-					c.TogglePlay()
+				if action != nil {
+					action()
 				}
 			})
-		} else if cfg.ClickTogglePlay {
-			c.TogglePlay()
+		} else if action != nil {
+			action()
 		}
 	}
 	move := func(px, py float64) {

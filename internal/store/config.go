@@ -45,6 +45,8 @@ type PlayerConfig struct {
 	WheelVolume         bool      `toml:"wheel_volume"`
 	OverlayMaterial     string    `toml:"overlay_material"`
 	AutoPlayNext        string    `toml:"auto_play_next"`
+	DrawerHoverReveal   bool      `toml:"drawer_hover_reveal"`
+	ControlsHideSec     float64   `toml:"controls_hide_sec"`
 	DrawerMode          string    `toml:"drawer_mode"`
 	AdaptiveFallback    string    `toml:"adaptive_fallback"`
 	Volume              float64   `toml:"volume"`
@@ -61,7 +63,7 @@ func DefaultConfig() Config {
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85,
 			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
-			ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
+			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true},
 	}
 }
@@ -89,6 +91,9 @@ func (ConfigStore) Load(path string) (Config, error) {
 	}
 	cfg.Player.PlaybackRates = NormalizeRates(cfg.Player.PlaybackRates)
 	p, defaults := &cfg.Player, DefaultConfig().Player
+	if !slices.Contains([]float64{1.5, 2.5, 4, 6, 0}, p.ControlsHideSec) {
+		p.ControlsHideSec = defaults.ControlsHideSec
+	}
 	if !slices.Contains([]int{18, 22, 26, 30}, p.DanmakuFontSize) {
 		p.DanmakuFontSize = defaults.DanmakuFontSize
 	}

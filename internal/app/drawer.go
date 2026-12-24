@@ -24,7 +24,7 @@ func (a *App) relatedIndex(id tabs.TabID, offset int) int {
 	return offset % len(catalog)
 }
 
-func (a *App) drawer(id tabs.TabID, toggle func(), p theme.Palette, overlay func() bool) {
+func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), p theme.Palette, overlay func() bool) {
 	motion := ui.Untrack(theme.TransitionDrawer)
 	motion.Colors = true
 	index := func() int { return max(0, slices.Index(drawerTabs, a.video(id).DrawerTab)) }
@@ -32,17 +32,17 @@ func (a *App) drawer(id tabs.TabID, toggle func(), p theme.Palette, overlay func
 		s.Width(theme.DrawerWidth),
 		s.Background(p.DrawerSurface),
 		s.BorderWidth(0, 0, 0, 1), s.BorderColor(p.DrawerBorder), s.When(overlay, s.Top(12), s.Right(12), s.Bottom(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1), s.Background(p.DrawerOverlaySurface), s.BorderColor(p.DrawerOverlayBorder)), theme.OverlayShadow,
-		s.When(func() bool { return !a.video(id).DrawerOpen }, s.Pose(s.Transform{X: theme.DrawerWidth + 12}),
+		s.When(func() bool { return !open() }, s.Pose(s.Transform{X: theme.DrawerWidth + 12}),
 			s.Opacity(0)),
 		ui.Animate(motion)).MaterialFunc(func() ui.Material {
-		if !overlay() || !a.video(id).DrawerOpen {
+		if !overlay() || !open() {
 			return nil
 		}
 		return a.overlayMaterial(true, false)
 	}).Children(func() {
 		ui.Row().Style(s.Padding(16, 12, 12), s.Gap(6)).Children(func() {
 			w.SegmentedControl(p, []string{"简介", "评论", "选集", "推荐", "弹幕", "队列"}, index, func(i int) { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = drawerTabs[i] }) }, theme.DrawerWidth-60)
-			w.IconButton(w.X, "关闭抽屉", toggle, s.Size(28))
+			w.IconButton(w.X, "关闭抽屉", dismiss, s.Size(28))
 		})
 		ui.DynamicOn(index, func(i int) {
 			if drawerTabs[i] == tabs.DrawerTabDanmaku && a.bili != nil && onlineID(ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })) != "" {

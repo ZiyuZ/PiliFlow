@@ -1,12 +1,17 @@
 package app
 
 import (
-	"github.com/ZiyuZ/PiliFlow/internal/store"
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
-	"github.com/egoist/mygo/ui"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestNewTabAndSections(t *testing.T) {
@@ -265,5 +270,110 @@ func TestResponsiveVideoLists(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestDrawerClicksAndHover(t *testing.T) {
+	cfg := store.DefaultConfig()
+	cfg.Player.DrawerMode = "adaptive"
+	cfg.Player.AdaptiveFallback = "overlay"
+	cfg.Player.DrawerHoverReveal = true
+	a := New(cfg, "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.open(catalog[0].snapshot(), true)
+	id := a.tabs.ActiveID.Peek()
+	v := ui.NewTester(a.View, 1320, 820)
+	defer v.Close()
+	step := func() { v.Advance(600 * time.Millisecond) }
+	step()
+	r, ok := v.Find("视频画面")
+	if !ok {
+		t.Fatal("missing stage")
+	}
+	p := r.Center()
+	edge := p
+	edge.X = r.X + r.W - 5
+	v.MoveTo(edge)
+	step()
+	visible := func() bool { b, ok := v.Find("关闭抽屉"); return ok && b.Center().X < r.X+r.W }
+	if !visible() || a.video(id).DrawerOpen {
+		t.Fatal("hover should only preview")
+	}
+	v.MoveTo(p)
+	step()
+	if visible() {
+		t.Fatal("preview stayed open")
+	}
+	v.MoveTo(edge)
+	step()
+	v.Key(0, ui.KeyD)
+	v.MoveTo(p)
+	step()
+	if !visible() || !a.video(id).DrawerOpen {
+		t.Fatal("D did not pin drawer")
+	}
+	status := a.ctrl.Status.Peek()
+	v.ClickAt(p)
+	step()
+	if a.video(id).DrawerOpen || status != a.ctrl.Status.Peek() {
+		t.Fatal("adaptive overlay click should only dismiss")
+	}
+	a.change(func(c *store.Config) { c.Player.DrawerMode = "squeeze" })
+	v.Key(0, ui.KeyD)
+	step()
+	v.ClickAt(p)
+	step()
+	if !a.video(id).DrawerOpen || status == a.ctrl.Status.Peek() {
+		t.Fatal("squeeze click should only toggle playback")
+	}
+}
+
+func TestControlsHideDelay(t *testing.T) {
+	cfg := store.DefaultConfig()
+	cfg.Player.ControlsHideSec = 1.5
+	a := New(cfg, "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.open(catalog[0].snapshot(), true)
+	v := ui.NewTester(a.View, 1320, 820)
+	defer v.Close()
+	v.Advance(time.Second)
+	r, _ := v.Find("视频画面")
+	v.MoveTo(r.Center())
+	v.Advance(time.Second)
+	if v.Cursor() == s.CursorNone {
+		t.Fatal("controls hidden early")
+	}
+	v.Advance(time.Second)
+	if v.Cursor() != s.CursorNone {
+		t.Fatal("controls still visible", a.ctrl.Status.Peek())
+	}
+	a.change(func(c *store.Config) { c.Player.ControlsHideSec = 0 })
+	v.Advance(7 * time.Second)
+	if v.Cursor() == s.CursorNone {
+		t.Fatal("zero delay should keep controls visible")
+	}
+}
+
+func TestVerificationCallback(t *testing.T) {
+	const host = "127.0.0.1:12345"
+	var results []verification
+	h := geetestHandler(host, "secret", bili.CaptchaChallenge{GT: "site", Token: "private", Challenge: "initial"}, func(v verification) { results = append(results, v) })
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://"+host+path, strings.NewReader(body))
+		r.Header.Set("Origin", "http://"+host)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	page := request("GET", "/geetest?nonce=secret", "").Body.String()
+	if !strings.Contains(page, "t.verify()") || strings.Contains(page, "private") {
+		t.Fatal("invalid verification page")
+	}
+	if request("POST", "/result?nonce=wrong", `{"status":"close"}`).Code != 403 || len(results) != 0 {
+		t.Fatal("invalid nonce accepted")
+	}
+	request("POST", "/result?nonce=secret", `{"status":"success","data":{"geetest_challenge":"returned","geetest_validate":"value","geetest_seccode":"code"}}`)
+	if len(results) != 1 || results[0].result != (bili.SMSChallengeResult{Token: "private", Challenge: "returned", Validate: "value", Seccode: "code"}) {
+		t.Fatal("incorrect callback mapping", results)
 	}
 }

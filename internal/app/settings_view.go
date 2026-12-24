@@ -75,6 +75,17 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				group("", func() {
 					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
 					choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
+					toggle("鼠标移至右边缘自动呼出抽屉", "移开后自动收起，按 D 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
+					w.SettingsRow("控制栏自动隐藏", "播放时鼠标停止移动后的等待时间", func() {
+						delays := []float64{1.5, 2.5, 4, 6, 0}
+						names := []string{"1.5 秒", "2.5 秒", "4 秒", "6 秒", "不自动隐藏"}
+						selected := ui.NewSignal(names[max(0, slices.Index(delays, a.cfg.Peek().Player.ControlsHideSec))])
+						ui.Select(selected, names).Label("控制栏自动隐藏").Style(s.Width(144)).OnChange(func() {
+							if i := slices.Index(names, selected.Peek()); i >= 0 {
+								a.change(func(c *store.Config) { c.Player.ControlsHideSec = delays[i] })
+							}
+						})
+					})
 					choice("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", materialNames, materials, func(c *store.Config) *string { return &c.Player.OverlayMaterial })
 					choice("播完自动连播", "先播队列和后续标签，连播推荐会在末尾继续播放", []string{"连播队列", "连播推荐", "停止"}, []string{"queue", "related", "off"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
 					toggle("后台标签保持音频播放", "返回浏览页时停止渲染画面，仅继续播放声音", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })

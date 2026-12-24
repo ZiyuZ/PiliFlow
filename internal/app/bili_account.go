@@ -9,6 +9,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
@@ -93,7 +94,7 @@ func (a *App) persistAuth(cookies bili.AuthCookies) {
 			<-prev
 		}
 		var err error
-		msg := "登录凭据保存失败，重启后需重新扫码"
+		msg := "登录凭据保存失败，重启后需重新登录"
 		if cookies.SESSDATA == "" {
 			err = bili.ClearAuth()
 			msg = "本机凭据清除失败，重启后可能自动登录"
@@ -148,6 +149,74 @@ func (a *App) logout() {
 	if a.bili != nil {
 		a.changeSession(bili.AuthCookies{})
 	}
+}
+
+// LoginBySMS installs cookies on its client. Keep them private until the
+// mounted form confirms that this is still the active login attempt.
+type smsAttempt struct {
+	app    *App
+	ctx    context.Context
+	client *bili.Client
+}
+
+func (a *App) newSMSAttempt() *smsAttempt {
+	ctx, cancel := context.WithCancel(a.session)
+	ui.OnCleanup(cancel)
+	client := bili.NewClient()
+	client.SetCookies(a.bili.Cookies())
+	return &smsAttempt{a, ctx, client}
+}
+
+func (s *smsAttempt) publish(fn func()) {
+	s.app.post(func() {
+		if s.ctx.Err() == nil && s.app.loginOpen.Peek() {
+			fn()
+		}
+	})
+}
+
+func (s *smsAttempt) send(cid int, tel string, sent func(string), fail func(string)) {
+	if !mygo.WebViewAvailable() {
+		fail("当前系统未安装 WebView2，请使用扫码登录")
+		return
+	}
+	go func() {
+		challenge, err := s.client.FetchLoginCaptcha(s.ctx)
+		if err != nil {
+			s.publish(func() { fail("无法加载安全验证，请检查网络后重试") })
+			return
+		}
+		result, err := s.app.verifySMS(s.ctx, challenge)
+		if err != nil {
+			s.publish(func() { fail(err.Error()) })
+			return
+		}
+		if s.ctx.Err() != nil {
+			return
+		}
+		sms, err := s.client.SendLoginSMS(s.ctx, cid, tel, result)
+		s.publish(func() {
+			if err != nil {
+				fail("验证码发送失败，请检查手机号或稍后重试")
+				return
+			}
+			sent(sms.CaptchaKey)
+		})
+	}()
+}
+
+func (s *smsAttempt) login(cid int, tel, code, key string, fail func(string)) {
+	go func() {
+		cookies, err := s.client.LoginBySMS(s.ctx, cid, tel, code, key)
+		s.publish(func() {
+			if err != nil {
+				fail("登录失败，请检查验证码或稍后重试")
+				return
+			}
+			s.app.changeSession(cookies)
+			s.app.loadAccount(true)
+		})
+	}()
 }
 
 type qrView struct {

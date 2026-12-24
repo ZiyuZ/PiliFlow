@@ -80,31 +80,46 @@ func (a *App) playerView(id tabs.TabID) {
 			cancel()
 		}
 		recent.Set(true)
-		cancel = ctx.After(2500*time.Millisecond, func() { recent.Set(false) })
+		cancel = nil
+		if sec := a.cfg.Peek().Player.ControlsHideSec; sec > 0 {
+			cancel = ctx.After(time.Duration(sec*float64(time.Second)), func() { recent.Set(false) })
+		}
 	}
 	ui.OnCleanup(func() {
 		if cancel != nil {
 			cancel()
 		}
 	})
+	ui.Watch(func() float64 { return a.cfg.Get().Player.ControlsHideSec }, func(_, _ float64) { wake() })
 	ui.Watch(c.Status.Get, func(status, _ player.BackendStatus) {
 		if status == player.Playing {
 			wake()
 		}
 	})
 	hidden := func() bool { return c.Status.Get() == player.Playing && !recent.Get() && !hover.Get() }
-	open := func() bool { return a.video(id).DrawerOpen }
-	toggle := func() { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen }) }
+	// Only explicit opens belong to the tab snapshot. D pins a hover preview.
+	preview := ui.NewSignal(false)
+	open := func() bool { return a.video(id).DrawerOpen || preview.Get() }
+	dismiss := func() {
+		preview.Set(false)
+		if a.video(id).DrawerOpen {
+			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = false })
+		}
+	}
+	toggle := func() {
+		preview.Set(false)
+		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
+	}
 	for key, fn := range map[ui.Key]func(){ui.KeySpace: c.TogglePlay, ui.KeyLeft: func() { c.SeekRelative(-5 * time.Second) }, ui.KeyRight: func() { c.SeekRelative(5 * time.Second) }, ui.KeyF: a.fullscreen, ui.KeyD: toggle, ui.KeyM: c.ToggleMute, ui.KeyEscape: func() {
-		if a.full.Peek() {
+		if open() {
+			dismiss()
+		} else if a.full.Peek() {
 			a.fullscreen()
-		} else if open() {
-			toggle()
 		}
 	}} {
 		ui.Shortcut(0, key, func() { wake(); fn() })
 	}
-	stage := ui.Themed(ui.Untrack(p.Theme)).Label("放映区").OnPointerMove(func(x, y float32) { wake() }).Style(s.Size(s.Fill), s.Overflow(s.Clip),
+	stage := ui.Themed(ui.Untrack(p.Theme)).Label("放映区").Style(s.Size(s.Fill), s.Overflow(s.Clip),
 		s.Background(p.CinemaBg),
 		s.When(hidden, s.Cursor(s.CursorNone)))
 	stage.PopoverMenu(a.stageMenu(id, toggle))
@@ -117,6 +132,35 @@ func (a *App) playerView(id tabs.TabID) {
 		}
 		return drawerLayout(size.Get(), ratio, cfg.DrawerMode, cfg.AdaptiveFallback)
 	}
+	stage.OnPointerMove(func(x, y float32) {
+		wake()
+		if !a.cfg.Peek().Player.DrawerHoverReveal || a.video(id).DrawerOpen {
+			return
+		}
+		bounds := stage.Bounds()
+		if bounds.W <= 0 {
+			return
+		}
+		// Keep the gap beside the floating drawer inside the hot zone.
+		reveal := x >= bounds.W-12
+		if preview.Peek() && !reveal {
+			inset := float32(0)
+			if _, overlay := layout(); overlay {
+				inset = 12
+			}
+			reveal = x >= bounds.W-theme.DrawerWidth-inset && y >= inset && y < bounds.H-inset
+		}
+		preview.Set(reveal)
+	}).OnHover(func(in bool) {
+		if !in {
+			preview.Set(false)
+		}
+	})
+	ui.Watch(func() bool { return a.cfg.Get().Player.DrawerHoverReveal }, func(enabled, _ bool) {
+		if !enabled {
+			preview.Set(false)
+		}
+	})
 	stage.Children(func() {
 		ui.Video(c.VideoPlayer()).Fit(ui.Contain).Style(s.Size(s.Fill), s.Pose(func() s.Transform {
 			if !open() {
@@ -126,7 +170,15 @@ func (a *App) playerView(id tabs.TabID) {
 			return pose
 		}), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
 		a.danmaku(id)
-		a.stageGestures(p, wake)
+		a.stageGestures(p, wake, func() func() {
+			if _, overlay := layout(); open() && overlay {
+				return dismiss
+			}
+			if a.cfg.Peek().Player.ClickTogglePlay {
+				return c.TogglePlay
+			}
+			return nil
+		})
 		a.streamStatus(id, p)
 		ui.Show(func() bool { return a.live.Get() == nil && c.ErrText.Get() != "" }, func() {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
@@ -153,7 +205,7 @@ func (a *App) playerView(id tabs.TabID) {
 					s.Opacity(0), s.Y(12)), chromeMotion()).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() { a.controls(id, p) })
 		})
 		a.upNext(id, p, open)
-		a.drawer(id, toggle, p, func() bool { _, overlay := layout(); return overlay })
+		a.drawer(id, open, dismiss, p, func() bool { _, overlay := layout(); return overlay })
 	})
 }
 

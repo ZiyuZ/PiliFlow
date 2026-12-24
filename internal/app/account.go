@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math/rand/v2"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -242,13 +243,19 @@ func validPhone(country, number string) bool {
 }
 
 func (a *App) smsLogin(p theme.Palette) {
-	if a.bili != nil {
-		ui.Text("短信登录需要在网页完成极验（GeeTest）验证，当前请使用扫码登录。").Style(theme.Body, s.TextColor(p.TextSecondary), s.MaxWidth(360))
-		return
-	}
+	live := a.bili != nil
+	busy := ui.NewSignal(false)
+	var sms *smsAttempt
 	country, phone, code := ui.NewSignal("+86"), ui.NewSignal(""), ui.NewSignal("")
-	msg := ui.NewSignal("请输入测试号码，验证码为 123456")
-	recipient := ""
+	hint := "请输入测试号码，验证码为 123456"
+	if live {
+		hint = "请先完成安全验证，再接收短信验证码"
+		sms = a.newSMSAttempt()
+	}
+	msg := ui.NewSignal(hint)
+	recipient, captchaKey := "", ""
+	cid := func() int { v, _ := strconv.Atoi(strings.TrimPrefix(country.Peek(), "+")); return v }
+	fail := func(reason string) { busy.Set(false); msg.Set(reason) }
 	number := func() string { return strings.TrimSpace(phone.Peek()) }
 	validate := func() bool {
 		if !validPhone(country.Peek(), number()) {
@@ -258,11 +265,22 @@ func (a *App) smsLogin(p theme.Palette) {
 		return true
 	}
 	login := func() {
-		if !validate() {
+		if busy.Peek() || !validate() {
 			return
 		}
 		if recipient != country.Peek()+number() {
 			msg.Set("请先获取验证码")
+			return
+		}
+		if live {
+			value := strings.TrimSpace(code.Peek())
+			if !digits(value, 6) {
+				msg.Set("请输入 6 位短信验证码")
+				return
+			}
+			busy.Set(true)
+			msg.Set("正在登录…")
+			sms.login(cid(), number(), value, captchaKey, fail)
 			return
 		}
 		if code.Peek() != "123456" {
@@ -283,18 +301,31 @@ func (a *App) smsLogin(p theme.Palette) {
 				return fmt.Sprintf("%d 秒后重发", left.Get())
 			}
 			return "获取验证码"
-		}).Disabled(func() bool { return left.Get() > 0 }).OnClick(func() {
-			if !validate() {
+		}).Disabled(func() bool { return busy.Get() || left.Get() > 0 }).OnClick(func() {
+			if busy.Peek() || left.Peek() > 0 || !validate() {
 				return
 			}
-			recipient = country.Peek() + number()
+			target := country.Peek() + number()
+			if live {
+				busy.Set(true)
+				msg.Set("请在安全验证窗口中完成验证…")
+				sms.send(cid(), number(), func(key string) {
+					busy.Set(false)
+					recipient, captchaKey = target, key
+					code.Set("")
+					msg.Set("验证码已发送")
+					start()
+				}, fail)
+				return
+			}
+			recipient = target
 			code.Set("")
 			msg.Set("模拟发送成功 · 请输入 123456")
 			start()
 		})
 	})
 	ui.Text(msg.Get).Style(theme.Caption, s.TextColor(p.TextMuted))
-	actionButton(ui.PrimaryButton(""), w.LogIn, "登录").Style(s.Width(s.Fill)).OnClick(login)
+	actionButton(ui.PrimaryButton(""), w.LogIn, "登录").Style(s.Width(s.Fill)).Disabled(busy.Get).OnClick(login)
 }
 
 func (a *App) profile(p theme.Palette, auth AuthSnapshot, closeButton func()) {
