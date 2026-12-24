@@ -299,9 +299,7 @@ func (a *App) handleSecondInstance(args []string, wd string) {
 			continue
 		}
 		if !videoLink.MatchString(arg) && !shortLink.MatchString(arg) {
-			switch strings.ToLower(filepath.Ext(arg)) {
-			case ".mp4", ".mkv", ".webm", ".mov", ".avi", ".flv", ".m4v", ".ts", ".m2ts", ".wmv", ".mpeg", ".mpg", ".ogv", ".3gp":
-			default:
+			if !videoFileName(arg) {
 				continue
 			}
 			if !filepath.IsAbs(arg) {

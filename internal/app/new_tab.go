@@ -30,12 +30,16 @@ var shortLink = regexp.MustCompile(`(?i)^(?:https?://)?b23[.]tv/([a-z0-9_-]+)/?(
 
 func parseVideo(input string) (tabs.VideoSnapshot, bool) {
 	q := strings.Trim(strings.TrimSpace(input), "\"")
-	if q == "" {
-		return tabs.VideoSnapshot{}, false
+	if v, ok := parseVideoLink(q); ok {
+		return v, true
 	}
 	if f, err := os.Stat(q); err == nil && f.Mode().IsRegular() {
 		return tabs.VideoSnapshot{ID: q, Title: filepath.Base(q), LocalPath: q, Author: "本地视频"}, true
 	}
+	return tabs.VideoSnapshot{}, false
+}
+
+func parseVideoLink(q string) (tabs.VideoSnapshot, bool) {
 	v := tabs.VideoSnapshot{Author: "哔哩哔哩"}
 	if m := videoLink.FindStringSubmatch(q); m != nil {
 		v.ID = "av" + m[1][2:]
@@ -174,7 +178,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 				if q == "" {
 					a.searchDiscovery(p, choose)
 					title = "最近观看"
-					items = a.history[:min(6, len(a.history))]
+					items = a.recentSearchVideos()
 					if len(items) == 0 {
 						title = "热门推荐"
 						for _, f := range rankedFilms()[:3] {
@@ -208,9 +212,23 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	})
 }
 
+func (a *App) recentSearchVideos() []tabs.VideoSnapshot {
+	items := make([]tabs.VideoSnapshot, 0, 6)
+	for _, v := range a.history {
+		if v.LocalPath != "" && !dev.Enabled() {
+			continue
+		}
+		items = append(items, v)
+		if len(items) == 6 {
+			break
+		}
+	}
+	return items
+}
+
 func (a *App) discovery(p theme.Palette) {
 	title := "最近观看"
-	items := a.history[:min(6, len(a.history))]
+	items := a.recentSearchVideos()
 	if len(items) == 0 {
 		title = "热门推荐"
 		if home := a.feeds[tabs.SectionHome].state.Peek(); home != nil {
@@ -257,6 +275,26 @@ func supportedLink(input string) bool {
 
 var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|av[0-9]+)$`)
 
+func videoFileName(input string) bool {
+	switch strings.ToLower(filepath.Ext(input)) {
+	case ".mp4", ".mkv", ".webm", ".mov", ".avi", ".flv", ".m4v", ".ts", ".m2ts", ".wmv", ".mpeg", ".mpg", ".ogv", ".3gp":
+		return true
+	}
+	return false
+}
+
+// Search and suggestions must agree before either can send text to Bilibili.
+// Recognize paths even when they do not exist, without probing network shares.
+func localSearchPath(input string) bool {
+	if isWebLink(input) || targetPrefix.MatchString(input) {
+		return false
+	}
+	return strings.HasPrefix(strings.ToLower(input), "file:") ||
+		filepath.VolumeName(input) != "" || strings.Contains(input, "\\") ||
+		strings.HasPrefix(input, "/") || strings.HasPrefix(input, "./") ||
+		strings.HasPrefix(input, "../") || strings.HasPrefix(input, "~/") || videoFileName(input)
+}
+
 func (a *App) search(id tabs.TabID, f *feed, q string) {
 	if a.openLiveTarget(q) {
 		if f != nil {
@@ -264,30 +302,25 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 		}
 		return
 	}
-	input := strings.Trim(q, "\"")
-	// Keep local paths out of both online search and search history.
-	localPath := filepath.IsAbs(input) && !targetPrefix.MatchString(input)
-	var v tabs.VideoSnapshot
-	var parsed bool
-	if !localPath || dev.Enabled() {
-		v, parsed = parseVideo(q)
-	}
-	if v.LocalPath != "" || localPath {
+	input := strings.Trim(strings.TrimSpace(q), "\"")
+	if localSearchPath(input) {
 		if f != nil {
 			f.reset()
 		}
-		if !dev.Enabled() || v.LocalPath == "" {
+		if !dev.Enabled() {
 			a.toast("请输入 B 站视频链接、BV/av 号或搜索关键词")
+		} else if v, ok := parseVideo(input); !ok {
+			a.toast("找不到本地视频")
 		} else if a.tabs.ActiveID.Peek() == id {
 			a.open(v, true)
 		}
 		return
 	}
-	if keyword(q) && !parsed {
+	if keyword(q) {
 		a.recordQuery(q)
 	}
 	if a.bili == nil {
-		if parsed {
+		if v, ok := parseVideoLink(input); ok {
 			a.open(v, true)
 		}
 		return

@@ -177,6 +177,29 @@ func TestLocalVideoSearchIsDevOnly(t *testing.T) {
 	if (a.video(a.tabs.ActiveID.Peek()).LocalPath == path) != dev.Enabled() || f.state.Peek() != nil || len(a.searchHistory.Peek()) != 0 {
 		t.Fatal("unexpected local path handling", a.tabs.ActiveID.Peek(), f.state.Peek())
 	}
+	a.history = []tabs.VideoSnapshot{{LocalPath: path}, {BVID: "BV1"}}
+	recent := a.recentSearchVideos()
+	if len(recent) == 0 || (recent[0].LocalPath == path) != dev.Enabled() {
+		t.Fatal("incorrect local history visibility", recent)
+	}
+}
+
+func TestSearchPathAndLinkClassification(t *testing.T) {
+	for _, q := range []string{`D:\私人目录\视频.mp4`, `\\nas\video\movie`, "./draft", "../movie", "/tmp/private", "file:///D:/video.mp4", "recording.mkv", "子目录/视频.webm"} {
+		if !localSearchPath(q) || keyword(q) || keyword("\""+q+"\"") {
+			t.Fatal("local input eligible for search or suggestions", q)
+		}
+	}
+	for _, q := range []string{"//www.bilibili.com/video/BV17x411w7KC", "BV17x411w7KC", "av170001", "b23.tv/demo", "live.bilibili.com/42", "https://example.org/test.mp4"} {
+		if localSearchPath(q) || keyword(q) {
+			t.Fatal("link interpreted as a path or keyword", q)
+		}
+	}
+	for _, q := range []string{"夏日", "Go/Java", "C++ 教程", "4K 60FPS"} {
+		if !keyword(q) {
+			t.Fatal("missing keyword", q)
+		}
+	}
 }
 
 func TestAccountPreview(t *testing.T) {

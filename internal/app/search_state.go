@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -19,8 +18,15 @@ import (
 )
 
 func keyword(q string) bool {
-	q = strings.Trim(q, "\"")
-	return q != "" && !isWebLink(q) && !targetPrefix.MatchString(q) && !filepath.IsAbs(q) && !strings.Contains(q, "://")
+	q = strings.Trim(strings.TrimSpace(q), "\"")
+	if q == "" || strings.Contains(q, "://") || targetPrefix.MatchString(q) || localSearchPath(q) {
+		return false
+	}
+	if _, ok := bili.ParseLiveTarget(q); ok {
+		return false
+	}
+	_, link := parseVideoLink(q)
+	return !link
 }
 
 func (a *App) recordQuery(q string) {
@@ -134,9 +140,6 @@ func (a *App) autocomplete() (func(), *ui.Signal[[]string], func(string)) {
 			case <-ctx.Done():
 				return
 			case <-time.After(220 * time.Millisecond):
-			}
-			if _, ok := parseVideo(q); ok {
-				return
 			}
 			rows, err := a.bili.FetchSearchSuggest(ctx, q)
 			a.post(func() {
