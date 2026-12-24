@@ -80,6 +80,8 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 			item(sec)
 		}
 		ui.Spacer()
+		w.IconButton(w.EyeOff, "无痕模式", func() { a.change(func(c *store.Config) { c.Player.Incognito = !c.Player.Incognito }) }, s.When(func() bool { return a.cfg.Get().Player.Incognito }, s.TextColor(p.Accent), s.Background(p.TabHoverBg)))
+		ui.Show(func() bool { return a.cfg.Get().Player.Incognito }, func() { ui.Text("无痕").Style(theme.Micro, s.TextColor(p.Accent)) })
 		if dev.Enabled() {
 			item(tabs.SectionDevPreview)
 		}

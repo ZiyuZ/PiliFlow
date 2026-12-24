@@ -2,7 +2,12 @@ package player
 
 import (
 	"errors"
+	"image"
+	"image/png"
 	"math"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -596,6 +601,63 @@ func (b *MockBackend) Diagnostics() Diagnostics { return b.engine.Diagnostics() 
 
 // Close releases the mock engine.
 func (b *MockBackend) Close() error { return b.engine.Close() }
+
+// Screenshot writes a valid PNG of the current mock frame (or a dark
+// 320x180 fallback canvas when nothing has been rendered) to path.
+func (b *MockBackend) Screenshot(path string) error { return b.engine.screenshot(path) }
+
+func (e *MockEngine) screenshot(path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return errors.New("player: empty screenshot path")
+	}
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return errors.New("player: mock engine is closed")
+	}
+	var img *image.RGBA
+	if e.loaded && e.shown >= 0 && e.w > 0 && e.h > 0 && e.shown < len(e.bufs) {
+		buf := e.bufs[e.shown]
+		if len(buf) >= e.w*e.h*4 {
+			img = image.NewRGBA(image.Rect(0, 0, e.w, e.h))
+			for y := 0; y < e.h; y++ {
+				for x := 0; x < e.w; x++ {
+					si := (y*e.w + x) * 4
+					di := y*img.Stride + x*4
+					img.Pix[di] = buf[si+2]
+					img.Pix[di+1] = buf[si+1]
+					img.Pix[di+2] = buf[si]
+					img.Pix[di+3] = 255
+				}
+			}
+		}
+	}
+	e.mu.Unlock()
+	if img == nil {
+		img = image.NewRGBA(image.Rect(0, 0, 320, 180))
+		for i := 0; i < len(img.Pix); i += 4 {
+			img.Pix[i] = 18
+			img.Pix[i+1] = 20
+			img.Pix[i+2] = 28
+			img.Pix[i+3] = 255
+		}
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if err := png.Encode(f, img); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
 
 // mockCanvas precomputes a dark cinema backdrop and draws a coral-pink
 // flowing wave and breathing bloom over it with separable sine tables.

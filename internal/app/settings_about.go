@@ -140,16 +140,22 @@ func (a *App) aboutSettings(p theme.Palette, group func(string, func())) {
 		})
 	})
 	group("快捷键速查", func() {
-		shortcuts := [][2]string{{"Space", "播放/暂停"}, {"← / →", "快退/快进"}, {"↑ / ↓", "增减音量"}, {"F", "切换全屏"}, {"D", "切换抽屉"}, {"M", "静音"}, {"Esc", "退出全屏/关闭抽屉"}, {"Ctrl+T", "新标签页"}, {"Ctrl+W", "关闭标签页"}, {"Ctrl+Shift+T", "恢复已关标签"}, {"Ctrl+1", "返回浏览页"}}
-		for i := 0; i < len(shortcuts); i += 2 {
-			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(12)).Children(func() {
-				for _, pair := range shortcuts[i:min(i+2, len(shortcuts))] {
-					ui.Row().Style(s.Width(0), s.Grow(1), s.Gap(10)).Children(func() {
-						ui.Text(pair[0]).Style(theme.Caption, theme.Tabular, s.FontWeight(600), s.TextColor(p.Text), s.Padding(3, 8), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Background(p.RailBg))
-						ui.Text(pair[1]).Style(theme.Body, s.TextColor(p.TextSecondary))
-					})
-				}
-			})
-		}
+		ui.Dynamic(func() {
+			var shortcuts [][2]string
+			for _, pair := range shortcutActions {
+				shortcuts = append(shortcuts, [2]string{a.binding(pair[0]), pair[1]})
+			}
+			shortcuts = append(shortcuts, [][2]string{{"Esc", "退出全屏/关闭抽屉"}, {"Ctrl+T", "新标签页"}, {"Ctrl+W", "关闭标签页"}, {"Ctrl+Shift+T", "恢复已关标签"}, {"Ctrl+1", "返回浏览页"}}...)
+			for i := 0; i < len(shortcuts); i += 2 {
+				ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(12)).Children(func() {
+					for _, pair := range shortcuts[i:min(i+2, len(shortcuts))] {
+						ui.Row().Style(s.Width(0), s.Grow(1), s.Gap(10)).Children(func() {
+							ui.Text(pair[0]).Style(theme.Caption, theme.Tabular, s.FontWeight(600), s.TextColor(p.Text), s.Padding(3, 8), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Background(p.RailBg))
+							ui.Text(pair[1]).Style(theme.Body, s.TextColor(p.TextSecondary))
+						})
+					}
+				})
+			}
+		})
 	})
 }

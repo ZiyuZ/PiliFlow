@@ -195,6 +195,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	if changed {
 		a.selectSubtitle(b, bili.SubtitleTrack{})
 		b.subtitles.Set(nil)
+		a.chapterLoop.Set(-1)
 		b.chapters.Set(nil)
 	}
 	var resume time.Duration
@@ -224,6 +225,9 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		}
 		b.chapters.Set(info.Chapters)
 		b.subtitles.Set(info.Subtitles)
+		if t := preferredSubtitle(info.Subtitles, a.cfg.Peek().Player.SubtitlePref); changed && t.ID != 0 && b.activeSub.Peek() == 0 {
+			a.selectSubtitle(b, t)
+		}
 		if checkResume {
 			resume = cloudResume(info, cid, pos, duration)
 			applyResume()
@@ -377,8 +381,17 @@ func (a *App) loadComments(b *playback, list commentList) {
 
 func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
 	if b := a.live.Get(); b != nil && b.id == id {
-		if r := b.related.Get(); r != nil && skip < len(r.items) {
-			return snapshot(r.items[skip]), true
+		if r := b.related.Get(); r != nil {
+			for _, item := range r.items {
+				v := snapshot(item)
+				if a.blocked(v) {
+					continue
+				}
+				if skip == 0 {
+					return v, true
+				}
+				skip--
+			}
 		}
 		return tabs.VideoSnapshot{}, false
 	}
@@ -396,7 +409,7 @@ func cloudResume(info bili.PlayerInfo, cid int64, pos float64, duration int) tim
 }
 
 func (a *App) heartbeat(b *playback, flush bool) {
-	if b == nil || b.ctx.Err() != nil || !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory {
+	if a.cfg.Peek().Player.Incognito || b == nil || b.ctx.Err() != nil || !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory {
 		return
 	}
 	st, d := b.stream.Peek(), b.detail.Peek()

@@ -6,14 +6,22 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
 
 type Config struct {
-	Appearance AppearanceConfig `toml:"appearance"`
-	Navigation NavigationConfig `toml:"navigation"`
-	Player     PlayerConfig     `toml:"player"`
+	Appearance AppearanceConfig  `toml:"appearance"`
+	Navigation NavigationConfig  `toml:"navigation"`
+	Player     PlayerConfig      `toml:"player"`
+	Filter     FilterConfig      `toml:"filter"`
+	Shortcuts  map[string]string `toml:"shortcuts"`
+}
+
+type FilterConfig struct {
+	BlockedKeywords   []string `toml:"blocked_keywords"`
+	BlockedAuthorMIDs []int64  `toml:"blocked_author_mids"`
 }
 
 type AppearanceConfig struct {
@@ -69,6 +77,65 @@ type PlayerConfig struct {
 	AutoResume          bool      `toml:"auto_resume"`
 	SeekStepSec         int       `toml:"seek_step_sec"`
 	VolumeStepPct       int       `toml:"volume_step_pct"`
+	LoopMode            string    `toml:"loop_mode"`
+	AspectMode          string    `toml:"aspect_mode"`
+	SubtitleFontSize    int       `toml:"subtitle_font_size"`
+	SubtitleBgOpacity   float64   `toml:"subtitle_bg_opacity"`
+	SubtitleBottomPx    int       `toml:"subtitle_bottom_px"`
+	SubtitlePref        string    `toml:"subtitle_pref"`
+	Incognito           bool      `toml:"incognito"`
+}
+
+// DefaultShortcuts returns the clean default keyboard shortcut bindings.
+func DefaultShortcuts() map[string]string {
+	return map[string]string{
+		"play_pause":   "Space",
+		"seek_back":    "Left",
+		"seek_forward": "Right",
+		"vol_up":       "Up",
+		"vol_down":     "Down",
+		"fullscreen":   "F",
+		"drawer":       "D",
+		"mute":         "M",
+		"audio_mode":   "A",
+		"pip":          "P",
+		"screenshot":   "S",
+		"danmaku":      "B",
+	}
+}
+
+func normalizeShortcuts(input map[string]string) map[string]string {
+	out := DefaultShortcuts()
+	for k, v := range input {
+		if _, known := out[k]; !known {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func normalizeFilter(f FilterConfig) FilterConfig {
+	var keywords []string
+	for _, kw := range f.BlockedKeywords {
+		kw = strings.TrimSpace(kw)
+		if kw == "" || slices.Contains(keywords, kw) {
+			continue
+		}
+		keywords = append(keywords, kw)
+	}
+	var mids []int64
+	for _, mid := range f.BlockedAuthorMIDs {
+		if mid <= 0 || slices.Contains(mids, mid) {
+			continue
+		}
+		mids = append(mids, mid)
+	}
+	return FilterConfig{BlockedKeywords: keywords, BlockedAuthorMIDs: mids}
 }
 
 func DefaultConfig() Config {
@@ -80,7 +147,10 @@ func DefaultConfig() Config {
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
-			PreferredQuality: 0, PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5},
+			PreferredQuality: 0, PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5,
+			LoopMode: "off", AspectMode: "auto", SubtitleFontSize: 18, SubtitleBgOpacity: 0.72, SubtitleBottomPx: 34, SubtitlePref: "off", Incognito: false},
+		Filter:    normalizeFilter(FilterConfig{}),
+		Shortcuts: DefaultShortcuts(),
 	}
 }
 
@@ -181,6 +251,26 @@ func (ConfigStore) Load(path string) (Config, error) {
 	if p.VolumeStepPct < 1 || p.VolumeStepPct > 20 {
 		p.VolumeStepPct = pdefaults.VolumeStepPct
 	}
+	if !slices.Contains([]string{"off", "single", "list", "shuffle"}, p.LoopMode) {
+		p.LoopMode = pdefaults.LoopMode
+	}
+	if !slices.Contains([]string{"auto", "cover", "fill", "16:9", "4:3"}, p.AspectMode) {
+		p.AspectMode = pdefaults.AspectMode
+	}
+	if p.SubtitleFontSize < 12 || p.SubtitleFontSize > 36 {
+		p.SubtitleFontSize = pdefaults.SubtitleFontSize
+	}
+	if !(p.SubtitleBgOpacity >= 0 && p.SubtitleBgOpacity <= 1) {
+		p.SubtitleBgOpacity = pdefaults.SubtitleBgOpacity
+	}
+	if p.SubtitleBottomPx < 12 || p.SubtitleBottomPx > 160 {
+		p.SubtitleBottomPx = pdefaults.SubtitleBottomPx
+	}
+	if !slices.Contains([]string{"off", "prefer_human", "auto"}, p.SubtitlePref) {
+		p.SubtitlePref = pdefaults.SubtitlePref
+	}
+	cfg.Shortcuts = normalizeShortcuts(cfg.Shortcuts)
+	cfg.Filter = normalizeFilter(cfg.Filter)
 	return cfg, nil
 }
 func (ConfigStore) Save(path string, cfg Config) error {

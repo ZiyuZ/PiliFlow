@@ -43,3 +43,9 @@ type hwdecSetter interface {
 type renderQualitySetter interface {
 	SetRenderQuality(mode string) error
 }
+
+// screenshotter is an optional extension implemented by backends that can
+// save the current video frame to a PNG file.
+type screenshotter interface {
+	Screenshot(path string) error
+}

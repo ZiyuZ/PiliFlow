@@ -16,6 +16,15 @@ import (
 )
 
 type App struct {
+	audioMode, pipOpen           *ui.Signal[bool]
+	chapterLoop                  *ui.Signal[int]
+	pip                          *mygo.Window
+	sleepTimer                   *ui.Signal[int]
+	sleepStop                    bool
+	dismissedBVIDs               map[string]bool
+	filterVersion                *ui.Signal[int]
+	shuffleOrder                 []int
+	shuffleCurrent               string
 	tray                         *mygo.Tray
 	syncSeek                     func()
 	appliedHWDec, appliedQuality string
@@ -62,6 +71,12 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
 	a := &App{auth: ui.NewSignal(AuthSnapshot{Status: AuthGuest}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a.audioMode = ui.NewSignal(false)
+	a.pipOpen = ui.NewSignal(false)
+	a.chapterLoop = ui.NewSignal(-1)
+	a.sleepTimer = ui.NewSignal(0)
+	a.dismissedBVIDs = make(map[string]bool)
+	a.filterVersion = ui.NewSignal(0)
 	a.catStrip = ui.NewScrollState()
 	a.tabOrigin = make(map[tabs.TabID]tabs.TabID)
 	a.dynamicUnread = ui.NewSignal(0)
@@ -105,6 +120,7 @@ func (a *App) chooseRate(rate float64) {
 }
 
 func (a *App) appearance(cfg store.Config) {
+	a.syncLoop()
 	theme.Appearance.Set(map[string]theme.Mode{"light": theme.ModeLight, "dark": theme.ModeDark}[cfg.Appearance.Theme])
 	theme.AccentChoice.Set(cfg.Appearance.AccentColor)
 	theme.LiteMode.Set(cfg.Appearance.LiteMode)
@@ -153,6 +169,7 @@ func (a *App) Run() {
 	a.win.OnResize(func() { a.full.Set(a.win.IsFullScreen()) })
 	shutdown := a.attachDesktop()
 	a.win.OnClosed(func() {
+		a.closePip()
 		shutdown()
 		a.remember()
 		if a.lastHeartbeat != nil {
@@ -183,7 +200,10 @@ func (a *App) fullscreen() {
 }
 
 func (a *App) background() {
-	if !a.cfg.Peek().Player.BackgroundAudioOnly {
+	if a.pipOpen.Peek() {
+		return
+	}
+	if !a.audioMode.Peek() && !a.cfg.Peek().Player.BackgroundAudioOnly {
 		a.ctrl.Pause()
 	}
 	a.ctrl.SetAudioOnly(true)
@@ -199,6 +219,9 @@ func (a *App) remember() {
 			v.PositionSec = a.ctrl.Position.Peek().Seconds()
 			if d := a.ctrl.Duration.Peek(); d > 0 {
 				v.DurationSec = d.Seconds()
+			}
+			if a.cfg.Peek().Player.Incognito {
+				return
 			}
 			for i := range a.history {
 				if a.history[i].ID == v.ID {
@@ -252,8 +275,11 @@ func (a *App) activate(id tabs.TabID) {
 		return
 	}
 	a.tabs.Activate(id)
-	a.ctrl.SetAudioOnly(false)
+	a.ctrl.SetAudioOnly(a.audioMode.Peek())
 	if a.tabs.PlayingID.Peek() == id {
+		if b := a.live.Peek(); b != nil && b.id == id && (a.audioMode.Peek() || a.pipOpen.Peek()) {
+			return
+		}
 		if a.bili != nil && onlineID(*t.Video) != "" {
 			if a.live.Peek() != nil {
 				a.remember()
@@ -264,7 +290,8 @@ func (a *App) activate(id tabs.TabID) {
 	}
 	a.remember()
 	v := *t.Video
-	if !a.paused.Peek() {
+	a.chapterLoop.Set(-1)
+	if !a.paused.Peek() && !a.cfg.Peek().Player.Incognito {
 		a.history = append([]tabs.VideoSnapshot{v}, slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })...)
 	}
 	a.tabs.SetPlaying(id)
@@ -301,6 +328,7 @@ func (a *App) closeTab(id tabs.TabID) {
 	delete(a.searches, id)
 	if playing {
 		a.endPlayback()
+		a.closePip()
 		a.ctrl.Stop()
 	}
 	if active {
@@ -318,6 +346,7 @@ func (a *App) closeTab(id tabs.TabID) {
 func (a *App) View() {
 	ctx := ui.Current()
 	a.toast = ctx.Toast
+	a.watchModes()
 	if a.bili != nil {
 		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
 			if status == player.Error {
@@ -368,6 +397,12 @@ func (a *App) View() {
 			hideRail := func() bool {
 				return video() && (a.full.Get() || a.cfg.Get().Navigation.AutoHideRailInVideo && a.ctrl.Status.Get() == player.Playing)
 			}
+			// MyGo only ticks the engine while a Video element is attached.
+			ui.Show(func() bool {
+				return !a.pipOpen.Get() && a.tabs.PlayingID.Get() != "" && (a.audioMode.Get() || !video())
+			}, func() {
+				ui.Video(a.ctrl.VideoPlayer()).Style(s.Position(s.Absolute), s.Size(1), s.Opacity(0))
+			})
 			a.rail(p, hideRail, hideTop)
 			ui.Row().Style(s.Size(s.Fill),
 				s.When(func() bool { return !hideTop() }, s.PaddingTop(theme.TitleBarHeight)),

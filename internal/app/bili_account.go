@@ -41,6 +41,16 @@ func (a *App) restoreSession() {
 	}()
 }
 
+func (a *App) cookieLogin(raw string) bool {
+	cookies, err := bili.ParseCookieString(raw)
+	if err != nil || a.bili == nil {
+		a.toast("无法登录，请检查 Cookie 是否包含 SESSDATA 及网络服务是否可用")
+		return false
+	}
+	a.changeSession(cookies)
+	a.loadAccount(true)
+	return true
+}
 func (a *App) loadAccount(closeDialog bool) {
 	a.stopDynamicUpdates()
 	a.auth.Set(AuthSnapshot{Status: AuthBooting})

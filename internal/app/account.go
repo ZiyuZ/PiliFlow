@@ -112,8 +112,22 @@ func (a *App) accountDialog(p theme.Palette) {
 				return
 			}
 			method := ui.NewSignal(0)
-			w.SegmentedControl(p, []string{"扫码登录", "手机验证码"}, method.Get, method.Set, 374)
+			smsLabel := "短信登录"
+			if a.bili == nil {
+				smsLabel = "手机验证码"
+			}
+			w.SegmentedControl(p, []string{"扫码登录", smsLabel, "Cookie 登录"}, method.Get, method.Set, 374)
 			ui.DynamicOn(method.Get, func(i int) {
+				if i == 2 {
+					raw := ui.NewSignal("")
+					ui.TextInput(raw).Password(true).Label("Cookie").Placeholder("粘贴浏览器 Cookie（需包含 SESSDATA）…").Style(s.Width(s.Fill))
+					ui.PrimaryButton("验证并登录").OnClick(func() {
+						if a.cookieLogin(raw.Peek()) {
+							raw.Set("")
+						}
+					})
+					return
+				}
 				if i == 0 {
 					if a.bili != nil {
 						a.liveQR(p)

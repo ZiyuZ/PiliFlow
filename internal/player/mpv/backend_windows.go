@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -275,6 +277,28 @@ func (b *Backend) Seek(t time.Duration) {
 	} else {
 		b.fail(b.property("start", number(pos.Seconds())))
 	}
+}
+
+// Screenshot saves the current video frame to path as a PNG.
+func (b *Backend) Screenshot(path string) error {
+	if strings.TrimSpace(path) == "" {
+		return errors.New("mpv: empty screenshot path")
+	}
+	b.mu.Lock()
+	active := b.active
+	b.mu.Unlock()
+	if b.closing.Load() {
+		return errors.New("mpv closed")
+	}
+	if !active {
+		return errors.New("mpv: no active media")
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	return b.command("screenshot-to-file", path, "video")
 }
 
 func (b *Backend) SetAudioOnly(v bool) {

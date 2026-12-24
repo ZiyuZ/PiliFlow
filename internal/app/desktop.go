@@ -24,7 +24,7 @@ func (a *App) showWindow() {
 	a.win.Restore()
 	a.win.Focus()
 	if id := a.tabs.PlayingID.Peek(); id != "" && id == a.tabs.ActiveID.Peek() {
-		a.ctrl.SetAudioOnly(false)
+		a.ctrl.SetAudioOnly(a.audioMode.Peek())
 	}
 }
 
@@ -89,7 +89,14 @@ func (a *App) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 	case mygo.MediaNext:
 		a.next(id)
 	case mygo.MediaPrevious:
-		if a.ctrl.Position.Peek() > 3*time.Second {
+		if a.stepChapter(-1) {
+			return
+		}
+		if q := a.queue.Peek(); a.audioMode.Peek() && queueIndex(q, a.video(id).ID) > 0 {
+			a.playQueued(q[queueIndex(q, a.video(id).ID)-1], false)
+			return
+		}
+		if (!a.audioMode.Peek() || len(a.chapters()) < 2) && a.ctrl.Position.Peek() > 3*time.Second {
 			a.seek(0)
 			return
 		}

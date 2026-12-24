@@ -99,6 +99,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				if a.bili != nil {
 					a.laterActions(p)
 				}
+				actionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
 				actionButton(ui.PrimaryButton(""), w.Play, "全部连播").OnClick(func() {
 					videos := sortedLater(a.watchLater.Peek(), a.watchOrder.Peek())
 					if len(videos) > 0 {
@@ -116,6 +117,10 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				}
 				ui.Text("按播放量排序").Style(theme.Caption, s.TextColor(p.TextMuted))
 			} else {
+				if sec == tabs.SectionFavorites {
+					ui.Spacer()
+					actionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
+				}
 				ui.Text(map[tabs.BrowseSection]string{tabs.SectionFavorites: "我的收藏", tabs.SectionHistory: "最近观看", tabs.SectionDevPreview: "控件与动效"}[sec]).Style(theme.Caption)
 			}
 		})
@@ -140,7 +145,9 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				return s.Repeat(max(2, int((size.Get().Width-2*theme.PagePadX+theme.CardGap)/246)), s.Fr(1))
 			}), s.Gap(theme.CardGap), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
 				ui.DynamicOn(a.category.Get, func(category int) {
-					show := func(v tabs.VideoSnapshot) { a.videoCard(p, v) }
+					show := func(v tabs.VideoSnapshot) {
+						ui.Show(func() bool { return sec != tabs.SectionHome || !a.blocked(v) }, func() { a.videoCard(p, v) })
+					}
 					if sec == tabs.SectionHistory {
 						for _, v := range a.history {
 							show(v)
@@ -258,12 +265,15 @@ func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection, availW func() f
 		for _, f := range rankedFilms() {
 			videos = append(videos, f.snapshot())
 		}
-		a.videoRows(p, sec, videos)
+		ui.Dynamic(func() { a.videoRows(p, sec, videos) })
 	})
 }
 
 func (a *App) videoRows(p theme.Palette, sec tabs.BrowseSection, videos []tabs.VideoSnapshot) {
 	for i, v := range videos {
+		if sec == tabs.SectionHot && a.blocked(v) {
+			continue
+		}
 		a.videoRow(p, sec, i, v, card(v))
 	}
 }

@@ -105,6 +105,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("播放时自动隐藏侧栏", "将鼠标移到窗口左侧即可显示导航", func(c *store.Config) *bool { return &c.Navigation.AutoHideRailInVideo })
 					choice("关闭窗口行为", "托盘不可用时直接退出", []string{"直接退出", "最小化到托盘"}, []string{"quit", "tray"}, func(c *store.Config) *string { return &c.Navigation.CloseBehavior })
 				})
+				group("内容屏蔽", a.filterSettings)
 			case 2:
 				group("视频源与解码", func() {
 					settingSelect(a, "默认清晰度", "选择 B 站视频源的优先清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
@@ -114,7 +115,15 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						segments([]string{"性能", "均衡", "高质"}, []string{"lite", "standard", "high"}, func(c *store.Config) *string { return &c.Player.RenderQuality }, disabled, "lite")
 					})
 				})
+				group("字幕", func() {
+					choice("自动字幕偏好", "", []string{"关闭", "优先人工字幕", "自动含 AI"}, []string{"off", "prefer_human", "auto"}, func(c *store.Config) *string { return &c.Player.SubtitlePref })
+					settingSlider(a, p, "字幕字号", "", w.SliderInputOptions{Min: 12, Max: 36, Step: 1, Unit: "px"}, 1, func(c *store.Config) *int { return &c.Player.SubtitleFontSize })
+					settingSlider(a, p, "字幕背景不透明度", "", w.SliderInputOptions{Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.SubtitleBgOpacity })
+					settingSlider(a, p, "字幕底边距", "", w.SliderInputOptions{Min: 12, Max: 160, Step: 1, Unit: "px"}, 1, func(c *store.Config) *int { return &c.Player.SubtitleBottomPx })
+				})
 				group("播放与历史", func() {
+					toggle("无痕模式", "不记录观看与搜索历史，不上报播放进度", func(c *store.Config) *bool { return &c.Player.Incognito })
+					settingSelect(a, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
 					toggle("上报观看历史", "关闭后不向 B 站上报播放进度（无痕观看）", func(c *store.Config) *bool { return &c.Player.ReportHistory })
 					toggle("自动续播上次观看进度", "自动跳转到云端或本地上次观看位置", func(c *store.Config) *bool { return &c.Player.AutoResume })
 					choice("播完自动连播", "先播队列和后续标签，连播推荐会在末尾继续播放", []string{"连播队列", "连播推荐", "停止"}, []string{"queue", "related", "off"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
@@ -130,6 +139,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					})
 				})
 			case 3:
+
 				group("画面手势与步进", func() {
 					settingSlider(a, p, "快进 / 快退步进", "用于方向键和分区双击", w.SliderInputOptions{Min: 1, Max: 60, Step: 1, Unit: "秒"}, 1, func(c *store.Config) *int { return &c.Player.SeekStepSec })
 					settingSlider(a, p, "滚轮音量步进", "用于滚轮和上下方向键", w.SliderInputOptions{Min: 1, Max: 20, Step: 1, Unit: "%"}, 1, func(c *store.Config) *int { return &c.Player.VolumeStepPct })
@@ -157,6 +167,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					})
 					a.rateEditor(p)
 				})
+				group("快捷键", a.shortcutSettings)
 			case 4:
 				group("", func() { a.accountSettings(p) })
 			case 6:

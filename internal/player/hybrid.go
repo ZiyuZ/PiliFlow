@@ -1,6 +1,7 @@
 package player
 
 import (
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -135,6 +136,14 @@ func (h *HybridBackend) SetRenderQuality(mode string) error {
 
 func (h *HybridBackend) Diagnostics() Diagnostics {
 	return h.active.Diagnostics()
+}
+
+// Screenshot forwards to the backend currently handling playback.
+func (h *HybridBackend) Screenshot(path string) error {
+	if s, ok := h.active.(screenshotter); ok {
+		return s.Screenshot(path)
+	}
+	return errors.New("player: screenshot unsupported")
 }
 
 func (h *HybridBackend) Close() error {

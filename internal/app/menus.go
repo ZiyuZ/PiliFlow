@@ -116,8 +116,10 @@ func (a *App) sectionMenu(v tabs.VideoSnapshot, sec tabs.BrowseSection) func(*ui
 			m.Separator()
 		}
 		if v.AuthorMID > 0 {
+			m.Item("屏蔽该 UP 主").OnClick(func() { a.blockAuthor(v.AuthorMID) })
 			m.Item("查看 UP 主空间").OnClick(func() { a.openUser(v.AuthorMID, v.Author, "") })
 		}
+		m.Item("不感兴趣").OnClick(func() { a.dismissVideo(v) })
 		m.Item("立即观看").OnClick(func() { a.open(v, true) })
 		m.Item("后台新开标签页").OnClick(func() { a.open(v, false) })
 		a.nextMenuItem(m, v)
@@ -196,7 +198,23 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 		if a.full.Get() {
 			full = "退出全屏"
 		}
-		m.Item(play).Shortcut(0, ui.KeySpace).OnClick(a.ctrl.TogglePlay)
+		m.Item(play).Shortcut(0, a.key("play_pause")).OnClick(a.ctrl.TogglePlay)
+		m.Item("仅音频").Shortcut(0, a.key("audio_mode")).OnClick(a.toggleAudio)
+		m.Item("画中画").Shortcut(0, a.key("pip")).OnClick(a.togglePip)
+		m.Item("截图").Shortcut(0, a.key("screenshot")).OnClick(a.screenshot)
+		m.Submenu("播放模式", func(m *ui.Menu) {
+			styleMenu(m)
+			for i, v := range loopModes {
+				m.Item(loopNames[i]).Radio(a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
+			}
+		})
+		m.Submenu("画面比例", func(m *ui.Menu) {
+			styleMenu(m)
+			for i, v := range aspectModes {
+				m.Item(aspectNames[i]).Radio(a.cfg.Get().Player.AspectMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.AspectMode = v }) })
+			}
+		})
+		m.Submenu("定时关闭", a.sleepMenu)
 		m.Submenu("播放倍速", func(m *ui.Menu) {
 			cur := a.ctrl.Rate.Get()
 			for _, r := range a.cfg.Get().Player.PlaybackRates {
@@ -211,9 +229,9 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 				})
 			}
 		})
-		m.Item(drawer).Shortcut(0, ui.KeyD).OnClick(toggle)
+		m.Item(drawer).Shortcut(0, a.key("drawer")).OnClick(toggle)
 		m.Item(info).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
-		m.Item(full).Shortcut(0, ui.KeyF).OnClick(a.fullscreen)
+		m.Item(full).Shortcut(0, a.key("fullscreen")).OnClick(a.fullscreen)
 		m.Separator()
 		copyVideoItem(m, v)
 	}

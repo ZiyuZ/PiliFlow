@@ -182,6 +182,82 @@ func TestSearchHistoryAndSnapshotRoundTrip(t *testing.T) {
 	}
 }
 
+func TestBatch3ConfigRoundTripAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	raw := `[player]
+loop_mode = "list"
+aspect_mode = "16:9"
+subtitle_font_size = 26
+subtitle_bg_opacity = 0.5
+subtitle_bottom_px = 80
+subtitle_pref = "prefer_human"
+incognito = true
+[filter]
+blocked_keywords = [" spoiler ", "", "spoiler", "ad", " "]
+blocked_author_mids = [42, -1, 0, 42, 7]
+[shortcuts]
+play_pause = "K"
+screenshot = "  X  "
+unknown_action = "Z"
+`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Player
+	if p.LoopMode != "list" || p.AspectMode != "16:9" || p.SubtitleFontSize != 26 || p.SubtitleBgOpacity != 0.5 || p.SubtitleBottomPx != 80 || p.SubtitlePref != "prefer_human" || !p.Incognito {
+		t.Fatalf("new player fields not loaded: %+v", p)
+	}
+	if !reflect.DeepEqual(cfg.Filter.BlockedKeywords, []string{"spoiler", "ad"}) ||
+		!reflect.DeepEqual(cfg.Filter.BlockedAuthorMIDs, []int64{42, 7}) {
+		t.Fatalf("filter not normalized: %+v", cfg.Filter)
+	}
+	if cfg.Shortcuts["play_pause"] != "K" || cfg.Shortcuts["screenshot"] != "X" || cfg.Shortcuts["mute"] != "M" || len(cfg.Shortcuts) != len(DefaultShortcuts()) {
+		t.Fatalf("shortcuts not merged: %+v", cfg.Shortcuts)
+	}
+	if _, ok := cfg.Shortcuts["unknown_action"]; ok {
+		t.Fatalf("unknown shortcut kept: %+v", cfg.Shortcuts)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil || !reflect.DeepEqual(again, cfg) {
+		t.Fatalf("new fields round trip: %+v %v", again, err)
+	}
+
+	bad := `[player]
+loop_mode = "forever"
+aspect_mode = "stretch"
+subtitle_font_size = 8
+subtitle_bg_opacity = 1.5
+subtitle_bottom_px = 300
+subtitle_pref = "always"
+`
+	if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, DefaultConfig()) {
+		t.Fatalf("invalid new fields did not fall back: %+v", cfg)
+	}
+
+	// Zero background opacity is a valid explicit value.
+	if err := os.WriteFile(path, []byte("[player]\nsubtitle_bg_opacity = 0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil || cfg.Player.SubtitleBgOpacity != 0 {
+		t.Fatalf("zero opacity rejected: %+v %v", cfg.Player, err)
+	}
+}
+
 func TestLoadPlaybackRates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	for raw, want := range map[string][]float64{"[]": DefaultConfig().Player.PlaybackRates, "[2.25, 0.5, 2.25, 8.0]": {.5, 1, 2.25}} {

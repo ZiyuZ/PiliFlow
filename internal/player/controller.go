@@ -44,6 +44,7 @@ type Controller struct {
 	Muted     *ui.Signal[bool]
 	Rate      *ui.Signal[float64]
 	AudioOnly *ui.Signal[bool]
+	Loop      *ui.Signal[bool]
 	Diag      *ui.Signal[Diagnostics]
 	ErrText   *ui.Signal[string]
 }
@@ -66,6 +67,7 @@ func NewController(backend Backend) *Controller {
 		Muted:     ui.NewSignal(player.Muted()),
 		Rate:      ui.NewSignal(player.Rate()),
 		AudioOnly: ui.NewSignal(false),
+		Loop:      ui.NewSignal(false),
 		Diag:      ui.NewSignal(backend.Diagnostics()),
 		ErrText:   ui.NewSignal(""),
 	}
@@ -99,6 +101,7 @@ func (c *Controller) Load(src MediaSource) error {
 	c.playing = true
 	c.ErrText.Set("")
 	c.player.SetVolume(c.Volume.Peek()).SetMuted(c.Muted.Peek()).SetRate(c.Rate.Peek())
+	c.player.SetLoop(c.Loop.Peek())
 	c.backend.SetAudioOnly(c.AudioOnly.Peek())
 	// If the previous video ended, MyGo's player still remembers VideoEnded
 	// and Play would seek to 0. Seeking to a non-zero StartAt first re-arms
@@ -246,6 +249,26 @@ func (c *Controller) SetRenderQuality(mode string) {
 		}
 	}
 	c.sync()
+}
+
+// SetLoop turns looping on or off and mirrors the state into Loop.
+func (c *Controller) SetLoop(on bool) {
+	if c.closed {
+		return
+	}
+	c.player.SetLoop(on)
+	c.Loop.Set(on)
+}
+
+// Screenshot saves the current video frame to path through the backend.
+func (c *Controller) Screenshot(path string) error {
+	if c.closed {
+		return errors.New("player: controller is closed")
+	}
+	if s, ok := c.backend.(screenshotter); ok {
+		return s.Screenshot(path)
+	}
+	return errors.New("player: screenshot unsupported")
 }
 
 // SetAudioOnly switches background audio-only mode: video frames stop

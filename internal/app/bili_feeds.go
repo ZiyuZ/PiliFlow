@@ -348,14 +348,19 @@ func (a *App) liveGrid(p theme.Palette, sec tabs.BrowseSection, d *feedData, wid
 			ui.Dynamic(func() { a.videoRows(p, sec, sortedLater(a.watchLater.Get(), a.watchOrder.Get())) })
 			return
 		}
-		for i, item := range d.items {
-			v, c := snapshot(item), liveCard(item)
-			if compact {
-				a.videoRow(p, sec, i, v, c)
-			} else {
-				a.renderSectionCard(p, v, c, sec)
+		ui.Dynamic(func() {
+			for i, item := range d.items {
+				v, c := snapshot(item), liveCard(item)
+				if (sec == tabs.SectionHome || sec == tabs.SectionHot) && a.blocked(v) {
+					continue
+				}
+				if compact {
+					a.videoRow(p, sec, i, v, c)
+				} else {
+					a.renderSectionCard(p, v, c, sec)
+				}
 			}
-		}
+		})
 	})
 }
 

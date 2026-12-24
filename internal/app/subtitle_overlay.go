@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"sort"
 	"strings"
 
@@ -9,9 +10,57 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func preferredSubtitle(tracks []bili.SubtitleTrack, pref string) bili.SubtitleTrack {
+	if pref == "prefer_human" || pref == "auto" {
+		for _, t := range tracks {
+			if !t.IsAI {
+				return t
+			}
+		}
+		if pref == "auto" && len(tracks) > 0 {
+			return tracks[0]
+		}
+	}
+	return bili.SubtitleTrack{}
+}
+
+func loadSubtitle(b *playback, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	cues, err := bili.ParseSubtitleFile(path, data)
+	if err != nil {
+		return err
+	}
+	if b.cancelSub != nil {
+		b.cancelSub()
+	}
+	b.activeSub.Set(-1)
+	b.subCues.Set(cues)
+	return nil
+}
+
+func (a *App) importSubtitle(b *playback) {
+	files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "加载本地字幕", Filters: []mygo.FileFilter{{Name: "字幕", Extensions: []string{"srt", "vtt", "json"}}}})
+	if err != nil {
+		a.toast("无法打开字幕文件")
+		return
+	}
+	if len(files) == 0 {
+		return
+	}
+	if err := loadSubtitle(b, files[0]); err != nil {
+		a.toast("字幕加载失败 · " + err.Error())
+		return
+	}
+	a.toast("已加载本地字幕")
+}
 
 func (a *App) selectSubtitle(b *playback, t bili.SubtitleTrack) {
 	if b.cancelSub != nil {
@@ -68,21 +117,23 @@ func (a *App) subtitleOverlay(id tabs.TabID, p theme.Palette, hidden func() bool
 			if len(cues) == 0 {
 				return
 			}
+			cfg := a.cfg.Get().Player
 			lookup := cueLookup(cues)
 			passive := func(float32, float32, ui.Rect) bool { return false }
 			ui.Box().HitTest(passive).Style(s.Position(s.Absolute), s.Bottom(112), s.Left(0), s.Right(0), s.Align(s.Center), s.Justify(s.Center),
 				s.When(func() bool { return a.video(id).DrawerOpen }, s.Right(theme.DrawerWidth)),
-				s.When(hidden, s.Bottom(34)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
+				s.When(hidden, s.Bottom(cfg.SubtitleBottomPx)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
 				ui.DynamicOn(func() string { return lookup(a.ctrl.Position.Get().Seconds()) }, func(line string) {
 					if line == "" {
 						return
 					}
-					ui.Text(line).HitTest(passive).Style(s.MaxWidth(s.Percent(78)), s.TextAlign(s.Center), s.FontSize(17), s.FontWeight(600), s.LineHeight(1.4), s.TextColor(s.RGBA(255, 255, 255, 1)), s.Background(s.RGBA(8, 10, 14, .72)), s.Padding(5, 12), s.Radius(theme.RadiusSM))
+					ui.Text(line).HitTest(passive).Style(s.MaxWidth(s.Percent(78)), s.TextAlign(s.Center), s.FontSize(cfg.SubtitleFontSize), s.FontWeight(600), s.LineHeight(1.4), s.TextColor(s.RGBA(255, 255, 255, 1)), s.Background(s.RGBA(8, 10, 14, float32(cfg.SubtitleBgOpacity))), s.Padding(5, 12), s.Radius(theme.RadiusSM))
 				})
 			})
 		})
 	})
 }
+
 func (a *App) resumePrompt(id tabs.TabID, p theme.Palette) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
 		if b == nil || b.id != id {
@@ -104,11 +155,10 @@ func (a *App) resumePrompt(id tabs.TabID, p theme.Palette) {
 func (a *App) subtitleButton(b *playback, p theme.Palette) {
 	ui.Dynamic(func() {
 		tracks := b.subtitles.Get()
-		if len(tracks) == 0 {
-			return
-		}
+
 		ui.ButtonBase().Label("字幕").Style(s.Padding(6), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).PopoverMenuButton(func(m *ui.Menu) {
 			styleMenu(m)
+			m.Item("加载本地字幕 (SRT/VTT/JSON)…").Radio(b.activeSub.Get() == -1).OnClick(func() { a.importSubtitle(b) })
 			m.Item("关闭字幕").Radio(b.activeSub.Get() == 0).OnClick(func() { a.selectSubtitle(b, bili.SubtitleTrack{}) })
 			for _, t := range tracks {
 				label := t.LanDoc

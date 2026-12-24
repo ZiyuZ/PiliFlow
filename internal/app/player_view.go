@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -44,7 +46,7 @@ func controlsPose(stageW float32, open, overlay bool) s.Transform {
 	if overlay {
 		drawerSpan += 12
 	}
-	barW := min(max(float32(1), stageW-28), 650)
+	barW := min(max(float32(1), stageW-28), 740)
 	availW := max(float32(260), stageW-drawerSpan-28)
 	return s.Transform{
 		X:     -drawerSpan / 2,
@@ -60,6 +62,9 @@ func (a *App) video(id tabs.TabID) tabs.VideoSnapshot {
 }
 
 func (a *App) next(id tabs.TabID) {
+	if a.stepChapter(1) {
+		return
+	}
 	if v, tab, ok := a.resolveNextVideo(id); ok {
 		a.playNext(id, nextVideo{v, tab})
 		return
@@ -96,7 +101,9 @@ func (a *App) playerView(id tabs.TabID) {
 			wake()
 		}
 	})
-	hidden := func() bool { return c.Status.Get() == player.Playing && !recent.Get() && !hover.Get() }
+	hidden := func() bool {
+		return !a.audioMode.Get() && c.Status.Get() == player.Playing && !recent.Get() && !hover.Get()
+	}
 	// Only explicit opens belong to the tab snapshot. D pins a hover preview.
 	preview := ui.NewSignal(false)
 	open := func() bool { return a.video(id).DrawerOpen || preview.Get() }
@@ -110,19 +117,22 @@ func (a *App) playerView(id tabs.TabID) {
 		preview.Set(false)
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
 	}
-	for key, fn := range map[ui.Key]func(){
-		ui.KeySpace: func() { a.toggleVideo(id) },
-		ui.KeyLeft:  func() { a.seekStep(-1) }, ui.KeyRight: func() { a.seekStep(1) },
-		ui.KeyUp: func() { a.volumeStep(1) }, ui.KeyDown: func() { a.volumeStep(-1) },
-		ui.KeyF: a.fullscreen, ui.KeyD: toggle, ui.KeyM: c.ToggleMute, ui.KeyEscape: func() {
-			if open() {
-				dismiss()
-			} else if a.full.Peek() {
-				a.fullscreen()
-			}
-		}} {
-		ui.Shortcut(0, key, func() { wake(); fn() })
-	}
+	ui.Dynamic(func() {
+		for key, fn := range map[ui.Key]func(){
+			a.key("audio_mode"): a.toggleAudio, a.key("pip"): a.togglePip, a.key("screenshot"): a.screenshot, a.key("danmaku"): func() { a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled }) },
+			a.key("play_pause"): func() { a.toggleVideo(id) },
+			a.key("seek_back"):  func() { a.seekStep(-1) }, a.key("seek_forward"): func() { a.seekStep(1) },
+			a.key("vol_up"): func() { a.volumeStep(1) }, a.key("vol_down"): func() { a.volumeStep(-1) },
+			a.key("fullscreen"): a.fullscreen, a.key("drawer"): toggle, a.key("mute"): c.ToggleMute, ui.KeyEscape: func() {
+				if open() {
+					dismiss()
+				} else if a.full.Peek() {
+					a.fullscreen()
+				}
+			}} {
+			ui.Shortcut(0, key, func() { wake(); fn() })
+		}
+	})
 	stage := ui.Themed(ui.Untrack(p.Theme)).Label("放映区").Style(s.Size(s.Fill), s.Overflow(s.Clip),
 		s.Background(p.CinemaBg),
 		s.When(hidden, s.Cursor(s.CursorNone)))
@@ -166,28 +176,70 @@ func (a *App) playerView(id tabs.TabID) {
 		}
 	})
 	stage.Children(func() {
-		ui.Video(c.VideoPlayer()).Fit(ui.Contain).Style(s.Size(s.Fill), s.Pose(func() s.Transform {
-			if !open() {
-				return s.Transform{Scale: 1}
+		ui.DynamicOn(func() int {
+			if a.pipOpen.Get() {
+				return 1
 			}
-			pose, _ := layout()
-			return pose
-		}), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
-		a.danmaku(id, func() bool {
-			_, overlay := layout()
-			return open() && !overlay
-		})
-		a.subtitleOverlay(id, p, hidden)
-		a.stageGestures(p, wake, func() func() {
-			if _, overlay := layout(); open() && overlay {
-				return dismiss
+			if a.audioMode.Get() {
+				return 2
 			}
-			if a.cfg.Peek().Player.ClickTogglePlay {
-				return func() { a.toggleVideo(id) }
+			return 0
+		}, func(mode int) {
+			if mode == 1 {
+				ui.Column().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
+					ui.Text("正在画中画小窗播放").Style(theme.HUDTitle)
+					ui.Button("回到主窗口").OnClick(a.restorePip)
+				})
+				return
 			}
-			return nil
+			if mode == 2 {
+				a.musicStage(id, p)
+				return
+			}
+			ui.DynamicOn(func() string { return a.cfg.Get().Player.AspectMode }, func(mode string) {
+				fit := ui.Contain
+				if mode == "cover" {
+					fit = ui.Cover
+				} else if mode != "auto" {
+					fit = ui.FillBox
+				}
+				ui.Box().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					video := ui.Video(c.VideoPlayer()).Fit(fit)
+					video.Style(s.Size(s.Fill), s.Pose(func() s.Transform {
+						if !open() {
+							return s.Transform{Scale: 1}
+						}
+						pose, _ := layout()
+						return pose
+					}), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
+					if mode == "16:9" || mode == "4:3" {
+						ratio := float32(16.0 / 9)
+						if mode == "4:3" {
+							ratio = 4.0 / 3
+						}
+						video.Style(s.Width(func() float32 { v := size.Get(); return min(v.Width, v.Height*ratio) }), s.Height(func() float32 { v := size.Get(); return min(v.Height, v.Width/ratio) }))
+					}
+				})
+			})
+			a.danmaku(id, func() bool {
+				_, overlay := layout()
+				return open() && !overlay
+			})
+			a.subtitleOverlay(id, p, hidden)
+			a.stageGestures(p, wake, func() func() {
+				if _, overlay := layout(); open() && overlay {
+					return dismiss
+				}
+				if a.cfg.Peek().Player.ClickTogglePlay {
+					return func() { a.toggleVideo(id) }
+				}
+				return nil
+			})
 		})
 		a.streamStatus(id, p)
+		ui.Show(func() bool { return !a.audioMode.Get() && a.sleepTimer.Get() != 0 }, func() {
+			ui.Text(a.timerLabel).Style(s.Position(s.Absolute), s.Right(20), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
+		})
 		a.resumePrompt(id, p)
 		ui.Show(func() bool { return a.live.Get() == nil && c.ErrText.Get() != "" }, func() {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
@@ -205,7 +257,7 @@ func (a *App) playerView(id tabs.TabID) {
 			}),
 			ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
 			ui.Column().Label("播放控制栏").OnPointer(blockStage).OnHover(hover.Set).Style(s.Width(s.Fill),
-				s.MaxWidth(650),
+				s.MaxWidth(740),
 				s.Padding(8, 14, 10),
 				s.Radius(theme.RadiusLG),
 				s.Background(p.OverlaySurface),
@@ -230,7 +282,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 	preview := ui.NewSignal("")
 	ui.Row().Style(s.Gap(10)).Children(func() {
 		ui.Text(func() string { return stamp(c.Position.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.MinWidth(42))
-		bar := track(progress, p).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
+		bar := track(progress, p, a).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
 		bar.OnPointerMove(func(x, y float32) {
 			fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
 			preview.Set(stamp(time.Duration(fraction * float32(c.Duration.Peek()))))
@@ -249,6 +301,9 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 				w.IconButton(w.Play, "播放", func() { a.toggleVideo(id) })
 			}
 		})
+		ui.Show(a.audioMode.Get, func() {
+			w.IconButton(w.SkipBack, "上一首", func() { a.mediaCommand(mygo.MediaPrevious, 0) }, s.Size(26))
+		})
 		w.IconButton(w.SkipForward, "下一个", func() { a.next(id) })
 		ui.DynamicOn(c.Muted.Get, func(muted bool) {
 			if muted {
@@ -258,9 +313,21 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 			}
 		})
 		volume := ui.NewSignal(c.Volume.Peek())
-		track(volume, p).Label("音量").Style(s.Width(76)).OnChange(func() { c.SetVolume(volume.Peek()) })
+		track(volume, p).Label("音量").Style(s.Width(52)).OnChange(func() { c.SetVolume(volume.Peek()) })
 		ui.Spacer()
 		ui.Watch(c.Volume.Get, func(v, _ float64) { volume.Set(v) })
+		ui.DynamicOn(func() string { return a.cfg.Get().Player.LoopMode }, func(mode string) {
+			icon := w.Repeat
+			if mode == "single" {
+				icon = w.Repeat1
+			} else if mode == "shuffle" {
+				icon = w.Shuffle
+			}
+			w.IconButton(icon, loopNames[max(0, slices.Index(loopModes, mode))], a.cycleLoop, s.Size(26), s.When(func() bool { return mode != "off" }, s.TextColor(p.Accent)))
+		})
+		w.IconButton(w.Headphones, "仅音频", a.toggleAudio, s.Size(26), s.When(a.audioMode.Get, s.TextColor(p.Accent)))
+		w.IconButton(w.PictureInPicture2, "画中画", a.togglePip, s.Size(26))
+		w.IconButton(w.Camera, "截图", a.screenshot, s.Size(26))
 		a.streamControls(id, p)
 		ui.ButtonBase().Label("播放速度").Tooltip("切换播放速度").OnClick(func() {
 			rates := a.cfg.Peek().Player.PlaybackRates
@@ -282,7 +349,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 }
 
 // Keep the full hit area while only painting a fine line and thumb.
-func track(value *ui.Signal[float64], p theme.Palette) ui.Element {
+func track(value *ui.Signal[float64], p theme.Palette, app ...*App) ui.Element {
 	over := ui.NewSignal(false)
 	el := ui.SliderBase(value, 0, 1).OnHover(over.Set).Style(s.Height(22), s.Cursor(s.CursorPointer))
 	el.Draw(func(b *ui.Painter, r ui.Rect) {
@@ -294,9 +361,26 @@ func track(value *ui.Signal[float64], p theme.Palette) ui.Element {
 		fill := r.W * float32(value.Peek())
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: r.W, H: h}, p.Text.Alpha(.24), h/2)
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: fill, H: h}, p.Accent, h/2)
+		if len(app) > 0 {
+			if d := app[0].ctrl.Duration.Peek().Seconds(); d > 0 {
+				for _, ch := range app[0].chapters() {
+					if ch.From > 0 && ch.From < d {
+						b.Fill(ui.Rect{X: r.X + r.W*float32(ch.From/d) - 1, Y: mid - 4, W: 2, H: 8}, p.Text.Alpha(.78), 1)
+					}
+				}
+			}
+		}
 		b.Fill(ui.Rect{X: r.X + fill - thumb, Y: mid - thumb, W: thumb * 2, H: thumb * 2}, p.Text, thumb)
 	})
-	ui.Effect(func() { value.Get(); over.Get(); el.Repaint() })
+	ui.Effect(func() {
+		if len(app) > 0 {
+			app[0].chapters()
+			app[0].ctrl.Duration.Get()
+		}
+		value.Get()
+		over.Get()
+		el.Repaint()
+	})
 	return el
 }
 

@@ -7,10 +7,17 @@ func glyph(path string) *ui.SVG {
 }
 
 var (
-	ThumbsUp = glyph("M7 10v12H3V10h4Zm0 0 4-8a3 3 0 0 1 3 3v4h5a2 2 0 0 1 2 2.4l-1.6 8a2 2 0 0 1-2 1.6H7")
-	Coins    = glyph("M15 8.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM8 6h1v5M10 17a6.5 6.5 0 1 0 7-7M16 14l2 2-3 3")
-	Star     = glyph("M12 2l3.1 6.4 7 .9-5.1 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5.1-5 7-.9Z")
-	Send     = glyph("M22 2 11 13M22 2l-7 20-4-9-9-4Z")
+	Headphones        = glyph("M3 14v-2a9 9 0 1 1 18 0v2M3 14a2 2 0 0 1 2-2h2v9H5a2 2 0 0 1-2-2zM21 14a2 2 0 0 0-2-2h-2v9h2a2 2 0 0 0 2-2z")
+	PictureInPicture2 = glyph("M21 9V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M12 12h10v8H12z")
+	Camera            = glyph("M2 8h4l2-4h8l2 4h4v12H2zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0")
+	Repeat            = glyph("M16 2l3 3-3 3M19 5H7a4 4 0 0 0-4 4v2m5 11-3-3 3-3m-3 3h12a4 4 0 0 0 4-4v-2")
+	Repeat1           = glyph("M16 2l3 3-3 3M19 5H7a4 4 0 0 0-4 4v2m5 11-3-3 3-3m-3 3h12a4 4 0 0 0 4-4v-2M10 11l2-2v6")
+	Shuffle           = glyph("M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3-2 4-3m4-6c1-2 2-3 4-3h3m-3-3 3 3-3 3")
+	EyeOff            = glyph("M3 3l18 18M9 5q8-2 13 7l-3 4M6 6l-4 6q6 10 15 6M9 9a4 4 0 0 0 6 6")
+	ThumbsUp          = glyph("M7 10v12H3V10h4Zm0 0 4-8a3 3 0 0 1 3 3v4h5a2 2 0 0 1 2 2.4l-1.6 8a2 2 0 0 1-2 1.6H7")
+	Coins             = glyph("M15 8.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM8 6h1v5M10 17a6.5 6.5 0 1 0 7-7M16 14l2 2-3 3")
+	Star              = glyph("M12 2l3.1 6.4 7 .9-5.1 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5.1-5 7-.9Z")
+	Send              = glyph("M22 2 11 13M22 2l-7 20-4-9-9-4Z")
 
 	RefreshCw     = glyph("M3 12a9 9 0 0 1 15-6.7L21 8m0-5v5h-5M21 12a9 9 0 0 1-15 6.7L3 16m0 5v-5h5")
 	RotateCcw     = glyph("M3 11a9 9 0 1 1 2.1 7M3 4v7h7")
@@ -34,6 +41,7 @@ var (
 	Moon          = glyph("M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z")
 	Play          = glyph("M6 4q0-1 1-1l14 9-14 9q-1 0-1-1Z")
 	Pause         = glyph("M7 4h3v16H7ZM15 4h3v16h-3Z")
+	SkipBack      = glyph("M20 5 9 12l11 7ZM5 5v14")
 	SkipForward   = glyph("M4 5l11 7-11 7ZM19 5v14")
 	Volume2       = glyph("M11 4 6 9H3v6h3l5 5ZM15 9q3 3 0 6M18 5q7 7 0 14")
 	VolumeX       = glyph("M11 4 6 9H3v6h3l5 5ZM16 10l5 5m0-5-5 5")

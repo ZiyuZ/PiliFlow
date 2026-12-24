@@ -129,6 +129,15 @@ func (c *Client) SetFollow(ctx context.Context, mid int64, follow bool) error {
 	return c.postInteraction(ctx, "/x/relation/modify", url.Values{"fid": {num(mid)}, "act": {toggleAction(follow)}, "re_src": {"11"}}, nil)
 }
 
+// BlockUser blocks (act=5) or unblocks (act=6) a user by mid.
+func (c *Client) BlockUser(ctx context.Context, mid int64, block bool) error {
+	act := "6"
+	if block {
+		act = "5"
+	}
+	return c.postInteraction(ctx, "/x/relation/modify", url.Values{"fid": {num(mid)}, "act": {act}, "re_src": {"11"}}, nil)
+}
+
 func (c *Client) PostComment(ctx context.Context, aid int64, message string, root, parent int64) (Comment, error) {
 	form := url.Values{"type": {"1"}, "oid": {num(aid)}, "message": {message}, "plat": {"1"}}
 	if root > 0 {

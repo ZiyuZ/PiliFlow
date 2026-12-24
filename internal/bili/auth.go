@@ -5,7 +5,54 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 )
+
+// ParseCookieString extracts Bilibili auth cookies from a Cookie header line
+// such as "SESSDATA=abc; bili_jct=def; DedeUserID=123; buvid3=...".
+func ParseCookieString(raw string) (AuthCookies, error) {
+	s := strings.TrimSpace(raw)
+	for {
+		trimmed := strings.TrimSpace(strings.Trim(s, "\"'"))
+		if len(trimmed) >= len("cookie:") && strings.EqualFold(trimmed[:len("cookie:")], "cookie:") {
+			s = strings.TrimSpace(trimmed[len("cookie:"):])
+			continue
+		}
+		s = trimmed
+		break
+	}
+	var a AuthCookies
+	for _, part := range strings.Split(s, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		name = strings.TrimSpace(strings.Trim(name, "\"'"))
+		value = strings.TrimSpace(strings.Trim(value, "\"'"))
+		switch name {
+		case "SESSDATA":
+			a.SESSDATA = value
+		case "bili_jct":
+			a.BiliJCT = value
+		case "DedeUserID":
+			a.DedeUserID = value
+		case "buvid3":
+			a.Buvid3 = value
+		case "buvid4":
+			a.Buvid4 = value
+		case "b_nut":
+			a.BNut = value
+		}
+	}
+	if a.SESSDATA == "" {
+		return AuthCookies{}, errors.New("bili: cookie string missing SESSDATA")
+	}
+	return a, nil
+}
 
 type QRCode struct{ URL, Key string }
 

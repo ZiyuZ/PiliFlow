@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -33,6 +34,7 @@ func (a *App) startDynamicQueue() {
 }
 
 func (a *App) setQueue(source string, videos []tabs.VideoSnapshot) {
+	a.shuffleCurrent = ""
 	a.queueOriginal = videos
 	a.queueSource.Set(source)
 	a.queueSort.Set("default")
@@ -146,6 +148,27 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 	q := a.queue.Get()
 	current := queueIndex(q, t.Video.ID)
 	if current >= 0 {
+		switch a.cfg.Get().Player.LoopMode {
+		case "list":
+			if skip >= len(q) {
+				return nextVideo{}
+			}
+			return nextVideo{video: q[(current+1+skip)%len(q)]}
+		case "shuffle":
+			// Keep the candidate stable across countdown reads.
+			if len(q) < 2 || skip >= len(q)-1 {
+				return nextVideo{}
+			}
+			if a.shuffleCurrent != t.Video.ID || len(a.shuffleOrder) != len(q)-1 {
+				a.shuffleCurrent = t.Video.ID
+				a.shuffleOrder = rand.Perm(len(q) - 1)
+			}
+			i := a.shuffleOrder[skip]
+			if i >= current {
+				i++
+			}
+			return nextVideo{video: q[i]}
+		}
 		upcoming := q[current+1:]
 		if skip < len(upcoming) {
 			return nextVideo{video: upcoming[skip]}

@@ -114,6 +114,9 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	}
 }
 func (a *App) relatedRow(related tabs.VideoSnapshot, p theme.Palette) {
+	ui.Show(func() bool { return !a.blocked(related) }, func() { a.relatedCard(related, p) })
+}
+func (a *App) relatedCard(related tabs.VideoSnapshot, p theme.Palette) {
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
 	row := s.Of(s.Padding(12), s.Gap(10), s.Radius(theme.RadiusMD), s.Background(p.Hairline), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	over := ui.NewSignal(false)

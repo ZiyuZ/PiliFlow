@@ -1,6 +1,9 @@
 package player
 
 import (
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -186,6 +189,82 @@ func TestControllerLoadVODAndLive(t *testing.T) {
 	}
 	if w, h := eng.Size(); w != 0 || h != 0 {
 		t.Fatalf("engine Size after Stop = %dx%d, want 0x0", w, h)
+	}
+}
+
+func TestControllerLoopAndScreenshot(t *testing.T) {
+	b, eng, _ := newMockRig()
+	ctrl := NewController(b)
+	defer ctrl.Close()
+
+	if ctrl.Loop.Peek() {
+		t.Fatal("Loop should default to false")
+	}
+	ctrl.SetLoop(true)
+	if !ctrl.Loop.Peek() {
+		t.Fatal("SetLoop(true) did not update Loop signal")
+	}
+	eng.mu.Lock()
+	loopOn := eng.loop
+	eng.mu.Unlock()
+	if !loopOn {
+		t.Fatal("SetLoop(true) did not reach mock engine")
+	}
+
+	src := MediaSource{ID: "loop-src", Kind: KindVOD, Duration: 5 * time.Second, AspectRatio: 16.0 / 9.0}
+	if err := ctrl.Load(src); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	eng.mu.Lock()
+	loopAfterLoad := eng.loop
+	eng.mu.Unlock()
+	if !loopAfterLoad {
+		t.Fatal("loop state was not reapplied after Load")
+	}
+	if !ctrl.Loop.Peek() {
+		t.Fatal("Loop signal lost across Load")
+	}
+	ctrl.SetLoop(false)
+	if ctrl.Loop.Peek() {
+		t.Fatal("SetLoop(false) did not update Loop signal")
+	}
+
+	// Screenshot of a loaded mock source produces a valid PNG.
+	shot := filepath.Join(t.TempDir(), "nested", "frame.png")
+	if err := ctrl.Screenshot(shot); err != nil {
+		t.Fatalf("Screenshot: %v", err)
+	}
+	f, err := os.Open(shot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatalf("screenshot is not a valid PNG: %v", err)
+	}
+	if bounds := img.Bounds(); bounds.Dx() != 640 || bounds.Dy() != 360 {
+		t.Fatalf("screenshot bounds = %v, want 640x360", bounds)
+	}
+
+	// A fresh mock backend without media still writes a dark fallback PNG.
+	empty := NewMockBackend()
+	defer empty.Close()
+	fallback := filepath.Join(t.TempDir(), "fallback.png")
+	if err := empty.Screenshot(fallback); err != nil {
+		t.Fatalf("fallback Screenshot: %v", err)
+	}
+	ff, err := os.Open(fallback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fimg, err := png.Decode(ff)
+	ff.Close()
+	if err != nil {
+		t.Fatalf("fallback screenshot invalid: %v", err)
+	}
+	if bounds := fimg.Bounds(); bounds.Dx() != 320 || bounds.Dy() != 180 {
+		t.Fatalf("fallback bounds = %v, want 320x180", bounds)
 	}
 }
 

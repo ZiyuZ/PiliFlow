@@ -22,6 +22,9 @@ func keyword(q string) bool {
 	return q != "" && !isWebLink(q) && !targetPrefix.MatchString(q) && !filepath.IsAbs(q) && !strings.Contains(q, "://")
 }
 func (a *App) recordQuery(q string) {
+	if a.cfg.Peek().Player.Incognito {
+		return
+	}
 	a.searchHistory.Set(store.PushSearchHistory(a.searchHistory.Peek(), q, 20))
 }
 func (a *App) forgetQuery(q string) {
