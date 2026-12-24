@@ -144,7 +144,7 @@ jobs:
       - name: Build dav1d (AV1 decoder)
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$DAV1D_REF" https://code.videolan.org/videolan/dav1d.git "$WORK/dav1d"
+          git clone --depth 1 --branch "$DAV1D_REF" https://github.com/videolan/dav1d.git "$WORK/dav1d"
           PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" meson setup "$WORK/dav1d/build" "$WORK/dav1d" \
             --cross-file="$WORK/meson-cross.txt" \
             --prefix="$PREFIX" \
@@ -196,7 +196,7 @@ jobs:
             --default-library=static \
             -Dbuildtype=release \
             -Dfontconfig=disabled -Ddirectwrite=enabled -Dlibunibreak=disabled \
-            -Dtest=disabled -Dfuzz=disabled -Dcompare=disabled -Dprofile=disabled
+            -Dtest=false -Dprofile=false
           ninja -C "$WORK/libass/build" install
 
       - name: Build shaderc (static combined, for D3D11)
@@ -264,7 +264,7 @@ jobs:
         run: |
           set -euo pipefail
           export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
-          git clone --depth 1 --branch "$LIBPLACEBO_REF" https://code.videolan.org/videolan/libplacebo.git "$WORK/libplacebo"
+          git clone --depth 1 --branch "$LIBPLACEBO_REF" https://github.com/haasn/libplacebo.git "$WORK/libplacebo"
           git -C "$WORK/libplacebo" submodule update --init --depth 1 3rdparty/fast_float
           meson setup "$WORK/libplacebo/build" "$WORK/libplacebo" \
             --cross-file="$WORK/meson-cross.txt" \
@@ -278,6 +278,7 @@ jobs:
             -Dopengl=disabled \
             -Dglslang=disabled \
             -Dlcms=disabled \
+            -Ddovi=disabled \
             -Dlibdovi=disabled \
             -Dxxhash=disabled \
             -Dunwind=disabled \
