@@ -8,6 +8,8 @@ func glyph(path string) *ui.SVG {
 
 var (
 	Home          = glyph("M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z")
+	Dynamic       = glyph("M4 4a16 16 0 0 1 16 16M4 11a9 9 0 0 1 9 9M6 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z")
+	WatchLater    = glyph("M3 5h18M3 11h7M3 17h5M21 16a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM16 13v3l2 1")
 	Flame         = glyph("M12 2c1 5-5 7-3 11 2 0 4-2 5-5 4 3 6 5 5 9a7.5 7.5 0 0 1-14-1C4 11 8 7 12 2Z")
 	Bookmark      = glyph("M5 5q0-2 2-2h10q2 0 2 2v16l-7-5-7 5Z")
 	Clock         = glyph("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2")

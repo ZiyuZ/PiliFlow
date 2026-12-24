@@ -1,0 +1,172 @@
+package app
+
+import (
+	"fmt"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"math"
+	"time"
+)
+
+// Make the padding between overlay controls a pointer target too.
+func blockStage(ui.PointerEvent) {}
+
+type gesture int
+
+const (
+	idle gesture = iota
+	pressed
+	boost
+	seeking
+	volumeDrag
+	ignored
+)
+
+func (a *App) stageGestures(p theme.Palette, wake func()) {
+	ctx, c := ui.Current(), a.ctrl
+	hud := ui.NewSignal("")
+	fast := ui.NewSignal(false)
+	var mode gesture
+	var hold, hide, pending func()
+	var x, y, width, lastX, lastY, rate, volume float64
+	var start, target time.Duration
+	stop := func(timer *func()) {
+		if *timer != nil {
+			(*timer)()
+			*timer = nil
+		}
+	}
+	show := func(text string, brief bool) {
+		stop(&hide)
+		hud.Set(text)
+		if brief {
+			hide = ctx.After(900*time.Millisecond, func() { hud.Set(""); hide = nil })
+		}
+	}
+	setVolume := func(v float64, brief bool) {
+		c.SetVolume(min(1, max(0, v)))
+		show(fmt.Sprintf("音量 %.0f%%", 100*c.Volume.Peek()), brief)
+	}
+	reset := func() {
+		stop(&hold)
+		if mode == boost {
+			c.SetRate(rate)
+			fast.Set(false)
+		}
+		mode = idle
+	}
+	ui.OnCleanup(func() { stop(&pending); stop(&hide); reset() })
+	surface := ui.Box().Label("视频画面").Style(s.Position(s.Absolute), s.Insets(0))
+	surface.OnScroll(func(e ui.ScrollEvent) bool {
+		if mode != idle || !a.cfg.Peek().Player.WheelVolume || e.DY == 0 {
+			return false
+		}
+		wake()
+		setVolume(c.Volume.Peek()-math.Copysign(.05, float64(e.DY)), true)
+		return true
+	})
+	click := func(px, py float64) {
+		cfg := a.cfg.Peek().Player
+		if pending != nil {
+			stop(&pending)
+			if cfg.DoubleClickZones && math.Hypot(px-lastX, py-lastY) <= 12 {
+				switch {
+				case px < width/3:
+					c.SeekRelative(-10 * time.Second)
+					show("-10 秒", true)
+				case px > 2*width/3:
+					c.SeekRelative(10 * time.Second)
+					show("+10 秒", true)
+				default:
+					a.fullscreen()
+				}
+				return
+			}
+			if cfg.ClickTogglePlay {
+				c.TogglePlay()
+			}
+		}
+		if cfg.DoubleClickZones {
+			lastX, lastY = px, py
+			pending = ctx.After(280*time.Millisecond, func() {
+				pending = nil
+				if cfg.ClickTogglePlay {
+					c.TogglePlay()
+				}
+			})
+		} else if cfg.ClickTogglePlay {
+			c.TogglePlay()
+		}
+	}
+	move := func(px, py float64) {
+		dx, dy := px-x, py-y
+		if mode == pressed && math.Hypot(dx, dy) >= 8 {
+			stop(&hold)
+			mode = ignored
+			if a.cfg.Peek().Player.DragGestures {
+				if math.Abs(dx) >= math.Abs(dy) {
+					mode = seeking
+				} else if x >= width*2/3 {
+					mode = volumeDrag
+				}
+			}
+		}
+		switch mode {
+		case seeking:
+			d := c.Duration.Peek()
+			target = max(0, min(d, start+time.Duration(dx/width*float64(90*time.Second))))
+			show(fmt.Sprintf("%s / %s  (%+.0fs)", stamp(target), stamp(d), (target-start).Seconds()), false)
+		case volumeDrag:
+			setVolume(volume-dy/260, false)
+		}
+	}
+	surface.OnPointer(func(e ui.PointerEvent) {
+		if e.Button != 0 && e.Kind != ui.PointerCancel {
+			return
+		}
+		px, py := float64(e.X), float64(e.Y)
+		switch e.Kind {
+		case ui.PointerPress:
+			wake()
+			reset()
+			x, y, width = px, py, max(1, float64(surface.Bounds().W))
+			start, volume = c.Position.Peek(), c.Volume.Peek()
+			mode = pressed
+			hold = ctx.After(350*time.Millisecond, func() {
+				if mode != pressed {
+					return
+				}
+				mode = boost
+				rate = c.Rate.Peek()
+				c.SetRate(a.cfg.Peek().Player.LongPressRate)
+				fast.Set(true)
+				show(rateLabel(c.Rate.Peek())+" 倍速播放中", false)
+			})
+		case ui.PointerMove:
+			move(px, py)
+		case ui.PointerRelease:
+			move(px, py)
+			prior := mode
+			reset()
+			if prior == pressed {
+				click(px, py)
+			} else if prior != idle {
+				if prior == seeking {
+					c.Seek(target)
+				}
+				show("", false)
+			}
+		case ui.PointerCancel:
+			reset()
+			show("", false)
+		}
+	})
+	surface.Children(func() {
+		ui.Show(func() bool { return hud.Get() != "" }, func() {
+			ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(s.Percent(50)), s.Y(-20), s.When(fast.Get, s.Top(28), s.Y(0)), s.Justify(s.Center)).Children(func() {
+				ui.Text(hud.Get).Style(theme.HUDTitle, theme.Tabular, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Padding(10, 18), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), s.Enter(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay)))
+			})
+		})
+	})
+}

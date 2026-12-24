@@ -164,3 +164,17 @@ func (m *Manager) UpdateVideo(id TabID, fn func(*VideoSnapshot)) {
 	list[i].Title = v.Title
 	m.Tabs.Set(list)
 }
+
+func (m *Manager) OpenNewTab() TabID {
+	list := m.Tabs.Peek()
+	for {
+		m.next++
+		id := TabID("new-" + strconv.FormatUint(m.next, 10))
+		if indexOf(list, id) >= 0 {
+			continue
+		}
+		m.Tabs.Set(append(slices.Clip(list), Tab{ID: id, Kind: KindNewTab, Title: "新标签页", CreatedAt: time.Now()}))
+		m.Activate(id)
+		return id
+	}
+}

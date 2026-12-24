@@ -16,7 +16,7 @@ type section struct {
 }
 
 var sections = map[tabs.BrowseSection]section{
-	tabs.SectionHome: {"首页", w.Home}, tabs.SectionDynamic: {"动态", w.Flame}, tabs.SectionFavorites: {"收藏", w.Bookmark}, tabs.SectionHistory: {"历史", w.Clock}, tabs.SectionSettings: {"设置", w.Settings}, tabs.SectionDevPreview: {"组件预览", w.Sparkles},
+	tabs.SectionHome: {"首页", w.Home}, tabs.SectionHot: {"热榜", w.Flame}, tabs.SectionDynamic: {"动态", w.Dynamic}, tabs.SectionWatchLater: {"稍后再看", w.WatchLater}, tabs.SectionFavorites: {"收藏", w.Bookmark}, tabs.SectionHistory: {"历史", w.Clock}, tabs.SectionSettings: {"设置", w.Settings}, tabs.SectionDevPreview: {"组件预览", w.Sparkles},
 }
 
 func chromeMotion() s.Attr {
@@ -51,7 +51,7 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 				w.IconButton(info.icon, info.title, func() { a.jump(sec) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 			})
 		}
-		for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionDynamic, tabs.SectionFavorites, tabs.SectionHistory} {
+		for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionDynamic, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
 			item(sec)
 		}
 		ui.Spacer()

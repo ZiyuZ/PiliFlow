@@ -24,6 +24,8 @@ type App struct {
 	tabs                   *tabs.Manager
 	ctrl                   *player.Controller
 	full, diag, top, edge  *ui.Signal[bool]
+	queries                map[tabs.TabID]string
+	settingsPage           *ui.Signal[int]
 	category               *ui.Signal[int]
 	history                []tabs.VideoSnapshot
 	scroll                 map[tabs.BrowseSection]*ui.ScrollState
@@ -35,7 +37,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	if factory == nil {
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
-	a := &App{cfg: ui.NewSignal(cfg), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a := &App{cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
 	a.queue = ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil)
 	a.queueSource = ui.NewSignal("")
 	a.queueSort = ui.NewSignal("default")
@@ -138,6 +140,17 @@ func (a *App) activate(id tabs.TabID) {
 		return
 	}
 	t, ok := a.tabs.TabByID(id)
+	if ok && t.Kind == tabs.KindNewTab {
+		if a.full.Peek() {
+			a.fullscreen()
+		}
+		a.remember()
+		a.tabs.Activate(id)
+		if a.tabs.PlayingID.Peek() != "" {
+			a.background()
+		}
+		return
+	}
 	if !ok || t.Video == nil {
 		return
 	}
@@ -165,6 +178,7 @@ func (a *App) closeTab(id tabs.TabID) {
 	if !a.tabs.Close(id) {
 		return
 	}
+	delete(a.queries, id)
 	if playing {
 		a.ctrl.Stop()
 	}
@@ -175,6 +189,7 @@ func (a *App) closeTab(id tabs.TabID) {
 
 func (a *App) View() {
 	ctx := ui.Current()
+	ui.Shortcut(ui.Ctrl, ui.KeyT, a.newTab)
 	ui.Shortcut(ui.Ctrl, ui.KeyW, func() { a.closeTab(a.tabs.ActiveID.Peek()) })
 	ui.Shortcut(ui.Ctrl, ui.Key1, func() { a.jump(a.tabs.BrowseSec.Peek()) })
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT, func() {
@@ -192,7 +207,7 @@ func (a *App) View() {
 	}, func(k appearance) {
 		p := k.p
 		ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Overflow(s.Clip)).Children(func() {
-			video := func() bool { return a.tabs.ActiveID.Get() != tabs.BrowseTabID }
+			video := func() bool { t, ok := a.tabs.ActiveTab(); return ok && t.Kind == tabs.KindVideo }
 			hideTop := func() bool {
 				return video() && (a.full.Get() || a.cfg.Get().Navigation.AutoHideTitleBarInVideo && a.ctrl.Status.Get() == player.Playing)
 			}
@@ -205,6 +220,8 @@ func (a *App) View() {
 				ui.DynamicOn(a.tabs.ActiveID.Get, func(id tabs.TabID) {
 					if id == tabs.BrowseTabID {
 						ui.DynamicOn(a.tabs.BrowseSec.Get, func(sec tabs.BrowseSection) { a.browse(p, sec) })
+					} else if ui.Untrack(func() bool { t, _ := a.tabs.TabByID(id); return t.Kind == tabs.KindNewTab }) {
+						a.newTabView(p, id)
 					} else {
 						a.playerView(id)
 					}

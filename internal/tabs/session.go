@@ -33,7 +33,7 @@ func (m *Manager) ExportSession() store.SessionSnapshot {
 func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 	sec := BrowseSection(s.BrowseSection)
 	switch sec {
-	case SectionDynamic, SectionFavorites, SectionHistory, SectionSettings, SectionDevPreview:
+	case SectionHot, SectionWatchLater, SectionDynamic, SectionFavorites, SectionHistory, SectionSettings, SectionDevPreview:
 	default:
 		sec = SectionHome
 	}
@@ -54,11 +54,15 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 			if matchingVideo(list, *t.Video) != "" {
 				continue
 			}
-		case KindSearch, KindUser, KindCollection:
+		case KindNewTab, KindSearch, KindUser, KindCollection:
 		default:
 			continue
 		}
-		if suffix, ok := strings.CutPrefix(item.ID, "video-"); ok {
+		prefix := "video-"
+		if t.Kind == KindNewTab {
+			prefix = "new-"
+		}
+		if suffix, ok := strings.CutPrefix(item.ID, prefix); ok {
 			if n, err := strconv.ParseUint(suffix, 10, 64); err == nil {
 				m.next = max(m.next, n)
 			}

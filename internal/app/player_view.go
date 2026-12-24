@@ -122,6 +122,7 @@ func (a *App) playerView(id tabs.TabID) {
 			pose, _ := layout()
 			return pose
 		}), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
+		a.stageGestures(p, wake)
 		ui.Show(func() bool { return c.ErrText.Get() != "" }, func() {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
 		})
@@ -137,7 +138,7 @@ func (a *App) playerView(id tabs.TabID) {
 				return controlsPose(size.Get().Width, open(), isOverlay)
 			}),
 			ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
-			ui.Column().Label("播放控制栏").OnHover(hover.Set).Style(s.Width(s.Fill),
+			ui.Column().Label("播放控制栏").OnPointer(blockStage).OnHover(hover.Set).Style(s.Width(s.Fill),
 				s.MaxWidth(650),
 				s.Padding(8, 14, 10),
 				s.Radius(theme.RadiusLG),
@@ -193,8 +194,11 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 		volume := ui.NewSignal(c.Volume.Peek())
 		track(volume, p).Label("音量").Style(s.Width(76)).OnChange(func() { c.SetVolume(volume.Peek()) })
 		ui.Spacer()
-		rates := []float64{.75, 1, 1.25, 1.5, 2}
-		ui.ButtonBase().Label("播放速度").Tooltip("切换播放速度").OnClick(func() { c.SetRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)]) }).Style(s.Padding(8),
+		ui.Watch(c.Volume.Get, func(v, _ float64) { volume.Set(v) })
+		ui.ButtonBase().Label("播放速度").Tooltip("切换播放速度").OnClick(func() {
+			rates := a.cfg.Peek().Player.PlaybackRates
+			c.SetRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)])
+		}).Style(s.Padding(8),
 			s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(p.OverlayHover))).Children(func() {
 			ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Style(theme.Body, s.FontWeight(600))
@@ -230,7 +234,7 @@ func track(value *ui.Signal[float64], p theme.Palette) ui.Element {
 }
 
 func (a *App) diagnostics(p theme.Palette) {
-	ui.Column().Style(s.Position(s.Absolute), s.Left(18), s.Top(18), s.Width(280), s.Padding(12, 16, 16), s.Gap(8), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), s.Radius(theme.RadiusMD), theme.OverlayShadow, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
+	ui.Column().OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(18), s.Top(18), s.Width(280), s.Padding(12, 16, 16), s.Gap(8), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), s.Radius(theme.RadiusMD), theme.OverlayShadow, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
 		ui.Row().Children(func() {
 			ui.Text("播放信息").Style(theme.HUDTitle, s.TextColor(p.Text))
 			ui.Spacer()

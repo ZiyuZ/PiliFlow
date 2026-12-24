@@ -83,5 +83,9 @@ func card(v tabs.VideoSnapshot) w.Card {
 			return w.Card{Title: v.Title, Author: v.Author, Views: f.views, Date: date, Duration: stamp(time.Duration(f.seconds) * time.Second), Caption: f.caption, Art: i}
 		}
 	}
-	return w.Card{Title: v.Title, Author: v.Author, Caption: "本地视频", Duration: stamp(time.Duration(v.PositionSec) * time.Second), Date: "最近观看"}
+	caption := "本地视频"
+	if v.LocalPath == "" {
+		caption = v.ID
+	}
+	return w.Card{Title: v.Title, Author: v.Author, Caption: caption, Duration: stamp(time.Duration(v.PositionSec) * time.Second), Date: "最近观看"}
 }

@@ -136,7 +136,7 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 				})
 			})
 		})
-		w.IconButton(w.Plus, "打开本地视频…", a.openFile, s.Size(28), s.TextColor(p.TextMuted), s.Hover(s.Background(p.TabHoverBg)))
+		w.IconButton(w.Plus, "新标签页 (Ctrl+T)", a.newTab, s.Size(28), s.TextColor(p.TextMuted), s.Hover(s.Background(p.TabHoverBg)))
 		ui.Spacer().DragWindow().Style(s.MinWidth(38), s.Height(s.Fill))
 		ui.Row().Style(s.Height(s.Fill)).Children(func() {
 			button := func(icon *ui.SVG, title string, fn func(), danger bool) ui.Element {

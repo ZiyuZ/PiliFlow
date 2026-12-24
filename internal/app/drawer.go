@@ -28,7 +28,7 @@ func (a *App) drawer(id tabs.TabID, toggle func(), p theme.Palette, overlay func
 	motion := ui.Untrack(theme.TransitionDrawer)
 	motion.Colors = true
 	index := func() int { return max(0, slices.Index(drawerTabs, a.video(id).DrawerTab)) }
-	ui.Column().Label("视频详情").Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
+	ui.Column().Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
 		s.Width(theme.DrawerWidth),
 		s.Background(p.DrawerSurface),
 		s.BorderWidth(0, 0, 0, 1), s.BorderColor(p.DrawerBorder), s.When(overlay, s.Top(12), s.Right(12), s.Bottom(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1), s.Background(p.DrawerOverlaySurface), s.BorderColor(p.DrawerOverlayBorder)), theme.OverlayShadow,

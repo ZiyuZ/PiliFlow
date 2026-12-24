@@ -1,0 +1,144 @@
+package app
+
+import (
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/egoist/mygo/ui"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestNewTabAndSections(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	v := ui.NewTester(a.View, 1320, 820)
+	defer v.Close()
+	step := func() { v.Advance(400 * time.Millisecond) }
+	click := func(label string) {
+		t.Helper()
+		if err := v.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		step()
+	}
+	step()
+	v.Key(ui.Ctrl, ui.KeyT)
+	step()
+	id := a.tabs.ActiveID.Peek()
+	v.Type(catalog[2].author)
+	step()
+	click(catalog[2].title)
+	if a.tabs.ActiveID.Peek() != id || len(a.tabs.Tabs.Peek()) != 3 {
+		t.Fatal("background search result")
+	}
+	click("热榜")
+	click("稍后再看")
+	click("全部连播")
+	if len(a.queue.Peek()) != len(savedVideos()) || a.ctrl.Source.Peek().ID != savedVideos()[0].ID {
+		t.Fatal("queue mismatch")
+	}
+	click("新标签页 (Ctrl+T)")
+	v.Type("https://www.bilibili.com/video/BV1AbC/?p=3")
+	step()
+	v.Key(0, ui.KeyEnter)
+	step()
+	if a.video(a.tabs.ActiveID.Peek()).BVID != "BV1AbC" {
+		t.Fatal("link was not opened", v.Texts())
+	}
+	click("设置")
+	click("交互与倍速")
+	click("1.75×")
+	if !slices.Contains(a.cfg.Peek().Player.PlaybackRates, 1.75) {
+		t.Fatal("preset disabled")
+	}
+	if len(v.Untracked())+len(v.OwnedWrites())+len(v.StaticEffects()) != 0 {
+		t.Fatal(v.Untracked(), v.OwnedWrites(), v.StaticEffects())
+	}
+}
+func TestCanvasGestures(t *testing.T) {
+	cfg := store.DefaultConfig()
+	cfg.Player.LongPressRate = 2.5
+	a := New(cfg, "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.open(catalog[0].snapshot(), true)
+	v := ui.NewTester(a.View, 1320, 820)
+	defer v.Close()
+	step := func() { v.Advance(400 * time.Millisecond) }
+	step()
+	r, ok := v.Find("视频画面")
+	if !ok {
+		t.Fatal("missing surface")
+	}
+	p := r.Center()
+	p.Y -= 80
+	v.PressButton(p, 0, 1)
+	step()
+	if a.ctrl.Rate.Peek() != 2.5 {
+		t.Fatal("boost", a.ctrl.Rate.Peek())
+	}
+	v.ReleaseButton(p, 0)
+	step()
+	if a.ctrl.Rate.Peek() != 1 {
+		t.Fatal("restore")
+	}
+	v.ClickAt(p)
+	step()
+	status := a.ctrl.Status.Peek()
+	q := p
+	q.X += r.W / 4
+	v.ClickAt(q)
+	v.ClickAt(q)
+	step()
+	if status != a.ctrl.Status.Peek() || a.ctrl.Position.Peek() < 10*time.Second {
+		t.Fatal("double click", a.ctrl.Position.Peek())
+	}
+	before := a.ctrl.Position.Peek()
+	v.PressButton(p, 0, 1)
+	v.MoveTo(q)
+	if a.ctrl.Position.Peek() != before {
+		t.Fatal("seek committed before release")
+	}
+	v.ReleaseButton(q, 0)
+	if a.ctrl.Position.Peek() < before+22*time.Second {
+		t.Fatal("drag")
+	}
+	v.Scroll(q, 0, 40)
+	if d := a.ctrl.Volume.Peek(); d < .749 || d > .751 {
+		t.Fatal("wheel", d)
+	}
+	bar, _ := v.Find("播放控制栏")
+	v.Scroll(bar.Center(), 0, 40)
+	if a.ctrl.Volume.Peek() < .749 {
+		t.Fatal("wheel passed through controls")
+	}
+
+	down := q
+	down.Y += 130
+	v.PressButton(q, 0, 1)
+	v.MoveTo(down)
+	v.ReleaseButton(down, 0)
+	if d := a.ctrl.Volume.Peek(); d < .249 || d > .251 {
+		t.Fatal("right drag", d)
+	}
+	down.X = p.X
+	v.PressButton(p, 0, 1)
+	v.MoveTo(down)
+	v.ReleaseButton(down, 0)
+	step()
+	if d := a.ctrl.Volume.Peek(); d < .249 || d > .251 || a.ctrl.Status.Peek() != status {
+		t.Fatal("center drag", d)
+	}
+}
+
+func TestVideoInput(t *testing.T) {
+	for q, want := range map[string]string{"av12345": "av12345", "b23.tv/xYz?share=1": "b23.tv/xYz", "https://evil.example/video/BV123": "", "夏日": ""} {
+		if v, ok := parseVideo(q); ok != (want != "") || v.ID != want {
+			t.Fatal(q, v, ok)
+		}
+	}
+	path := "ux_test.go"
+	if v, ok := parseVideo(path); !ok || v.LocalPath != path {
+		t.Fatal("local file", v)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/BurntSushi/toml"
 )
@@ -25,22 +26,31 @@ type NavigationConfig struct {
 	AutoHideRailInVideo     bool `toml:"auto_hide_rail_in_video"`
 }
 type PlayerConfig struct {
-	OverlayMaterial     string  `toml:"overlay_material"`
-	AutoPlayNext        string  `toml:"auto_play_next"`
-	DrawerMode          string  `toml:"drawer_mode"`
-	AdaptiveFallback    string  `toml:"adaptive_fallback"`
-	Volume              float64 `toml:"volume"`
-	Muted               bool    `toml:"muted"`
-	PlaybackRate        float64 `toml:"playback_rate"`
-	HardwareDecode      string  `toml:"hardware_decode"`
-	BackgroundAudioOnly bool    `toml:"background_audio_only"`
+	PlaybackRates       []float64 `toml:"playback_rates"`
+	LongPressRate       float64   `toml:"long_press_rate"`
+	ClickTogglePlay     bool      `toml:"click_toggle_play"`
+	DoubleClickZones    bool      `toml:"double_click_zones"`
+	DragGestures        bool      `toml:"drag_gestures"`
+	WheelVolume         bool      `toml:"wheel_volume"`
+	OverlayMaterial     string    `toml:"overlay_material"`
+	AutoPlayNext        string    `toml:"auto_play_next"`
+	DrawerMode          string    `toml:"drawer_mode"`
+	AdaptiveFallback    string    `toml:"adaptive_fallback"`
+	Volume              float64   `toml:"volume"`
+	Muted               bool      `toml:"muted"`
+	PlaybackRate        float64   `toml:"playback_rate"`
+	HardwareDecode      string    `toml:"hardware_decode"`
+	BackgroundAudioOnly bool      `toml:"background_audio_only"`
 }
 
 func DefaultConfig() Config {
 	return Config{
 		Appearance: AppearanceConfig{Theme: "system"},
 		Navigation: NavigationConfig{ClickOpensInBackground: true},
-		Player:     PlayerConfig{OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true},
+		Player: PlayerConfig{
+			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
+			ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
+			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true},
 	}
 }
 
@@ -64,6 +74,10 @@ func (ConfigStore) Load(path string) (Config, error) {
 	case "queue", "related", "off":
 	default:
 		cfg.Player.AutoPlayNext = DefaultConfig().Player.AutoPlayNext
+	}
+	cfg.Player.PlaybackRates = NormalizeRates(cfg.Player.PlaybackRates)
+	if r := cfg.Player.LongPressRate; !(r >= .25 && r <= 5) {
+		cfg.Player.LongPressRate = 2
 	}
 	return cfg, nil
 }
@@ -96,4 +110,19 @@ func writeAtomic(path string, encode func(io.Writer) error) error {
 		return closeErr
 	}
 	return os.Rename(f.Name(), path)
+}
+
+func NormalizeRates(input []float64) []float64 {
+	var rates []float64
+	for _, r := range input {
+		if r >= .25 && r <= 5 {
+			rates = append(rates, r)
+		}
+	}
+	if len(rates) == 0 {
+		return DefaultConfig().Player.PlaybackRates
+	}
+	rates = append(rates, 1)
+	slices.Sort(rates)
+	return slices.Compact(rates)
 }

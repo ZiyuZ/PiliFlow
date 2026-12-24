@@ -9,6 +9,7 @@ const BrowseTabID TabID = "browse"
 type TabKind string
 
 const (
+	KindNewTab     TabKind = "new_tab"
 	KindBrowse     TabKind = "browse"
 	KindVideo      TabKind = "video"
 	KindSearch     TabKind = "search"
@@ -19,6 +20,8 @@ const (
 type BrowseSection string
 
 const (
+	SectionHot        BrowseSection = "hot"
+	SectionWatchLater BrowseSection = "watch_later"
 	SectionHome       BrowseSection = "home"
 	SectionDynamic    BrowseSection = "dynamic"
 	SectionFavorites  BrowseSection = "favorites"

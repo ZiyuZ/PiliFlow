@@ -66,7 +66,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 		if n == (nextVideo{}) {
 			return
 		}
-		ui.Column().Label("即将播放").Style(s.Position(s.Absolute), s.Right(20), s.When(open, s.X(-float32(theme.DrawerWidth+12))), s.Bottom(108), s.Width(310), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Enter(s.Opacity(0), s.Y(6)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
+		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Right(20), s.When(open, s.X(-float32(theme.DrawerWidth+12))), s.Bottom(108), s.Width(310), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Enter(s.Opacity(0), s.Y(6)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
 			ui.Text(func() string { return fmt.Sprintf("即将播放 · %ds", seconds.Get()) }).Style(theme.Caption, theme.Tabular, s.TextColor(p.Accent))
 			ui.Text(n.video.Title).Style(theme.CardTitle, s.MaxLines(1), s.TextColor(p.Text))
 			ui.Text(n.video.Author+" · "+durationLabel(n.video)).Style(theme.Caption, theme.Tabular, s.MaxLines(1), s.TextColor(p.TextSecondary))
