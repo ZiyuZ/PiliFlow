@@ -54,6 +54,7 @@ var (
 	Maximize2     = glyph("M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6")
 	Minimize2     = glyph("M10 4v6H4m10-6v6h6m0 4h-6v6m-4 0v-6H4")
 	Minus         = glyph("M4 12h16")
+	Check         = glyph("M20 6 9 17l-5-5")
 	Square        = glyph("M5 5h14v14H5Z")
 	X             = glyph("M5 5l14 14M19 5 5 19")
 	Plus          = glyph("M4 12h16M12 4v16")
