@@ -139,4 +139,12 @@ func TestKeepAlivePool(t *testing.T) {
 	if pool.SlotCount() != 1 || len(a.warmPlaybacks) != 0 || len(a.warmOrder) != 0 || first.ctx.Err() == nil || fourth.ctx.Err() == nil || !a.ctrl.HasWarmSlot(string(fifth.id)) {
 		t.Fatal("lite eviction")
 	}
+
+	// Opening a new cold tab must immediately clear previous video state/size so
+	// the outgoing video's frame and progress never linger while loading.
+	a.ctrl.Seek(12 * time.Second)
+	a.open(tabs.VideoSnapshot{ID: "BV6", BVID: "BV6", Title: "BV6"}, true)
+	if a.ctrl.Status.Peek() != player.Idle || a.ctrl.Position.Peek() != 0 || a.ctrl.VideoSize.Peek().Width != 0 {
+		t.Fatalf("cold switch retained stale state: status=%v pos=%v size=%+v", a.ctrl.Status.Peek(), a.ctrl.Position.Peek(), a.ctrl.VideoSize.Peek())
+	}
 }

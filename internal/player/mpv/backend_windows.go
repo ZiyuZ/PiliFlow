@@ -532,6 +532,16 @@ func (b *Backend) Load(src player.MediaSource) error {
 	if err := b.setList("audio-files", audio); err != nil {
 		return err
 	}
+	if err := b.property("aid", "auto"); err != nil {
+		return err
+	}
+	analyze := "0"
+	if src.Kind == player.KindLive {
+		analyze = "2"
+	}
+	if err := b.property("demuxer-lavf-analyzeduration", analyze); err != nil {
+		return err
+	}
 	if err := b.property("pause", "yes"); err != nil {
 		return err
 	}

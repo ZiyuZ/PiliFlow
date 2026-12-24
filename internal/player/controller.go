@@ -302,7 +302,13 @@ func (c *Controller) ActivateSlot(key string) bool {
 	}
 	c.loaded = false
 	c.playing = false
+	c.Source.Set(MediaSource{})
+	c.Position.Set(0)
+	c.Duration.Set(0)
+	c.VideoSize.Set(VideoSize{})
 	c.ErrText.Set("")
+	c.syncDiagnostics(true)
+	c.Status.Set(Idle)
 	return false
 }
 

@@ -223,6 +223,25 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				} else if mode != "auto" {
 					fit = ui.FillBox
 				}
+				videoReady := func() bool {
+					if a.tabs.PlayingID.Get() != id {
+						return false
+					}
+					if b := a.live.Get(); b != nil {
+						if b.id != id {
+							return false
+						}
+						st := b.stream.Get()
+						if st == nil || st.err != nil {
+							return false
+						}
+					}
+					st := c.Status.Get()
+					if st == player.Idle || st == player.Loading || st == player.Error {
+						return false
+					}
+					return c.VideoSize.Get().Width > 0
+				}
 				ui.Box().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					video := ui.Video(c.VideoPlayer()).Fit(fit)
 					video.Style(s.Size(s.Fill), s.Pose(func() s.Transform {
@@ -231,7 +250,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 						}
 						pose, _ := layout()
 						return pose
-					}), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
+					}), s.When(func() bool { return !videoReady() }, s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
 					if mode == "16:9" || mode == "4:3" {
 						ratio := float32(16.0 / 9)
 						if mode == "4:3" {
@@ -250,7 +269,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				if _, overlay := layout(); open() && overlay {
 					return dismiss
 				}
-				if a.tabs.PlayingID.Peek() != id || a.cfg.Peek().Player.ClickTogglePlay {
+				if a.tabs.PlayingID.Peek() != id || (!a.video(id).IsLive && a.cfg.Peek().Player.ClickTogglePlay) {
 					return func() { a.toggleVideo(id) }
 				}
 				return nil

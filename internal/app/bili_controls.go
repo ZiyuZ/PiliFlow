@@ -56,7 +56,10 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 						a.loadPart(b, v.PartIndex, v.PositionSec, b.qn)
 					})
 				} else {
-					ui.Text(msg).Style(theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Padding(10, 16), s.Radius(theme.RadiusMD))
+					ui.Column().Style(s.Align(s.Center), s.Gap(10), s.Background(p.OverlaySurface), s.Padding(14, 20), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).Children(func() {
+						ui.Text(msg).Style(theme.Body, s.TextColor(p.Text))
+						ui.ProgressBar(func() float64 { return -1 }).Style(s.Width(168), s.TextColor(p.Accent))
+					})
 				}
 			})
 		})
