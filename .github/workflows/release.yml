@@ -60,6 +60,7 @@ jobs:
       - name: Build Windows app
         env:
           TAG: ${{ steps.meta.outputs.tag }}
+          GOFLAGS: -tags=release
         run: |
           set -euo pipefail
           go tool mygo build -platform windows/amd64 -skip-installer -version "$TAG"

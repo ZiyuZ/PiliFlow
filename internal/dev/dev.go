@@ -10,6 +10,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,8 +24,8 @@ const (
 var saveDebounce = 300 * time.Millisecond
 
 // Enabled reports whether development-only helpers are active in this build.
-// Non-release builds are development builds; release builds compile dev out.
-func Enabled() bool { return true }
+// Production builds made with `mygo build` (or `-tags release`) disable dev helpers.
+func Enabled() bool { return mygo.IsDev() }
 
 // Options configures the dev helpers attached to the tab manager.
 type Options struct {
