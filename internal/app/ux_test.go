@@ -10,6 +10,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -325,6 +326,30 @@ func TestDrawerClicksAndHover(t *testing.T) {
 	step()
 	if !a.video(id).DrawerOpen || status == a.ctrl.Status.Peek() {
 		t.Fatal("squeeze click should only toggle playback")
+	}
+}
+
+func TestDrawerLayoutKeepsCenteredWhenRightPillarboxFits(t *testing.T) {
+	// Portrait 9:16 video in 1600x900 stage: fitted=506.25, rightMargin=546.875 >= DrawerWidth(340).
+	pose, overlay := drawerLayout(ui.Size{Width: 1600, Height: 900}, 9.0/16.0, "adaptive", "squeeze")
+	if overlay || pose.X != 0 || pose.Scale != 1 {
+		t.Fatalf("portrait with ample right margin: pose=%+v overlay=%v, want X=0 Scale=1 overlay=false", pose, overlay)
+	}
+	// Squeeze mode should also stay still when the right black bar fits the drawer.
+	pose, overlay = drawerLayout(ui.Size{Width: 1600, Height: 900}, 9.0/16.0, "squeeze", "squeeze")
+	if overlay || pose.X != 0 || pose.Scale != 1 {
+		t.Fatalf("squeeze with ample right margin: pose=%+v overlay=%v, want X=0 Scale=1 overlay=false", pose, overlay)
+	}
+	// 4:3 video in 1600x900 stage: fitted=1200, rightMargin=200, total black=400 >= DrawerWidth(340).
+	// Should nudge only by DrawerWidth-rightMargin (140px) without scaling.
+	pose, overlay = drawerLayout(ui.Size{Width: 1600, Height: 900}, 4.0/3.0, "adaptive", "squeeze")
+	wantX := -(float32(theme.DrawerWidth) - 200)
+	if overlay || pose.Scale != 1 || pose.X != wantX {
+		t.Fatalf("partial right margin: pose=%+v overlay=%v, want X=%g Scale=1 overlay=false", pose, overlay, wantX)
+	}
+	// Control bar stays centered on a wide stage where right margin already clears the drawer.
+	if cp := controlsPose(1800, true, false); cp.X != 0 || cp.Scale != 1 {
+		t.Fatalf("wide controlsPose = %+v, want X=0 Scale=1", cp)
 	}
 }
 

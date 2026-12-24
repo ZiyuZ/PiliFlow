@@ -20,27 +20,34 @@ import (
 )
 
 // Resolve geometry and glass treatment together, including adaptive fallback.
+// When the right pillarbox alone already clears the drawer, keep the video
+// centered in place instead of shifting it unnecessarily; otherwise nudge only
+// as far left as needed before squeezing.
 func drawerLayout(size ui.Size, ratio float32, mode, fallback string) (s.Transform, bool) {
 	width, height := size.Width, size.Height
 	if width <= theme.DrawerWidth || height <= 0 || ratio <= 0 || mode == "overlay" {
 		return s.Transform{Scale: 1}, true
 	}
 	fitted := min(width, height*ratio)
-	shifted := s.Transform{X: -theme.DrawerWidth / 2, Scale: 1}
-	if mode == "adaptive" {
-		if width-fitted >= theme.DrawerWidth*.85 {
-			return shifted, false
-		}
-		if fallback == "overlay" {
-			return s.Transform{Scale: 1}, true
-		}
+	rightMargin := (width - fitted) / 2
+	if rightMargin >= theme.DrawerWidth {
+		return s.Transform{Scale: 1}, false
 	}
-	shifted.Scale = min(1, (width-theme.DrawerWidth)/fitted)
-	return shifted, false
+	if width-fitted >= theme.DrawerWidth {
+		return s.Transform{X: -(theme.DrawerWidth - rightMargin), Scale: 1}, false
+	}
+	if mode == "adaptive" && fallback == "overlay" {
+		return s.Transform{Scale: 1}, true
+	}
+	return s.Transform{
+		X:     -theme.DrawerWidth / 2,
+		Scale: min(1, (width-theme.DrawerWidth)/fitted),
+	}, false
 }
 
 // Glide the bottom control bar on the same GPU Pose spring as the drawer so it
 // never teleports or gets clipped by the drawer at narrower window widths.
+// When the right margin already clears the drawer, keep the bar centered.
 func controlsPose(stageW float32, open, overlay bool) s.Transform {
 	if !open || stageW <= 0 {
 		return s.Transform{Scale: 1}
@@ -51,6 +58,14 @@ func controlsPose(stageW float32, open, overlay bool) s.Transform {
 	}
 	barW := min(max(float32(1), stageW-28), 740)
 	availW := max(float32(260), stageW-drawerSpan-28)
+	if availW >= barW {
+		rightMargin := (stageW - barW) / 2
+		need := drawerSpan + 14
+		if rightMargin >= need {
+			return s.Transform{Scale: 1}
+		}
+		return s.Transform{X: -(need - rightMargin), Scale: 1}
+	}
 	return s.Transform{
 		X:     -drawerSpan / 2,
 		Scale: min(float32(1), availW/barW),
