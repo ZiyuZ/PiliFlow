@@ -5,6 +5,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/version"
+	"github.com/ZiyuZ/PiliFlow/resources"
 
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -55,7 +61,7 @@ func imageCacheSize() string {
 	return ""
 }
 
-func (a *App) aboutSettings(p theme.Palette, group func(string, func())) {
+func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 	ctx := ui.Current()
 	size := ui.NewSignal("正在计算…")
 	busy := ui.NewSignal(false)
@@ -158,4 +164,165 @@ func (a *App) aboutSettings(p theme.Palette, group func(string, func())) {
 			}
 		})
 	})
+}
+
+var aboutIcon = sync.OnceValue(func() *ui.Bitmap {
+	icon, _ := ui.DecodeBitmapScaled(resources.IconPNG, 128)
+	return icon
+})
+
+func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
+	info := version.Current()
+	pill := func(text string) {
+		ui.Text(text).Style(theme.Caption, theme.Tabular, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
+	}
+	open := func(url string) func() {
+		return func() {
+			if err := mygo.Shell.OpenExternal(url); err != nil {
+				a.toast("无法打开浏览器")
+			}
+		}
+	}
+	group("", func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(18), s.Gap(14)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Center)).Children(func() {
+				if icon := aboutIcon(); icon != nil {
+					ui.Image(icon).Style(s.Size(64), s.Shrink(0))
+				}
+				ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(6)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text("PiliFlow").Style(theme.PageTitle, s.TextColor(p.Text))
+						pill("v" + info.Version)
+						if info.Commit != "" {
+							pill(info.Commit)
+						}
+					})
+					ui.Text("多标签页的第三方哔哩哔哩原生桌面客户端").Style(theme.Body, s.TextColor(p.TextSecondary))
+				})
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+				ui.Button("GitHub 仓库").OnClick(open(version.RepoURL))
+				ui.Button("发行说明").OnClick(open(version.ReleasesURL))
+				ui.Button("复制版本信息").OnClick(func() {
+					mygo.Clipboard.WriteText(a.versionDetails(info))
+					a.toast("已复制版本与环境信息")
+				})
+			})
+		})
+	})
+	group("软件更新", func() {
+		a.settingsToggle("启动时自动检查更新", "启动后静默检查，发现新版本时在设置旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
+		a.settingsToggle("接收预发布版本（Alpha / Beta）", "预发布版本可能不稳定", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
+		ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
+			ui.DynamicOn(func() string { return a.update.state.Get().status }, func(status string) {
+				st := a.update.state.Peek()
+				r := st.release
+				url := version.ReleasesURL
+				if r != nil && strings.HasPrefix(r.HTMLURL, version.ReleasesURL+"/") {
+					url = r.HTMLURL
+				}
+				switch status {
+				case "available":
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Text("发现新版本 v"+r.Version).Style(theme.SectionTitle, s.TextColor(p.Text))
+						if r.Prerelease {
+							pill("预发布")
+						}
+						if !r.PublishedAt.IsZero() {
+							ui.Text(r.PublishedAt.Local().Format("2006-01-02")).Style(theme.Caption, s.TextColor(p.TextMuted))
+						}
+					})
+					if notes := strings.TrimSpace(r.Body); notes != "" {
+						ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(100), s.Padding(10), s.Radius(theme.RadiusSM), s.Background(p.RailBg)).Children(func() {
+							ui.Text(notes).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
+						})
+					}
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+						if info.IsDev {
+							ui.PrimaryButton("打开下载页面").OnClick(open(url))
+							ui.Text("开发构建不支持原地替换").Style(theme.Caption, s.TextColor(p.TextMuted))
+						} else {
+							ui.PrimaryButton("下载并更新").OnClick(a.startUpdateDownload)
+							ui.Button("浏览器查看").OnClick(open(url))
+						}
+						ui.Spacer()
+						ui.Button("检查更新").OnClick(func() { a.checkUpdates(true) })
+					})
+				case "downloading":
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+						ui.Text(func() string {
+							state := a.update.state.Get()
+							mb := float64(state.downloaded) / (1 << 20)
+							if state.total <= 0 {
+								return fmt.Sprintf("已下载 %.1f MB", mb)
+							}
+							return fmt.Sprintf("%.1f / %.1f MB · %.0f%%", mb, float64(state.total)/(1<<20), min(100, 100*float64(state.downloaded)/float64(state.total)))
+						}).Style(theme.Body, theme.Tabular)
+						ui.Spacer()
+						ui.Button("取消").OnClick(a.cancelUpdateDownload)
+					})
+					ui.ProgressBar(func() float64 {
+						state := a.update.state.Get()
+						if state.total <= 0 {
+							return -1
+						}
+						return float64(state.downloaded) / float64(state.total)
+					}).Style(s.Width(s.Fill), s.TextColor(p.Accent))
+				case "ready":
+					ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						ui.Text("v"+r.Version+" 已下载并校验完成").Style(theme.Body, s.TextColor(p.Text))
+						ui.Spacer()
+						ui.PrimaryButton("立即重启并更新").OnClick(a.applyUpdateAndRelaunch)
+					})
+				default:
+					label := "当前版本 v" + info.Version
+					switch status {
+					case "checking":
+						label = "正在检查更新…"
+					case "latest":
+						label = "已是最新版本"
+					case "error":
+						ui.Text(st.errText).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.Danger))
+					}
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(label).Style(theme.Body, s.TextColor(p.TextSecondary))
+						ui.Spacer()
+						if status == "error" {
+							download := "前往下载页面"
+							if st.notWritable {
+								download = "打开下载页面"
+							}
+							ui.Button(download).OnClick(open(url))
+						}
+						ui.Button("检查更新").Disabled(status == "checking").OnClick(func() { a.checkUpdates(true) })
+					})
+				}
+			})
+		})
+	})
+	group("许可与致谢", func() {
+		for _, item := range [][2]string{{"开源协议", "MIT License"}, {"渲染与界面", "Go · MyGo Native UI"}, {"播放引擎", "libmpv（动态加载，LGPL-2.1+）"}} {
+			w.SettingsRow(item[0], "", func() { ui.Text(item[1]).Style(theme.Body, s.TextColor(p.TextSecondary)) })
+		}
+	})
+}
+
+func (a *App) versionDetails(info version.Info) string {
+	name := "PiliFlow v" + info.Version
+	if info.Commit != "" {
+		name += " (" + info.Commit + ")"
+	}
+	platform := info.OS
+	if platform == "windows" {
+		platform = "Windows"
+	}
+	d := a.ctrl.Diag.Peek()
+	engine, path := d.EngineVersion, d.RenderPath
+	if engine == "" || d.BackendName == "mock" {
+		engine = "未加载"
+	}
+	if path == "" || d.BackendName == "mock" {
+		path = "D3D11 共享纹理"
+	}
+	return fmt.Sprintf("%s / %s %s / Go %s / libmpv %s / %s", name, platform, info.Arch, strings.TrimPrefix(info.GoVersion, "go"), engine, path)
 }

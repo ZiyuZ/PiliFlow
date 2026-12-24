@@ -16,6 +16,7 @@ import (
 )
 
 type App struct {
+	update updateController
 	authController
 	feedController
 	queueController
@@ -51,6 +52,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
 	a := &App{
+		update:            newUpdateController(),
 		authController:    newAuthController(),
 		feedController:    newFeedController(),
 		queueController:   newQueueController(),
@@ -146,7 +148,9 @@ func (a *App) Run() {
 	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "PiliFlow", Width: 1320, Height: 820, MinWidth: 920, MinHeight: 580, StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.View)})
 	a.win.OnResize(func() { a.full.Set(a.win.IsFullScreen()) })
 	shutdown := a.attachDesktop()
+	a.scheduleUpdateCheck()
 	a.win.OnClosed(func() {
+		a.update.stop()
 		_ = a.cfgSaver.Close(a.cfg.Peek())
 		if b := a.live.Peek(); b.isLive() {
 			b.cancel()

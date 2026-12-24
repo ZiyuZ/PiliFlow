@@ -260,6 +260,54 @@ subtitle_pref = "always"
 	}
 }
 
+func TestUpdateConfigDefaultsAndRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Update.AutoCheck || cfg.Update.IncludePrerelease {
+		t.Fatalf("unexpected update defaults: %+v", cfg.Update)
+	}
+	if !DefaultConfig().Update.AutoCheck || DefaultConfig().Update.IncludePrerelease {
+		t.Fatalf("DefaultConfig update mismatch: %+v", DefaultConfig().Update)
+	}
+
+	// Explicit values override defaults.
+	raw := `[update]
+auto_check = false
+include_prerelease = true
+`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Update.AutoCheck || !cfg.Update.IncludePrerelease {
+		t.Fatalf("update fields not loaded: %+v", cfg.Update)
+	}
+
+	// Save and reload preserves the update settings.
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil || !reflect.DeepEqual(got.Update, UpdateConfig{AutoCheck: false, IncludePrerelease: true}) {
+		t.Fatalf("update config round trip: %+v %v", got.Update, err)
+	}
+
+	// Partial [update] table keeps the AutoCheck default.
+	if err := os.WriteFile(path, []byte("[update]\ninclude_prerelease = true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil || !cfg.Update.AutoCheck || !cfg.Update.IncludePrerelease {
+		t.Fatalf("partial update config: %+v %v", cfg.Update, err)
+	}
+}
+
 func TestLoadPlaybackRates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	for raw, want := range map[string][]float64{"[]": DefaultConfig().Player.PlaybackRates, "[2.25, 0.5, 2.25, 8.0]": {.5, 1, 2.25}} {

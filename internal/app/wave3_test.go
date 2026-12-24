@@ -75,7 +75,7 @@ func TestWave3PerformanceAndAccent(t *testing.T) {
 		t.Fatal("saved preferences lost")
 	}
 	click("交互与倍速")
-	click("数据与关于")
+	click("数据与诊断")
 	if _, ok := v.Find("未设置"); !ok {
 		t.Fatal("memory config directory")
 	}

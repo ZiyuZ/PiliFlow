@@ -53,6 +53,9 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 					ui.Animate(ui.Untrack(theme.TransitionTab)))
 				ui.Box().Style(s.Size(38)).Children(func() {
 					w.IconButton(info.icon, info.title, func() { a.jump(sec) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+					if sec == tabs.SectionSettings {
+						a.updateDot(p, 4, 4)
+					}
 					if sec == tabs.SectionDynamic {
 						ui.DynamicOn(func() int {
 							if a.auth.Get().IsSignedIn() {
@@ -135,5 +138,11 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 			w.IconButton(icon, tip, change, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
 		})
 		item(tabs.SectionSettings)
+	})
+}
+
+func (a *App) updateDot(p theme.Palette, top, right float32) {
+	ui.Show(a.hasAvailableUpdate, func() {
+		ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Top(top), s.Right(right), s.Size(7), s.Radius(theme.RadiusPill), s.Background(p.Accent))
 	})
 }

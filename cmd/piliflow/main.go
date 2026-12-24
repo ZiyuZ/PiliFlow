@@ -14,6 +14,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/player/mpv"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/updater"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/netimage"
 )
@@ -44,6 +45,7 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	updater.CleanupOldBinary("")
 	cfg := store.DefaultConfig()
 	cfg.Appearance.Theme = "light"
 	var path, sessionPath string

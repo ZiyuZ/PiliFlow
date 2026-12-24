@@ -19,12 +19,15 @@ var modes = []string{"adaptive", "squeeze", "overlay"}
 var modeNames = []string{"自适应", "挤压", "覆盖"}
 
 func (a *App) settings(p theme.Palette) {
-	pages := []section{{"外观", w.Sun}, {"浏览与导航", w.Compass}, {"播放与画质", w.Play}, {"交互与倍速", w.Zap}, {"账号", w.User}, {"弹幕", w.MessageSquare}, {"数据与关于", w.Info}}
+	pages := []section{{"外观", w.Sun}, {"浏览与导航", w.Compass}, {"播放与画质", w.Play}, {"交互与倍速", w.Zap}, {"账号", w.User}, {"弹幕", w.MessageSquare}, {"数据与诊断", w.Database}, {"关于", w.Info}}
 	ui.Row().Style(s.Size(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(204), s.Height(s.Fill), s.Background(p.RailBg), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Hairline), s.Padding(20, 12), s.Gap(4)).Children(func() {
 			ui.Text("设置").Style(theme.PageTitle, s.TextColor(p.Text), s.Padding(0, 12, 16))
 			for i, item := range pages {
 				ui.ButtonBase().Label(item.title).OnClick(func() { a.settingsPage.Set(i); a.scroll[tabs.SectionSettings].ScrollTo(0, 0) }).Style(s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(10), s.Justify(s.Start), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.When(func() bool { return a.settingsPage.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() {
+					if i == 7 {
+						a.updateDot(p, 15, 14)
+					}
 					ui.Icon(item.icon).Style(s.Size(17))
 					ui.Text(item.title).Style(theme.Body, s.FontWeight(500))
 				})
@@ -43,14 +46,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(rows)
 	}
-	toggle := func(title, desc string, field func(*store.Config) *bool) {
-		w.SettingsRow(title, desc, func() {
-			cfg := a.cfg.Peek()
-			on := ui.NewSignal(*field(&cfg))
-			ui.Watch(func() bool { c := a.cfg.Get(); return *field(&c) }, func(v, _ bool) { on.Set(v) })
-			ui.Switch(on, "").Label(title).OnChange(func() { a.change(func(c *store.Config) { *field(c) = on.Peek() }) })
-		})
-	}
+	toggle := a.settingsToggle
 	segments := func(names, values []string, field func(*store.Config) *string, disabled bool, override string) {
 		width := max(206, len(names)*80+6)
 		w.SegmentedControl(p, names, func() int {
@@ -176,7 +172,9 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			case 4:
 				group("", func() { a.accountSettings(p) })
 			case 6:
-				a.aboutSettings(p, group)
+				a.dataSettings(p, group)
+			case 7:
+				a.aboutPage(p, group)
 			case 5:
 				group("显示", func() {
 					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
@@ -430,5 +428,14 @@ func (a *App) danmakuRuleEditor(p theme.Palette, title string, regex bool) {
 				}
 			})
 		})
+	})
+}
+
+func (a *App) settingsToggle(title, desc string, field func(*store.Config) *bool) {
+	w.SettingsRow(title, desc, func() {
+		cfg := a.cfg.Peek()
+		on := ui.NewSignal(*field(&cfg))
+		ui.Watch(func() bool { c := a.cfg.Get(); return *field(&c) }, func(v, _ bool) { on.Set(v) })
+		ui.Switch(on, "").Label(title).OnChange(func() { a.change(func(c *store.Config) { *field(c) = on.Peek() }) })
 	})
 }

@@ -17,6 +17,12 @@ type Config struct {
 	Player     PlayerConfig      `toml:"player"`
 	Filter     FilterConfig      `toml:"filter"`
 	Shortcuts  map[string]string `toml:"shortcuts"`
+	Update     UpdateConfig      `toml:"update"`
+}
+
+type UpdateConfig struct {
+	AutoCheck         bool `toml:"auto_check"`
+	IncludePrerelease bool `toml:"include_prerelease"`
 }
 
 type FilterConfig struct {
@@ -172,6 +178,7 @@ func DefaultConfig() Config {
 			LoopMode: "off", AspectMode: "auto", SubtitleFontSize: 18, SubtitleBgOpacity: 0.72, SubtitleBottomPx: 34, SubtitlePref: "off", Incognito: false},
 		Filter:    normalizeFilter(FilterConfig{}),
 		Shortcuts: DefaultShortcuts(),
+		Update:    UpdateConfig{AutoCheck: true, IncludePrerelease: false},
 	}
 }
 
