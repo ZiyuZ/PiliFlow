@@ -20,6 +20,7 @@ func batchPlayback(t *testing.T) (*App, *playback, chan func()) {
 	a.SetBili(bili.NewClient(), func(fn func()) { dispatch <- fn })
 	ctx, cancel := context.WithCancel(a.session)
 	b := newPlayback(ctx, cancel, a.tabs.OpenVideo(tabs.VideoSnapshot{ID: "BV1", BVID: "BV1"}, false))
+	b.vod.oid = 7
 	b.vod.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{AID: 7, BVID: "BV1"}})
 	a.live.Set(b)
 	t.Cleanup(func() { cancel(); a.stopSession(); a.ctrl.Close() })
@@ -35,15 +36,15 @@ type commentStub struct {
 	deleted int64
 }
 
-func (f *commentStub) LikeComment(_ context.Context, aid, id int64, like bool) error {
+func (f *commentStub) LikeCommentByType(_ context.Context, aid int64, typ int, id int64, like bool) error {
 	f.liked = like
 	return f.err
 }
-func (f *commentStub) DeleteComment(_ context.Context, aid, id int64) error {
+func (f *commentStub) DeleteCommentByType(_ context.Context, aid int64, typ int, id int64) error {
 	f.deleted = id
 	return f.err
 }
-func (f *commentStub) FetchCommentReplies(_ context.Context, aid, id int64, page int) ([]bili.Comment, int, bool, error) {
+func (f *commentStub) FetchCommentRepliesByType(_ context.Context, aid int64, typ int, id int64, page int) ([]bili.Comment, int, bool, error) {
 	if aid != 7 || id != 9 {
 		return nil, 0, false, errors.New("wrong thread")
 	}
@@ -61,7 +62,7 @@ func TestBatchCommentActions(t *testing.T) {
 		t.Fatal("guest sees delete")
 	}
 	f := &commentStub{err: errors.New("offline")}
-	a.changeComment(f, b, c, 0, false)
+	a.changeComment(f, b.vod.commentState, c, 0, false)
 	if !a.loginOpen.Peek() || ownsComment(a.auth.Peek(), c) {
 		t.Fatal("guest permissions")
 	}
@@ -76,7 +77,7 @@ func TestBatchCommentActions(t *testing.T) {
 		t.Fatal("wrong owner")
 	}
 	row := func() bili.Comment { return b.vod.comments.Peek().items[0] }
-	a.changeComment(f, b, c, 0, false)
+	a.changeComment(f, b.vod.commentState, c, 0, false)
 	if !row().Liked || row().Likes != 6 {
 		t.Fatal("missing optimistic update")
 	}
@@ -86,21 +87,21 @@ func TestBatchCommentActions(t *testing.T) {
 	}
 	f.err = nil
 	for _, like := range []bool{true, false} {
-		a.changeComment(f, b, row(), 0, false)
+		a.changeComment(f, b.vod.commentState, row(), 0, false)
 		awaitDispatch(t, dispatch)()
 		if row().Liked != like || f.liked != like {
 			t.Fatal("toggle failed")
 		}
 	}
 	for page := 1; page <= 2; page++ {
-		a.loadThread(f, b, row())
+		a.loadThread(f, b.vod.commentState, row())
 		awaitDispatch(t, dispatch)()
 		thread := b.vod.threads[9]
 		if !thread.expanded || thread.more != (page == 1) || len(row().Replies) != page || row().Replies[page-1].RPID != int64(10+page) {
 			t.Fatal("bad page", page)
 		}
 	}
-	a.changeComment(f, b, row(), 0, true)
+	a.changeComment(f, b.vod.commentState, row(), 0, true)
 	if len(b.vod.comments.Peek().items) != 0 {
 		t.Fatal("delete not optimistic")
 	}

@@ -48,7 +48,19 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 	}
 	toggle := a.settingsToggle
 	segments := func(names, values []string, field func(*store.Config) *string, disabled bool, override string) {
-		width := max(206, len(names)*80+6)
+		slot := 74
+		for _, name := range names {
+			width := 24
+			for _, r := range name {
+				if r < 128 {
+					width += 8
+				} else {
+					width += 14
+				}
+			}
+			slot = max(slot, width)
+		}
+		width := min(420, max(206, len(names)*slot+6))
 		w.SegmentedControl(p, names, func() int {
 			c := a.cfg.Get()
 			value := *field(&c)
@@ -100,6 +112,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			case 1:
 				group("", func() {
 					settingSelect(a, "启动默认页", "下次启动时生效，恢复标签页时保持暂停", []string{"首页", "热榜", "动态", "恢复上次标签页"}, []string{"home", "hot", "dynamic", "restore"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
+				})
+				group("侧栏气泡数字", func() {
+					toggle("动态未读数气泡", "", func(c *store.Config) *bool { return &c.Navigation.ShowDynamicBadge })
+					toggle("稍后再看数量气泡", "", func(c *store.Config) *bool { return &c.Navigation.ShowWatchLaterBadge })
+					toggle("收藏夹总数气泡", "统计所有收藏夹中的视频数量", func(c *store.Config) *bool { return &c.Navigation.ShowFavoritesBadge })
 				})
 				group("点击打开新标签行为", func() {
 					behavior := func(title string, backgroundFirst bool, field func(*store.Config) *bool) {

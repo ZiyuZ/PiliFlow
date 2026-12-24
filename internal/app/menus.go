@@ -137,7 +137,7 @@ func (a *App) sectionMenu(v tabs.VideoSnapshot, sec tabs.BrowseSection) func(*ui
 				}
 				list := a.watchLater.Peek()
 				if queueIndex(list, v.ID) < 0 {
-					a.watchLater.Set(append(slices.Clip(list), v))
+					a.setWatchLater(append(slices.Clip(list), v))
 				}
 			})
 		}

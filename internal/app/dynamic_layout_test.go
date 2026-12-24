@@ -75,7 +75,7 @@ func TestDynamicLayout(t *testing.T) {
 					}
 				}
 				cover, _ := v.Find("视频封面")
-				if !near(cover.W, cover.H*16/9) || (width == 760 && !near(cover.W, 176)) || (width < 760 && !near(cover.W, width-70)) {
+				if !near(cover.W, cover.H*16/9) || (width == 760 && !near(cover.W, 176)) || (width < 760 && !near(cover.W, width-34)) {
 					t.Errorf("video cover %v", cover)
 				}
 				if len(images) != min(9, n) {
@@ -86,7 +86,7 @@ func TestDynamicLayout(t *testing.T) {
 				}
 				if n == 1 {
 					r := images[0]
-					if !near(r.W, width-46) || !near(r.H, min(r.W*10/16, 300)) {
+					if !near(r.W, width-34) || !near(r.H, min(r.W*10/16, 280)) {
 						t.Errorf("single image %v", r)
 					}
 					return
@@ -95,9 +95,9 @@ func TestDynamicLayout(t *testing.T) {
 				if n == 2 || n == 4 {
 					cols = 2
 				}
-				side := (width - 46 - float32(cols-1)*8) / float32(cols)
+				side := (width - 34 - float32(cols-1)*8) / float32(cols)
 				for i, r := range images {
-					if !near(r.W, side) || !near(r.H, side) || !near(r.X, 23+float32(i%cols)*(side+8)) || !near(r.Y, images[0].Y+float32(i/cols)*(side+8)) {
+					if !near(r.W, side) || !near(r.H, side) || !near(r.X, 17+float32(i%cols)*(side+8)) || !near(r.Y, images[0].Y+float32(i/cols)*(side+8)) {
 						t.Errorf("tile %d: %v", i, r)
 					}
 				}

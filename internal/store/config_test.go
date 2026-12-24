@@ -678,6 +678,46 @@ name = "Alice"
 	}
 }
 
+func TestNavigationBadgeConfigDefaultsAndRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := cfg.Navigation
+	if !n.ShowDynamicBadge || n.ShowWatchLaterBadge || n.ShowFavoritesBadge {
+		t.Fatalf("unexpected badge defaults: %+v", n)
+	}
+	if !DefaultConfig().Navigation.ShowDynamicBadge ||
+		DefaultConfig().Navigation.ShowWatchLaterBadge ||
+		DefaultConfig().Navigation.ShowFavoritesBadge {
+		t.Fatalf("DefaultConfig badge mismatch: %+v", DefaultConfig().Navigation)
+	}
+
+	raw := `[navigation]
+show_dynamic_badge = false
+show_watch_later_badge = true
+show_favorites_badge = true
+`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Navigation.ShowDynamicBadge || !cfg.Navigation.ShowWatchLaterBadge || !cfg.Navigation.ShowFavoritesBadge {
+		t.Fatalf("badge fields not loaded: %+v", cfg.Navigation)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil || !reflect.DeepEqual(again.Navigation, cfg.Navigation) {
+		t.Fatalf("badge config round trip: %+v %v", again.Navigation, err)
+	}
+}
+
 func TestFilterClampsAndDrawerValidation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	for _, tc := range []struct {

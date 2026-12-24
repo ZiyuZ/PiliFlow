@@ -72,7 +72,7 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 	}
 	if a.bili == nil {
 		if sec == tabs.SectionWatchLater {
-			a.watchLater.Set(without(later))
+			a.setWatchLater(without(later))
 		}
 		return
 	}
@@ -121,8 +121,11 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 			restore := *old
 			restore.loadingMore = false
 			f.state.Set(&restore)
+			if sec == tabs.SectionFavorites {
+				a.countFavorites(restore.folders)
+			}
 			if sec == tabs.SectionWatchLater {
-				a.watchLater.Set(later)
+				a.setWatchLater(later)
 			}
 		}
 	}) {
@@ -134,8 +137,11 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 		f.gen++
 	}
 	f.state.Set(&next)
+	if sec == tabs.SectionFavorites {
+		a.countFavorites(next.folders)
+	}
 	if sec == tabs.SectionWatchLater {
-		a.watchLater.Set(without(later))
+		a.setWatchLater(without(later))
 	}
 }
 
@@ -162,7 +168,7 @@ func (a *App) clearLibrary(sec tabs.BrowseSection, work func(context.Context) er
 			a.history = nil
 		}
 		if sec == tabs.SectionWatchLater {
-			a.watchLater.Set(nil)
+			a.setWatchLater(nil)
 		}
 		a.reload(sec)
 		a.toast("已清理")
@@ -285,6 +291,7 @@ func (a *App) deleteFolder(id int64) {
 		next := *d
 		next.folders = slices.DeleteFunc(slices.Clone(d.folders), func(v bili.FavFolder) bool { return v.ID == id })
 		f.state.Set(&next)
+		a.countFavorites(next.folders)
 		if d.folderID == id {
 			a.loadFeed(tabs.SectionFavorites, next.folders[0].ID, false)
 		}

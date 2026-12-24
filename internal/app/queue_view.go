@@ -35,7 +35,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 		for i, v := range q {
 			over := ui.NewSignal(false)
 			row := ui.Box().OnHover(over.Set)
-			row.Style(s.Radius(theme.RadiusSM), s.Background(p.Hairline), s.Hover(s.Background(p.OverlayHover)), s.When(i == current, s.Background(p.AccentSoft))).Children(func() {
+			row.Style(s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)), s.When(i == current, s.Background(p.AccentSoft))).Children(func() {
 				ui.ButtonBase().Label("播放队列中的"+v.Title).OnClick(func() {
 					if i == current {
 						a.ctrl.Play()
@@ -44,14 +44,14 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 					} else {
 						a.open(v, true)
 					}
-				}).Style(s.Padding(10), s.Gap(8), s.Cursor(s.CursorPointer)).Children(func() {
+				}).Style(s.Padding(7, 10), s.Gap(8), s.Cursor(s.CursorPointer)).Children(func() {
 					if i == current {
 						ui.Icon(w.Play).Style(s.Size(16), s.TextColor(p.Accent))
 					} else {
 						ui.Text(fmt.Sprint(i+1)).Style(theme.Caption, theme.Tabular, s.Width(16), s.TextAlign(s.Center), s.TextColor(p.TextMuted))
 					}
-					ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-						ui.Text(v.Title).Style(theme.Body, s.MaxLines(1), s.TextColor(p.Text))
+					ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+						ui.Text(v.Title).Style(theme.Body, s.MaxLines(1), s.TextColor(p.Text), s.When(i == current, s.TextColor(p.AccentText)))
 						ui.Text(v.Author).Style(theme.Caption, s.MaxLines(1), s.TextColor(p.TextMuted))
 					})
 					pill(durationLabel(v), p)

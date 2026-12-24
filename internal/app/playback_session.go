@@ -31,15 +31,13 @@ type playback struct {
 }
 
 type vodState struct {
+	*commentState
 	interactionState
 	airdrops        *ui.Signal[[]danmaku.AirdropPoint]
 	dismissedDrops  *ui.Signal[map[float64]bool]
 	dmSize          *ui.Signal[int]
 	dmColor         *ui.Signal[uint32]
 	chapters        *ui.Signal[[]bili.VideoChapter]
-	threads         map[int64]*replyThread
-	replyRoot       int64
-	commentPending  bool
 	subtitles       *ui.Signal[[]bili.SubtitleTrack]
 	activeSub       *ui.Signal[int64]
 	subCues         *ui.Signal[[]bili.SubtitleCue]
@@ -48,7 +46,6 @@ type vodState struct {
 	lastBeat        time.Time
 	lastSec         int64
 	lastCID         int64
-	cancelComments  context.CancelFunc
 	cancelDanmaku   context.CancelFunc
 	dmCtx           context.Context
 	dmCID           int64
@@ -57,7 +54,6 @@ type vodState struct {
 	retryAfter      map[int]time.Time
 	detail          *ui.Signal[*bili.VideoDetail]
 	related         *ui.Signal[*result[bili.VideoItem]]
-	comments        *ui.Signal[*commentList]
 	airdropGen      uint64
 }
 
@@ -95,19 +91,18 @@ func playbackBase(ctx context.Context, cancel context.CancelFunc, id tabs.TabID)
 func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) *playback {
 	b := playbackBase(ctx, cancel, id)
 	b.vod = &vodState{
+		commentState:     newCommentState(ctx, 0, 1),
 		interactionState: newInteractionState(),
 		airdrops:         ui.NewSignalFunc([]danmaku.AirdropPoint(nil), nil),
 		dismissedDrops:   ui.NewSignalFunc(map[float64]bool{}, nil),
 		dmSize:           ui.NewSignal(25),
 		chapters:         ui.NewSignalFunc([]bili.VideoChapter(nil), nil),
-		threads:          make(map[int64]*replyThread),
 		subtitles:        ui.NewSignalFunc([]bili.SubtitleTrack(nil), nil),
 		activeSub:        ui.NewSignal(int64(0)),
 		subCues:          ui.NewSignalFunc([]bili.SubtitleCue(nil), nil),
 		resumePromptSec:  ui.NewSignal(0.0),
 		detail:           ui.NewSignal((*bili.VideoDetail)(nil)),
 		related:          ui.NewSignal((*result[bili.VideoItem])(nil)),
-		comments:         ui.NewSignal((*commentList)(nil)),
 		dmColor:          ui.NewSignal(uint32(0xffffff)),
 	}
 	return b

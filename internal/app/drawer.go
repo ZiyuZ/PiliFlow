@@ -89,8 +89,8 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 		}
 		return a.drawerMaterial(p.Dark)
 	}).Children(func() {
-		ui.Row().Style(s.Padding(16, 12, 12), s.Gap(6)).Children(func() {
-			w.SegmentedControl(p, labels, index, func(i int) { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = choices[i] }) }, theme.DrawerWidth-60)
+		ui.Row().Style(s.Padding(12, 14), s.Gap(6), s.BorderWidth(0, 0, 1, 0), s.BorderColor(border)).Children(func() {
+			w.SegmentedControl(p, labels, index, func(i int) { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = choices[i] }) }, theme.DrawerWidth-64)
 			w.IconButton(w.X, "关闭抽屉", dismiss, s.Size(28))
 		})
 		ui.DynamicOn(index, func(i int) {
@@ -103,10 +103,14 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 				return
 			}
 			if choices[i] == tabs.DrawerTabDanmaku && a.bili != nil && onlineID(ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })) != "" {
-				ui.Column().Style(s.Size(s.Fill), s.Padding(8, 18, 22)).Children(func() { a.drawerBody(id, choices[i], p) })
+				ui.Column().Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(6)).Children(func() { a.drawerBody(id, choices[i], p) })
 				return
 			}
-			ui.ScrollView().Style(s.Size(s.Fill), s.Padding(8, 18, 22), s.Gap(12)).Children(func() { a.drawerBody(id, choices[i], p) })
+			gap := float32(4)
+			if choices[i] == tabs.DrawerTabOverview {
+				gap = 10
+			}
+			ui.ScrollView().Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() { a.drawerBody(id, choices[i], p) })
 		})
 	})
 }
@@ -123,7 +127,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	}
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
 	title := s.Of(theme.SectionTitle, s.TextColor(p.Text))
-	row := s.Of(s.Padding(12), s.Gap(10), s.Radius(theme.RadiusMD), s.Background(p.Hairline), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), ui.Animate(ui.Untrack(theme.TransitionHover)))
+	row := s.Of(s.Padding(8, 6), s.Gap(8), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), ui.Animate(ui.Untrack(theme.TransitionHover)))
 	switch tab {
 	case tabs.DrawerTabOverview:
 		ui.Text(v.Title).Style(title)
@@ -148,13 +152,13 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		}
 		info := card(v)
 		if info.Views != "" {
-			ui.Row().Style(s.Gap(5)).Children(func() {
+			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
 				for _, m := range []string{"播放 " + info.Views, "赞 3.2万", "投币 8156", "收藏 1.1万"} {
 					pill(m, p)
 				}
 			})
 		}
-		ui.Row().Style(s.Padding(12), s.Gap(10), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
+		ui.Row().Style(s.Padding(8, 10), s.Gap(8), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
 			avatar(v.Author, p)
 			ui.Column().Style(s.Gap(3)).Children(func() {
 				ui.Text(v.Author).Style(theme.Body, s.FontWeight(600))
@@ -196,7 +200,7 @@ func (a *App) relatedRow(related tabs.VideoSnapshot, p theme.Palette) {
 
 func (a *App) relatedCard(related tabs.VideoSnapshot, p theme.Palette) {
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
-	row := s.Of(s.Padding(12), s.Gap(10), s.Radius(theme.RadiusMD), s.Background(p.Hairline), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
+	row := s.Of(s.Padding(8, 6), s.Gap(8), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	over := ui.NewSignal(false)
 	item := ui.Box().OnHover(over.Set).PopoverMenu(a.videoCardMenu(related))
 	item.Children(func() {
@@ -221,7 +225,7 @@ func (a *App) relatedCard(related tabs.VideoSnapshot, p theme.Palette) {
 }
 
 func pill(text string, p theme.Palette) {
-	ui.Text(text).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.Background(p.Hairline), s.Padding(5, 7), s.Radius(theme.RadiusXS))
+	ui.Text(text).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.Background(p.Bg), s.Padding(4, 9), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.Hairline))
 }
 
 func (a *App) comments(p theme.Palette) {
@@ -253,7 +257,7 @@ func (a *App) comments(p theme.Palette) {
 			if a.filterEngine().MatchComment(filter.CommentInput{Author: c.name, Content: c.body}) {
 				continue
 			}
-			ui.Row().Style(s.Align(s.Start), s.Gap(10), s.Padding(12), s.Radius(theme.RadiusMD), s.Background(p.Hairline)).Children(func() {
+			ui.Row().Style(s.Align(s.Start), s.Gap(10), s.Padding(10, 2), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline)).Children(func() {
 				avatar(c.name, p)
 				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 					ui.Row().Children(func() {
@@ -263,7 +267,7 @@ func (a *App) comments(p theme.Palette) {
 					})
 					ui.Text(c.body).Style(theme.Body, s.LineHeight(1.5))
 					if c.reply != "" && !a.filterEngine().MatchComment(filter.CommentInput{Content: c.reply}) {
-						ui.Text(c.reply).Style(theme.Caption, s.TextColor(p.TextMuted), s.Background(p.Hairline), s.Padding(8), s.Radius(theme.RadiusSM), s.LineHeight(1.5))
+						ui.Text(c.reply).Style(theme.Caption, s.TextColor(p.TextMuted), s.Background(p.Bg), s.Padding(6, 10), s.BorderWidth(0, 0, 0, 2), s.BorderColor(p.HairlineStrong), s.Radius(theme.RadiusSM), s.LineHeight(1.5))
 					}
 					ui.Text(fmt.Sprintf("赞 %d", c.likes)).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted))
 				})

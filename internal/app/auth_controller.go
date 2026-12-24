@@ -128,9 +128,11 @@ func (a *App) showAccount(v bili.Account) {
 		a.loadUserCard(u)
 	}
 	a.startDynamicPolling()
-	for _, sec := range []tabs.BrowseSection{tabs.SectionFavorites, tabs.SectionHistory, tabs.SectionWatchLater} {
+	a.reload(tabs.SectionHistory)
+	if sec := a.tabs.BrowseSec.Peek(); sec == tabs.SectionFavorites || sec == tabs.SectionWatchLater {
 		a.reload(sec)
 	}
+	a.loadBadgeCounts()
 }
 
 // Sequence secret writes in UI event order, even across rapid login/logout.
@@ -174,6 +176,7 @@ func (a *authController) enqueueAuth(cookies bili.AuthCookies, notify func(strin
 }
 
 func (a *App) changeSession(cookies bili.AuthCookies) {
+	a.closeDynamicComments()
 	a.stopDynamicUpdates()
 	atomic.AddUint64(&a.authGen, 1)
 	a.stopSession()
@@ -212,7 +215,10 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	}
 	a.libraryBusy.Set(false)
 	a.paused.Set(false)
-	a.watchLater.Set(nil)
+	a.setWatchLater(nil)
+	a.watchLaterCount.Set(-1)
+	a.favoritesCount.Set(-1)
+	a.folderRequest = nil
 	a.history = nil
 	a.setQueue("", nil)
 	a.freshIdx = 0

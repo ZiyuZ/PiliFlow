@@ -51,6 +51,9 @@ func (a *App) AttachSessionPersistence(sessionPath, startupPage string) func() {
 
 func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string, a *App) func() {
 	initial := applyStartupPage(mgr, sessionPath, startupPage)
+	if a != nil {
+		a.initHistory()
+	}
 	if sessionPath == "" {
 		return func() {}
 	}

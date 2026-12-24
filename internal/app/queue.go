@@ -11,6 +11,7 @@ import (
 )
 
 type queueController struct {
+	watchLaterCount        *ui.Signal[int]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
 	queueOriginal          []tabs.VideoSnapshot
@@ -21,12 +22,19 @@ type queueController struct {
 }
 
 func newQueueController() queueController {
+	saved := savedVideos()
 	return queueController{
-		watchLater:  ui.NewSignalFunc(savedVideos(), nil),
-		queue:       ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
-		queueSource: ui.NewSignal(""),
-		queueSort:   ui.NewSignal("default"),
+		watchLaterCount: ui.NewSignal(len(saved)),
+		watchLater:      ui.NewSignalFunc(saved, nil),
+		queue:           ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
+		queueSource:     ui.NewSignal(""),
+		queueSort:       ui.NewSignal("default"),
 	}
+}
+
+func (a *queueController) setWatchLater(v []tabs.VideoSnapshot) {
+	a.watchLater.Set(v)
+	a.watchLaterCount.Set(len(v))
 }
 
 func (a *queueController) recordVideo(v tabs.VideoSnapshot) {

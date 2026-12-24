@@ -32,6 +32,12 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline),
 		s.When(func() bool { return hidden() && !a.top.Get() }, s.Y(-theme.TitleBarHeight+12),
 			s.Opacity(0)), chromeMotion()).Children(func() {
+		navButton := func(icon *ui.SVG, label string, enabled func() bool, click func()) {
+			disabled := func() bool { return !enabled() }
+			w.IconButton(icon, label, click, s.Size(26), s.Shrink(0), s.TextColor(p.TextSecondary), s.Radius(theme.RadiusSM), s.When(disabled, s.Opacity(.35))).Disabled(disabled)
+		}
+		navButton(w.ChevronLeft, "后退 (Alt+←)", a.canGoBack, a.goBack)
+		navButton(w.ChevronRight, "前进 (Alt+→)", a.canGoForward, a.goForward)
 		pill := s.Of(s.Height(30), s.Padding(0, 8), s.Gap(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionTab)))
 		selected := s.Of(s.Background(p.TabActiveBg), theme.CardShadow)
 		ui.ButtonBase().Label("返回浏览").OnClick(func() { a.jump(m.BrowseSec.Peek()) }).Style(pill,

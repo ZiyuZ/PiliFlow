@@ -86,7 +86,8 @@ func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 			}
 		}
 		a.loadPart(b, part, v.PositionSec, 0)
-		a.loadComments(b, commentList{})
+		b.vod.oid = d.AID
+		a.loadComments(b.vod.commentState, commentList{})
 	})
 	fetchPlayback(a, ctx, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) }, func(items []bili.VideoItem, err error) { b.vod.related.Set(&result[bili.VideoItem]{items, err}) })
 }
@@ -299,38 +300,6 @@ func mergeDanmaku(old, added []bili.DanmakuItem) []bili.DanmakuItem {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].TimeSec < out[j].TimeSec })
 	return out
-}
-
-func (a *App) loadComments(b *playback, list commentList) {
-	if b.vod.comments.Peek() != nil && b.commentsBusy() {
-		return
-	}
-	if list.next == 0 {
-		clear(b.vod.threads)
-		b.vod.replying.Set(nil)
-	}
-	if b.vod.cancelComments != nil {
-		b.vod.cancelComments()
-	}
-	ctx, cancel := context.WithCancel(b.ctx)
-	b.vod.cancelComments = cancel
-	list.loading = true
-	list.err = nil
-	b.vod.comments.Set(&list)
-	aid, client, hot, cursor := b.vod.detail.Peek().AID, a.bili, list.order == 0, list.next
-	fetchPlayback(a, ctx, func(ctx context.Context) (commentList, error) {
-		rows, total, next, err := client.FetchComments(ctx, aid, hot, cursor)
-		out := list
-		if err == nil {
-			out.items = append(out.items[:len(out.items):len(out.items)], rows...)
-			out.next, out.total = next, total
-		}
-		return out, err
-	}, func(out commentList, err error) {
-		out.loading = false
-		out.err = err
-		b.vod.comments.Set(&out)
-	})
 }
 
 func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {

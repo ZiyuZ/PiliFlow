@@ -130,6 +130,9 @@ func (a *App) request(f *feed, initial feedData, fetch func(context.Context, *fe
 					result.errTitle = "链接解析失败"
 				}
 			}
+			if f == a.feeds[tabs.SectionFavorites] && (err == nil || result.folders != nil) {
+				a.countFavorites(result.folders)
+			}
 			f.state.Set(&result)
 			if err == nil && done != nil {
 				done(&result)
@@ -155,7 +158,8 @@ func (a *App) SetBili(client *bili.Client, dispatch func(func())) {
 	}
 	a.liveFeed = a.feeds[tabs.SectionLive]
 	a.followedLive = newFeed()
-	a.watchLater.Set(nil)
+	a.setWatchLater(nil)
+	a.watchLaterCount.Set(-1)
 }
 
 func (a *App) reload(sec tabs.BrowseSection) { a.loadFeed(sec, 0, false) }

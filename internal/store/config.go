@@ -81,6 +81,9 @@ type NavigationConfig struct {
 	CloseFocus              string `toml:"close_focus"`
 	AutoCloseQueuedTab      bool   `toml:"auto_close_queued_tab"`
 	CloseBehavior           string `toml:"close_behavior"`
+	ShowDynamicBadge        bool   `toml:"show_dynamic_badge"`
+	ShowWatchLaterBadge     bool   `toml:"show_watch_later_badge"`
+	ShowFavoritesBadge      bool   `toml:"show_favorites_badge"`
 }
 type PlayerConfig struct {
 	DanmakuFontSize int `toml:"danmaku_font_size"`
@@ -286,7 +289,7 @@ func normalizeFilter(f FilterConfig) FilterConfig {
 func DefaultConfig() Config {
 	return Config{
 		Appearance: AppearanceConfig{Theme: "system", AccentColor: "pink"},
-		Navigation: NavigationConfig{ClickOpensInBackground: true, OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "home", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit"},
+		Navigation: NavigationConfig{ClickOpensInBackground: true, OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "home", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit", ShowDynamicBadge: true, ShowWatchLaterBadge: false, ShowFavoritesBadge: false},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
 			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,

@@ -18,9 +18,6 @@ type interactionState struct {
 	busy, favOpen          *ui.Signal[bool]
 	folders                *ui.Signal[*result[bili.FavFolderWithState]]
 	relationGen, folderGen uint64
-	comment                *ui.Signal[string]
-	replying               *ui.Signal[*bili.Comment]
-	posting                *ui.Signal[bool]
 	mode                   *ui.Signal[int]
 }
 
@@ -28,7 +25,7 @@ func newInteractionState() interactionState {
 	return interactionState{
 		relation: ui.NewSignal(bili.VideoRelation{}), busy: ui.NewSignal(false), favOpen: ui.NewSignal(false),
 		folders: ui.NewSignal((*result[bili.FavFolderWithState])(nil)),
-		comment: ui.NewSignal(""), replying: ui.NewSignal((*bili.Comment)(nil)), posting: ui.NewSignal(false), mode: ui.NewSignal(0),
+		mode:    ui.NewSignal(0),
 	}
 }
 
@@ -151,6 +148,8 @@ func (a *App) changeRelation(b *playback, write func(context.Context, bili.Video
 		b.vod.detail.Set(&d)
 		if old.Favorited != next.Favorited || success == "收藏已更新" {
 			a.feeds[tabs.SectionFavorites].reset()
+			a.favoritesCount.Set(-1)
+			a.loadBadgeCounts()
 		}
 		if success != "" {
 			a.toast(success)
@@ -160,16 +159,16 @@ func (a *App) changeRelation(b *playback, write func(context.Context, bili.Video
 
 func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) {
 	client, bvid := a.bili, ui.Untrack(func() string { return onlineID(a.video(b.id)) })
-	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(8, 10), s.Radius(theme.RadiusMD), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
 		ui.ButtonBase().Label(d.Author).OnClick(func() { a.openUser(d.AuthorMID, d.Author, d.AuthorFace) }).Style(s.Grow(1), s.MinWidth(0), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() {
 			face(d.AuthorFace, d.Author, p)
 			ui.Text(d.Author).Style(theme.Body, s.FontWeight(600), s.MinWidth(0), s.MaxLines(1))
 		})
 		a.followButton(d.AuthorMID, b.followed)
 	})
-	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(6), s.Padding(4), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
+	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(6), s.Padding(4), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
 		button := func(icon *ui.SVG, label, text string, on func(bili.VideoRelation) bool) ui.Element {
-			return ui.ButtonBase().Label(label).Tooltip(label).Disabled(b.vod.busy.Get).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(52), s.Justify(s.Center), s.Padding(8, 4), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return on(b.vod.relation.Get()) }, s.TextColor(p.Accent))).Children(func() {
+			return ui.ButtonBase().Label(label).Tooltip(label).Disabled(b.vod.busy.Get).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(48), s.Justify(s.Center), s.Padding(4), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return on(b.vod.relation.Get()) }, s.TextColor(p.Accent))).Children(func() {
 				ui.Column().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
 					ui.Icon(icon).Style(s.Size(16))
 					ui.Text(text).Style(theme.Micro, theme.Tabular, s.MaxLines(1))

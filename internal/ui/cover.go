@@ -45,6 +45,10 @@ func normalizeImageURL(raw string, maxSide int) string {
 	return raw
 }
 
+func RemoteImageContain(raw string, maxSide int) ui.Element {
+	return netimage.Image(normalizeImageURL(raw, max(maxSide, 320)), netimage.Options{MaxSide: maxSide, Fit: ui.Contain}).Style(s.Size(s.Fill))
+}
+
 func RemoteImage(raw string, maxSide int) ui.Element {
 	return netimage.Image(normalizeImageURL(raw, maxSide), netimage.Options{MaxSide: maxSide, Fit: ui.Cover}).Style(s.Size(s.Fill))
 }

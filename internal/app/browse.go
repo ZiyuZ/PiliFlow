@@ -65,6 +65,11 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 			}))
 		}
 		ui.OnCleanup(func() {
+			nav := a.cfg.Peek().Navigation
+			// A background refresh also supplies the rail after the page unmounts.
+			if sec == tabs.SectionWatchLater && nav.ShowWatchLaterBadge || sec == tabs.SectionFavorites && nav.ShowFavoritesBadge {
+				return
+			}
 			if f.cancel != nil && !f.state.Peek().loadingMore {
 				f.reset()
 			}

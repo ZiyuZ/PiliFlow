@@ -240,7 +240,7 @@ func (a *App) liveBar(id tabs.TabID, p theme.Palette) {
 
 func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 	if !chat {
-		ui.ScrollView().Style(s.Size(s.Fill), s.Padding(12, 18), s.Gap(14)).Children(func() {
+		ui.ScrollView().Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(10)).Children(func() {
 			ui.DynamicOn(b.live.room.Get, func(r bili.LiveRoom) {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Row().Label("查看主播空间").OnClick(func() { a.openUser(r.UID, r.Uname, r.Face) }).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
@@ -257,9 +257,9 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 		return
 	}
 	scroll := ui.NewScrollState()
-	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(8, 16, 16), s.Gap(8)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(12, 14, 18), s.Gap(8)).Children(func() {
 		ui.Show(b.live.chatError.Get, func() { ui.Button("重新连接聊天").OnClick(func() { a.connectLiveChat(b) }) })
-		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
+		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Gap(1)).Children(func() {
 			ui.Show(func() bool { return len(b.live.chat.Get()) == 0 }, func() { ui.Text("等待直播弹幕…").Style(theme.Caption, s.TextColor(p.TextMuted)) })
 			// A sequence keeps identical messages distinct as the 200-row window slides.
 			type row struct {
@@ -274,7 +274,10 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 				}
 				return rows
 			}, func(m row) int64 { return m.seq }, func(m row) {
-				ui.Text(m.author+"  "+m.text).Style(theme.Body, s.TextColor(p.Text), s.Width(s.Fill))
+				ui.Row().Label(m.author+"  "+m.text).Style(s.Padding(4, 8), s.Gap(6), s.Align(s.Start), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover))).Children(func() {
+					ui.Text(m.author).Style(theme.Caption, s.MaxWidth(90), s.MaxLines(1), s.TextColor(p.AccentText))
+					ui.Text(m.text).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill))
+				})
 			})
 		})
 		ui.Watch(scroll.MaxY, func(y, old float32) {

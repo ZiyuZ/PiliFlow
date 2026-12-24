@@ -60,6 +60,8 @@ var (
 	FolderOpen    = glyph("M3 18V5h7l2 3h8v3M3 19l4-8h15l-4 8Z")
 	Sparkles      = glyph("M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6")
 	Info          = glyph("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5")
+	ExternalLink  = glyph("M14 3h7v7M21 3 10 14M10 5H4v15h15v-6")
+	Share         = glyph("M4 19c1-7 4-10 11-10V4l7 8-7 8v-5c-5 0-8 1-11 4Z")
 	MessageSquare = glyph("M3 4h18v14H8l-5 4Z")
 	ListVideo     = glyph("M3 5h18M3 11h8M3 17h6m5-7 7 5-7 5Z")
 	Compass       = glyph("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 8l-2 6-6 2 2-6Z")

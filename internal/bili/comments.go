@@ -75,21 +75,34 @@ func comments(rows []reply) []Comment {
 
 // Keep the opaque pagination string alongside the numeric cursor exposed to callers.
 type commentPage struct {
-	aid  int64
+	oid  int64
+	typ  int
 	hot  bool
 	next int64
 }
 
+func normalizeCommentType(typ int) int {
+	if typ <= 0 {
+		return 1
+	}
+	return typ
+}
+
 func (c *Client) FetchComments(ctx context.Context, aid int64, sortByHot bool, nextCursor int64) ([]Comment, int, int64, error) {
+	return c.FetchCommentsByType(ctx, aid, 1, sortByHot, nextCursor)
+}
+
+func (c *Client) FetchCommentsByType(ctx context.Context, oid int64, commentType int, sortByHot bool, nextCursor int64) ([]Comment, int, int64, error) {
+	commentType = normalizeCommentType(commentType)
 	mode := "2"
 	if sortByHot {
 		mode = "3"
 	}
 	c.mu.RLock()
-	offset := c.offsets[commentPage{aid, sortByHot, nextCursor}]
+	offset := c.offsets[commentPage{oid, commentType, sortByHot, nextCursor}]
 	c.mu.RUnlock()
 	pagination, _ := json.Marshal(map[string]string{"offset": offset})
-	q := url.Values{"oid": {num(aid)}, "type": {"1"}, "mode": {mode}, "next": {num(nextCursor)}, "plat": {"1"}, "seek_rpid": {"0"}, "web_location": {"1315875"}, "pagination_str": {string(pagination)}}
+	q := url.Values{"oid": {num(oid)}, "type": {strconv.Itoa(commentType)}, "mode": {mode}, "next": {num(nextCursor)}, "plat": {"1"}, "seek_rpid": {"0"}, "web_location": {"1315875"}, "pagination_str": {string(pagination)}}
 	var d struct {
 		Top struct {
 			Upper *reply `json:"upper"`
@@ -122,7 +135,7 @@ func (c *Client) FetchComments(ctx context.Context, aid int64, sortByHot bool, n
 			if c.offsets == nil || len(c.offsets) >= 256 {
 				c.offsets = make(map[commentPage]string)
 			}
-			c.offsets[commentPage{aid, sortByHot, next}] = token
+			c.offsets[commentPage{oid, commentType, sortByHot, next}] = token
 			c.mu.Unlock()
 		}
 	}
@@ -157,9 +170,14 @@ func (c *Client) FetchComments(ctx context.Context, aid int64, sortByHot bool, n
 }
 
 func (c *Client) FetchCommentReplies(ctx context.Context, aid, rootRPID int64, page int) ([]Comment, int, bool, error) {
+	return c.FetchCommentRepliesByType(ctx, aid, 1, rootRPID, page)
+}
+
+func (c *Client) FetchCommentRepliesByType(ctx context.Context, oid int64, commentType int, rootRPID int64, page int) ([]Comment, int, bool, error) {
+	commentType = normalizeCommentType(commentType)
 	q := url.Values{
-		"type": {"1"},
-		"oid":  {num(aid)},
+		"type": {strconv.Itoa(commentType)},
+		"oid":  {num(oid)},
 		"root": {num(rootRPID)},
 		"pn":   {strconv.Itoa(max(1, page))},
 		"ps":   {"20"},
@@ -190,17 +208,25 @@ func (c *Client) FetchCommentReplies(ctx context.Context, aid, rootRPID int64, p
 }
 
 func (c *Client) LikeComment(ctx context.Context, aid, rpid int64, like bool) error {
+	return c.LikeCommentByType(ctx, aid, 1, rpid, like)
+}
+
+func (c *Client) LikeCommentByType(ctx context.Context, oid int64, commentType int, rpid int64, like bool) error {
 	action := "0"
 	if like {
 		action = "1"
 	}
 	return c.postInteraction(ctx, "/x/v2/reply/action", url.Values{
-		"type": {"1"}, "oid": {num(aid)}, "rpid": {num(rpid)}, "action": {action},
+		"type": {strconv.Itoa(normalizeCommentType(commentType))}, "oid": {num(oid)}, "rpid": {num(rpid)}, "action": {action},
 	}, nil)
 }
 
 func (c *Client) DeleteComment(ctx context.Context, aid, rpid int64) error {
+	return c.DeleteCommentByType(ctx, aid, 1, rpid)
+}
+
+func (c *Client) DeleteCommentByType(ctx context.Context, oid int64, commentType int, rpid int64) error {
 	return c.postInteraction(ctx, "/x/v2/reply/del", url.Values{
-		"type": {"1"}, "oid": {num(aid)}, "rpid": {num(rpid)},
+		"type": {strconv.Itoa(normalizeCommentType(commentType))}, "oid": {num(oid)}, "rpid": {num(rpid)},
 	}, nil)
 }

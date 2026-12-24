@@ -420,26 +420,39 @@ func TestFetchLivePlayStream(t *testing.T) {
 
 func TestFetchLivePopular(t *testing.T) {
 	var lastQuery url.Values
+	lolCalls := 0
 	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/xlive/web-interface/v1/second/getListByArea" {
-			t.Errorf("path = %q", r.URL.Path)
+		switch r.URL.Path {
+		case "/lol":
+			lolCalls++
+			fmt.Fprint(w, `<html>"access_id":"abc\/def+1"</html>`)
+		case "/xlive/web-interface/v1/second/getList":
+			if r.Header.Get("Referer") != "https://live.bilibili.com/" || r.Header.Get("Origin") != "https://live.bilibili.com" {
+				t.Errorf("live headers = %v", r.Header)
+			}
+			if cookie, err := r.Cookie("buvid3"); err != nil || cookie.Value != "3" {
+				t.Errorf("buvid3 cookie = %v %v", cookie, err)
+			}
+			lastQuery = r.URL.Query()
+			fmt.Fprint(w, `{"code":0,"message":"0","data":{"has_more":1,"list":[
+				{"roomid":101,"uid":7,"uname":"主播A","title":"直播标题","face":"https://i0.hdslb.com/face.jpg","cover":"https://i0.hdslb.com/cover.jpg","area_name_v2":"网游","parent_area_name":"网游","online":1234,"live_status":1},
+				{"roomid":102,"uid":8,"uname":"主播B","title":"另一个","cover":"//i0.hdslb.com/c2.jpg","area_name":"单机","parent_area_name":"单机","online":55,"live_status":1}
+			]}}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
 		}
-		lastQuery = r.URL.Query()
-		fmt.Fprint(w, `{"code":0,"message":"0","data":{"has_more":1,"list":[
-			{"roomid":101,"uid":7,"uname":"主播A","title":"直播标题","face":"https://i0.hdslb.com/face.jpg","cover":"https://i0.hdslb.com/cover.jpg","area_name_v2":"网游","parent_area_name":"网游","online":1234,"live_status":1},
-			{"roomid":102,"uid":8,"uname":"主播B","title":"另一个","cover":"//i0.hdslb.com/c2.jpg","area_name":"单机","parent_area_name":"单机","online":55,"live_status":1}
-		]}}`)
 	})
 	rooms, hasMore, err := c.FetchLivePopular(t.Context(), 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lastQuery.Get("platform") != "web" || lastQuery.Get("sort") != "online" || lastQuery.Get("page") != "1" ||
-		lastQuery.Get("page_size") != "24" || lastQuery.Get("parent_area_id") != "2" {
+	if lastQuery.Get("platform") != "web" || lastQuery.Get("parent_area_id") != "2" || lastQuery.Get("area_id") != "0" ||
+		!lastQuery.Has("sort_type") || lastQuery.Get("sort_type") != "" || lastQuery.Get("page") != "1" ||
+		lastQuery.Get("w_webid") != "abc/def+1" || len(lastQuery.Get("w_rid")) != 32 || lastQuery.Get("wts") == "" {
 		t.Fatalf("popular query = %v", lastQuery)
 	}
-	if !hasMore || len(rooms) != 2 {
-		t.Fatalf("popular = %+v hasMore=%v", rooms, hasMore)
+	if lolCalls != 1 || !hasMore || len(rooms) != 2 {
+		t.Fatalf("popular = %+v hasMore=%v lolCalls=%d", rooms, hasMore, lolCalls)
 	}
 	if rooms[0].RoomID != 101 || rooms[0].UID != 7 || rooms[0].Uname != "主播A" || rooms[0].Title != "直播标题" ||
 		rooms[0].AreaName != "网游" || rooms[0].ParentAreaName != "网游" || rooms[0].Online != 1234 || rooms[0].LiveStatus != 1 ||
@@ -448,6 +461,242 @@ func TestFetchLivePopular(t *testing.T) {
 	}
 	if rooms[1].RoomID != 102 || rooms[1].AreaName != "单机" || rooms[1].Cover != "https://i0.hdslb.com/c2.jpg" {
 		t.Fatalf("room[1] = %+v", rooms[1])
+	}
+}
+
+func TestFetchLivePopularHot(t *testing.T) {
+	var gotQuery url.Values
+	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/xlive/web-interface/v1/second/getListByArea" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		gotQuery = r.URL.Query()
+		items := make([]string, 24)
+		for i := range items {
+			items[i] = fmt.Sprintf(`{"roomid":%d,"uid":1,"uname":"U","title":"T","online":10,"live_status":1}`, i+1)
+		}
+		fmt.Fprintf(w, `{"code":0,"message":"0","data":{"list":[%s]}}`, strings.Join(items, ","))
+	})
+	rooms, hasMore, err := c.FetchLivePopular(t.Context(), 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQuery.Get("platform") != "web" || gotQuery.Get("sort") != "online" || gotQuery.Get("page_size") != "30" ||
+		gotQuery.Get("page") != "1" || len(gotQuery.Get("w_rid")) != 32 || gotQuery.Get("wts") == "" {
+		t.Fatalf("hot query = %v", gotQuery)
+	}
+	if len(rooms) != 24 || !hasMore {
+		t.Fatalf("hot rooms=%d hasMore=%v", len(rooms), hasMore)
+	}
+}
+
+func TestFetchLiveWebIDCacheAndExtraction(t *testing.T) {
+	calls := 0
+	fail := false
+	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/lol" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		calls++
+		if fail {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		if r.Header.Get("Referer") != "https://live.bilibili.com/" || r.Header.Get("Origin") != "https://live.bilibili.com" {
+			t.Errorf("live headers = %v", r.Header)
+		}
+		fmt.Fprint(w, `<html>..."access_id":"a\/b\\c"...</html>`)
+	})
+	if got := c.fetchLiveWebID(t.Context(), false); got != `a/b\c` {
+		t.Fatalf("web id = %q", got)
+	}
+	if got := c.fetchLiveWebID(t.Context(), false); got != `a/b\c` || calls != 1 {
+		t.Fatalf("cached web id = %q calls=%d", got, calls)
+	}
+	if got := c.fetchLiveWebID(t.Context(), true); got != `a/b\c` || calls != 2 {
+		t.Fatalf("refreshed web id = %q calls=%d", got, calls)
+	}
+	fail = true
+	if got := c.fetchLiveWebID(t.Context(), true); got != "" {
+		t.Fatalf("failed refresh should return empty, got %q", got)
+	}
+}
+
+func TestFetchLivePopularHotRiskRetry(t *testing.T) {
+	const navBody = `{"code":0,"data":{"wbi_img":{"img_url":"https://i/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i/4932caff0ff746eab6f01bf08b70ac45.png"}}}`
+	attempts, navCalls := 0, 0
+	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case navPath:
+			navCalls++
+			fmt.Fprint(w, navBody)
+		case "/xlive/web-interface/v1/second/getListByArea":
+			attempts++
+			q := r.URL.Query()
+			if len(q.Get("w_rid")) != 32 || q.Get("page_size") != "30" || q.Get("sort") != "online" {
+				t.Errorf("hot query = %v", q)
+			}
+			if attempts == 1 {
+				fmt.Fprint(w, `{"code":-352,"message":"风控校验失败"}`)
+				return
+			}
+			fmt.Fprint(w, `{"code":0,"message":"0","data":{"list":[{"roomid":1,"uid":2,"uname":"U","title":"T","online":5,"live_status":1}]}}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	rooms, hasMore, err := c.FetchLivePopular(t.Context(), 0, 1)
+	if err != nil || len(rooms) != 1 || rooms[0].RoomID != 1 || hasMore {
+		t.Fatalf("rooms=%+v hasMore=%v err=%v", rooms, hasMore, err)
+	}
+	if attempts != 2 || navCalls != 1 {
+		t.Fatalf("attempts=%d navCalls=%d", attempts, navCalls)
+	}
+}
+
+func TestFetchLivePopularHotFallback(t *testing.T) {
+	const navBody = `{"code":0,"data":{"wbi_img":{"img_url":"https://i/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i/4932caff0ff746eab6f01bf08b70ac45.png"}}}`
+	attempts, recommendCalls, lolCalls := 0, 0, 0
+	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case navPath:
+			fmt.Fprint(w, navBody)
+		case "/lol":
+			lolCalls++
+			fmt.Fprint(w, `"access_id":"webid"`)
+		case "/xlive/web-interface/v1/second/getListByArea":
+			attempts++
+			fmt.Fprint(w, `{"code":-352,"message":"风控校验失败"}`)
+		case "/room/v1/room/get_user_recommend":
+			recommendCalls++
+			q := r.URL.Query()
+			if q.Get("page") != "1" || q.Get("page_size") != "30" {
+				t.Errorf("recommend query = %v", q)
+			}
+			// Fail so the second fallback path is exercised as well.
+			fmt.Fprint(w, `{"code":-400,"message":"bad request"}`)
+		case "/xlive/web-interface/v1/second/getList":
+			q := r.URL.Query()
+			if q.Get("parent_area_id") != "0" || q.Get("area_id") != "0" || q.Get("platform") != "web" ||
+				q.Get("page") != "1" || q.Get("w_webid") != "webid" || len(q.Get("w_rid")) != 32 {
+				t.Errorf("fallback list query = %v", q)
+			}
+			fmt.Fprint(w, `{"code":0,"message":"0","data":{"has_more":1,"list":[{"roomid":77,"uid":8,"uname":"U","title":"T","online":9,"live_status":1}]}}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	rooms, hasMore, err := c.FetchLivePopular(t.Context(), 0, 1)
+	if err != nil || len(rooms) != 1 || rooms[0].RoomID != 77 || !hasMore {
+		t.Fatalf("rooms=%+v hasMore=%v err=%v", rooms, hasMore, err)
+	}
+	if attempts != 2 || recommendCalls != 1 || lolCalls != 1 {
+		t.Fatalf("attempts=%d recommend=%d lol=%d", attempts, recommendCalls, lolCalls)
+	}
+
+	// Direct recommend fallback also recovers the popular list.
+	recClient := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case navPath:
+			fmt.Fprint(w, navBody)
+		case "/xlive/web-interface/v1/second/getListByArea":
+			fmt.Fprint(w, `{"code":-352,"message":"风控校验失败"}`)
+		case "/room/v1/room/get_user_recommend":
+			if r.URL.Query().Get("page") != "2" || r.URL.Query().Get("page_size") != "30" {
+				t.Errorf("recommend query = %v", r.URL.Query())
+			}
+			fmt.Fprint(w, `{"code":0,"message":"0","data":{"list":[{"roomid":88,"uid":9,"uname":"U2","title":"T2","online":3,"live_status":1}]}}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	rooms, hasMore, err = recClient.FetchLivePopular(t.Context(), 0, 2)
+	if err != nil || len(rooms) != 1 || rooms[0].RoomID != 88 || hasMore {
+		t.Fatalf("recommend rooms=%+v hasMore=%v err=%v", rooms, hasMore, err)
+	}
+}
+
+func TestFetchLivePopularAreaRiskRefreshAndFallback(t *testing.T) {
+	const navBody = `{"code":0,"data":{"wbi_img":{"img_url":"https://i/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i/4932caff0ff746eab6f01bf08b70ac45.png"}}}`
+	lolCalls, attempts, fallbackCalls := 0, 0, 0
+	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case navPath:
+			fmt.Fprint(w, navBody)
+		case "/lol":
+			lolCalls++
+			if lolCalls == 1 {
+				fmt.Fprint(w, `"access_id":"oldid"`)
+				return
+			}
+			fmt.Fprint(w, `"access_id":"newid"`)
+		case "/xlive/web-interface/v1/second/getList":
+			attempts++
+			q := r.URL.Query()
+			if len(q.Get("w_rid")) != 32 || q.Get("parent_area_id") != "2" || q.Get("area_id") != "0" || q.Get("page") != "1" {
+				t.Errorf("area query = %v", q)
+			}
+			if attempts == 1 && q.Get("w_webid") != "oldid" {
+				t.Errorf("first w_webid = %q", q.Get("w_webid"))
+			}
+			if attempts > 1 && q.Get("w_webid") != "newid" {
+				t.Errorf("retry w_webid = %q", q.Get("w_webid"))
+			}
+			fmt.Fprint(w, `{"code":-352,"message":"风控校验失败"}`)
+		case "/room/v1/Area/getRoomList":
+			fallbackCalls++
+			q := r.URL.Query()
+			if q.Get("platform") != "web" || q.Get("parent_area_id") != "2" || q.Get("area_id") != "0" ||
+				q.Get("sort_type") != "online" || q.Get("page") != "1" || q.Get("page_size") != "30" {
+				t.Errorf("area fallback query = %v", q)
+			}
+			fmt.Fprint(w, `{"code":0,"message":"0","data":[{"roomid":55,"uid":6,"uname":"U","title":"T","online":8,"area_v2_name":"网游","area_v2_parent_name":"网游"}]}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	rooms, hasMore, err := c.FetchLivePopular(t.Context(), 2, 1)
+	if err != nil || len(rooms) != 1 || rooms[0].RoomID != 55 || rooms[0].AreaName != "网游" || rooms[0].ParentAreaName != "网游" || hasMore {
+		t.Fatalf("rooms=%+v hasMore=%v err=%v", rooms, hasMore, err)
+	}
+	if lolCalls != 2 || attempts != 2 || fallbackCalls != 1 {
+		t.Fatalf("lol=%d attempts=%d fallback=%d", lolCalls, attempts, fallbackCalls)
+	}
+}
+
+func TestLiveListsEnsureBuvid(t *testing.T) {
+	c := NewClient()
+	spiCalls := 0
+	c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+		switch r.URL.Path {
+		case "/x/frontend/finger/spi":
+			spiCalls++
+			return response(`{"code":0,"data":{"b_3":"guest3","b_4":"guest4"}}`)
+		case navPath:
+			return response(`{"code":0,"data":{"wbi_img":{"img_url":"https://i/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i/4932caff0ff746eab6f01bf08b70ac45.png"}}}`)
+		case "/xlive/web-interface/v1/second/getListByArea":
+			if ck, err := r.Cookie("buvid3"); err != nil || ck.Value != "guest3" {
+				t.Errorf("live buvid3 = %v %v", ck, err)
+			}
+			return response(`{"code":0,"message":"0","data":{"list":[{"roomid":1,"uid":2,"uname":"U","title":"T","online":5,"live_status":1}]}}`)
+		case "/xlive/web-ucenter/user/following":
+			if ck, err := r.Cookie("buvid3"); err != nil || ck.Value != "guest3" {
+				t.Errorf("followed buvid3 = %v %v", ck, err)
+			}
+			return response(`{"code":0,"message":"0","data":{"total":0,"list":[]}}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+			return response(`{"code":-404}`)
+		}
+	})
+	if rooms, _, err := c.FetchLivePopular(t.Context(), 0, 1); err != nil || len(rooms) != 1 {
+		t.Fatalf("popular rooms=%+v err=%v", rooms, err)
+	}
+	if _, _, err := c.FetchLiveFollowed(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if spiCalls != 1 {
+		t.Fatalf("spi calls = %d, want 1", spiCalls)
 	}
 }
 

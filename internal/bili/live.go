@@ -2,9 +2,12 @@ package bili
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +16,10 @@ import (
 )
 
 const liveAPI = "https://api.live.bilibili.com"
+
+const liveWebIDTTL = 30 * time.Minute
+
+var liveWebIDPattern = regexp.MustCompile(`"access_id":"(.*?)"`)
 
 // LiveArea is a top-level live streaming area.
 type LiveArea struct {
@@ -48,25 +55,90 @@ func (c *Client) liveGet(ctx context.Context, path string, q url.Values, out any
 	return err
 }
 
+func (c *Client) liveSignedGet(ctx context.Context, path string, q url.Values, out any) error {
+	params, err := c.SignWBI(ctx, q)
+	if err != nil {
+		return err
+	}
+	_, err = c.callWithOptions(ctx, liveAPI+path, params, nil, out, requestOptions{cookies: true, headers: LiveHeaders()})
+	return err
+}
+
+func isLiveRiskError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Code == -352 {
+		return true
+	}
+	var httpErr *HTTPError
+	return errors.As(err, &httpErr) && httpErr.Status == http.StatusPreconditionFailed
+}
+
+func extractLiveWebID(body []byte) string {
+	m := liveWebIDPattern.FindSubmatch(body)
+	if len(m) < 2 {
+		return ""
+	}
+	id := strings.ReplaceAll(string(m[1]), `\/`, `/`)
+	id = strings.ReplaceAll(id, `\\`, `\`)
+	return strings.TrimSpace(id)
+}
+
+// fetchLiveWebID fetches and caches the live room list access_id (w_webid).
+// Failures are non-fatal: callers simply omit w_webid when it is empty.
+func (c *Client) fetchLiveWebID(ctx context.Context, forceRefresh bool) string {
+	c.mu.RLock()
+	cached, at := c.liveWebID, c.liveWebIDAt
+	c.mu.RUnlock()
+	if !forceRefresh && cached != "" && !at.IsZero() && time.Since(at) < liveWebIDTTL {
+		return cached
+	}
+	if forceRefresh {
+		c.mu.Lock()
+		c.liveWebID, c.liveWebIDAt = "", time.Time{}
+		c.mu.Unlock()
+	}
+	body, _, err := c.doRequest(ctx, "https://live.bilibili.com/lol", nil, nil, requestOptions{cookies: true, headers: LiveHeaders()})
+	if err != nil {
+		return ""
+	}
+	if len(body) > 2<<20 {
+		body = body[:2<<20]
+	}
+	id := extractLiveWebID(body)
+	if id == "" {
+		return ""
+	}
+	c.mu.Lock()
+	c.liveWebID, c.liveWebIDAt = id, time.Now()
+	c.mu.Unlock()
+	return id
+}
+
 type liveRoomListEntry struct {
-	RoomID         int64  `json:"roomid"`
-	RoomIDAlt      int64  `json:"room_id"`
-	ShortID        int64  `json:"short_id"`
-	UID            int64  `json:"uid"`
-	Uname          string `json:"uname"`
-	Title          string `json:"title"`
-	Face           string `json:"face"`
-	Cover          string `json:"cover"`
-	RoomCover      string `json:"room_cover"`
-	Pic            string `json:"pic"`
-	UserCover      string `json:"user_cover"`
-	Keyframe       string `json:"keyframe"`
-	AreaName       string `json:"area_name"`
-	AreaNameV2     string `json:"area_name_v2"`
-	ParentAreaName string `json:"parent_area_name"`
-	Online         int64  `json:"online"`
-	LiveStatus     int    `json:"live_status"`
-	TextSmall      string `json:"text_small"`
+	RoomID           int64  `json:"roomid"`
+	RoomIDAlt        int64  `json:"room_id"`
+	ShortID          int64  `json:"short_id"`
+	UID              int64  `json:"uid"`
+	Uname            string `json:"uname"`
+	Title            string `json:"title"`
+	Face             string `json:"face"`
+	Cover            string `json:"cover"`
+	RoomCover        string `json:"room_cover"`
+	Pic              string `json:"pic"`
+	UserCover        string `json:"user_cover"`
+	Keyframe         string `json:"keyframe"`
+	AreaName         string `json:"area_name"`
+	AreaNameV2       string `json:"area_name_v2"`
+	AreaV2Name       string `json:"area_v2_name"`
+	ParentAreaName   string `json:"parent_area_name"`
+	AreaV2ParentName string `json:"area_v2_parent_name"`
+	ParentName       string `json:"parent_name"`
+	Online           int64  `json:"online"`
+	LiveStatus       int    `json:"live_status"`
+	TextSmall        string `json:"text_small"`
 }
 
 func (e liveRoomListEntry) room() LiveRoom {
@@ -82,8 +154,8 @@ func (e liveRoomListEntry) room() LiveRoom {
 		Uname:          e.Uname,
 		Face:           mediaURL(e.Face),
 		Cover:          mediaURL(first(e.Cover, e.RoomCover, e.Pic, e.UserCover, e.Keyframe)),
-		AreaName:       first(e.AreaNameV2, e.AreaName),
-		ParentAreaName: e.ParentAreaName,
+		AreaName:       first(e.AreaNameV2, e.AreaV2Name, e.AreaName),
+		ParentAreaName: first(e.ParentAreaName, e.AreaV2ParentName, e.ParentName),
 		Online:         e.Online,
 		LiveStatus:     e.LiveStatus,
 	}
@@ -94,6 +166,7 @@ func (c *Client) FetchLiveFollowed(ctx context.Context, page int) ([]LiveRoom, b
 	if page < 1 {
 		page = 1
 	}
+	_ = c.EnsureBuvid(ctx)
 	const pageSize = 20
 	q := url.Values{
 		"page":         {strconv.Itoa(page)},
@@ -126,31 +199,167 @@ func (c *Client) FetchLiveFollowed(ctx context.Context, page int) ([]LiveRoom, b
 	return rooms, hasMore, nil
 }
 
+type liveListData struct {
+	List    []liveRoomListEntry `json:"list"`
+	HasMore int                 `json:"has_more"`
+}
+
+func liveRooms(entries []liveRoomListEntry) []LiveRoom {
+	rooms := make([]LiveRoom, 0, len(entries))
+	for _, entry := range entries {
+		rooms = append(rooms, entry.room())
+	}
+	return rooms
+}
+
 // FetchLivePopular lists popular live rooms, optionally restricted to a parent area.
 func (c *Client) FetchLivePopular(ctx context.Context, parentAreaID, page int) ([]LiveRoom, bool, error) {
 	if page < 1 {
 		page = 1
 	}
-	const pageSize = 24
+	_ = c.EnsureBuvid(ctx)
+	if parentAreaID > 0 {
+		return c.fetchLiveArea(ctx, parentAreaID, page)
+	}
+	return c.fetchLiveHot(ctx, page)
+}
+
+// fetchLiveHot implements the popular (热门) list: primary getListByArea with
+// WBI signing, one WBI-refresh retry on risk control, then non-WBI fallbacks.
+func (c *Client) fetchLiveHot(ctx context.Context, page int) ([]LiveRoom, bool, error) {
+	const path = "/xlive/web-interface/v1/second/getListByArea"
 	q := url.Values{
-		"platform":       {"web"},
-		"sort":           {"online"},
-		"page":           {strconv.Itoa(page)},
-		"page_size":      {strconv.Itoa(pageSize)},
-		"parent_area_id": {strconv.Itoa(parentAreaID)},
+		"platform":  {"web"},
+		"sort":      {"online"},
+		"page_size": {"30"},
+		"page":      {strconv.Itoa(page)},
 	}
-	var d struct {
-		List    []liveRoomListEntry `json:"list"`
-		HasMore int                 `json:"has_more"`
+	var d liveListData
+	err := c.liveSignedGet(ctx, path, q, &d)
+	if err == nil {
+		return liveRooms(d.List), d.HasMore != 0 || len(d.List) >= 24, nil
 	}
-	if err := c.liveGet(ctx, "/xlive/web-interface/v1/second/getListByArea", q, &d); err != nil {
+	if !isLiveRiskError(err) {
 		return nil, false, err
 	}
-	rooms := make([]LiveRoom, 0, len(d.List))
-	for _, entry := range d.List {
-		rooms = append(rooms, entry.room())
+	c.clearCooldown(path)
+	c.resetWBI()
+	d = liveListData{}
+	err = c.liveSignedGet(ctx, path, q, &d)
+	if err == nil {
+		return liveRooms(d.List), d.HasMore != 0 || len(d.List) >= 24, nil
 	}
-	return rooms, d.HasMore != 0, nil
+	rooms, hasMore, recErr := c.fetchLiveHotRecommend(ctx, page)
+	if recErr == nil {
+		return rooms, hasMore, nil
+	}
+	rooms, hasMore, listErr := c.fetchLiveHotList(ctx, page)
+	if listErr == nil {
+		return rooms, hasMore, nil
+	}
+	return nil, false, err
+}
+
+func decodeLiveRoomFallback(raw json.RawMessage) ([]LiveRoom, bool, error) {
+	const pageSize = 30
+	var entries []liveRoomListEntry
+	if err := json.Unmarshal(raw, &entries); err == nil {
+		rooms := liveRooms(entries)
+		return rooms, len(rooms) >= pageSize, nil
+	}
+	var d liveListData
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return nil, false, err
+	}
+	return liveRooms(d.List), d.HasMore != 0, nil
+}
+
+func (c *Client) fetchLiveHotRecommend(ctx context.Context, page int) ([]LiveRoom, bool, error) {
+	q := url.Values{
+		"page":      {strconv.Itoa(page)},
+		"page_size": {"30"},
+	}
+	var raw json.RawMessage
+	if err := c.liveGet(ctx, "/room/v1/room/get_user_recommend", q, &raw); err != nil {
+		return nil, false, err
+	}
+	return decodeLiveRoomFallback(raw)
+}
+
+func (c *Client) fetchLiveHotList(ctx context.Context, page int) ([]LiveRoom, bool, error) {
+	const path = "/xlive/web-interface/v1/second/getList"
+	q := url.Values{
+		"platform":       {"web"},
+		"parent_area_id": {"0"},
+		"area_id":        {"0"},
+		"sort_type":      {""},
+		"page":           {strconv.Itoa(page)},
+	}
+	if webID := c.fetchLiveWebID(ctx, false); webID != "" {
+		q.Set("w_webid", webID)
+	}
+	var d liveListData
+	if err := c.liveSignedGet(ctx, path, q, &d); err != nil {
+		return nil, false, err
+	}
+	return liveRooms(d.List), d.HasMore != 0, nil
+}
+
+// fetchLiveArea implements area lists (分区): primary second/getList with WBI
+// signing and w_webid, one refresh/retry on risk control, then Area/getRoomList.
+func (c *Client) fetchLiveArea(ctx context.Context, parentAreaID, page int) ([]LiveRoom, bool, error) {
+	const path = "/xlive/web-interface/v1/second/getList"
+	buildQuery := func(webID string) url.Values {
+		q := url.Values{
+			"platform":       {"web"},
+			"parent_area_id": {strconv.Itoa(parentAreaID)},
+			"area_id":        {"0"},
+			"sort_type":      {""},
+			"page":           {strconv.Itoa(page)},
+		}
+		if webID != "" {
+			q.Set("w_webid", webID)
+		}
+		return q
+	}
+	webID := c.fetchLiveWebID(ctx, false)
+	var d liveListData
+	err := c.liveSignedGet(ctx, path, buildQuery(webID), &d)
+	if isLiveRiskError(err) {
+		c.clearCooldown(path)
+		c.resetWBI()
+		webID = c.fetchLiveWebID(ctx, true)
+		d = liveListData{}
+		err = c.liveSignedGet(ctx, path, buildQuery(webID), &d)
+		if err == nil {
+			return liveRooms(d.List), d.HasMore != 0, nil
+		}
+		rooms, hasMore, fallbackErr := c.fetchLiveAreaList(ctx, parentAreaID, page)
+		if fallbackErr == nil {
+			return rooms, hasMore, nil
+		}
+		return nil, false, err
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return liveRooms(d.List), d.HasMore != 0, nil
+}
+
+func (c *Client) fetchLiveAreaList(ctx context.Context, parentAreaID, page int) ([]LiveRoom, bool, error) {
+	q := url.Values{
+		"platform":       {"web"},
+		"parent_area_id": {strconv.Itoa(parentAreaID)},
+		"area_id":        {"0"},
+		"sort_type":      {"online"},
+		"page":           {strconv.Itoa(page)},
+		"page_size":      {"30"},
+	}
+	var raw json.RawMessage
+	if err := c.liveGet(ctx, "/room/v1/Area/getRoomList", q, &raw); err != nil {
+		return nil, false, err
+	}
+	return decodeLiveRoomFallback(raw)
 }
 
 // FetchLiveRoomInfo resolves a room (including short IDs) and its anchor profile.

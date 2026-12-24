@@ -56,8 +56,12 @@ func (f *flexInt64) UnmarshalJSON(b []byte) error {
 }
 
 type dynamicRow struct {
-	ID      string `json:"id_str"`
-	Type    string
+	ID    string `json:"id_str"`
+	Type  string
+	Basic struct {
+		CommentIDStr flexInt64 `json:"comment_id_str"`
+		CommentType  int       `json:"comment_type"`
+	} `json:"basic"`
 	Orig    *dynamicRow
 	Modules struct {
 		Author struct {
@@ -107,16 +111,18 @@ func (r dynamicRow) post() DynamicPost {
 	a, s, d := r.Modules.Author, r.Modules.Stat, r.Modules.Dynamic
 	m := d.Major
 	p := DynamicPost{
-		ID:         r.ID,
-		Type:       "text",
-		Author:     a.Name,
-		AuthorMID:  int64(a.Mid),
-		AuthorFace: mediaURL(a.Face),
-		TimeLabel:  a.Time,
-		Text:       first(d.Desc.Text, m.Opus.Summary.Text, m.Article.Desc),
-		Shares:     int64(s.Forward.Count),
-		Comments:   int64(s.Comment.Count),
-		Likes:      int64(s.Like.Count),
+		ID:          r.ID,
+		Type:        "text",
+		Author:      a.Name,
+		AuthorMID:   int64(a.Mid),
+		AuthorFace:  mediaURL(a.Face),
+		TimeLabel:   a.Time,
+		Text:        first(d.Desc.Text, m.Opus.Summary.Text, m.Article.Desc),
+		Shares:      int64(s.Forward.Count),
+		Comments:    int64(s.Comment.Count),
+		Likes:       int64(s.Like.Count),
+		CommentOID:  int64(r.Basic.CommentIDStr),
+		CommentType: r.Basic.CommentType,
 	}
 	for _, v := range m.Draw.Items {
 		p.Images = append(p.Images, mediaURL(v.Src))
@@ -161,6 +167,19 @@ func (r dynamicRow) post() DynamicPost {
 		}
 	case len(p.Images) > 0 || r.Type == "DYNAMIC_TYPE_DRAW":
 		p.Type = "draw"
+	}
+	if p.CommentOID == 0 {
+		if p.Video != nil && p.Video.AID > 0 {
+			p.CommentOID = p.Video.AID
+			if p.CommentType == 0 {
+				p.CommentType = 1
+			}
+		} else if id, err := strconv.ParseInt(p.ID, 10, 64); err == nil && id > 0 {
+			p.CommentOID = id
+			if p.CommentType == 0 {
+				p.CommentType = 17
+			}
+		}
 	}
 	return p
 }

@@ -140,7 +140,11 @@ func (c *Client) BlockUser(ctx context.Context, mid int64, block bool) error {
 }
 
 func (c *Client) PostComment(ctx context.Context, aid int64, message string, root, parent int64) (Comment, error) {
-	form := url.Values{"type": {"1"}, "oid": {num(aid)}, "message": {message}, "plat": {"1"}}
+	return c.PostCommentByType(ctx, aid, 1, message, root, parent)
+}
+
+func (c *Client) PostCommentByType(ctx context.Context, oid int64, commentType int, message string, root, parent int64) (Comment, error) {
+	form := url.Values{"type": {strconv.Itoa(normalizeCommentType(commentType))}, "oid": {num(oid)}, "message": {message}, "plat": {"1"}}
 	if root > 0 {
 		form.Set("root", num(root))
 	}

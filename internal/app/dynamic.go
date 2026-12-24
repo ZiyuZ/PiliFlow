@@ -39,11 +39,14 @@ var posts = []post{
 }
 
 func avatar(name string, p theme.Palette) {
+	avatarSize(name, p, 34)
+}
+func avatarSize(name string, p theme.Palette, size float32) {
 	initial, _ := utf8.DecodeRuneInString(name)
 	if name == "" {
 		initial = '影'
 	}
-	ui.Box().Style(s.Size(38), s.Shrink(0), s.Radius(theme.RadiusPill), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft)).Children(func() {
+	ui.Box().Style(s.Size(size), s.Shrink(0), s.Radius(theme.RadiusPill), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft)).Children(func() {
 		ui.Text(string(initial)).Style(theme.SectionTitle, s.TextColor(p.AccentText))
 	})
 }
@@ -152,18 +155,30 @@ func (item post) estimatedHeight() int {
 		}
 		return n
 	}
-	h := 150 + 22*lines(item.body)
+	// Padding and borders, author, divider, footer and two gaps.
+	h := 26 + 30 + 1 + 28 + 20
+	if item.body != "" {
+		h += 10 + 22*lines(item.body)
+	}
 	if item.video {
-		h += 300
+		titleLines := 1
+		if item.live != nil && item.live.Video != nil {
+			titleLines = min(2, lines(item.live.Video.Title))
+		}
+		h += 10 + 390*9/16 + 10 + titleLines*21 + 4 + 16
 	}
 	if item.quote != "" {
-		h += 70 + 21*lines(item.quote)
+		h += 10 + 16 + 21*lines(item.quote)
+		if item.source != "" {
+			h += 20
+		}
 	}
 	if n := min(item.imageCount(), 9); n == 1 {
 		h += 250
 	} else if n > 1 {
 		cols := galleryColumns(n)
-		h += ((n + cols - 1) / cols) * (390 / cols)
+		rows := (n + cols - 1) / cols
+		h += 10 + rows*((390-8*(cols-1))/cols) + 8*(rows-1)
 	}
 	return h
 }
@@ -215,77 +230,98 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 		c = card(v)
 	}
 	full := s.Of(s.Width(s.Fill), s.MinWidth(0))
-	return ui.Column().Style(full, s.Overflow(s.Clip), s.Padding(20, 22), s.Gap(14), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
-		author := ui.Row()
-		if post.live != nil && post.live.AuthorMID > 0 {
-			author.PopoverMenu(func(m *ui.Menu) {
-				styleMenu(m)
-				m.Item("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.live.AuthorMID, name) })
-				m.Item("查看 UP 主空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) })
-			})
-			author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
-		}
-		author.Style(full, s.Gap(10)).Children(func() {
-			if face != "" {
-				ui.Box().Style(s.Size(38), s.Shrink(0), s.Overflow(s.Clip), s.Radius(theme.RadiusPill)).Children(func() { w.RemoteImage(face, 96) })
-			} else {
-				avatar(name, p)
+	return ui.Column().Style(full, s.Overflow(s.Clip), s.Padding(14, 16, 10), s.Gap(10), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
+		ui.Row().Style(full, s.Align(s.Center), s.Gap(8)).Children(func() {
+			author := ui.Row()
+			if post.live != nil && post.live.AuthorMID > 0 {
+				author.PopoverMenu(func(m *ui.Menu) {
+					styleMenu(m)
+					m.Item("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.live.AuthorMID, name) })
+					m.Item("查看 UP 主空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) })
+				})
+				author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 			}
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-				ui.Text(name).Style(theme.CardTitle)
-				ui.Text(post.when).Style(theme.Caption, theme.Tabular)
+			author.Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
+				if face != "" {
+					ui.Box().Style(s.Size(30), s.Shrink(0), s.Overflow(s.Clip), s.Radius(theme.RadiusPill)).Children(func() { w.RemoteImage(face, 96) })
+				} else {
+					avatarSize(name, p, 30)
+				}
+				ui.Text(name).Style(theme.Body, s.FontWeight(600), s.MaxLines(1), s.MinWidth(0))
 			})
+			ui.Text("·").Style(theme.Caption, s.TextColor(p.TextMuted))
+			ui.Text(post.when).Style(theme.Caption, theme.Tabular, s.Shrink(0), s.TextColor(p.TextMuted))
+			ui.Spacer()
+			if post.video {
+				w.IconButton(w.Plus, "后台新开", func() { a.open(v, false) }, s.Size(26), s.Shrink(0), s.TextColor(p.TextMuted), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+			}
 		})
 		if post.body != "" {
-			ui.Text(post.body).Style(theme.Body, full, s.LineHeight(1.65))
+			ui.Text(post.body).Style(theme.Body, full, s.LineHeight(1.55))
 		}
-		inset := s.Of(full, s.Overflow(s.Clip), s.Background(p.Bg), s.Radius(theme.RadiusMD), s.Padding(12), s.Gap(8))
 		if post.video {
-			clickable := func(el ui.Element) ui.Element {
-				return el.Group().Label(v.Title).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
-					if e.Kind == ui.PointerRelease && e.Button == 2 {
-						a.open(v, false)
-					}
-				}).Style(s.Cursor(s.CursorPointer))
-			}
-			details := func() {
-				clickable(ui.Row()).Style(s.Grow(1), s.MinWidth(0), s.Gap(14)).Children(func() {
-					if !stacked {
-						ui.Box().Style(s.Width(176), s.NoShrink(true)).Children(func() { w.Cover(c) })
-					}
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
-						ui.Text(v.Title).Style(theme.CardTitle, full, s.GroupHover(s.TextColor(p.AccentText)))
-						ui.Text(c.Views+" 播放").Style(theme.Caption, theme.Tabular, full)
-					})
-				})
-				w.IconButton(w.Plus, "后台新开", func() { a.open(v, false) }, s.NoShrink(true), s.Size(30), s.TextColor(p.TextMuted), s.Radius(theme.RadiusPill), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
-			}
+			var region ui.Element
 			if stacked {
-				ui.Column().PopoverMenu(a.videoCardMenu(v)).Style(inset).Children(func() {
-					clickable(ui.Box()).Style(full).Children(func() { w.Cover(c) })
-					ui.Row().Style(full, s.Gap(8)).Children(details)
-				})
+				region = ui.Column()
 			} else {
-				ui.Row().PopoverMenu(a.videoCardMenu(v)).Style(inset).Children(details)
+				region = ui.Row()
 			}
+			region.Group().Label(v.Title).PopoverMenu(a.videoCardMenu(v)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
+				if e.Kind == ui.PointerRelease && e.Button == 2 {
+					a.open(v, false)
+				}
+			}).Style(full, s.Gap(10), s.Cursor(s.CursorPointer)).Children(func() {
+				if stacked {
+					w.Cover(c)
+				} else {
+					ui.Box().Style(s.Width(176), s.Shrink(0)).Children(func() { w.Cover(c) })
+				}
+				ui.Column().Style(full, s.Gap(4)).Children(func() {
+					ui.Text(v.Title).Style(theme.CardTitle, full, s.MaxLines(2), s.GroupHover(s.TextColor(p.AccentText)))
+					ui.Text(c.Views+" 播放").Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
+				})
+			})
 		}
 		if post.quote != "" {
-			ui.Column().Style(inset, s.Padding(16), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
-				ui.Text(post.source).Style(theme.Caption, full, s.FontWeight(500), s.TextColor(p.AccentText))
+			ui.Column().Style(full, s.Padding(8, 12), s.Gap(4), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(0, 0, 0, 3), s.BorderColor(p.AccentSoft)).Children(func() {
+				if post.source != "" {
+					ui.Text(post.source).Style(theme.Caption, full, s.FontWeight(500), s.TextColor(p.AccentText))
+				}
 				ui.Text(post.quote).Style(theme.Body, full, s.TextColor(p.TextSecondary), s.LineHeight(1.55))
 			})
 		}
-		post.renderGallery()
+		a.renderGallery(post)
 		ui.Box().Style(s.Height(1), s.Background(p.Hairline))
-		ui.Row().Children(func() {
-			for _, label := range []string{"转发  " + post.shares, "评论  " + post.replies, "点赞  " + post.likes} {
-				ui.Text(label).Style(theme.Caption, theme.Tabular, s.FontWeight(500), s.Width(s.Fill), s.TextAlign(s.Center))
+		ui.Row().Style(full).Children(func() {
+			metric := func(icon *ui.SVG, label, count string, interactive bool) {
+				if count == "" {
+					count = "0"
+				}
+				el := ui.Row()
+				if interactive {
+					el.Role(ui.RoleButton)
+					el.OnClick(func() { a.openDynamicComments(*post.live) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+				}
+				el.Label(label+"  "+count).Tooltip(label).Style(s.Width(s.Fill), s.Height(28), s.Gap(6), s.Align(s.Center), s.Justify(s.Center), s.TextColor(p.TextMuted), s.Radius(theme.RadiusSM)).Children(func() {
+					ui.Icon(icon).Style(s.Size(15))
+					ui.Text(count).Style(theme.Tabular, s.FontSize(12), s.FontWeight(500))
+				})
 			}
+			metric(w.Share, "转发", post.shares, false)
+			metric(w.MessageSquare, "评论", post.replies, post.live != nil && post.live.CommentOID > 0)
+			metric(w.ThumbsUp, "点赞", post.likes, false)
 		})
 	})
 }
 
-func (item post) renderGallery() {
+func (a *App) renderGallery(item post) {
+	tile := func(i int) ui.Element {
+		box := ui.Box()
+		if item.live != nil {
+			box.Style(s.Cursor(s.CursorPointer)).OnClick(func() { a.openLightbox(item.live.Images, i) })
+		}
+		return box
+	}
 	n := item.imageCount()
 	image := func(i, side int) {
 		if item.live != nil {
@@ -298,12 +334,12 @@ func (item post) renderGallery() {
 		return
 	}
 	if n == 1 {
-		ui.Box().Style(s.Width(s.Fill), s.AspectRatio(16.0/10), s.MaxHeight(300), s.Radius(theme.RadiusMD), s.Overflow(s.Clip)).Children(func() { image(0, 640) })
+		tile(0).Style(s.Width(s.Fill), s.AspectRatio(16.0/10), s.MaxHeight(280), s.Radius(theme.RadiusMD), s.Overflow(s.Clip)).Children(func() { image(0, 640) })
 		return
 	}
 	ui.Box().Style(s.Width(s.Fill), s.MinWidth(0), s.Columns(s.Repeat(galleryColumns(n), s.Fr(1))), s.Gap(8)).Children(func() {
 		for i := range min(n, 9) {
-			ui.Box().Style(s.Width(s.Fill), s.AspectRatio(1), s.Radius(theme.RadiusSM), s.Overflow(s.Clip)).Children(func() {
+			tile(i).Style(s.Width(s.Fill), s.AspectRatio(1), s.Radius(theme.RadiusSM), s.Overflow(s.Clip)).Children(func() {
 				image(i, 480)
 				if i == 8 && n > 9 {
 					ui.Text(fmt.Sprintf("+%d", n-9)).Style(theme.CardTitle, s.Position(s.Absolute), s.Right(6), s.Bottom(6), s.Padding(3, 6), s.Radius(theme.RadiusSM), s.Background(theme.OnDark.BadgeBg), s.TextColor(theme.OnDark.Text))

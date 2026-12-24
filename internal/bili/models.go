@@ -70,6 +70,8 @@ type DynamicPost struct {
 	Images                             []string
 	QuoteTitle, QuoteText, QuoteSource string
 	Shares, Comments, Likes            int64
+	CommentOID                         int64
+	CommentType                        int
 }
 
 type FavFolder struct {

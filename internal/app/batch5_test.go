@@ -24,7 +24,12 @@ func (tr liveTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "/xlive/web-ucenter/user/following":
 		data := `{"list":[{"roomid":42,"uname":"关注主播","live_status":1,"title":"我的关注"}]}`
 		return batchResponse("0", data), nil
-	case "/xlive/web-interface/v1/second/getListByArea":
+	case "/x/web-interface/nav":
+		return batchTransport{}.RoundTrip(r)
+	case "/xlive/web-interface/v1/second/getListByArea", "/xlive/web-interface/v1/second/getList":
+		if !q.Has("parent_area_id") {
+			q.Set("parent_area_id", "0")
+		}
 		data = fmt.Sprintf(`{"list":[{"roomid":%s,"uid":40,"uname":"主播","title":"分区%s第%s页","live_status":1}],"has_more":1}`, q.Get("page"), q.Get("parent_area_id"), q.Get("page"))
 	case "/room/v1/Room/get_info":
 		if q.Get("room_id") == "77" {

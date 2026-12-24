@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
@@ -23,7 +25,7 @@ func face(url, name string, p theme.Palette) {
 
 func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
-	row := s.Of(s.Gap(8), s.Padding(10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
+	row := s.Of(s.Gap(8), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	if tab == tabs.DrawerTabRelated {
 		ui.DynamicOn(b.vod.related.Get, func(r *result[bili.VideoItem]) {
 			if r == nil {
@@ -60,15 +62,29 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 		}
 		switch tab {
 		case tabs.DrawerTabOverview:
-			ui.Text(d.Title).Style(theme.SectionTitle, s.TextColor(p.Text))
-			ui.Text("播放 " + countLabel(d.Views)).Style(muted)
-			a.interactionBar(b, d, p)
-			ui.Text(d.Desc).Style(theme.Body, s.LineHeight(1.55))
-			ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
-				for _, tag := range d.Tags {
-					pill("#"+tag, p)
+			ui.Column().Style(s.Gap(5)).Children(func() {
+				ui.Text(d.Title).Style(theme.SectionTitle, s.TextColor(p.Text))
+				meta := "播放 " + countLabel(d.Views)
+				if d.Danmaku > 0 {
+					meta += " · 弹幕 " + countLabel(d.Danmaku)
 				}
+				if d.PubDate > 0 {
+					meta += " · " + time.Unix(d.PubDate, 0).Format("2006-01-02")
+				}
+				ui.Text(meta).Style(muted, theme.Tabular, s.MaxLines(1))
 			})
+			a.interactionBar(b, d, p)
+			if desc := strings.TrimSpace(d.Desc); desc != "" && desc != "-" {
+				ui.Box().Style(s.Height(1), s.Background(p.Hairline))
+				ui.Text(desc).Style(theme.Body, s.LineHeight(1.55), s.TextColor(p.TextSecondary))
+			}
+			if len(d.Tags) > 0 {
+				ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+					for _, tag := range d.Tags {
+						pill("#"+tag, p)
+					}
+				})
+			}
 		case tabs.DrawerTabEpisodes:
 			a.chaptersBlock(b, p)
 			season := d.Season != nil && len(d.Season.Sections) > 0
@@ -87,7 +103,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				if len(d.Pages) == 1 && d.Title != "" {
 					title = d.Title
 				}
-				ui.Row().Style(row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.AccentSoft), s.TextColor(p.Accent))).OnClick(func() { a.loadPart(b, i, 0, b.qn) }).Children(func() {
+				ui.Row().Style(row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.loadPart(b, i, 0, b.qn) }).Children(func() {
 					ui.Text(fmt.Sprintf("P%d", page.Page)).Style(theme.Mono)
 					ui.Text(title).Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 					ui.Text(stamp(seconds(float64(page.DurationSec)))).Style(muted)
@@ -112,22 +128,29 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					ui.Text("暂无弹幕").Style(muted)
 					return
 				}
+				header := s.Of(theme.Micro, s.TextColor(p.TextMuted))
+				ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline)).Children(func() {
+					ui.Text("时间").Style(header, s.Width(46))
+					ui.Text("弹幕内容").Style(header)
+					ui.Spacer()
+					ui.Text(fmt.Sprintf("共 %d 条", len(r.items))).Style(header, theme.Tabular)
+				})
 				ui.List(r.items, func(item danmaku.Bullet) int64 { return item.ID }, func(item danmaku.Bullet, _ ui.ListRow) {
 					at := seconds(item.TimeSec)
-					ui.Row().Style(row, s.Width(s.Fill)).PopoverMenu(func(m *ui.Menu) {
+					ui.Row().Style(row, s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(10), s.Align(s.Center)).PopoverMenu(func(m *ui.Menu) {
 						styleMenu(m)
 						m.Item("跳转到此时间").OnClick(func() { a.seek(at) })
 						m.Item("复制弹幕文本").OnClick(func() { mygo.Clipboard.WriteText(item.RawText) })
 						m.Item("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })
 						m.Item("屏蔽关键词（此文本）").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
 					}).OnClick(func() { a.seek(at) }).Children(func() {
-						ui.Text(stamp(at)).Style(theme.Mono, s.TextColor(p.Accent))
-						ui.Text(item.DisplayText).Style(theme.Body, s.Width(s.Fill), s.MaxLines(1))
+						ui.Text(stamp(at)).Style(theme.Mono, theme.Micro, theme.Tabular, s.Width(46), s.Shrink(0), s.TextColor(p.TextMuted), s.MaxLines(1))
+						ui.Text(item.DisplayText).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill), s.MaxLines(1))
 					})
-				}).RowHeight(42).Style(s.Size(s.Fill))
+				}).RowHeight(28).Style(s.Size(s.Fill))
 			})
 		case tabs.DrawerTabComments:
-			a.commentComposer(b, p)
+			a.commentComposer(b.vod.commentState, p)
 			ui.DynamicOn(b.vod.comments.Get, func(list *commentList) {
 				if list == nil {
 					w.CommentSkeleton(p)
@@ -138,25 +161,11 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					ui.Spacer()
 					w.SegmentedControl(p, []string{"最热", "最新"}, func() int { return list.order }, func(i int) {
 						if i != list.order {
-							a.loadComments(b, commentList{order: i})
+							a.loadComments(b.vod.commentState, commentList{order: i})
 						}
 					}, 116)
 				})
-				for _, c := range list.items {
-					a.commentRow(b, c, 0, p)
-				}
-				switch {
-				case list.loading:
-					w.CommentSkeleton(p)
-				case list.err != nil || list.next != 0:
-					icon, label := w.ChevronDown, "加载更多"
-					if list.err != nil {
-						icon, label = w.RefreshCw, "评论加载失败，重试"
-					}
-					actionButton(ui.ButtonBase(), icon, label).Style(row, s.TextColor(p.Accent)).OnClick(func() { a.loadComments(b, *list) })
-				case len(list.items) == 0:
-					ui.Text("暂无评论").Style(muted)
-				}
+				a.commentRows(b.vod.commentState, list, p)
 			})
 		}
 	})
@@ -171,7 +180,7 @@ func (a *App) chaptersBlock(b *playback, p theme.Palette) {
 		ui.Text("视频看点 / 章节").Style(theme.SectionTitle)
 		for _, ch := range chapters {
 			at := seconds(ch.From)
-			ui.Row().Style(s.Gap(8), s.Padding(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).OnClick(func() { a.seek(at) }).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Padding(7, 10), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).OnClick(func() { a.seek(at) }).Children(func() {
 				ui.Text(stamp(at)).Style(theme.Mono, s.TextColor(p.Accent))
 				ui.Text(ch.Content).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2))
 			})
@@ -194,7 +203,7 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 		}
 	}
 	active := ui.NewSignal(initial)
-	ui.Column().Style(s.Padding(12), s.Gap(8), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
+	ui.Column().Style(s.Padding(12), s.Gap(8), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
 		ui.Text("合集 · "+season.Title).Style(theme.SectionTitle, s.MaxLines(2))
 		ui.Row().Children(func() {
 			ui.Text(fmt.Sprintf("共 %d 集", len(videos))).Style(theme.Caption, s.TextColor(p.TextMuted))
@@ -213,7 +222,7 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 		for _, ep := range season.Sections[index].Episodes {
 			v := episodeSnapshot(ep)
 			over := ui.NewSignal(false)
-			ui.Row().OnHover(over.Set).Style(s.Padding(10), s.Radius(theme.RadiusSM), s.Gap(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return ep.BVID == d.BVID }, s.Background(p.Hairline), s.TextColor(p.Accent))).OnClick(func() { a.openRelated(v) }).Children(func() {
+			ui.Row().OnHover(over.Set).Style(s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Gap(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return ep.BVID == d.BVID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.openRelated(v) }).Children(func() {
 				ui.Text(ep.Title).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2))
 				ui.Show(over.Get, func() {
 					ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.OpenRelatedInBackground }, func(bg bool) {

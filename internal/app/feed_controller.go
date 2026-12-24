@@ -12,6 +12,8 @@ import (
 )
 
 type feedController struct {
+	favoritesCount         *ui.Signal[int]
+	folderRequest          context.CancelFunc
 	feeds                  map[tabs.BrowseSection]*feed
 	searches               map[tabs.TabID]*feed
 	users                  map[tabs.TabID]*userSpaceState
@@ -38,6 +40,7 @@ type feedController struct {
 
 func newFeedController() feedController {
 	return feedController{
+		favoritesCount: ui.NewSignal(-1),
 		queries:        make(map[tabs.TabID]string),
 		category:       ui.NewSignal(0),
 		dismissedBVIDs: make(map[string]bool),
@@ -134,7 +137,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 			for _, item := range d.items {
 				videos = append(videos, snapshot(item))
 			}
-			a.watchLater.Set(videos)
+			a.setWatchLater(videos)
 		}
 	})
 }
@@ -284,4 +287,41 @@ func (a *feedController) bumpFollowVersion(mid int64) {
 	}
 	a.followSeq++
 	a.followVersion[mid] = a.followSeq
+}
+
+func (a *App) countFavorites(folders []bili.FavFolder) {
+	if a.folderRequest != nil {
+		a.folderRequest()
+		a.folderRequest = nil
+	}
+	total := 0
+	for _, f := range folders {
+		total += f.MediaCount
+	}
+	a.favoritesCount.Set(total)
+}
+
+// A negative count distinguishes a cold cache from an empty library.
+func (a *App) loadBadgeCounts() {
+	if a.bili == nil || !a.auth.Peek().IsSignedIn() {
+		return
+	}
+	nav := a.cfg.Peek().Navigation
+	if nav.ShowWatchLaterBadge && a.watchLaterCount.Peek() < 0 && a.feeds[tabs.SectionWatchLater].cancel == nil {
+		a.reload(tabs.SectionWatchLater)
+	}
+	if !nav.ShowFavoritesBadge || a.favoritesCount.Peek() >= 0 || a.folderRequest != nil || a.feeds[tabs.SectionFavorites].cancel != nil {
+		return
+	}
+	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
+	ctx, cancel := context.WithCancel(a.session)
+	a.folderRequest = cancel
+	client := a.bili
+	fetchPlayback(a, ctx, func(ctx context.Context) ([]bili.FavFolder, error) { return client.FavFolders(ctx, uid) }, func(rows []bili.FavFolder, err error) {
+		cancel()
+		a.folderRequest = nil
+		if err == nil {
+			a.countFavorites(rows)
+		}
+	})
 }

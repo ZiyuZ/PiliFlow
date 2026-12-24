@@ -17,7 +17,10 @@ import (
 )
 
 type App struct {
-	update updateController
+	nav             navHistory
+	dynamicComments *ui.Signal[*dynamicDiscussion]
+	savingImage     *ui.Signal[bool]
+	update          updateController
 	authController
 	feedController
 	queueController
@@ -72,6 +75,9 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		tabOrigin: make(map[tabs.TabID]tabs.TabID),
 	}
 
+	a.initHistory()
+	a.dynamicComments = ui.NewSignal((*dynamicDiscussion)(nil))
+	a.savingImage = ui.NewSignal(false)
 	a.post = mygo.RunOnMain
 	a.toast = func(string) {}
 	a.cfgSaver = store.NewConfigSaver(path, 300*time.Millisecond, func(err error) { a.post(func() { a.toast("保存配置失败 · " + err.Error()) }) })
@@ -138,7 +144,11 @@ func (a *App) change(fn func(*store.Config)) {
 	if !reflect.DeepEqual(a.cfg.Peek().Filter, c.Filter) {
 		a.compiledFilter.Set(filter.New(c.Filter))
 	}
+	nav := a.cfg.Peek().Navigation
 	a.cfg.Set(c)
+	if (!nav.ShowWatchLaterBadge && c.Navigation.ShowWatchLaterBadge) || (!nav.ShowFavoritesBadge && c.Navigation.ShowFavoritesBadge) {
+		a.loadBadgeCounts()
+	}
 	if b := a.live.Peek(); c.Player.Incognito && b.isVOD() {
 		b.vod.resumePromptSec.Set(0)
 	}
@@ -239,6 +249,7 @@ func (a *App) jump(sec tabs.BrowseSection) {
 	}
 	a.remember()
 	a.tabs.JumpToBrowse(sec)
+	a.recordNav(navEntry{tabs.BrowseTabID, sec})
 	if sec == tabs.SectionDynamic && a.auth.Peek().IsSignedIn() && a.dynamicUnread.Peek() > 0 {
 		a.refreshDynamic()
 	}
@@ -260,6 +271,9 @@ func (a *App) activate(id tabs.TabID) {
 		return
 	}
 	t, ok := a.tabs.TabByID(id)
+	if ok {
+		a.recordNav(navEntry{tabID: id})
+	}
 	if ok && (t.Kind == tabs.KindNewTab || t.Kind == tabs.KindUser) {
 		if a.full.Peek() {
 			a.fullscreen()
@@ -370,6 +384,8 @@ func (a *App) View() {
 			}
 		})
 	}
+	ui.Shortcut(ui.Alt, ui.KeyLeft, a.goBack)
+	ui.Shortcut(ui.Alt, ui.KeyRight, a.goForward)
 	ui.Shortcut(ui.Ctrl, ui.KeyT, a.newTab)
 	ui.Shortcut(ui.Ctrl, ui.KeyW, func() { a.closeTab(a.tabs.ActiveID.Peek()) })
 	ui.Shortcut(ui.Ctrl, ui.Key1, func() { a.jump(a.tabs.BrowseSec.Peek()) })
@@ -428,6 +444,7 @@ func (a *App) View() {
 			})
 			a.titlebar(p, hideTop)
 			a.accountDialog(p)
+			a.dynamicCommentsDialog(p)
 			a.lightboxDialog(p)
 		})
 	})

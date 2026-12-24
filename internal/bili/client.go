@@ -44,6 +44,9 @@ type Client struct {
 	mixin   string
 	expires time.Time
 
+	liveWebID   string
+	liveWebIDAt time.Time
+
 	regionFirst map[int][]string
 
 	cdMu      sync.Mutex
