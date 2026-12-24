@@ -7,18 +7,23 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const authKey = "bilibili.auth"
+const (
+	authService = "io.github.ziyuz.piliflow"
+	authKey     = "bilibili.auth"
+)
+
+func authSecrets() mygo.SecretsModule { return mygo.Secrets.Service(authService) }
 
 func SaveAuth(c AuthCookies) error {
 	b, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	return mygo.Secrets.Set(authKey, b)
+	return authSecrets().Set(authKey, b)
 }
 
 func LoadAuth() (AuthCookies, bool, error) {
-	b, err := mygo.Secrets.Get(authKey)
+	b, err := authSecrets().Get(authKey)
 	if errors.Is(err, mygo.ErrSecretNotFound) {
 		return AuthCookies{}, false, nil
 	}
@@ -33,7 +38,7 @@ func LoadAuth() (AuthCookies, bool, error) {
 }
 
 func ClearAuth() error {
-	err := mygo.Secrets.Delete(authKey)
+	err := authSecrets().Delete(authKey)
 	if errors.Is(err, mygo.ErrSecretNotFound) {
 		return nil
 	}
