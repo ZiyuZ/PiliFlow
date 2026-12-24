@@ -266,7 +266,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 					if v.PositionSec >= 1 {
 						ui.Text("上次看到 "+stamp(seconds(v.PositionSec))).Style(theme.Body, theme.Tabular, s.TextColor(p.TextSecondary))
 					}
-					ui.PrimaryButton("继续播放").OnClick(func() { a.activate(id) })
+					ui.PrimaryButton("继续播放").OnClick(func() { a.userPaused[id] = false; a.activate(id) })
 				})
 			})
 		})
@@ -381,7 +381,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 	ui.Row().Style(s.Gap(5)).Children(func() {
 		ui.DynamicOn(func() bool { return c.Status.Get() == player.Playing }, func(playing bool) {
 			if playing {
-				w.IconButton(w.Pause, "暂停", c.TogglePlay)
+				w.IconButton(w.Pause, "暂停", a.togglePlaying)
 			} else {
 				w.IconButton(w.Play, "播放", func() { a.toggleVideo(id) })
 			}
@@ -554,8 +554,9 @@ func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
 
 func (a *App) toggleVideo(id tabs.TabID) {
 	if a.tabs.PlayingID.Peek() != id {
+		a.userPaused[id] = false
 		a.activate(id)
 		return
 	}
-	a.ctrl.TogglePlay()
+	a.togglePlaying()
 }

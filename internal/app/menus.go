@@ -75,6 +75,11 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 	if closeGroup(id) == 0 {
 		return
 	}
+	for key := range a.userPaused {
+		if _, ok := a.tabs.TabByID(key); !ok {
+			a.forgetTab(key)
+		}
+	}
 	for key := range a.tabOrigin {
 		if _, ok := a.tabs.TabByID(key); !ok {
 			delete(a.tabOrigin, key)

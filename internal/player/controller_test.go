@@ -601,3 +601,188 @@ func TestControllerCloseOrder(t *testing.T) {
 		t.Fatalf("close order: %v", eng.calls)
 	}
 }
+
+func TestControllerPoolWarmSwitchRestoresPositionAndSettings(t *testing.T) {
+	pool, all, clk := newPoolRig(3)
+	ctrl := NewController(pool)
+	defer ctrl.Close()
+
+	srcA := MediaSource{ID: "a", Title: "A", Kind: KindVOD, Duration: 60 * time.Second, AspectRatio: 16.0 / 9.0}
+	srcB := MediaSource{ID: "b", Title: "B", Kind: KindVOD, Duration: 60 * time.Second, AspectRatio: 16.0 / 9.0}
+	if err := ctrl.Load(srcA); err != nil {
+		t.Fatalf("Load A: %v", err)
+	}
+	if !ctrl.HasWarmSlot("a") {
+		t.Fatal("A should be warm after Load")
+	}
+	pool.Engine().Play()
+	clk.Advance(3 * time.Second)
+	ctrl.sync()
+	near(t, ctrl.Position.Peek(), 3*time.Second, time.Millisecond, "A position")
+
+	// Loading B directly creates/activates its own slot and keeps A warm.
+	if err := ctrl.Load(srcB); err != nil {
+		t.Fatalf("Load B: %v", err)
+	}
+	if !ctrl.HasWarmSlot("b") || !ctrl.HasWarmSlot("a") {
+		t.Fatalf("warm slots after Load B: a=%v b=%v", ctrl.HasWarmSlot("a"), ctrl.HasWarmSlot("b"))
+	}
+	if ctrl.Status.Peek() != Playing {
+		t.Fatalf("Status after Load B = %v, want Playing", ctrl.Status.Peek())
+	}
+	pool.Engine().Play()
+	clk.Advance(2 * time.Second)
+	ctrl.sync()
+	near(t, ctrl.Position.Peek(), 2*time.Second, time.Millisecond, "B position")
+
+	// Change playback settings while B is active; they must follow us to A.
+	ctrl.SetVolume(0.35)
+	ctrl.ToggleMute()
+	ctrl.SetRate(1.5)
+	ctrl.SetLoop(true)
+
+	if !ctrl.ActivateSlot("a") {
+		t.Fatal("ActivateSlot(a) should hit warm slot")
+	}
+	if got := ctrl.Source.Peek().ID; got != "a" {
+		t.Fatalf("Source after warm switch = %q, want a", got)
+	}
+	if st := ctrl.Status.Peek(); st != Paused {
+		t.Fatalf("Status after warm switch = %v, want Paused", st)
+	}
+	near(t, ctrl.Position.Peek(), 3*time.Second, time.Millisecond, "A restored position")
+	if ctrl.ErrText.Peek() != "" {
+		t.Fatalf("ErrText = %q, want empty", ctrl.ErrText.Peek())
+	}
+	a := (*all)[0]
+	b := (*all)[1]
+	if a.loadCount != 1 {
+		t.Fatalf("A reloaded on warm hit: loadCount=%d", a.loadCount)
+	}
+	aPos := a.Engine().Position()
+	a.eng.mu.Lock()
+	aVol, aMuted, aRate, aLoop, aWantPlay := a.eng.volume, a.eng.muted, a.eng.rate, a.eng.loop, a.eng.wantPlay
+	a.eng.mu.Unlock()
+	if aPos != 3*time.Second {
+		t.Fatalf("A engine position = %v, want 3s", aPos)
+	}
+	if aVol != 0.35 || !aMuted || aRate != 1.5 || !aLoop {
+		t.Fatalf("A settings = vol:%v muted:%v rate:%v loop:%v", aVol, aMuted, aRate, aLoop)
+	}
+	if aWantPlay {
+		t.Fatal("A should stay paused after warm activation")
+	}
+	b.eng.mu.Lock()
+	bPaused := !b.eng.wantPlay
+	bWake, bFrame := b.eng.wake, b.eng.onFrame
+	b.eng.mu.Unlock()
+	if !bPaused {
+		t.Fatal("B should be paused while A is active")
+	}
+	if bWake != nil || bFrame != nil {
+		t.Fatal("B callbacks should be detached while A is active")
+	}
+
+	// Resuming A continues from the preserved position.
+	ctrl.Play()
+	pool.Engine().Play()
+	clk.Advance(1 * time.Second)
+	ctrl.sync()
+	near(t, ctrl.Position.Peek(), 4500*time.Millisecond, time.Millisecond, "A position after resume at 1.5x")
+
+	// Returning to B restores its exact position and keeps settings in sync.
+	if !ctrl.ActivateSlot("b") {
+		t.Fatal("ActivateSlot(b) should hit warm slot")
+	}
+	if got := ctrl.Source.Peek().ID; got != "b" {
+		t.Fatalf("Source = %q, want b", got)
+	}
+	if st := ctrl.Status.Peek(); st != Paused {
+		t.Fatalf("B status after warm switch = %v, want Paused", st)
+	}
+	near(t, ctrl.Position.Peek(), 2*time.Second, time.Millisecond, "B restored position")
+	if b.loadCount != 1 {
+		t.Fatalf("B reloaded on warm hit: loadCount=%d", b.loadCount)
+	}
+	b.eng.mu.Lock()
+	bVol, bMuted, bRate, bLoop := b.eng.volume, b.eng.muted, b.eng.rate, b.eng.loop
+	b.eng.mu.Unlock()
+	if bVol != 0.35 || !bMuted || bRate != 1.5 || !bLoop {
+		t.Fatalf("B settings after reactivation = vol:%v muted:%v rate:%v loop:%v", bVol, bMuted, bRate, bLoop)
+	}
+}
+
+func TestControllerPoolLRUAndDropAndShrink(t *testing.T) {
+	pool, all, clk := newPoolRig(3)
+	ctrl := NewController(pool)
+	defer ctrl.Close()
+
+	for _, id := range []string{"a", "b", "c"} {
+		if err := ctrl.Load(poolVOD(id, 60*time.Second)); err != nil {
+			t.Fatalf("Load %s: %v", id, err)
+		}
+	}
+	if pool.SlotCount() != 3 {
+		t.Fatalf("SlotCount = %d, want 3", pool.SlotCount())
+	}
+	if !ctrl.ActivateSlot("a") {
+		t.Fatal("ActivateSlot(a) should hit")
+	}
+	// A is MRU, B is LRU; loading D evicts B while keeping A, C, D.
+	if err := ctrl.Load(poolVOD("d", 60*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if !ctrl.HasWarmSlot("a") || !ctrl.HasWarmSlot("c") || !ctrl.HasWarmSlot("d") {
+		t.Fatalf("warm after eviction: a=%v c=%v d=%v", ctrl.HasWarmSlot("a"), ctrl.HasWarmSlot("c"), ctrl.HasWarmSlot("d"))
+	}
+	if ctrl.HasWarmSlot("b") {
+		t.Fatal("B should have been evicted")
+	}
+	if b := (*all)[1]; b.stopCount != 1 {
+		t.Fatalf("evicted B stopCount = %d, want 1", b.stopCount)
+	}
+
+	// DropSlot closes and removes a warm slot immediately.
+	c := (*all)[2]
+	ctrl.DropSlot("c")
+	if ctrl.HasWarmSlot("c") || c.closeCount != 1 {
+		t.Fatalf("DropSlot(c): has=%v closeCount=%d", ctrl.HasWarmSlot("c"), c.closeCount)
+	}
+
+	// SetMaxSlots(1) closes inactive warm A while leaving active D playing.
+	pool.Engine().Play()
+	clk.Advance(1 * time.Second)
+	before := pool.Engine().Position()
+	ctrl.SetMaxSlots(1)
+	if pool.SlotCount() != 1 || ctrl.HasWarmSlot("a") || !ctrl.HasWarmSlot("d") {
+		t.Fatalf("after SetMaxSlots(1): slots=%d a=%v d=%v", pool.SlotCount(), ctrl.HasWarmSlot("a"), ctrl.HasWarmSlot("d"))
+	}
+	a := (*all)[0]
+	if a.closeCount != 1 {
+		t.Fatalf("inactive A closeCount = %d, want 1", a.closeCount)
+	}
+	clk.Advance(1 * time.Second)
+	if got := pool.Engine().Position(); got <= before {
+		t.Fatalf("active D stopped playing after shrink: %v -> %v", before, got)
+	}
+}
+
+func TestControllerPoolMethodsNoopOnPlainBackend(t *testing.T) {
+	b, _, _ := newMockRig()
+	ctrl := NewController(b)
+	defer ctrl.Close()
+	if ctrl.ActivateSlot("x") {
+		t.Fatal("ActivateSlot should be false on non-pool backend")
+	}
+	if ctrl.HasWarmSlot("x") {
+		t.Fatal("HasWarmSlot should be false on non-pool backend")
+	}
+	ctrl.DropSlot("x")
+	ctrl.SetMaxSlots(2)
+	if err := ctrl.Load(poolVOD("plain", 10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if ctrl.Status.Peek() != Playing {
+		t.Fatalf("plain backend broken after pool no-ops: %v", ctrl.Status.Peek())
+	}
+}

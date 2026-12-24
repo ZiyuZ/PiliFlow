@@ -144,6 +144,7 @@ type PlayerConfig struct {
 	SubtitleBottomPx      int       `toml:"subtitle_bottom_px"`
 	SubtitlePref          string    `toml:"subtitle_pref"`
 	Incognito             bool      `toml:"incognito"`
+	KeepAliveTabs         int       `toml:"keep_alive_tabs"`
 }
 
 // DefaultShortcuts returns the clean default keyboard shortcut bindings.
@@ -300,7 +301,7 @@ func DefaultConfig() Config {
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
 			PreferredQuality: 0, PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5,
-			LoopMode: "off", AspectMode: "auto", SubtitleFontSize: 18, SubtitleBgOpacity: 0.72, SubtitleBottomPx: 34, SubtitlePref: "off", Incognito: false},
+			LoopMode: "off", AspectMode: "auto", SubtitleFontSize: 18, SubtitleBgOpacity: 0.72, SubtitleBottomPx: 34, SubtitlePref: "off", Incognito: false, KeepAliveTabs: 3},
 		Filter:    normalizeFilter(FilterConfig{Scopes: DefaultFilterScopes()}),
 		Shortcuts: DefaultShortcuts(),
 		Update:    UpdateConfig{AutoCheck: true, IncludePrerelease: false},
@@ -439,6 +440,9 @@ func (ConfigStore) Load(path string) (Config, error) {
 	}
 	if !slices.Contains([]string{"off", "prefer_human", "auto"}, p.SubtitlePref) {
 		p.SubtitlePref = pdefaults.SubtitlePref
+	}
+	if p.KeepAliveTabs < 1 || p.KeepAliveTabs > 5 {
+		p.KeepAliveTabs = pdefaults.KeepAliveTabs
 	}
 	if p.DanmakuMergeWindowSec < 5 || p.DanmakuMergeWindowSec > 120 {
 		p.DanmakuMergeWindowSec = pdefaults.DanmakuMergeWindowSec

@@ -276,6 +276,67 @@ func (c *Controller) Screenshot(path string) error {
 	return errors.New("player: screenshot unsupported")
 }
 
+// ActivateSlot switches to a warm pooled slot by key when c.backend is a
+// *PoolBackend. It reports true when key was already loaded in the pool.
+func (c *Controller) ActivateSlot(key string) bool {
+	if c.closed {
+		return false
+	}
+	pool, ok := c.backend.(*PoolBackend)
+	if !ok {
+		return false
+	}
+	if pool.Activate(key) {
+		c.Source.Set(pool.ActiveSource())
+		c.loaded = true
+		c.playing = false
+		c.ErrText.Set("")
+		c.player.SetVolume(c.Volume.Peek())
+		c.player.SetMuted(c.Muted.Peek())
+		c.player.SetRate(c.Rate.Peek())
+		c.player.SetLoop(c.Loop.Peek())
+		c.backend.SetAudioOnly(c.AudioOnly.Peek())
+		c.syncState(true)
+		c.syncDiagnostics(true)
+		return true
+	}
+	c.loaded = false
+	c.playing = false
+	c.ErrText.Set("")
+	return false
+}
+
+// DropSlot evicts key from the pool when the backend supports pooling.
+func (c *Controller) DropSlot(key string) {
+	if c.closed {
+		return
+	}
+	if pool, ok := c.backend.(*PoolBackend); ok {
+		pool.Drop(key)
+	}
+}
+
+// SetMaxSlots updates the pool's slot budget when the backend supports pooling.
+func (c *Controller) SetMaxSlots(n int) {
+	if c.closed {
+		return
+	}
+	if pool, ok := c.backend.(*PoolBackend); ok {
+		pool.SetMaxSlots(n)
+	}
+}
+
+// HasWarmSlot reports whether key is loaded in the keep-alive pool.
+func (c *Controller) HasWarmSlot(key string) bool {
+	if c.closed {
+		return false
+	}
+	if pool, ok := c.backend.(*PoolBackend); ok {
+		return pool.HasSlot(key)
+	}
+	return false
+}
+
 // SetAudioOnly switches background audio-only mode: video frames stop
 // rendering while the audio clock keeps running.
 func (c *Controller) SetAudioOnly(on bool) {

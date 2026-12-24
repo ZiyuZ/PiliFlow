@@ -59,7 +59,7 @@ func (a *App) attachDesktop() func() {
 		return &mygo.MenuItem{Label: label, Click: func(*mygo.MenuItem, *mygo.Window) { run(f) }}
 	}
 	menu := mygo.NewMenu([]*mygo.MenuItem{
-		item("显示主窗口", a.showWindow), item("播放 / 暂停", a.ctrl.TogglePlay),
+		item("显示主窗口", a.showWindow), item("播放 / 暂停", a.togglePlaying),
 		mygo.Separator(), item("退出 PiliFlow", mygo.App.Quit),
 	})
 	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "piliflow", ToolTip: "PiliFlow", Icon: resources.IconPNG, Menu: menu})
@@ -101,8 +101,9 @@ func (a *App) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 	}
 	switch cmd {
 	case mygo.MediaPlay:
-		a.ctrl.Play()
+		a.userPlay()
 	case mygo.MediaPause, mygo.MediaStop:
+		a.userPaused[id] = true
 		a.ctrl.Pause()
 	case mygo.MediaNext:
 		a.next(id)

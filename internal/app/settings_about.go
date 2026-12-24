@@ -172,13 +172,12 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 	pill := func(text string) {
 		ui.Text(text).Style(theme.Caption, theme.Tabular, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
 	}
-	open := func(url string) func() {
-		return func() {
-			if err := mygo.Shell.OpenExternal(url); err != nil {
-				a.toast("无法打开浏览器")
-			}
+	openLink := func(url string) {
+		if err := mygo.Shell.OpenExternal(url); err != nil {
+			a.toast("无法打开浏览器")
 		}
 	}
+	open := func(url string) func() { return func() { openLink(url) } }
 	group("", func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(18), s.Gap(14)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Center)).Children(func() {
@@ -229,8 +228,8 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 						}
 					})
 					if notes := strings.TrimSpace(r.Body); notes != "" {
-						ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(100), s.Padding(10), s.Radius(theme.RadiusSM), s.Background(p.RailBg)).Children(func() {
-							ui.Text(notes).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
+						ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(220), s.Padding(10, 12), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
+							w.Markdown(p, notes, openLink)
 						})
 					}
 					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {

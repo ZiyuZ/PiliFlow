@@ -108,16 +108,19 @@ func (a *App) reloadActive() {
 	if !v.IsLive {
 		a.toast("正在重新加载视频…")
 	}
+	position := a.ctrl.Position.Peek().Seconds()
+	a.dropWarm(id)
 	if a.tabs.PlayingID.Peek() != id {
 		a.activate(id)
 		return
 	}
+	a.ctrl.ActivateSlot(string(id))
 	if v.IsLive {
 		a.startLivePlayback(id, v)
 		return
 	}
 	b := a.live.Peek()
-	v.PositionSec = a.ctrl.Position.Peek().Seconds()
+	v.PositionSec = position
 	if !b.isVOD() || b.id != id || b.vod.detail.Peek() == nil {
 		a.startPlayback(id, v)
 		return
@@ -214,7 +217,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	}
 	var resume time.Duration
 	applyResume := func() {
-		if prefs.Incognito || a.cfg.Peek().Player.Incognito || resume == 0 || b.stream.Peek() == nil || b.stream.Peek().err != nil {
+		if a.live.Peek() != b || prefs.Incognito || a.cfg.Peek().Player.Incognito || resume == 0 || b.stream.Peek() == nil || b.stream.Peek().err != nil {
 			return
 		}
 		if a.cfg.Peek().Player.AutoResume {
@@ -265,7 +268,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		b.qn = s.Quality
 		a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { t.Quality = s.QualityLabel })
 		err = a.ctrl.Load(player.MediaSource{
-			ID: bvid, Title: d.Title, Author: d.Author,
+			ID: a.sourceID(b.id, bvid), Title: d.Title, Author: d.Author,
 			PathOrURL: s.VideoURL, AudioURL: s.AudioURL, Headers: s.Headers,
 			Duration: seconds(float64(duration)), StartAt: seconds(pos), AspectRatio: ratio,
 		})
@@ -276,7 +279,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		}
 		b.loadedAt = time.Now()
 		b.vod.lastBeat = b.loadedAt
-		a.ctrl.Play()
+		a.restorePlay(b.id)
 		applyResume()
 		if a.tabs.ActiveID.Peek() != b.id {
 			a.background()
@@ -479,6 +482,9 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 		}
 		src.StartAt = pos
 		if err := a.ctrl.Load(src); err == nil {
+			if a.userPaused[b.id] {
+				a.ctrl.Pause()
+			}
 			b.recovering = false
 			b.loadedAt = time.Now()
 			b.stream.Set(&streamInfo{options: b.qualities, label: b.stream.Peek().label})

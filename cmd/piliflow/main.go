@@ -97,9 +97,15 @@ func main() {
 		if hwdec == "" || hwdec == "auto" {
 			hwdec = "d3d11va,auto"
 		}
+		keepAlive := cfg.Player.KeepAliveTabs
+		if cfg.Appearance.LiteMode {
+			keepAlive = 1
+		}
 		a := app.New(cfg, path, mgr, func() player.Backend {
-			return player.NewHybridBackend(player.NewMockBackend(), func() (player.Backend, error) {
-				return mpv.New(mpv.Config{HWDec: hwdec, RenderQuality: quality})
+			return player.NewPoolBackend(keepAlive, func() player.Backend {
+				return player.NewHybridBackend(player.NewMockBackend(), func() (player.Backend, error) {
+					return mpv.New(mpv.Config{HWDec: hwdec, RenderQuality: quality})
+				})
 			})
 		})
 		flush := a.AttachSessionPersistence(sessionPath, cfg.Navigation.StartupPage)

@@ -87,11 +87,11 @@ func (a *App) playQueued(v tabs.VideoSnapshot, open bool) {
 		t.DrawerOpen = open
 		t.PositionSec = 0
 	})
+	a.userPaused[id] = false
+	a.activate(id)
 	if id == a.tabs.PlayingID.Peek() {
 		a.seek(0)
-		a.ctrl.Play()
 	}
-	a.activate(id)
 }
 
 func queueIndex(q []tabs.VideoSnapshot, id string) int {

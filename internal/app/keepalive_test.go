@@ -1,0 +1,142 @@
+package app
+
+import (
+	"net/http"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/egoist/mygo"
+)
+
+type keepAliveTransport struct {
+	resumeTransport
+	details atomic.Int32
+}
+
+func (tr *keepAliveTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path == "/x/web-interface/view" {
+		tr.details.Add(1)
+		return batchResponse("0", `{"aid":7,"cid":12,"title":"demo","duration":60}`), nil
+	}
+	return tr.resumeTransport.RoundTrip(r)
+}
+
+type audioSpy struct {
+	player.Backend
+	enabled *bool
+}
+
+func (s audioSpy) SetAudioOnly(on bool) {
+	if on {
+		*s.enabled = true
+	}
+	s.Backend.SetAudioOnly(on)
+}
+
+func TestKeepAliveBrowse(t *testing.T) {
+	for _, bg := range []bool{false, true} {
+		cfg := store.DefaultConfig()
+		cfg.Player.BackgroundAudioOnly = bg
+		enabled := false
+		a := New(cfg, "", tabs.NewManager(), func() player.Backend {
+			return player.NewPoolBackend(3, func() player.Backend { return audioSpy{player.NewMockBackend(), &enabled} })
+		})
+		defer a.ctrl.Close()
+		a.open(tabs.VideoSnapshot{ID: "local", LocalPath: "sample", DurationSec: 60}, true)
+		id := a.tabs.PlayingID.Peek()
+		a.ctrl.Seek(12 * time.Second)
+		a.jump(tabs.SectionSettings)
+		if enabled || (a.ctrl.Status.Peek() == player.Playing) != bg || a.userPaused[id] {
+			t.Fatal(bg, enabled, a.ctrl.Status.Peek())
+		}
+		a.activate(id)
+		if enabled || a.ctrl.Position.Peek() != 12*time.Second || a.ctrl.Status.Peek() != player.Playing {
+			t.Fatal("resume", bg)
+		}
+		a.toggleVideo(id)
+		a.jump(tabs.SectionHome)
+		a.activate(id)
+		if !a.userPaused[id] || a.ctrl.Status.Peek() != player.Paused || enabled {
+			t.Fatal("explicit pause", bg)
+		}
+		a.mediaCommand(mygo.MediaPlay, 0)
+		if a.userPaused[id] || a.ctrl.Status.Peek() != player.Playing {
+			t.Fatal("media play")
+		}
+	}
+}
+
+func TestKeepAlivePool(t *testing.T) {
+	tr := new(keepAliveTransport)
+	old := http.DefaultTransport
+	http.DefaultTransport = tr
+	defer func() { http.DefaultTransport = old }()
+	cfg := store.DefaultConfig()
+	cfg.Player.Incognito = true
+	pool := player.NewPoolBackend(3, nil)
+	a := New(cfg, filepath.Join(t.TempDir(), "config.toml"), tabs.NewManager(), func() player.Backend { return pool })
+	defer a.ctrl.Close()
+	defer func() { _ = a.cfgSaver.Close(a.cfg.Peek()) }()
+	dispatch := make(chan func(), 128)
+	client := bili.NewClient()
+	client.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
+	a.SetBili(client, func(fn func()) { dispatch <- fn })
+	defer a.stopSession()
+	ready := func() *playback {
+		t.Helper()
+		b := a.live.Peek()
+		for b.stream.Peek() == nil {
+			awaitDispatch(t, dispatch)()
+		}
+		if err := b.stream.Peek().err; err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	open := func(bvid string) *playback {
+		a.open(tabs.VideoSnapshot{ID: bvid, BVID: bvid, DurationSec: 60}, true)
+		return ready()
+	}
+	first := open("BV1")
+	a.ctrl.Seek(19 * time.Second)
+	second := open("BV2")
+	if a.warmPlaybacks[first.id] != first || first.ctx.Err() != nil {
+		t.Fatal("first not retained")
+	}
+	a.activate(first.id)
+	if a.live.Peek() != first || a.ctrl.Position.Peek() != 19*time.Second || a.ctrl.Status.Peek() != player.Playing || tr.details.Load() != 2 || tr.plays.Load() != 2 {
+		t.Fatal("warm return", tr.details.Load(), tr.plays.Load(), a.ctrl.Position.Peek(), a.ctrl.Status.Peek())
+	}
+	a.mediaCommand(mygo.MediaPause, 0)
+	a.activate(second.id)
+	a.activate(first.id)
+	if a.live.Peek() != first || a.ctrl.Status.Peek() != player.Paused || !a.userPaused[first.id] {
+		t.Fatal("warm pause")
+	}
+	a.closeTab(second.id)
+	if _, ok := a.userPaused[second.id]; ok || second.ctx.Err() == nil || a.ctrl.HasWarmSlot(string(second.id)) || len(a.warmPlaybacks) != 0 {
+		t.Fatal("warm close")
+	}
+	a.reloadActive()
+	ready()
+	if tr.plays.Load() != 3 || a.ctrl.Status.Peek() != player.Paused {
+		t.Fatal("reload", tr.plays.Load())
+	}
+	third := open("BV3")
+	fourth := open("BV4")
+	a.activate(first.id)
+	fifth := open("BV5")
+	if third.ctx.Err() == nil || fourth.ctx.Err() != nil || first.ctx.Err() != nil || pool.SlotCount() != 3 {
+		t.Fatal("LRU")
+	}
+	a.change(func(c *store.Config) { c.Appearance.LiteMode = true })
+	if pool.SlotCount() != 1 || len(a.warmPlaybacks) != 0 || len(a.warmOrder) != 0 || first.ctx.Err() == nil || fourth.ctx.Err() == nil || !a.ctrl.HasWarmSlot(string(fifth.id)) {
+		t.Fatal("lite eviction")
+	}
+}

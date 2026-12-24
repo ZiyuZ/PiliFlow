@@ -180,6 +180,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.stopDynamicUpdates()
 	atomic.AddUint64(&a.authGen, 1)
 	a.stopSession()
+	a.clearWarm()
 	clear(a.followVersion)
 	clear(a.dismissedBVIDs)
 	a.filterVersion.Set(a.filterVersion.Peek() + 1)

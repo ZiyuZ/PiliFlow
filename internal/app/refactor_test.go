@@ -66,7 +66,7 @@ func TestActivatePreservesBackgroundVOD(t *testing.T) {
 		t.Fatal("cloud resume fixture", a.ctrl.Position.Peek())
 	}
 	a.jump(tabs.SectionHome)
-	if !a.ctrl.AudioOnly.Peek() {
+	if a.ctrl.AudioOnly.Peek() || a.ctrl.Status.Peek() != player.Playing {
 		t.Fatal("background audio not enabled")
 	}
 	a.activate(b.id)

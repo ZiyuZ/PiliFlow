@@ -158,6 +158,13 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					settingSelect(a, "默认清晰度", "选择 B 站视频源的优先清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
 					choice("偏好视频编码", "视频源可用时优先选择此编码", []string{"自动", "HEVC", "AVC", "AV1"}, []string{"auto", "hevc", "avc", "av1"}, func(c *store.Config) *string { return &c.Player.PreferredCodec })
 					choice("硬件解码", "自动模式优先使用显卡解码", []string{"自动", "关闭（软解）"}, []string{"auto", "no"}, func(c *store.Config) *string { return &c.Player.HardwareDecode })
+					managed("标签页保活数量", "切换视频标签页时保留最近已缓冲的播放实例，减少重新缓冲", func(disabled bool) {
+						w.SegmentedControl(p, []string{"1", "2", "3", "4", "5"}, func() int { return effectiveKeepAlive(a.cfg.Get()) - 1 }, func(i int) {
+							if !disabled {
+								a.change(func(c *store.Config) { c.Player.KeepAliveTabs = i + 1 })
+							}
+						}, 210)
+					})
 					managed("画面渲染质量", "调整本地画面缩放和去色带效果，不改变视频源清晰度", func(disabled bool) {
 						segments([]string{"性能", "均衡", "高质"}, []string{"lite", "standard", "high"}, func(c *store.Config) *string { return &c.Player.RenderQuality }, disabled, "lite")
 					})
@@ -188,7 +195,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 
 					toggle("自动续播上次观看进度", "自动跳转到云端或本地上次观看位置", func(c *store.Config) *bool { return &c.Player.AutoResume })
 					choice("播完自动连播", "先播队列和后续标签，连播推荐会在末尾继续播放", []string{"连播队列", "连播推荐", "停止"}, []string{"queue", "related", "off"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
-					toggle("后台标签保持音频播放", "返回浏览页时停止渲染画面，仅继续播放声音", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
+					toggle("后台标签保持音频播放", "返回浏览页时继续播放声音并保留视频缓冲", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
 				})
 				group("字幕", func() {
 					choice("自动字幕偏好", "", []string{"关闭", "优先人工字幕", "自动含 AI"}, []string{"off", "prefer_human", "auto"}, func(c *store.Config) *string { return &c.Player.SubtitlePref })

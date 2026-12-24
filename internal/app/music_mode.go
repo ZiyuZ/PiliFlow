@@ -42,9 +42,7 @@ func (a *App) setAudio(on bool) {
 		a.chapterLoop.Set(-1)
 	}
 	a.audioMode.Set(on)
-	if on || a.tabs.ActiveID.Peek() == a.tabs.PlayingID.Peek() {
-		a.ctrl.SetAudioOnly(on)
-	}
+	a.ctrl.SetAudioOnly(on)
 }
 
 func (a *App) chapters() []bili.VideoChapter {

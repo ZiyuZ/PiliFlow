@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -786,4 +787,45 @@ func TestFilterClampsAndDrawerValidation(t *testing.T) {
 				cfg.Player.DrawerTheme, cfg.Player.DrawerOpacity, tc.theme, tc.opac)
 		}
 	}
+}
+
+func TestKeepAliveTabsConfigDefaultsAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Player.KeepAliveTabs != 3 || DefaultConfig().Player.KeepAliveTabs != 3 {
+		t.Fatalf("default keep_alive_tabs = %d, want 3", cfg.Player.KeepAliveTabs)
+	}
+	for _, n := range []int{1, 2, 3, 4, 5} {
+		if err := os.WriteFile(path, []byte("[player]\nkeep_alive_tabs = "+itoa(n)+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil || cfg.Player.KeepAliveTabs != n {
+			t.Fatalf("valid keep_alive_tabs=%d loaded as %d (err=%v)", n, cfg.Player.KeepAliveTabs, err)
+		}
+	}
+	for _, raw := range []string{"0", "-1", "6", "99"} {
+		if err := os.WriteFile(path, []byte("[player]\nkeep_alive_tabs = "+raw+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil || cfg.Player.KeepAliveTabs != 3 {
+			t.Fatalf("invalid keep_alive_tabs=%s loaded as %d (err=%v), want fallback 3", raw, cfg.Player.KeepAliveTabs, err)
+		}
+	}
+	// Older configs without keep_alive_tabs fall back to the default.
+	if err := os.WriteFile(path, []byte("[player]\nvolume = 0.5\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil || cfg.Player.KeepAliveTabs != 3 {
+		t.Fatalf("missing keep_alive_tabs loaded as %d (err=%v), want 3", cfg.Player.KeepAliveTabs, err)
+	}
+}
+
+func itoa(n int) string {
+	return fmt.Sprintf("%d", n)
 }

@@ -38,7 +38,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 			row.Style(s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)), s.When(i == current, s.Background(p.AccentSoft))).Children(func() {
 				ui.ButtonBase().Label("播放队列中的"+v.Title).OnClick(func() {
 					if i == current {
-						a.ctrl.Play()
+						a.userPlay()
 					} else if len(a.queue.Peek()) > 0 {
 						a.playQueued(v, true)
 					} else {

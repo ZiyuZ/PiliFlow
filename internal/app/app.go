@@ -34,6 +34,10 @@ type App struct {
 	sleepStop                    bool
 	appliedHWDec, appliedQuality string
 
+	pooled        bool
+	warmPlaybacks map[tabs.TabID]*playback
+	warmOrder     []tabs.TabID // inactive sessions, oldest first
+	userPaused    map[tabs.TabID]bool
 	lastHeartbeat <-chan struct{}
 	live          *ui.Signal[*playback]
 	onlineState
@@ -59,7 +63,12 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
 	mergeLegacyAuthors(&cfg.Filter)
+	backend := factory()
+	_, pooled := backend.(*player.PoolBackend)
 	a := &App{
+		pooled:            pooled,
+		warmPlaybacks:     make(map[tabs.TabID]*playback),
+		userPaused:        make(map[tabs.TabID]bool),
 		compiledFilter:    ui.NewSignal(filter.New(cfg.Filter)),
 		update:            newUpdateController(),
 		authController:    newAuthController(),
@@ -67,7 +76,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		queueController:   newQueueController(),
 		desktopController: newDesktopController(),
 		cfg:               ui.NewSignalFunc(cfg, nil), path: path, tabs: m,
-		ctrl: player.NewController(factory()),
+		ctrl: player.NewController(backend),
 		full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false),
 		imageLightbox: ui.NewSignalFunc(lightboxState{}, nil),
 		settingsPage:  ui.NewSignal(0),
@@ -114,6 +123,7 @@ func (a *App) chooseRate(rate float64) {
 }
 
 func (a *App) appearance(cfg store.Config) {
+	a.resizePool(effectiveKeepAlive(cfg))
 	a.syncLoop()
 	theme.Appearance.Set(map[string]theme.Mode{"light": theme.ModeLight, "dark": theme.ModeDark}[cfg.Appearance.Theme])
 	theme.AccentChoice.Set(cfg.Appearance.AccentColor)
@@ -180,6 +190,10 @@ func (a *App) Run() {
 		a.closePip()
 		shutdown()
 		a.remember()
+		a.clearWarm()
+		if b := a.live.Peek(); b != nil {
+			b.cancel()
+		}
 		if a.lastHeartbeat != nil {
 			select {
 			case <-a.lastHeartbeat:
@@ -218,7 +232,6 @@ func (a *App) background() {
 	if !a.audioMode.Peek() && !a.cfg.Peek().Player.BackgroundAudioOnly {
 		a.ctrl.Pause()
 	}
-	a.ctrl.SetAudioOnly(true)
 }
 
 func (a *App) remember() {
@@ -309,30 +322,36 @@ func (a *App) activate(id tabs.TabID) {
 		a.openMPVManager()
 		return
 	}
+	v := *t.Video
 	a.ctrl.SetAudioOnly(a.audioMode.Peek())
 	if a.tabs.PlayingID.Peek() == id {
-		if b := a.live.Peek(); b != nil && b.id == id && b.ctx.Err() == nil && (b.stream.Peek() == nil || b.stream.Peek().err == nil) {
+		b := a.live.Peek()
+		if (b == nil && (a.bili == nil || (!v.IsLive && onlineID(v) == ""))) || (b != nil && b.id == id && b.ctx.Err() == nil && (b.stream.Peek() == nil || b.stream.Peek().err == nil)) {
 			if b.isLive() {
 				a.connectLiveChat(b)
 			}
+			a.restorePlay(id)
 			return
 		}
-		if t.Video.IsLive && a.bili != nil {
-			a.startLivePlayback(id, *t.Video)
-		} else if a.bili != nil && onlineID(*t.Video) != "" {
-			a.startPlayback(id, *t.Video)
-		}
-		return
+		a.endPlayback()
+		a.ctrl.DropSlot(string(id))
+	} else {
+		a.remember()
+		a.parkPlayback()
 	}
-	a.remember()
-	v := *t.Video
 	a.chapterLoop.Set(-1)
 	if !v.IsLive && !a.paused.Peek() && !a.cfg.Peek().Player.Incognito {
 		a.recordVideo(v)
 	}
+	if _, ok := a.userPaused[id]; !ok {
+		a.userPaused[id] = false
+	}
 	a.tabs.SetPlaying(id)
 	a.resetRate()
 	a.syncLoop()
+	if a.activatePlayback(id, v) {
+		return
+	}
 	if v.IsLive && v.RoomID > 0 && a.bili != nil {
 		a.startLivePlayback(id, v)
 		return
@@ -341,10 +360,11 @@ func (a *App) activate(id tabs.TabID) {
 		a.startPlayback(id, v)
 		return
 	}
-	a.endPlayback()
-	src := player.MediaSource{ID: v.ID, Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: aspect(v.ID), Duration: time.Duration(v.DurationSec * float64(time.Second)), StartAt: time.Duration(v.PositionSec * float64(time.Second))}
+	src := player.MediaSource{ID: a.sourceID(id, v.ID), Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: aspect(v.ID), Duration: time.Duration(v.DurationSec * float64(time.Second)), StartAt: time.Duration(v.PositionSec * float64(time.Second))}
 	if err := a.ctrl.Load(src); err != nil {
 		log.Print(err)
+	} else if a.userPaused[id] {
+		a.ctrl.Pause()
 	}
 }
 
@@ -360,6 +380,7 @@ func (a *App) closeTab(id tabs.TabID) {
 	if !a.tabs.Close(id) {
 		return
 	}
+	a.forgetTab(id)
 	delete(a.tabOrigin, id)
 	a.dropUser(id)
 	delete(a.queries, id)

@@ -63,7 +63,7 @@ func (a *App) pipView() {
 				if st == player.Playing {
 					icon = w.Pause
 				}
-				w.IconButton(icon, "播放 / 暂停", a.ctrl.TogglePlay)
+				w.IconButton(icon, "播放 / 暂停", a.togglePlaying)
 			})
 			w.IconButton(w.Maximize2, "回到主窗口", a.restorePip)
 			w.IconButton(w.X, "关闭画中画", a.closePip)
