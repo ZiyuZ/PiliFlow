@@ -23,9 +23,12 @@ PiliFlow 是一个基于 Go 与 [MyGo](https://github.com/egoist/mygo) 原生绘
 
 ![首页多标签浏览](docs/screenshots/home.jpg)
 
-![播放页与自适应抽屉](docs/screenshots/player.jpg)
-
-![动态瀑布流](docs/screenshots/dynamic.jpg)
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/player.jpg" alt="播放页与自适应抽屉"></td>
+    <td width="50%"><img src="docs/screenshots/dynamic.jpg" alt="动态瀑布流"></td>
+  </tr>
+</table>
 
 ## 主要特性
 
