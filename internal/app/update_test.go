@@ -30,7 +30,7 @@ func updateTestApp(t *testing.T) (*App, func(string)) {
 	t.Cleanup(func() { a.update.stop(); a.ctrl.Close() })
 	queue := make(chan func(), 32)
 	a.post = func(fn func()) { queue <- fn }
-	a.update.relaunch = func() { t.Fatal("unexpected relaunch") }
+	a.update.relaunch = func(...string) { t.Fatal("unexpected relaunch") }
 	a.update.exePath = func() (string, error) { return "", fmt.Errorf("unexpected executable lookup") }
 	return a, func(want string) {
 		t.Helper()
@@ -85,7 +85,15 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 	}
 	a.update.exePath = func() (string, error) { return target, nil }
 	relaunched := 0
-	a.update.relaunch = func() { relaunched++ }
+	var relaunchArgs []string
+	a.update.relaunch = func(args ...string) {
+		relaunched++
+		relaunchArgs = append([]string(nil), args...)
+	}
+	sessionPath := filepath.Join(t.TempDir(), "session.json")
+	flush := a.AttachSessionPersistence(sessionPath, "home")
+	defer flush()
+	videoTab := a.tabs.OpenVideo(tabs.VideoSnapshot{ID: "BV1update", BVID: "BV1update", Title: "更新前保留的标签页", PositionSec: 77}, false)
 	a.update.state.Peek().release.ChecksumURL = server.URL + "/bad"
 	a.startUpdateDownload()
 	wait("error")
@@ -103,8 +111,13 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 		t.Fatal("missing restart indicator")
 	}
 	a.applyUpdateAndRelaunch()
-	if relaunched != 1 {
-		t.Fatal("expected relaunch")
+	if relaunched != 1 || len(relaunchArgs) != 1 || relaunchArgs[0] != RestoreSessionArg {
+		t.Fatalf("relaunch = %d args=%q, want 1 [%s]", relaunched, relaunchArgs, RestoreSessionArg)
+	}
+	restored := tabs.NewManager()
+	ApplyStartupPage(restored, sessionPath, "restore")
+	if tab, ok := restored.TabByID(videoTab); !ok || tab.Video == nil || tab.Video.BVID != "BV1update" || tab.Video.PositionSec != 77 {
+		t.Fatalf("tabs not preserved across update relaunch: ok=%v tab=%+v", ok, tab)
 	}
 	for path, want := range map[string]string{target: "new binary", target + ".old": "old binary"} {
 		if data, err := os.ReadFile(path); err != nil || string(data) != want {

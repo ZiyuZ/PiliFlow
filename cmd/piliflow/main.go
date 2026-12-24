@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/app"
@@ -108,7 +109,11 @@ func main() {
 				})
 			})
 		})
-		flush := a.AttachSessionPersistence(sessionPath, cfg.Navigation.StartupPage)
+		startupPage := cfg.Navigation.StartupPage
+		if slices.Contains(os.Args[1:], app.RestoreSessionArg) {
+			startupPage = "restore"
+		}
+		flush := a.AttachSessionPersistence(sessionPath, startupPage)
 		cleanupDev := dev.Attach(mgr, opts)
 		client := bili.NewClient()
 		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})

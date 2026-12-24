@@ -27,7 +27,7 @@ type updateState struct {
 type updateController struct {
 	state    *ui.Signal[updateState]
 	updater  *updater.Client
-	relaunch func()
+	relaunch func(args ...string)
 	exePath  func() (string, error)
 	startup  *time.Timer
 	stopped  bool
@@ -43,7 +43,7 @@ func newUpdateController() updateController {
 	return updateController{
 		state:    ui.NewSignalFunc(updateState{status: "idle"}, nil),
 		updater:  &client,
-		relaunch: func() { mygo.App.Relaunch() },
+		relaunch: mygo.App.Relaunch,
 		exePath:  os.Executable,
 	}
 }
@@ -196,10 +196,13 @@ func (a *App) applyUpdateAndRelaunch() {
 		return
 	}
 	a.remember()
+	if a.flushSessionNow != nil {
+		a.flushSessionNow()
+	}
 	if err := updater.ApplyInPlace(st.targetPath, st.stagedPath); err != nil {
 		a.update.state.Set(updateState{status: "error", release: st.release, errText: "更新失败 · " + err.Error()})
 		return
 	}
 	a.update.stop()
-	a.update.relaunch()
+	a.update.relaunch(RestoreSessionArg)
 }

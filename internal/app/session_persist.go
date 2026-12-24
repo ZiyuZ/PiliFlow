@@ -10,6 +10,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// RestoreSessionArg asks the next instance (for example after an in-place
+// update relaunch) to restore open tabs even when StartupPage is not "restore".
+const RestoreSessionArg = "--restore-session"
+
 func ApplyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) {
 	applyStartupPage(mgr, sessionPath, startupPage)
 }
@@ -105,8 +109,22 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 			}
 		})
 	}
+	saveNow := func() {
+		snap := snapshot()
+		mu.Lock()
+		defer mu.Unlock()
+		if closed {
+			return
+		}
+		generation++
+		if timer != nil {
+			timer.Stop()
+		}
+		save(snap)
+	}
 	if a != nil {
 		a.scheduleSessionSave = schedule
+		a.flushSessionNow = saveNow
 	}
 	ui.Effect(func() {
 		if a != nil {
