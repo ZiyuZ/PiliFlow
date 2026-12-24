@@ -85,7 +85,7 @@ func New(cfg Config) (*Backend, error) {
 	}
 	for k, v := range map[string]string{
 		"vo": "libmpv", "hwdec": cfg.HWDec, "hwdec-codecs": "all", "keep-open": "yes", "idle": "yes",
-		"audio-pitch-correction": "yes", "ytdl": "no", "osc": "no", "osd-level": "0",
+		"audio-pitch-correction": "yes", "osd-level": "0",
 		"input-default-bindings": "no", "input-vo-keyboard": "no", "pause": "yes",
 		"cache": "yes", "demuxer-max-bytes": "64MiB", "demuxer-max-back-bytes": "32MiB",
 		"hr-seek": "yes", "network-timeout": "15", "vd-lavc-dr": "yes",
@@ -96,6 +96,18 @@ func New(cfg Config) (*Backend, error) {
 		runtime.KeepAlive(v)
 		if err := l.check(k, code); err != nil {
 			return nil, err
+		}
+	}
+	// Disable built-in Lua scripts when present; slim builds compiled without
+	// Lua do not register these options (MPV_ERROR_OPTION_NOT_FOUND = -5).
+	const mpvErrOptionNotFound = -5
+	for _, k := range []string{"ytdl", "osc"} {
+		code := l.option(b.handle, k, "no")
+		runtime.KeepAlive(k)
+		if code != mpvErrOptionNotFound {
+			if err := l.check(k, code); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := l.check("initialize", l.initialize(b.handle)); err != nil {
