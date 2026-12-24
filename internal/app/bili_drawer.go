@@ -41,9 +41,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			if len(r.items) == 0 {
 				ui.Text("暂无推荐").Style(muted)
 			}
-			for _, v := range r.items {
-				a.relatedRow(snapshot(v), p)
-			}
+			a.drawerVideos(r.items, "推荐", p)
 		})
 		return
 	}
@@ -61,6 +59,8 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			return
 		}
 		switch tab {
+		case tabs.DrawerTabAuthor:
+			a.authorDrawer(b, d, p)
 		case tabs.DrawerTabOverview:
 			ui.Column().Style(s.Gap(5)).Children(func() {
 				ui.Text(d.Title).Style(theme.SectionTitle, s.TextColor(p.Text))
@@ -168,6 +168,40 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				a.commentRows(b.vod.commentState, list, p)
 			})
 		}
+	})
+}
+
+func (a *App) authorDrawer(b *playback, detail *bili.VideoDetail, p theme.Palette) {
+	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
+	if detail.AuthorMID <= 0 {
+		ui.Text("暂无 UP 主信息").Style(muted)
+		return
+	}
+	videos := b.vod.authorVideos
+	load := func() { a.loadAuthorVideos(b, detail) }
+	ui.OnCleanup(ui.Current().After(0, func() {
+		if videos.Peek() == nil {
+			load()
+		}
+	}))
+	ui.Text(detail.Author+" · 最新投稿").Style(theme.SectionTitle, s.MaxLines(1))
+	ui.DynamicOn(videos.Get, func(d *feedData) {
+		if d == nil || d.loading {
+			for range 3 {
+				w.CompactRowSkeleton(p)
+			}
+			return
+		}
+		a.drawerVideos(d.items, "投稿", p)
+		if d.errText != "" {
+			ui.Text("投稿加载失败 · " + d.errText).Style(muted)
+			ui.Button("重试").OnClick(load)
+			return
+		}
+		if len(d.items) == 0 && !d.more {
+			ui.Text("暂无其他投稿").Style(muted)
+		}
+		pageFooter(p, d, load)
 	})
 }
 

@@ -2,14 +2,115 @@ package app
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
+
+type authorTransport struct {
+	requests chan url.Values
+	retried  bool
+}
+
+func (tr *authorTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	switch r.URL.Path {
+	case "/x/web-interface/nav":
+		return batchTransport{}.RoundTrip(r)
+	case "/x/space/wbi/arc/search":
+	default:
+		return batchResponse("0", "{}"), nil
+	}
+	q := r.URL.Query()
+	tr.requests <- q
+	if q.Get("pn") == "1" {
+		return batchResponse("0", `{"page":{"count":31},"list":{"vlist":[{"bvid":"BV1","title":"当前视频"},{"bvid":"BV2","title":"这是一个很长的视频标题，检查第二行的展示以及下面的其他信息","author":"视频作者","created":1704110400,"play":12345,"video_review":98,"length":"03:15"}]}}`), nil
+	}
+	if !tr.retried {
+		tr.retried = true
+		return batchResponse("-400", "{}"), nil
+	}
+	return batchResponse("0", `{"page":{"count":31},"list":{"vlist":[{"bvid":"BV2"},{"bvid":"BV3","title":"更早的投稿","created":1704000000}]}}`), nil
+}
+
+func TestAuthorDrawerAndVideoMetadata(t *testing.T) {
+	old := http.DefaultTransport
+	requests := make(chan url.Values, 8)
+	http.DefaultTransport = &authorTransport{requests: requests}
+	defer func() { http.DefaultTransport = old }()
+	a, b, dispatch := batchPlayback(t)
+	a.bili.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
+	detail := b.vod.detail.Peek()
+	detail.Author, detail.AuthorMID = "视频作者", 42
+	b.vod.related.Set(&result[bili.VideoItem]{items: []bili.VideoItem{{BVID: "BV4", Title: "推荐视频", Author: "另一个作者", PubDate: 1704110400, DurationSec: 125, Views: 555, Danmaku: 9}}})
+	a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) { v.DrawerTab = tabs.DrawerTabAuthor })
+	open := ui.NewSignal(false)
+	p := theme.Resolve(false)
+	view := ui.NewTester(func() {
+		a.drawerPanel(b.id, open.Get, func() { open.Set(false) }, p, func() bool { return false })
+	}, 400, 640)
+	defer view.Close()
+	step := func() { view.Advance(500 * time.Millisecond) }
+	click := func(label string) {
+		t.Helper()
+		if err := view.Click(label); err != nil {
+			t.Fatal(err, view.Texts())
+		}
+		step()
+	}
+	check := func(labels ...string) {
+		t.Helper()
+		for _, label := range labels {
+			if _, ok := view.Find(label); !ok {
+				t.Fatal(label, view.Texts())
+			}
+		}
+	}
+	page := func(pn string) {
+		t.Helper()
+		awaitDispatch(t, dispatch)()
+		if len(requests) == 0 {
+			t.Fatal("no submissions request", b.vod.authorVideos.Peek())
+		}
+		q := <-requests
+		if q.Get("mid") != "42" || q.Get("order") != "pubdate" || q.Get("pn") != pn {
+			t.Fatal(q)
+		}
+		step()
+	}
+	step()
+	if b.vod.authorVideos.Peek() != nil {
+		t.Fatal("hidden drawer fetched submissions")
+	}
+	open.Set(true)
+	step()
+	page("1")
+	date := time.Unix(1704110400, 0).Format("2006-01-02")
+	check("视频作者 · 最新投稿", "03:15", date, "1.2万 播放 · 98 弹幕")
+	click("加载更多")
+	page("2")
+	check("03:15", "重试")
+	click("重试")
+	page("2")
+	check("更早的投稿")
+	items := b.vod.authorVideos.Peek().items
+	if len(items) != 2 || items[0].BVID != "BV2" || items[1].BVID != "BV3" {
+		t.Fatal(items)
+	}
+	click("推荐")
+	check("推荐视频", "02:05", date, "555 播放 · 9 弹幕")
+	click("投稿")
+	check("更早的投稿")
+	if len(requests) > 0 || len(view.Untracked())+len(view.OwnedWrites())+len(view.StaticEffects()) != 0 {
+		t.Fatal(len(requests), view.Untracked(), view.OwnedWrites(), view.StaticEffects())
+	}
+}
 
 func TestPlaybackDispatchAfterTabClose(t *testing.T) {
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)

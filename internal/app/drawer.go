@@ -3,8 +3,10 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -14,7 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var drawerTabs = []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabRelated, tabs.DrawerTabDanmaku, tabs.DrawerTabQueue}
+var drawerTabs = []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabRelated, tabs.DrawerTabAuthor, tabs.DrawerTabDanmaku, tabs.DrawerTabQueue}
 
 func (a *App) relatedIndex(id tabs.TabID, offset int) int {
 	v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
@@ -66,7 +68,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 	motion := ui.Untrack(theme.TransitionDrawer)
 	motion.Colors = true
 	choices := drawerTabs
-	labels := []string{"简介", "评论", "选集", "推荐", "弹幕", "队列"}
+	labels := []string{"简介", "评论", "选集", "推荐", "投稿", "弹幕", "队列"}
 	video := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
 	live := video.IsLive
 	if live {
@@ -75,6 +77,10 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 	} else if video.LocalPath != "" {
 		choices = []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabQueue}
 		labels = []string{"简介", "队列"}
+	} else if a.bili == nil || onlineID(video) == "" {
+		i := slices.Index(choices, tabs.DrawerTabAuthor)
+		choices = slices.Delete(slices.Clone(choices), i, i+1)
+		labels = slices.Delete(labels, i, i+1)
 	}
 	index := func() int { return max(0, slices.Index(choices, a.video(id).DrawerTab)) }
 	ui.Themed(ui.Untrack(p.Theme)).Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
@@ -110,7 +116,13 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 			if choices[i] == tabs.DrawerTabOverview {
 				gap = 10
 			}
-			ui.ScrollView().Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() { a.drawerBody(id, choices[i], p) })
+			ui.ScrollView().Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() {
+				if choices[i] == tabs.DrawerTabAuthor {
+					ui.Show(open, func() { a.drawerBody(id, choices[i], p) })
+					return
+				}
+				a.drawerBody(id, choices[i], p)
+			})
 		})
 	})
 }
@@ -185,7 +197,8 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		}
 	case tabs.DrawerTabRelated:
 		for i := 1; i <= 8; i++ {
-			a.relatedRow(catalog[a.relatedIndex(id, i)].snapshot(), p)
+			v := catalog[a.relatedIndex(id, i)].snapshot()
+			ui.Show(func() bool { return !a.blockedIn(filter.ScopeRelated, v) }, func() { a.drawerVideoCard(v, card(v), 0, "推荐", p) })
 		}
 	}
 }
@@ -194,22 +207,47 @@ func (a *App) openRelated(v tabs.VideoSnapshot) {
 	a.open(v, !a.cfg.Peek().Navigation.OpenRelatedInBackground)
 }
 
-func (a *App) relatedRow(related tabs.VideoSnapshot, p theme.Palette) {
-	ui.Show(func() bool { return !a.blockedIn(filter.ScopeRelated, related) }, func() { a.relatedCard(related, p) })
+func (a *App) drawerVideos(items []bili.VideoItem, label string, p theme.Palette) {
+	for _, item := range items {
+		v := snapshot(item)
+		ui.Show(func() bool { return !a.blockedIn(filter.ScopeRelated, v) }, func() {
+			a.drawerVideoCard(v, liveCard(item), item.Danmaku, label, p)
+		})
+	}
 }
 
-func (a *App) relatedCard(related tabs.VideoSnapshot, p theme.Palette) {
-	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
-	row := s.Of(s.Padding(8, 6), s.Gap(8), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
+func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku int64, label string, p theme.Palette) {
+	muted := s.Of(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.MaxLines(1))
+	row := s.Of(s.Padding(8, 6), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	over := ui.NewSignal(false)
 	item := ui.Box().OnHover(over.Set).PopoverMenu(a.videoCardMenu(related))
 	item.Children(func() {
-		ui.ButtonBase().Label("推荐：" + related.Title).OnClick(func() { a.openRelated(related) }).Style(row).Children(func() {
+		ui.ButtonBase().Label(label + "：" + related.Title).OnClick(func() { a.openRelated(related) }).Style(row).Children(func() {
+			cover.Caption = ""
 			ui.Box().Style(s.Width(104), s.Shrink(0), s.Overflow(s.Clip),
-				s.Radius(theme.RadiusSM)).Children(func() { cover := card(related); cover.Caption = ""; cover.Duration = ""; w.Cover(cover) })
-			ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+				s.Radius(theme.RadiusSM)).Children(func() { w.CoverFlush(cover) })
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(related.Title).Style(theme.CardTitle)
-				ui.Text(fmt.Sprintf("%s · %s", related.Author, card(related).Duration)).Style(muted)
+				if related.Author != "" || cover.Date != "" {
+					ui.Row().Style(s.Gap(6)).Children(func() {
+						if related.Author != "" {
+							ui.Text(related.Author).Style(muted, s.MinWidth(0), s.Shrink(1))
+						}
+						if cover.Date != "" {
+							ui.Text(cover.Date).Style(muted, s.Shrink(0))
+						}
+					})
+				}
+				var stats []string
+				if cover.Views != "" {
+					stats = append(stats, cover.Views+" 播放")
+				}
+				if danmaku > 0 {
+					stats = append(stats, countLabel(danmaku)+" 弹幕")
+				}
+				if len(stats) > 0 {
+					ui.Text(strings.Join(stats, " · ")).Style(muted)
+				}
 			})
 		})
 		ui.Show(func() bool { return over.Get() || item.FocusWithin() }, func() {
@@ -218,7 +256,7 @@ func (a *App) relatedCard(related tabs.VideoSnapshot, p theme.Palette) {
 				if bg {
 					label = "立即观看"
 				}
-				ui.ButtonBase().Label(label).OnClick(func() { a.open(related, bg) }).Style(s.Position(s.Absolute), s.Left(18), s.Bottom(16), s.Padding(4, 8), s.Background(p.BadgeBg), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() { ui.Text(label).Style(theme.Micro) })
+				ui.ButtonBase().Label(label).OnClick(func() { a.open(related, bg) }).Style(s.Position(s.Absolute), s.Left(12), s.Top(12), s.Padding(4, 8), s.Background(p.BadgeBg), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() { ui.Text(label).Style(theme.Micro) })
 			})
 		})
 	})

@@ -46,6 +46,7 @@ const (
 	DrawerTabComments DrawerTab = "comments"
 	DrawerTabEpisodes DrawerTab = "episodes"
 	DrawerTabRelated  DrawerTab = "related"
+	DrawerTabAuthor   DrawerTab = "author"
 	DrawerTabDanmaku  DrawerTab = "danmaku"
 	DrawerTabQueue    DrawerTab = "queue"
 )
