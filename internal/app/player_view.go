@@ -170,6 +170,7 @@ func (a *App) playerView(id tabs.TabID) {
 			return pose
 		}), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
 		a.danmaku(id)
+		a.subtitleOverlay(id, p, hidden)
 		a.stageGestures(p, wake, func() func() {
 			if _, overlay := layout(); open() && overlay {
 				return dismiss
@@ -180,6 +181,7 @@ func (a *App) playerView(id tabs.TabID) {
 			return nil
 		})
 		a.streamStatus(id, p)
+		a.resumePrompt(id, p)
 		ui.Show(func() bool { return a.live.Get() == nil && c.ErrText.Get() != "" }, func() {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
 		})

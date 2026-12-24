@@ -61,6 +61,13 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
 		ui.ButtonBase().Label("切换弹幕").Style(button).OnClick(func() { a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled }) }).Children(func() {
 			ui.Text("弹").Style(theme.Body, s.FontWeight(600), s.TextColor(p.TextMuted), s.When(func() bool { return a.cfg.Get().Player.DanmakuEnabled }, s.TextColor(p.Accent)))
 		})
+		w.IconButton(w.Send, "发送弹幕", func() {
+			if !a.requireLogin() {
+				return
+			}
+			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabDanmaku })
+		}, s.Size(26), s.TextColor(p.TextSecondary), s.Hover(s.TextColor(p.Accent)))
+		a.subtitleButton(b, p)
 		ui.DynamicOn(b.stream.Get, func(st *streamInfo) {
 			if st == nil || len(st.options) == 0 {
 				return

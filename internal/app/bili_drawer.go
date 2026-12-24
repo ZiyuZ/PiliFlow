@@ -60,8 +60,8 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 		switch tab {
 		case tabs.DrawerTabOverview:
 			ui.Text(d.Title).Style(theme.SectionTitle, s.TextColor(p.Text))
-			ui.Text(fmt.Sprintf("播放 %s   赞 %s   投币 %s   收藏 %s", countLabel(d.Views), countLabel(d.Likes), countLabel(d.Coins), countLabel(d.Favorites))).Style(muted)
-			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() { face(d.AuthorFace, d.Author, p); ui.Text(d.Author).Style(theme.Body, s.FontWeight(600)) })
+			ui.Text("播放 " + countLabel(d.Views)).Style(muted)
+			a.interactionBar(b, d, p)
 			ui.Text(d.Desc).Style(theme.Body, s.LineHeight(1.55))
 			ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 				for _, tag := range d.Tags {
@@ -80,6 +80,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				})
 			}
 		case tabs.DrawerTabDanmaku:
+			a.danmakuComposer(b, p)
 			ui.DynamicOn(b.dm.Get, func(r *result[bili.DanmakuItem]) {
 				if r == nil {
 					w.CompactRowSkeleton(p)
@@ -102,6 +103,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				}).RowHeight(42).Style(s.Size(s.Fill))
 			})
 		case tabs.DrawerTabComments:
+			a.commentComposer(b, p)
 			ui.DynamicOn(b.comments.Get, func(list *commentList) {
 				if list == nil {
 					w.CommentSkeleton(p)
@@ -117,7 +119,11 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					}, 116)
 				})
 				for _, c := range list.items {
-					commentRow(c, p)
+					commentRow(c, p, func() {
+						if a.requireLogin() {
+							b.replying.Set(&c)
+						}
+					})
 				}
 				switch {
 				case list.loading:
@@ -135,15 +141,18 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 		}
 	})
 }
-func commentRow(c bili.Comment, p theme.Palette) {
+func commentRow(c bili.Comment, p theme.Palette, reply func()) {
 	ui.Row().Style(s.Align(s.Start), s.Gap(8), s.Padding(8), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
 		face(c.AuthorFace, c.Author, p)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 			ui.Text(c.Author).Style(theme.Body, s.FontWeight(600))
 			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")+" · 赞 "+countLabel(c.Likes)).Style(theme.Micro, s.TextColor(p.TextMuted))
 			ui.Text(c.Content).Style(theme.Body, s.LineHeight(1.5))
+			if reply != nil {
+				ui.ButtonBase().Label("回复").OnClick(reply).Style(s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Accent))).Children(func() { ui.Text("回复").Style(theme.Caption) })
+			}
 			for _, reply := range c.Replies {
-				commentRow(reply, p)
+				commentRow(reply, p, nil)
 			}
 		})
 	})

@@ -87,12 +87,13 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 			type label struct {
 				id    tabs.TabID
 				title string
+				user  bool
 			}
 			ui.For(func() []label {
 				list := m.Tabs.Get()
 				out := make([]label, 0, len(list))
 				for _, t := range list[1:] {
-					out = append(out, label{t.ID, t.Title})
+					out = append(out, label{t.ID, t.Title, t.Kind == tabs.KindUser})
 				}
 				return out
 			}, func(l label) tabs.TabID { return l.id }, func(l label) {
@@ -120,6 +121,9 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 							return w.Volume2
 						}, "切换后台静音", a.ctrl.ToggleMute, s.Size(22), s.TextColor(p.Accent))
 					})
+					if l.user {
+						ui.Icon(w.User).Style(s.Size(14), s.TextColor(p.TextMuted))
+					}
 					ui.Text(l.title).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill), s.MaxLines(1))
 					strip.CloseButton().Label("关闭"+l.title).Style(s.Size(22),
 						s.Align(s.Center),

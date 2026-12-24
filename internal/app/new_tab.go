@@ -50,6 +50,9 @@ func (a *App) videoCard(p theme.Palette, v tabs.VideoSnapshot) {
 }
 
 func (a *App) renderVideoCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card) {
+	if v.AuthorMID > 0 {
+		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
+	}
 	w.VideoCard(p, c, func(bg bool) {
 		if bg {
 			a.open(v, false)
@@ -62,14 +65,25 @@ func (a *App) renderVideoCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card) {
 func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	input := ui.NewSignal(a.queries[id])
 	var results *feed
+	scroll := ui.NewScrollState()
+	more := func() {
+		d := results.state.Peek()
+		if !canAppend(d) {
+			return
+		}
+		next := *d
+		next.loadingMore = true
+		a.request(results, next, a.searchPage, nil)
+	}
 	if a.bili != nil {
 		results = a.searches[id]
 		if results == nil {
 			results = newFeed()
 			a.searches[id] = results
 		}
+		watchScrollBottom(scroll, results, more)
 		ui.OnCleanup(func() {
-			if results.cancel != nil {
+			if results.cancel != nil && !results.state.Peek().loadingMore {
 				results.reset()
 			}
 		})
@@ -88,6 +102,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			return
 		}
 		if a.bili != nil {
+			scroll.ScrollTo(0, 0)
 			a.search(id, results, q)
 			return
 		}
@@ -95,7 +110,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			a.open(v, true)
 		}
 	}
-	ui.ScrollView().Style(s.Size(s.Fill), s.Padding(64, theme.PagePadX)).Children(func() {
+	ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(64, theme.PagePadX)).Children(func() {
 		ui.Column().Style(s.MaxWidth(720), s.Width(s.Fill), s.AlignSelf(s.Center), s.Gap(18)).Children(func() {
 			ui.Text("PiliFlow").Style(theme.PageTitle, s.TextColor(p.Text))
 			ui.Text("搜索感兴趣的内容，或直接打开视频").Style(theme.Body, s.TextColor(p.TextMuted))
@@ -118,6 +133,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 					}
 					ui.Text("搜索结果 · "+d.query).Style(theme.SectionTitle, s.TextColor(p.Text))
 					a.liveGrid(p, "", d, func() float32 { return 724 }, submit)
+					pageFooter(p, d, more)
 				})
 				return
 			}
@@ -177,9 +193,7 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 			target = tabs.VideoSnapshot{ID: bvid, BVID: bvid, AID: aid, Title: bvid, Author: "哔哩哔哩"}
 			return nil
 		}
-		var err error
-		d.items, err = a.bili.SearchVideos(ctx, q, 1)
-		return err
+		return a.searchPage(ctx, d)
 	}, func(_ *feedData) {
 		if target.ID != "" && a.tabs.ActiveID.Peek() == id {
 			f.reset()
@@ -198,4 +212,13 @@ func bvidForAID(aid int64) string {
 		n /= 58
 	}
 	return string(id)
+}
+
+func (a *App) searchPage(ctx context.Context, d *feedData) error {
+	rows, err := a.bili.SearchVideos(ctx, d.query, d.page+1)
+	if err == nil {
+		d.appendPage(rows)
+		d.more = len(rows) > 0
+	}
+	return err
 }

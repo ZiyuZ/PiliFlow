@@ -55,7 +55,7 @@ func (a *App) tabMenu(id tabs.TabID) func(*ui.Menu) {
 		}
 		m.Item("关闭标签页").Danger().Shortcut(ui.Ctrl, ui.KeyW).OnClick(func() { a.closeTab(id) })
 		m.Item("关闭右侧标签页").Danger().Disabled(i == len(list)-1).OnClick(func() { a.closeRightTabs(id) })
-		other := slices.ContainsFunc(list, func(t tabs.Tab) bool { return t.ID != id && t.Video != nil })
+		other := slices.ContainsFunc(list, func(t tabs.Tab) bool { return t.ID != id && t.ID != tabs.BrowseTabID })
 		m.Item("关闭其他标签页").Danger().Disabled(!other).OnClick(func() { a.closeOtherTabs(id) })
 		m.Item("重新打开关闭的标签页").Shortcut(ui.Ctrl|ui.Shift, ui.KeyT).Disabled(a.tabs.ClosedCount.Get() == 0).OnClick(func() {
 			if reopened, ok := a.tabs.ReopenClosed(); ok {
@@ -74,6 +74,17 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 	if closeGroup(id) == 0 {
 		return
 	}
+	for key := range a.users {
+		if _, ok := a.tabs.TabByID(key); !ok {
+			a.dropUser(key)
+		}
+	}
+	for key, f := range a.searches {
+		if _, ok := a.tabs.TabByID(key); !ok {
+			f.reset()
+			delete(a.searches, key)
+		}
+	}
 	for key := range a.queries {
 		if _, ok := a.tabs.TabByID(key); !ok {
 			delete(a.queries, key)
@@ -91,6 +102,9 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 func (a *App) videoCardMenu(v tabs.VideoSnapshot) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		styleMenu(m)
+		if v.AuthorMID > 0 {
+			m.Item("查看 UP 主空间").OnClick(func() { a.openUser(v.AuthorMID, v.Author, "") })
+		}
 		m.Item("立即观看").OnClick(func() { a.open(v, true) })
 		m.Item("后台新开标签页").OnClick(func() { a.open(v, false) })
 		a.nextMenuItem(m, v)

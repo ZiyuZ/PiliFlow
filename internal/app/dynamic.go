@@ -101,7 +101,11 @@ func (a *App) feedCard(post post, p theme.Palette) {
 		c = card(v)
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(20, 22), s.Gap(14), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
-		ui.Row().Style(s.Gap(10)).Children(func() {
+		author := ui.Row()
+		if post.live != nil && post.live.AuthorMID > 0 {
+			author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
+		}
+		author.Style(s.Gap(10)).Children(func() {
 			if face != "" {
 				ui.Box().Style(s.Size(38), s.Shrink(0), s.Overflow(s.Clip), s.Radius(theme.RadiusPill)).Children(func() { w.RemoteImage(face, 96) })
 			} else {
@@ -186,14 +190,12 @@ func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter int) {
 		for range 3 {
 			w.FeedCardSkeleton(p)
 		}
-	case d.errText != "":
-		actionCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", load)
+	case d.errText != "" && !d.more:
+		actionCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", func() { a.reload(tabs.SectionDynamic) })
 	default:
 		if shown == 0 {
 			ui.Text("暂无此类动态").Style(theme.Body, s.TextColor(p.TextMuted))
 		}
-		if d.more {
-			actionButton(ui.Button(""), w.ChevronDown, "加载更多").OnClick(load)
-		}
+		pageFooter(p, d, load)
 	}
 }

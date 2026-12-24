@@ -48,6 +48,7 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 
 func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.ScrollState) {
 	if f := a.feeds[sec]; f != nil {
+		watchScrollBottom(scroll, f, func() { a.loadFeed(sec, 0, true) })
 		if f.state.Peek() == nil {
 			ui.OnCleanup(ui.Current().After(0, func() {
 				if f.state.Peek() == nil {
@@ -56,7 +57,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 			}))
 		}
 		ui.OnCleanup(func() {
-			if f.cancel != nil {
+			if f.cancel != nil && !f.state.Peek().loadingMore {
 				f.reset()
 			}
 		})
@@ -130,6 +131,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				ui.DynamicOn(f.state.Get, func(d *feedData) {
 					ui.Column().Style(s.Width(s.Fill)).Children(func() {
 						a.liveGrid(p, sec, d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadFeed(sec, d.folderID, false) })
+						pageFooter(p, d, func() { a.loadFeed(sec, 0, true) })
 					})
 				})
 				return

@@ -81,6 +81,12 @@ func (a *App) loadAccount(closeDialog bool) {
 
 func (a *App) showAccount(v bili.Account) {
 	a.auth.Set(AuthSnapshot{Status: AuthSignedIn, Account: accountInfo{UID: strconv.FormatInt(v.UID, 10), Name: v.Name, AvatarURL: v.AvatarURL, Level: v.Level, VIP: v.VIP, Coins: v.Coins, Following: v.Following, Followers: v.Followers}})
+	if b := a.live.Peek(); b != nil {
+		a.fetchRelations(b)
+	}
+	for _, u := range a.users {
+		a.loadUserCard(u)
+	}
 	for _, sec := range []tabs.BrowseSection{tabs.SectionDynamic, tabs.SectionFavorites, tabs.SectionHistory, tabs.SectionWatchLater} {
 		a.reload(sec)
 	}
@@ -119,6 +125,7 @@ func (a *App) persistAuth(cookies bili.AuthCookies) {
 
 func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.stopSession()
+	clear(a.followPending)
 	a.session, a.stopSession = context.WithCancel(context.Background())
 	if cookies.SESSDATA == "" {
 		a.bili.Logout()
@@ -130,6 +137,11 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 		a.startPlayback(b.id, a.video(b.id))
 	}
 	a.persistAuth(cookies)
+	for _, u := range a.users {
+		u.followed.Set(false)
+		a.loadUserCard(u)
+		a.loadUserVideos(u, false)
+	}
 	for _, f := range a.feeds {
 		f.reset()
 	}

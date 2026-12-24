@@ -15,7 +15,11 @@ import (
 )
 
 type App struct {
-	live *ui.Signal[*playback]
+	followVersion map[int64]uint64
+	followPending map[int64]bool
+	lastHeartbeat <-chan struct{}
+	users         map[tabs.TabID]*userSpaceState
+	live          *ui.Signal[*playback]
 	onlineState
 	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
@@ -43,6 +47,9 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
 	a := &App{auth: ui.NewSignal(AuthSnapshot{Status: AuthGuest}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a.followVersion = make(map[int64]uint64)
+	a.followPending = make(map[int64]bool)
+	a.users = make(map[tabs.TabID]*userSpaceState)
 	a.live = ui.NewSignal((*playback)(nil))
 	a.watchLater = ui.NewSignalFunc(savedVideos(), nil)
 	a.queue = ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil)
@@ -103,13 +110,19 @@ func (a *App) Run() {
 	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "PiliFlow", Width: 1320, Height: 820, MinWidth: 920, MinHeight: 580, StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.View)})
 	a.win.OnResize(func() { a.full.Set(a.win.IsFullScreen()) })
 	a.win.OnClosed(func() {
+		a.remember()
+		if a.lastHeartbeat != nil {
+			select {
+			case <-a.lastHeartbeat:
+			case <-time.After(1500 * time.Millisecond):
+			}
+		}
 		if a.bili != nil {
 			a.stopSession()
 			if a.lastWrite != nil {
 				<-a.lastWrite
 			}
 		}
-		a.remember()
 		if a.onClose != nil {
 			a.onClose()
 		}
@@ -133,6 +146,7 @@ func (a *App) background() {
 }
 
 func (a *App) remember() {
+	a.heartbeat(a.live.Peek(), true)
 	if b := a.live.Peek(); b != nil && (b.stream.Peek() == nil || b.stream.Peek().err != nil) {
 		return
 	}
@@ -176,7 +190,7 @@ func (a *App) activate(id tabs.TabID) {
 		return
 	}
 	t, ok := a.tabs.TabByID(id)
-	if ok && t.Kind == tabs.KindNewTab {
+	if ok && (t.Kind == tabs.KindNewTab || t.Kind == tabs.KindUser) {
 		if a.full.Peek() {
 			a.fullscreen()
 		}
@@ -226,7 +240,11 @@ func (a *App) closeTab(id tabs.TabID) {
 	if !a.tabs.Close(id) {
 		return
 	}
+	a.dropUser(id)
 	delete(a.queries, id)
+	if f := a.searches[id]; f != nil {
+		f.reset()
+	}
 	delete(a.searches, id)
 	if playing {
 		a.endPlayback()
@@ -241,8 +259,14 @@ func (a *App) View() {
 	ctx := ui.Current()
 	if a.bili != nil {
 		a.toast = ctx.Toast
+		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
+			if status == player.Paused {
+				a.heartbeat(a.live.Peek(), true)
+			}
+		})
 		ui.Watch(a.ctrl.Position.Get, func(pos, _ time.Duration) {
 			if b := a.live.Peek(); b != nil && b.stream.Peek() != nil {
+				a.heartbeat(b, false)
 				a.fetchSegments(b, pos.Seconds())
 			}
 		})
@@ -280,6 +304,8 @@ func (a *App) View() {
 						ui.DynamicOn(a.tabs.BrowseSec.Get, func(sec tabs.BrowseSection) { a.browse(p, sec) })
 					} else if ui.Untrack(func() bool { t, _ := a.tabs.TabByID(id); return t.Kind == tabs.KindNewTab }) {
 						a.newTabView(p, id)
+					} else if ui.Untrack(func() bool { t, _ := a.tabs.TabByID(id); return t.Kind == tabs.KindUser }) {
+						a.userSpace(id, p)
 					} else {
 						a.playerView(id)
 					}

@@ -13,23 +13,32 @@ import (
 )
 
 type playback struct {
-	id             tabs.TabID
-	ctx            context.Context
-	cancel         context.CancelFunc
-	cancelStream   context.CancelFunc
-	cancelComments context.CancelFunc
-	cancelDanmaku  context.CancelFunc
-	dmCtx          context.Context
-	dmCID          int64
-	dmDuration     float64
-	segments       map[int]bool
-	retryAfter     map[int]time.Time
-	detail         *ui.Signal[*bili.VideoDetail]
-	stream         *ui.Signal[*streamInfo]
-	related        *ui.Signal[*result[bili.VideoItem]]
-	comments       *ui.Signal[*commentList]
-	dm             *ui.Signal[*result[bili.DanmakuItem]]
-	qn             int
+	interactionState
+	subtitles       *ui.Signal[[]bili.SubtitleTrack]
+	activeSub       *ui.Signal[int64]
+	subCues         *ui.Signal[[]bili.SubtitleCue]
+	cancelSub       context.CancelFunc
+	resumePromptSec *ui.Signal[float64]
+	lastBeat        time.Time
+	lastSec         int64
+	lastCID         int64
+	id              tabs.TabID
+	ctx             context.Context
+	cancel          context.CancelFunc
+	cancelStream    context.CancelFunc
+	cancelComments  context.CancelFunc
+	cancelDanmaku   context.CancelFunc
+	dmCtx           context.Context
+	dmCID           int64
+	dmDuration      float64
+	segments        map[int]bool
+	retryAfter      map[int]time.Time
+	detail          *ui.Signal[*bili.VideoDetail]
+	stream          *ui.Signal[*streamInfo]
+	related         *ui.Signal[*result[bili.VideoItem]]
+	comments        *ui.Signal[*commentList]
+	dm              *ui.Signal[*result[bili.DanmakuItem]]
+	qn              int
 }
 type result[T any] struct {
 	items []T
@@ -62,6 +71,7 @@ func onlineID(v tabs.VideoSnapshot) string {
 
 func (a *App) endPlayback() {
 	if b := a.live.Peek(); b != nil {
+		a.heartbeat(b, true)
 		b.cancel()
 		a.live.Set(nil)
 	}
@@ -83,7 +93,12 @@ func fetchPlayback[T any](a *App, ctx context.Context, fetch func(context.Contex
 
 func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) *playback {
 	return &playback{
-		id: id, ctx: ctx, cancel: cancel,
+		interactionState: newInteractionState(),
+		subtitles:        ui.NewSignalFunc([]bili.SubtitleTrack(nil), nil),
+		activeSub:        ui.NewSignal(int64(0)),
+		subCues:          ui.NewSignalFunc([]bili.SubtitleCue(nil), nil),
+		resumePromptSec:  ui.NewSignal(0.0),
+		id:               id, ctx: ctx, cancel: cancel,
 		detail:   ui.NewSignal((*bili.VideoDetail)(nil)),
 		stream:   ui.NewSignal((*streamInfo)(nil)),
 		related:  ui.NewSignal((*result[bili.VideoItem])(nil)),
@@ -105,6 +120,7 @@ func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 			return
 		}
 		b.detail.Set(&d)
+		a.fetchRelations(b)
 		part := v.PartIndex
 		for i, page := range d.Pages {
 			if page.CID == v.CID {
@@ -141,6 +157,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		}
 	}
 	bvid := onlineID(v)
+	a.heartbeat(b, true)
 	if b.cancelStream != nil {
 		b.cancelStream()
 	}
@@ -150,12 +167,57 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	b.stream.Set(nil)
 	a.ctrl.Stop()
 	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) {
+		t.AuthorMID = d.AuthorMID
 		t.BVID, t.AID, t.CID, t.PartIndex = bvid, d.AID, cid, part
 		t.Title, t.Author, t.CoverURL = d.Title, d.Author, d.CoverURL
 		t.PositionSec, t.DurationSec = pos, float64(duration)
 	})
 	client := a.bili
-	fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayStream, error) { return client.FetchPlayStream(ctx, bvid, cid, qn) }, func(s bili.PlayStream, err error) {
+	prefs := a.cfg.Peek().Player
+	if qn == 0 {
+		qn = prefs.PreferredQuality
+	}
+	b.resumePromptSec.Set(0)
+	changed := b.dmCID != cid
+	checkResume := changed || b.dmCtx == nil || b.qn == 0
+	if changed {
+		a.selectSubtitle(b, bili.SubtitleTrack{})
+		b.subtitles.Set(nil)
+	}
+	var resume time.Duration
+	applyResume := func() {
+		if resume == 0 || b.stream.Peek() == nil || b.stream.Peek().err != nil {
+			return
+		}
+		if a.cfg.Peek().Player.AutoResume {
+			a.ctrl.Seek(resume)
+			a.toast("已从上次进度 " + stamp(resume) + " 续播")
+		} else {
+			b.resumePromptSec.Set(resume.Seconds())
+			time.AfterFunc(8*time.Second, func() {
+				if ctx.Err() == nil {
+					a.post(func() {
+						if ctx.Err() == nil {
+							b.resumePromptSec.Set(0)
+						}
+					})
+				}
+			})
+		}
+	}
+	fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayerInfo, error) { return client.FetchPlayerInfo(ctx, bvid, cid) }, func(info bili.PlayerInfo, err error) {
+		if err != nil {
+			return
+		}
+		b.subtitles.Set(info.Subtitles)
+		if checkResume {
+			resume = cloudResume(info, cid, pos, duration)
+			applyResume()
+		}
+	})
+	fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayStream, error) {
+		return client.FetchPlayStreamWithPrefs(ctx, bvid, cid, qn, prefs.PreferredCodec)
+	}, func(s bili.PlayStream, err error) {
 		if err != nil {
 			b.stream.Set(&streamInfo{err: err})
 			return
@@ -173,7 +235,9 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		})
 		b.stream.Set(&streamInfo{s.Qualities, s.QualityLabel, err})
 		if err == nil {
+			b.lastBeat = time.Now()
 			a.ctrl.Play()
+			applyResume()
 			if a.tabs.ActiveID.Peek() != b.id {
 				a.background()
 			}
@@ -191,6 +255,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	b.dmCID, b.dmDuration = cid, float64(duration)
 	b.segments = make(map[int]bool)
 	b.retryAfter = make(map[int]time.Time)
+	b.sending.Set(false)
 	b.dm.Set(nil)
 	a.fetchSegments(b, pos)
 }
@@ -254,6 +319,12 @@ func mergeDanmaku(old, added []bili.DanmakuItem) []bili.DanmakuItem {
 }
 
 func (a *App) loadComments(b *playback, list commentList) {
+	if b.posting.Peek() {
+		return
+	}
+	if list.next == 0 {
+		b.replying.Set(nil)
+	}
 	if b.cancelComments != nil {
 		b.cancelComments()
 	}
@@ -289,4 +360,46 @@ func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
 		return catalog[a.relatedIndex(id, skip+1)].snapshot(), true
 	}
 	return tabs.VideoSnapshot{}, false
+}
+
+func cloudResume(info bili.PlayerInfo, cid int64, pos float64, duration int) time.Duration {
+	if pos != 0 || info.LastPlayTimeMS <= 5000 || info.LastPlayCID != 0 && info.LastPlayCID != cid || duration > 0 && float64(info.LastPlayTimeMS)/1000 >= float64(duration)-10 {
+		return 0
+	}
+	return time.Duration(info.LastPlayTimeMS) * time.Millisecond
+}
+
+func (a *App) heartbeat(b *playback, flush bool) {
+	if b == nil || b.ctx.Err() != nil || !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory {
+		return
+	}
+	st, d := b.stream.Peek(), b.detail.Peek()
+	if st == nil || st.err != nil || d == nil || d.AID <= 0 || b.dmCID <= 0 {
+		return
+	}
+	if !flush && (a.ctrl.Status.Peek() != player.Playing || time.Since(b.lastBeat) < 15*time.Second) {
+		return
+	}
+	sec := int64(a.ctrl.Position.Peek() / time.Second)
+	if sec <= 0 || b.lastCID == b.dmCID && b.lastSec == sec {
+		return
+	}
+	b.lastCID, b.lastSec, b.lastBeat = b.dmCID, sec, time.Now()
+	// A final report must survive cancellation of the outgoing stream.
+	session, client, aid, cid := a.session, a.bili, d.AID, b.dmCID
+	prev, done := a.lastHeartbeat, make(chan struct{})
+	a.lastHeartbeat = done
+	go func() {
+		defer close(done)
+		ctx, cancel := context.WithTimeout(session, 4*time.Second)
+		defer cancel()
+		if prev != nil {
+			select {
+			case <-prev:
+			case <-ctx.Done():
+				return
+			}
+		}
+		_ = client.ReportHeartbeat(ctx, aid, cid, sec)
+	}()
 }

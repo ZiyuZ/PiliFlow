@@ -7,6 +7,11 @@ func glyph(path string) *ui.SVG {
 }
 
 var (
+	ThumbsUp = glyph("M7 10v12H3V10h4Zm0 0 4-8a3 3 0 0 1 3 3v4h5a2 2 0 0 1 2 2.4l-1.6 8a2 2 0 0 1-2 1.6H7")
+	Coins    = glyph("M15 8.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM8 6h1v5M10 17a6.5 6.5 0 1 0 7-7M16 14l2 2-3 3")
+	Star     = glyph("M12 2l3.1 6.4 7 .9-5.1 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5.1-5 7-.9Z")
+	Send     = glyph("M22 2 11 13M22 2l-7 20-4-9-9-4Z")
+
 	RefreshCw     = glyph("M3 12a9 9 0 0 1 15-6.7L21 8m0-5v5h-5M21 12a9 9 0 0 1-15 6.7L3 16m0 5v-5h5")
 	RotateCcw     = glyph("M3 11a9 9 0 1 1 2.1 7M3 4v7h7")
 	Trash2        = glyph("M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7")
