@@ -32,7 +32,7 @@ func (a *App) forgetQuery(q string) {
 }
 func (a *App) clearQueries() { a.searchHistory.Set(nil) }
 
-func (a *App) loadHot() {
+func (a *App) loadHotSearch() {
 	if a.bili == nil || a.hot.Peek() != nil || a.hotSession == a.session {
 		return
 	}
@@ -74,7 +74,7 @@ func searchChips(list []string, choose func(string), rank bool) {
 	})
 }
 func (a *App) searchDiscovery(p theme.Palette, choose func(string)) {
-	ui.OnCleanup(ui.Current().After(0, a.loadHot))
+	ui.OnCleanup(ui.Current().After(0, a.loadHotSearch))
 	ui.Dynamic(func() {
 		history := a.searchHistory.Get()
 		if len(history) == 0 {

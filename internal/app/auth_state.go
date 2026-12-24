@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"sync/atomic"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -49,6 +50,11 @@ func (a *App) expireAuth(err error) bool {
 		return false
 	}
 	a.stopDynamicUpdates()
+	if a.bili != nil && a.bili.IsLoggedIn() {
+		atomic.AddUint64(&a.authGen, 1)
+		c := a.bili.Cookies()
+		a.bili.SetCookies(bili.AuthCookies{Buvid3: c.Buvid3, Buvid4: c.Buvid4, BNut: c.BNut})
+	}
 	a.auth.Set(AuthSnapshot{Status: AuthExpired, Reason: "登录已过期，请重新登录"})
 	return true
 }

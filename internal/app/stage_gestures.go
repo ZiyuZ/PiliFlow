@@ -183,12 +183,14 @@ func (a *App) seekStep(direction int) {
 	if a.ctrl.Source.Peek().Kind == player.KindLive {
 		return
 	}
+	a.chapterLoop.Set(-1)
 	a.ctrl.SeekRelative(time.Duration(direction*a.cfg.Peek().Player.SeekStepSec) * time.Second)
 	if a.syncSeek != nil {
 		a.syncSeek()
 	}
 }
-func (a *App) seek(pos time.Duration) {
+func (a *App) seek(pos time.Duration) { a.chapterLoop.Set(-1); a.seekWithinChapter(pos) }
+func (a *App) seekWithinChapter(pos time.Duration) {
 	if a.ctrl.Source.Peek().Kind == player.KindLive {
 		return
 	}

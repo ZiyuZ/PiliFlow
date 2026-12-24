@@ -100,8 +100,8 @@ func TestHeartbeatGatesAndDuplicate(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	b := newPlayback(ctx, cancel, "video")
-	b.dmCID = 9
-	b.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{AID: 7}})
+	b.vod.dmCID = 9
+	b.vod.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{AID: 7}})
 	b.stream.Set(&streamInfo{})
 	a.SetBili(bili.NewClient(), func(func()) {})
 	defer a.stopSession()
@@ -120,7 +120,7 @@ func TestHeartbeatGatesAndDuplicate(t *testing.T) {
 	}
 	cfg.Player.ReportHistory = true
 	a.cfg.Set(cfg)
-	b.lastCID, b.lastSec = 9, 15
+	b.vod.lastCID, b.vod.lastSec = 9, 15
 	a.heartbeat(b, true)
 	if a.lastHeartbeat != nil {
 		t.Fatal("duplicate report")
@@ -128,7 +128,7 @@ func TestHeartbeatGatesAndDuplicate(t *testing.T) {
 	// The test client has no CSRF cookie and will never issue a network request.
 	a.ctrl.Position.Set(16 * time.Second)
 	a.heartbeat(b, true)
-	if a.lastHeartbeat == nil || b.lastSec != 16 {
+	if a.lastHeartbeat == nil || b.vod.lastSec != 16 {
 		t.Fatal("signed-in flush was skipped")
 	}
 	<-a.lastHeartbeat
@@ -145,7 +145,7 @@ func TestDrawerOverviewGeometry(t *testing.T) {
 		defer cancel()
 		b := newPlayback(ctx, cancel, id)
 		a.live.Set(b)
-		b.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{Title: "标题", Author: "昵称特别特别长的测试作者长名字测试关注按钮", AuthorMID: 7}, Likes: 80000, Coins: 12345, Favorites: 99999})
+		b.vod.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{Title: "标题", Author: "昵称特别特别长的测试作者长名字测试关注按钮", AuthorMID: 7}, Likes: 80000, Coins: 12345, Favorites: 99999})
 		view := ui.NewTester(a.View, size[0], size[1])
 		view.Advance(time.Second)
 		drawer, ok := view.Find("视频详情")
@@ -293,10 +293,10 @@ func TestLiveDrawerAndCaptions(t *testing.T) {
 	defer cancel()
 	b := newPlayback(ctx, cancel, id)
 	a.live.Set(b)
-	b.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{Title: "标题", Author: "作者", AuthorMID: 7}})
-	b.subtitles.Set([]bili.SubtitleTrack{{ID: 1, LanDoc: "中文"}})
-	b.activeSub.Set(1)
-	b.subCues.Set([]bili.SubtitleCue{{To: 10, Content: "测试字幕"}})
+	b.vod.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{Title: "标题", Author: "作者", AuthorMID: 7}})
+	b.vod.subtitles.Set([]bili.SubtitleTrack{{ID: 1, LanDoc: "中文"}})
+	b.vod.activeSub.Set(1)
+	b.vod.subCues.Set([]bili.SubtitleCue{{To: 10, Content: "测试字幕"}})
 	view := ui.NewTester(a.View, 1320, 820)
 	defer view.Close()
 	view.Advance(time.Second)
@@ -305,18 +305,18 @@ func TestLiveDrawerAndCaptions(t *testing.T) {
 			t.Fatal(label)
 		}
 	}
-	if err := view.Click("点赞"); err != nil || !a.loginOpen.Peek() || b.busy.Peek() {
+	if err := view.Click("点赞"); err != nil || !a.loginOpen.Peek() || b.vod.busy.Peek() {
 		t.Fatal("guest write", err)
 	}
 	a.loginOpen.Set(false)
 	a.auth.Set(AuthSnapshot{Status: AuthSignedIn})
-	b.folders.Set(&result[bili.FavFolderWithState]{items: []bili.FavFolderWithState{{ID: 1, Title: "默认", Favored: true}}})
-	b.favOpen.Set(true)
+	b.vod.folders.Set(&result[bili.FavFolderWithState]{items: []bili.FavFolderWithState{{ID: 1, Title: "默认", Favored: true}}})
+	b.vod.favOpen.Set(true)
 	view.Advance(time.Second)
 	if _, ok := view.Find("保存"); !ok {
 		t.Fatal("no folder picker")
 	}
-	b.favOpen.Set(false)
+	b.vod.favOpen.Set(false)
 	for _, tab := range []tabs.DrawerTab{tabs.DrawerTabComments, tabs.DrawerTabDanmaku} {
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = tab })
 		view.Advance(time.Second)

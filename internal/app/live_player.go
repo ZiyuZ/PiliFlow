@@ -23,12 +23,13 @@ func (a *App) startLivePlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 	a.endPlayback()
 	a.ctrl.SetRate(1)
 	ctx, cancel := context.WithCancel(a.session)
-	b := newPlayback(ctx, cancel, id)
-	b.liveStart = time.Now()
-	b.room = ui.NewSignal(bili.LiveRoom{RoomID: v.RoomID, Title: v.Title, Uname: v.Author, UID: v.AuthorMID, Cover: v.CoverURL, LiveStatus: -1})
-	b.liveOnline = ui.NewSignal(int64(0))
-	b.liveChat = ui.NewSignalFunc([]bili.LiveMessage(nil), nil)
-	b.chatError = ui.NewSignal(false)
+	b := playbackBase(ctx, cancel, id)
+	b.live = &liveState{dmColor: ui.NewSignal(uint32(0xffffff))}
+	b.live.startedAt = time.Now()
+	b.live.room = ui.NewSignal(bili.LiveRoom{RoomID: v.RoomID, Title: v.Title, Uname: v.Author, UID: v.AuthorMID, Cover: v.CoverURL, LiveStatus: -1})
+	b.live.online = ui.NewSignal(int64(0))
+	b.live.chat = ui.NewSignalFunc([]bili.LiveMessage(nil), nil)
+	b.live.chatError = ui.NewSignal(false)
 	a.live.Set(b)
 	a.loadLiveStream(b, 0)
 }
@@ -42,10 +43,11 @@ func (a *App) loadLiveStream(b *playback, qn int) {
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
 	b.cancelStream = cancel
+	b.recovering = false
 	b.stream.Set(nil)
 	b.videoIdx, b.videoURLs = 0, nil
 	a.ctrl.Stop()
-	client, r := a.bili, b.room.Peek()
+	client, r := a.bili, b.live.room.Peek()
 	roomID := r.RoomID
 	// Resolve short room IDs and stream metadata concurrently. Only the latest
 	// request may start playback, even if its predecessor is already queued.
@@ -62,7 +64,7 @@ func (a *App) loadLiveStream(b *playback, qn int) {
 		}
 		if r.LiveStatus < 0 {
 			r.LiveStatus = 1
-			b.room.Set(r)
+			b.live.room.Set(r)
 			a.connectLiveChat(b)
 		}
 		b.videoURLs, b.qualities, b.qn = st.URLs, st.Qualities, st.QN
@@ -95,8 +97,8 @@ func (a *App) loadLiveStream(b *playback, qn int) {
 					info.Cover = r.Cover
 				}
 				r = info
-				b.room.Set(r)
-				b.liveOnline.Set(r.Online)
+				b.live.room.Set(r)
+				b.live.online.Set(r.Online)
 				a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) {
 					v.RoomID = r.RoomID
 					v.ID = fmt.Sprintf("live-%d", r.RoomID)
@@ -121,13 +123,13 @@ func (a *App) loadLiveStream(b *playback, qn int) {
 }
 
 func (a *App) connectLiveChat(b *playback) {
-	r := b.room.Peek()
-	if b.ctx.Err() != nil || b.cancelChat != nil || r.LiveStatus != 1 || a.tabs.ActiveID.Peek() != b.id {
+	r := b.live.room.Peek()
+	if b.ctx.Err() != nil || b.live.cancelChat != nil || r.LiveStatus != 1 || a.tabs.ActiveID.Peek() != b.id {
 		return
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
-	b.cancelChat = cancel
-	b.chatError.Set(false)
+	b.live.cancelChat = cancel
+	b.live.chatError.Set(false)
 	client := a.bili
 	uid, _ := strconv.ParseInt(client.Cookies().DedeUserID, 10, 64)
 	if uid == 0 {
@@ -136,37 +138,47 @@ func (a *App) connectLiveChat(b *playback) {
 	fetchPlayback(a, ctx, func(ctx context.Context) (struct{}, error) {
 		info, err := client.FetchLiveDanmakuInfo(ctx, r.RoomID)
 		if err == nil {
-			err = bili.ConnectLiveDanmaku(ctx, r.RoomID, uid, client.Cookies().Buvid3, info, func(msg bili.LiveMessage) { a.dispatchLiveMessage(ctx, b, msg) })
+			err = bili.ConnectLiveDanmakuBatch(ctx, r.RoomID, uid, client.Cookies().Buvid3, info, func(batch []bili.LiveMessage) { a.dispatchLiveBatch(ctx, b, batch) })
 		}
 		return struct{}{}, err
-	}, func(_ struct{}, err error) { cancel(); b.cancelChat = nil; b.chatError.Set(err != nil) })
+	}, func(_ struct{}, err error) { cancel(); b.live.cancelChat = nil; b.live.chatError.Set(err != nil) })
 }
 
-func (a *App) dispatchLiveMessage(ctx context.Context, b *playback, msg bili.LiveMessage) {
-	if ctx.Err() != nil || (msg.Kind != "popularity" && msg.Kind != "danmaku") {
+func (a *App) dispatchLiveBatch(ctx context.Context, b *playback, batch []bili.LiveMessage) {
+	if ctx.Err() != nil || len(batch) == 0 {
 		return
 	}
 	a.post(func() {
-		if ctx.Err() != nil || b.ctx.Err() != nil {
+		if ctx.Err() != nil || b.ctx.Err() != nil || !b.isLive() {
 			return
 		}
-		if msg.Kind == "popularity" {
-			b.liveOnline.Set(int64(msg.Popularity))
-			return
-		}
-		b.chatSequence++
-		chat := b.liveChat.Peek()
-		b.liveChat.Set(append(slices.Clip(chat[max(0, len(chat)-199):]), msg))
-		at := time.Since(b.liveStart).Seconds()
+		at := time.Since(b.live.startedAt).Seconds()
+		var chat []bili.LiveMessage
 		var items []bili.DanmakuItem
-		if old := b.dm.Peek(); old != nil {
-			items = old.items[max(0, len(old.items)-199):]
+		for _, msg := range batch {
+			switch msg.Kind {
+			case "popularity":
+				b.live.online.Set(int64(msg.Popularity))
+			case "danmaku":
+				if chat == nil {
+					chat = slices.Clone(b.live.chat.Peek())
+					if old := b.dm.Peek(); old != nil {
+						items = slices.Clone(old.items)
+					}
+				}
+				b.live.chatSequence++
+				chat = append(chat, msg)
+				items = append(items, bili.DanmakuItem{TimeSec: at, Mode: 1, FontSize: 25, Color: msg.Color, Text: msg.Text, MidHash: strconv.FormatInt(msg.AuthorUID, 10)})
+			}
+		}
+		if len(chat) > 0 {
+			b.live.chat.Set(slices.Clone(chat[max(0, len(chat)-200):]))
+			items = items[max(0, len(items)-200):]
 			for len(items) > 0 && items[0].TimeSec < at-20 {
 				items = items[1:]
 			}
+			b.dm.Set(&result[bili.DanmakuItem]{items: slices.Clone(items)})
 		}
-		item := bili.DanmakuItem{TimeSec: at, Mode: 1, FontSize: 25, Color: msg.Color, Text: msg.Text, MidHash: strconv.FormatInt(msg.AuthorUID, 10)}
-		b.dm.Set(&result[bili.DanmakuItem]{items: append(slices.Clip(items), item)})
 	})
 }
 
@@ -175,7 +187,7 @@ func (a *App) sendLiveDanmaku(b *playback) {
 	if b.ctx.Err() != nil || msg == "" || b.sending.Peek() || !a.requireLogin() {
 		return
 	}
-	client, id, color := a.bili, b.room.Peek().RoomID, b.dmColor.Peek()
+	client, id, color := a.bili, b.live.room.Peek().RoomID, b.colorSignal().Peek()
 	b.sending.Set(true)
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (string, error) { return msg, client.SendLiveDanmaku(ctx, id, msg, color) }, func(sent string, err error) {
 		b.sending.Set(false)
@@ -192,14 +204,14 @@ func (a *App) sendLiveDanmaku(b *playback) {
 
 func (a *App) liveBar(id tabs.TabID, p theme.Palette) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
-		if b == nil || b.id != id || b.room == nil {
+		if b == nil || b.id != id || b.isVOD() {
 			return
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Box().Style(s.Size(8)).Draw(func(paint *ui.Painter, r ui.Rect) {
 				alpha := float32(1)
 				if !theme.ReduceMotion.Peek() && !paint.ReduceMotion() && a.ctrl.Status.Peek() == player.Playing {
-					alpha = .74 + .26*float32(math.Cos(time.Since(b.liveStart).Seconds()*4))
+					alpha = .74 + .26*float32(math.Cos(time.Since(b.live.startedAt).Seconds()*4))
 					paint.AnimationFrameRate(24)
 				}
 				paint.Fill(r, s.RGBA(255, 117, 110, alpha), 4)
@@ -219,7 +231,7 @@ func (a *App) liveBar(id tabs.TabID, p theme.Palette) {
 				}
 				return "连接中"
 			}).Style(theme.Caption)
-			ui.Text(func() string { return countLabel(b.liveOnline.Get()) + " 人气" }).Style(theme.Caption, s.TextColor(p.TextMuted))
+			ui.Text(func() string { return countLabel(b.live.online.Get()) + " 人气" }).Style(theme.Caption, s.TextColor(p.TextMuted))
 			ui.Spacer()
 			w.IconButton(w.RefreshCw, "刷新流", func() { a.startLivePlayback(id, a.video(id)) }, s.Size(24))
 		})
@@ -229,7 +241,7 @@ func (a *App) liveBar(id tabs.TabID, p theme.Palette) {
 func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 	if !chat {
 		ui.ScrollView().Style(s.Size(s.Fill), s.Padding(12, 18), s.Gap(14)).Children(func() {
-			ui.DynamicOn(b.room.Get, func(r bili.LiveRoom) {
+			ui.DynamicOn(b.live.room.Get, func(r bili.LiveRoom) {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Row().Label("查看主播空间").OnClick(func() { a.openUser(r.UID, r.Uname, r.Face) }).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
 						ui.Box().Style(s.Size(36)).Children(func() { liveAvatar(r, p) })
@@ -239,26 +251,26 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 				})
 				ui.Text(r.Title).Style(theme.SectionTitle)
 				ui.Text(fmt.Sprintf("房间号 %d  ·  %s", r.RoomID, r.AreaName)).Style(theme.Caption, s.TextColor(p.TextMuted))
-				ui.Text(func() string { return countLabel(b.liveOnline.Get()) + " 人气" }).Style(theme.Body)
+				ui.Text(func() string { return countLabel(b.live.online.Get()) + " 人气" }).Style(theme.Body)
 			})
 		})
 		return
 	}
 	scroll := ui.NewScrollState()
 	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(8, 16, 16), s.Gap(8)).Children(func() {
-		ui.Show(b.chatError.Get, func() { ui.Button("重新连接聊天").OnClick(func() { a.connectLiveChat(b) }) })
+		ui.Show(b.live.chatError.Get, func() { ui.Button("重新连接聊天").OnClick(func() { a.connectLiveChat(b) }) })
 		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
-			ui.Show(func() bool { return len(b.liveChat.Get()) == 0 }, func() { ui.Text("等待直播弹幕…").Style(theme.Caption, s.TextColor(p.TextMuted)) })
+			ui.Show(func() bool { return len(b.live.chat.Get()) == 0 }, func() { ui.Text("等待直播弹幕…").Style(theme.Caption, s.TextColor(p.TextMuted)) })
 			// A sequence keeps identical messages distinct as the 200-row window slides.
 			type row struct {
 				seq          int64
 				author, text string
 			}
 			ui.For(func() []row {
-				messages := b.liveChat.Get()
+				messages := b.live.chat.Get()
 				rows := make([]row, len(messages))
 				for i, m := range messages {
-					rows[i] = row{b.chatSequence - int64(len(messages)-i), m.Author, m.Text}
+					rows[i] = row{b.live.chatSequence - int64(len(messages)-i), m.Author, m.Text}
 				}
 				return rows
 			}, func(m row) int64 { return m.seq }, func(m row) {

@@ -9,12 +9,27 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/resources"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+type desktopController struct {
+	tray     *mygo.Tray
+	pip      *mygo.Window
+	syncSeek func()
+	pipOpen  *ui.Signal[bool]
+	artwork  map[string][]byte
+}
+
+func newDesktopController() desktopController {
+	return desktopController{
+		pipOpen: ui.NewSignal(false),
+	}
+}
 
 func (a *App) showWindow() {
 	if a.win == nil {
@@ -25,7 +40,7 @@ func (a *App) showWindow() {
 	a.win.Focus()
 	if id := a.tabs.PlayingID.Peek(); id != "" && id == a.tabs.ActiveID.Peek() {
 		a.ctrl.SetAudioOnly(a.audioMode.Peek())
-		if b := a.live.Peek(); b != nil && b.room != nil {
+		if b := a.live.Peek(); b != nil && b.isLive() {
 			a.connectLiveChat(b)
 		}
 	}
@@ -182,8 +197,8 @@ func (a *App) attachNowPlaying() func() {
 			if cancel != nil {
 				cancel()
 			}
-			cover, art = url, nil
-			if url != "" {
+			cover, art = url, a.artwork[url]
+			if url != "" && art == nil {
 				ctx, stop := context.WithCancel(context.Background())
 				cancel = stop
 				var headers map[string]string
@@ -199,6 +214,7 @@ func (a *App) attachNowPlaying() func() {
 						if closed || ctx.Err() != nil || a.tabs.PlayingID.Peek() != id || a.video(id).CoverURL != url || c.Status.Peek() == player.Idle {
 							return
 						}
+						a.cacheArtwork(url, data)
 						art = data
 						publish()
 					})
@@ -210,9 +226,25 @@ func (a *App) attachNowPlaying() func() {
 	return func() { closed = true; a.syncSeek = nil; reset() }
 }
 
+func (a *desktopController) cacheArtwork(url string, data []byte) {
+	if a.artwork == nil {
+		a.artwork = make(map[string][]byte)
+	}
+	if len(a.artwork) >= 16 && a.artwork[url] == nil {
+		for key := range a.artwork {
+			delete(a.artwork, key)
+			break
+		}
+	}
+	a.artwork[url] = data
+}
+
 func fetchArtwork(ctx context.Context, url string, headers map[string]string) []byte {
 	if strings.HasPrefix(url, "//") {
 		url = "https:" + url
+	}
+	if !bili.IsAllowedMediaHost(url) {
+		return nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -221,7 +253,7 @@ func fetchArtwork(ctx context.Context, url string, headers map[string]string) []
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	client := http.Client{Timeout: 10 * time.Second}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 10 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
 		return nil

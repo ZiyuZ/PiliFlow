@@ -38,11 +38,11 @@ func loadSubtitle(b *playback, path string) error {
 	if err != nil {
 		return err
 	}
-	if b.cancelSub != nil {
-		b.cancelSub()
+	if b.vod.cancelSub != nil {
+		b.vod.cancelSub()
 	}
-	b.activeSub.Set(-1)
-	b.subCues.Set(cues)
+	b.vod.activeSub.Set(-1)
+	b.vod.subCues.Set(cues)
 	return nil
 }
 
@@ -63,24 +63,24 @@ func (a *App) importSubtitle(b *playback) {
 }
 
 func (a *App) selectSubtitle(b *playback, t bili.SubtitleTrack) {
-	if b.cancelSub != nil {
-		b.cancelSub()
+	if b.vod.cancelSub != nil {
+		b.vod.cancelSub()
 	}
-	b.activeSub.Set(t.ID)
-	b.subCues.Set(nil)
+	b.vod.activeSub.Set(t.ID)
+	b.vod.subCues.Set(nil)
 	if t.ID == 0 {
 		return
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
-	b.cancelSub = cancel
+	b.vod.cancelSub = cancel
 	client := a.bili
 	fetchPlayback(a, ctx, func(ctx context.Context) ([]bili.SubtitleCue, error) { return client.FetchSubtitleCues(ctx, t.URL) }, func(rows []bili.SubtitleCue, err error) {
 		if err != nil {
-			b.activeSub.Set(0)
+			b.vod.activeSub.Set(0)
 			a.toast("字幕加载失败")
 			return
 		}
-		b.subCues.Set(rows)
+		b.vod.subCues.Set(rows)
 	})
 }
 
@@ -109,11 +109,11 @@ func cueLookup(cues []bili.SubtitleCue) func(float64) string {
 
 func (a *App) subtitleOverlay(id tabs.TabID, p theme.Palette, hidden func() bool) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
-		if b == nil || b.id != id {
+		if !b.isVOD() || b.id != id {
 			return
 		}
 		ui.Dynamic(func() {
-			cues := b.subCues.Get()
+			cues := b.vod.subCues.Get()
 			if len(cues) == 0 {
 				return
 			}
@@ -136,14 +136,14 @@ func (a *App) subtitleOverlay(id tabs.TabID, p theme.Palette, hidden func() bool
 
 func (a *App) resumePrompt(id tabs.TabID, p theme.Palette) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
-		if b == nil || b.id != id {
+		if !b.isVOD() || b.id != id {
 			return
 		}
-		ui.DynamicOn(b.resumePromptSec.Get, func(sec float64) {
+		ui.DynamicOn(b.vod.resumePromptSec.Get, func(sec float64) {
 			if sec <= 0 {
 				return
 			}
-			dismiss := func() { b.resumePromptSec.Set(0) }
+			dismiss := func() { b.vod.resumePromptSec.Set(0) }
 			ui.Row().OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(22), s.Bottom(124), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).Children(func() {
 				ui.Button("从 " + stamp(seconds(sec)) + " 续播").OnClick(func() { a.seek(seconds(sec)); dismiss() })
 				w.IconButton(w.X, "忽略续播", dismiss, s.Size(26))
@@ -154,12 +154,12 @@ func (a *App) resumePrompt(id tabs.TabID, p theme.Palette) {
 
 func (a *App) subtitleButton(b *playback, p theme.Palette) {
 	ui.Dynamic(func() {
-		tracks := b.subtitles.Get()
+		tracks := b.vod.subtitles.Get()
 
 		ui.ButtonBase().Label("字幕").Style(s.Padding(6), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).PopoverMenuButton(func(m *ui.Menu) {
 			styleMenu(m)
-			m.Item("加载本地字幕 (SRT/VTT/JSON)…").Radio(b.activeSub.Get() == -1).OnClick(func() { a.importSubtitle(b) })
-			m.Item("关闭字幕").Radio(b.activeSub.Get() == 0).OnClick(func() { a.selectSubtitle(b, bili.SubtitleTrack{}) })
+			m.Item("加载本地字幕 (SRT/VTT/JSON)…").Radio(b.vod.activeSub.Get() == -1).OnClick(func() { a.importSubtitle(b) })
+			m.Item("关闭字幕").Radio(b.vod.activeSub.Get() == 0).OnClick(func() { a.selectSubtitle(b, bili.SubtitleTrack{}) })
 			for _, t := range tracks {
 				label := t.LanDoc
 				if label == "" {
@@ -168,10 +168,10 @@ func (a *App) subtitleButton(b *playback, p theme.Palette) {
 				if t.IsAI && !strings.Contains(strings.ToUpper(label), "AI") {
 					label += "（AI）"
 				}
-				m.Item(label).Radio(b.activeSub.Get() == t.ID).OnClick(func() { a.selectSubtitle(b, t) })
+				m.Item(label).Radio(b.vod.activeSub.Get() == t.ID).OnClick(func() { a.selectSubtitle(b, t) })
 			}
 		}).Children(func() {
-			ui.Text("字幕").Style(theme.Caption, s.When(func() bool { return b.activeSub.Get() != 0 }, s.TextColor(p.Accent)))
+			ui.Text("字幕").Style(theme.Caption, s.When(func() bool { return b.vod.activeSub.Get() != 0 }, s.TextColor(p.Accent)))
 		})
 	})
 }

@@ -2,65 +2,17 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
-	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
+
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
-	"github.com/egoist/mygo/ui"
 )
 
-type playback struct {
-	room         *ui.Signal[bili.LiveRoom]
-	liveOnline   *ui.Signal[int64]
-	liveChat     *ui.Signal[[]bili.LiveMessage]
-	liveStart    time.Time
-	chatSequence int64
-	cancelChat   context.CancelFunc
-	chatError    *ui.Signal[bool]
-	interactionState
-	processed            *bulletCache
-	airdrops             *ui.Signal[[]danmaku.AirdropPoint]
-	dismissedDrops       *ui.Signal[map[float64]bool]
-	dmSize               *ui.Signal[int]
-	dmColor              *ui.Signal[uint32]
-	chapters             *ui.Signal[[]bili.VideoChapter]
-	threads              map[int64]*replyThread
-	replyRoot            int64
-	commentPending       bool
-	videoURLs, audioURLs []string
-	videoIdx, audioIdx   int
-	qualities            []bili.QualityOption
-	failedOver           bool
-	subtitles            *ui.Signal[[]bili.SubtitleTrack]
-	activeSub            *ui.Signal[int64]
-	subCues              *ui.Signal[[]bili.SubtitleCue]
-	cancelSub            context.CancelFunc
-	resumePromptSec      *ui.Signal[float64]
-	lastBeat             time.Time
-	lastSec              int64
-	lastCID              int64
-	id                   tabs.TabID
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	cancelStream         context.CancelFunc
-	cancelComments       context.CancelFunc
-	cancelDanmaku        context.CancelFunc
-	dmCtx                context.Context
-	dmCID                int64
-	dmDuration           float64
-	segments             map[int]bool
-	retryAfter           map[int]time.Time
-	detail               *ui.Signal[*bili.VideoDetail]
-	stream               *ui.Signal[*streamInfo]
-	related              *ui.Signal[*result[bili.VideoItem]]
-	comments             *ui.Signal[*commentList]
-	dm                   *ui.Signal[*result[bili.DanmakuItem]]
-	qn                   int
-}
 type result[T any] struct {
 	items []T
 	err   error
@@ -112,27 +64,6 @@ func fetchPlayback[T any](a *App, ctx context.Context, fetch func(context.Contex
 	}()
 }
 
-func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) *playback {
-	return &playback{
-		interactionState: newInteractionState(),
-		airdrops:         ui.NewSignalFunc([]danmaku.AirdropPoint(nil), nil),
-		dismissedDrops:   ui.NewSignalFunc(map[float64]bool{}, nil),
-		dmSize:           ui.NewSignal(25), dmColor: ui.NewSignal(uint32(0xffffff)),
-		chapters:        ui.NewSignalFunc([]bili.VideoChapter(nil), nil),
-		threads:         make(map[int64]*replyThread),
-		subtitles:       ui.NewSignalFunc([]bili.SubtitleTrack(nil), nil),
-		activeSub:       ui.NewSignal(int64(0)),
-		subCues:         ui.NewSignalFunc([]bili.SubtitleCue(nil), nil),
-		resumePromptSec: ui.NewSignal(0.0),
-		id:              id, ctx: ctx, cancel: cancel,
-		detail:   ui.NewSignal((*bili.VideoDetail)(nil)),
-		stream:   ui.NewSignal((*streamInfo)(nil)),
-		related:  ui.NewSignal((*result[bili.VideoItem])(nil)),
-		comments: ui.NewSignal((*commentList)(nil)),
-		dm:       ui.NewSignal((*result[bili.DanmakuItem])(nil)),
-	}
-}
-
 func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 	a.endPlayback()
 	a.ctrl.Stop()
@@ -145,7 +76,7 @@ func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 			b.stream.Set(&streamInfo{err: err})
 			return
 		}
-		b.detail.Set(&d)
+		b.vod.detail.Set(&d)
 		a.fetchRelations(b)
 		part := v.PartIndex
 		for i, page := range d.Pages {
@@ -157,16 +88,16 @@ func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 		a.loadPart(b, part, v.PositionSec, 0)
 		a.loadComments(b, commentList{})
 	})
-	fetchPlayback(a, ctx, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) }, func(items []bili.VideoItem, err error) { b.related.Set(&result[bili.VideoItem]{items, err}) })
+	fetchPlayback(a, ctx, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) }, func(items []bili.VideoItem, err error) { b.vod.related.Set(&result[bili.VideoItem]{items, err}) })
 }
 
 func seconds(n float64) time.Duration { return time.Duration(n * float64(time.Second)) }
 
 func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
-	if b.ctx.Err() != nil {
+	if !b.isVOD() || b.ctx.Err() != nil || b.vod.detail.Peek() == nil {
 		return
 	}
-	d := b.detail.Peek()
+	d := b.vod.detail.Peek()
 	v := a.video(b.id)
 	cid, duration := d.CID, d.DurationSec
 	if v.CID != 0 {
@@ -189,7 +120,10 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
 	b.cancelStream = cancel
-	b.failedOver = false
+	if !b.recovering || b.vod.dmCID != cid {
+		b.stepDowns = 0
+	}
+	b.recovering = false
 	b.videoIdx, b.audioIdx = 0, 0
 	b.qn = qn
 	b.stream.Set(nil)
@@ -205,30 +139,30 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	if qn == 0 {
 		qn = prefs.PreferredQuality
 	}
-	b.resumePromptSec.Set(0)
-	changed := b.dmCID != cid
-	checkResume := changed || b.dmCtx == nil || b.qn == 0
+	b.vod.resumePromptSec.Set(0)
+	changed := b.vod.dmCID != cid
+	checkResume := changed || b.vod.dmCtx == nil || b.qn == 0
 	if changed {
 		a.selectSubtitle(b, bili.SubtitleTrack{})
-		b.subtitles.Set(nil)
+		b.vod.subtitles.Set(nil)
 		a.chapterLoop.Set(-1)
-		b.chapters.Set(nil)
+		b.vod.chapters.Set(nil)
 	}
 	var resume time.Duration
 	applyResume := func() {
-		if resume == 0 || b.stream.Peek() == nil || b.stream.Peek().err != nil {
+		if prefs.Incognito || a.cfg.Peek().Player.Incognito || resume == 0 || b.stream.Peek() == nil || b.stream.Peek().err != nil {
 			return
 		}
 		if a.cfg.Peek().Player.AutoResume {
 			a.seek(resume)
 			a.toast("已从上次进度 " + stamp(resume) + " 续播")
 		} else {
-			b.resumePromptSec.Set(resume.Seconds())
+			b.vod.resumePromptSec.Set(resume.Seconds())
 			time.AfterFunc(8*time.Second, func() {
 				if ctx.Err() == nil {
 					a.post(func() {
 						if ctx.Err() == nil {
-							b.resumePromptSec.Set(0)
+							b.vod.resumePromptSec.Set(0)
 						}
 					})
 				}
@@ -239,12 +173,12 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		if err != nil {
 			return
 		}
-		b.chapters.Set(info.Chapters)
-		b.subtitles.Set(info.Subtitles)
-		if t := preferredSubtitle(info.Subtitles, a.cfg.Peek().Player.SubtitlePref); changed && t.ID != 0 && b.activeSub.Peek() == 0 {
+		b.vod.chapters.Set(info.Chapters)
+		b.vod.subtitles.Set(info.Subtitles)
+		if t := preferredSubtitle(info.Subtitles, a.cfg.Peek().Player.SubtitlePref); changed && t.ID != 0 && b.vod.activeSub.Peek() == 0 {
 			a.selectSubtitle(b, t)
 		}
-		if checkResume {
+		if checkResume && !prefs.Incognito && !a.cfg.Peek().Player.Incognito {
 			resume = cloudResume(info, cid, pos, duration)
 			applyResume()
 		}
@@ -269,51 +203,53 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 			Duration: seconds(float64(duration)), StartAt: seconds(pos), AspectRatio: ratio,
 		})
 		b.stream.Set(&streamInfo{s.Qualities, s.QualityLabel, err})
-		if err == nil {
-			b.lastBeat = time.Now()
-			a.ctrl.Play()
-			applyResume()
-			if a.tabs.ActiveID.Peek() != b.id {
-				a.background()
-			}
+		if err != nil {
+			a.recoverStream(b, a.loadPart)
+			return
+		}
+		b.vod.lastBeat = time.Now()
+		a.ctrl.Play()
+		applyResume()
+		if a.tabs.ActiveID.Peek() != b.id {
+			a.background()
 		}
 	})
-	if b.dmCtx != nil && b.dmCID == cid {
+	if b.vod.dmCtx != nil && b.vod.dmCID == cid {
 		a.fetchSegments(b, pos)
 		return
 	}
-	if b.cancelDanmaku != nil {
-		b.cancelDanmaku()
+	if b.vod.cancelDanmaku != nil {
+		b.vod.cancelDanmaku()
 		a.resetRate()
 	}
-	b.dmCtx, b.cancelDanmaku = context.WithCancel(b.ctx)
-	b.airdrops.Set(nil)
-	b.dismissedDrops.Set(map[float64]bool{})
-	b.dmCID, b.dmDuration = cid, float64(duration)
-	b.segments = make(map[int]bool)
-	b.retryAfter = make(map[int]time.Time)
+	b.vod.dmCtx, b.vod.cancelDanmaku = context.WithCancel(b.ctx)
+	b.vod.airdrops.Set(nil)
+	b.vod.dismissedDrops.Set(map[float64]bool{})
+	b.vod.dmCID, b.vod.dmDuration = cid, float64(duration)
+	b.vod.segments = make(map[int]bool)
+	b.vod.retryAfter = make(map[int]time.Time)
 	b.sending.Set(false)
 	b.dm.Set(nil)
 	a.fetchSegments(b, pos)
 }
 
 func (a *App) retryDanmaku(b *playback) {
-	if b.dmCtx == nil || b.dmCtx.Err() != nil {
+	if b.vod.dmCtx == nil || b.vod.dmCtx.Err() != nil {
 		return
 	}
 	seg := int(a.ctrl.Position.Peek().Seconds()/360) + 1
-	delete(b.retryAfter, seg)
+	delete(b.vod.retryAfter, seg)
 	b.dm.Set(nil)
 	a.fetchSegment(b, seg)
 }
 
 func (a *App) fetchSegments(b *playback, pos float64) {
-	if b.dmCtx == nil || b.dmCtx.Err() != nil {
+	if b.vod.dmCtx == nil || b.vod.dmCtx.Err() != nil {
 		return
 	}
 	seg := int(pos/360) + 1
 	a.fetchSegment(b, seg)
-	if pos >= float64(seg*360)-30 && (b.dmDuration <= 0 || float64(seg*360) < b.dmDuration) {
+	if pos >= float64(seg*360)-30 && (b.vod.dmDuration <= 0 || float64(seg*360) < b.vod.dmDuration) {
 		a.fetchSegment(b, seg+1)
 	}
 	// A seek just after a boundary can still show the previous segment's last bullets.
@@ -323,18 +259,18 @@ func (a *App) fetchSegments(b *playback, pos float64) {
 }
 
 func (a *App) fetchSegment(b *playback, seg int) {
-	if b.segments[seg] || time.Now().Before(b.retryAfter[seg]) {
+	if b.vod.segments[seg] || time.Now().Before(b.vod.retryAfter[seg]) {
 		return
 	}
-	b.segments[seg] = true
-	client, cid := a.bili, b.dmCID
-	fetchPlayback(a, b.dmCtx, func(ctx context.Context) ([]bili.DanmakuItem, error) {
+	b.vod.segments[seg] = true
+	client, cid := a.bili, b.vod.dmCID
+	fetchPlayback(a, b.vod.dmCtx, func(ctx context.Context) ([]bili.DanmakuItem, error) {
 		return client.FetchDanmaku(ctx, cid, seg)
 	}, func(items []bili.DanmakuItem, err error) {
 		old := b.dm.Peek()
 		if err != nil {
-			delete(b.segments, seg)
-			b.retryAfter[seg] = time.Now().Add(15 * time.Second)
+			delete(b.vod.segments, seg)
+			b.vod.retryAfter[seg] = time.Now().Add(15 * time.Second)
 			if old == nil {
 				b.dm.Set(&result[bili.DanmakuItem]{err: err})
 			}
@@ -366,22 +302,22 @@ func mergeDanmaku(old, added []bili.DanmakuItem) []bili.DanmakuItem {
 }
 
 func (a *App) loadComments(b *playback, list commentList) {
-	if b.comments.Peek() != nil && b.commentsBusy() {
+	if b.vod.comments.Peek() != nil && b.commentsBusy() {
 		return
 	}
 	if list.next == 0 {
-		clear(b.threads)
-		b.replying.Set(nil)
+		clear(b.vod.threads)
+		b.vod.replying.Set(nil)
 	}
-	if b.cancelComments != nil {
-		b.cancelComments()
+	if b.vod.cancelComments != nil {
+		b.vod.cancelComments()
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
-	b.cancelComments = cancel
+	b.vod.cancelComments = cancel
 	list.loading = true
 	list.err = nil
-	b.comments.Set(&list)
-	aid, client, hot, cursor := b.detail.Peek().AID, a.bili, list.order == 0, list.next
+	b.vod.comments.Set(&list)
+	aid, client, hot, cursor := b.vod.detail.Peek().AID, a.bili, list.order == 0, list.next
 	fetchPlayback(a, ctx, func(ctx context.Context) (commentList, error) {
 		rows, total, next, err := client.FetchComments(ctx, aid, hot, cursor)
 		out := list
@@ -393,13 +329,13 @@ func (a *App) loadComments(b *playback, list commentList) {
 	}, func(out commentList, err error) {
 		out.loading = false
 		out.err = err
-		b.comments.Set(&out)
+		b.vod.comments.Set(&out)
 	})
 }
 
 func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
-	if b := a.live.Get(); b != nil && b.id == id {
-		if r := b.related.Get(); r != nil {
+	if b := a.live.Get(); b.isVOD() && b.id == id {
+		if r := b.vod.related.Get(); r != nil {
 			for _, item := range r.items {
 				v := snapshot(item)
 				if a.blocked(v) {
@@ -413,7 +349,7 @@ func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
 		}
 		return tabs.VideoSnapshot{}, false
 	}
-	if skip < len(catalog)-1 {
+	if a.video(id).LocalPath == "" && skip < len(catalog)-1 {
 		return catalog[a.relatedIndex(id, skip+1)].snapshot(), true
 	}
 	return tabs.VideoSnapshot{}, false
@@ -427,23 +363,23 @@ func cloudResume(info bili.PlayerInfo, cid int64, pos float64, duration int) tim
 }
 
 func (a *App) heartbeat(b *playback, flush bool) {
-	if a.cfg.Peek().Player.Incognito || b == nil || b.room != nil || b.ctx.Err() != nil || !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory {
+	if a.cfg.Peek().Player.Incognito || b == nil || b.isLive() || b.ctx.Err() != nil || !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory {
 		return
 	}
-	st, d := b.stream.Peek(), b.detail.Peek()
-	if st == nil || st.err != nil || d == nil || d.AID <= 0 || b.dmCID <= 0 {
+	st, d := b.stream.Peek(), b.vod.detail.Peek()
+	if st == nil || st.err != nil || d == nil || d.AID <= 0 || b.vod.dmCID <= 0 {
 		return
 	}
-	if !flush && (a.ctrl.Status.Peek() != player.Playing || time.Since(b.lastBeat) < 15*time.Second) {
+	if !flush && (a.ctrl.Status.Peek() != player.Playing || time.Since(b.vod.lastBeat) < 15*time.Second) {
 		return
 	}
 	sec := int64(a.ctrl.Position.Peek() / time.Second)
-	if sec <= 0 || b.lastCID == b.dmCID && b.lastSec == sec {
+	if sec <= 0 || b.vod.lastCID == b.vod.dmCID && b.vod.lastSec == sec {
 		return
 	}
-	b.lastCID, b.lastSec, b.lastBeat = b.dmCID, sec, time.Now()
+	b.vod.lastCID, b.vod.lastSec, b.vod.lastBeat = b.vod.dmCID, sec, time.Now()
 	// A final report must survive cancellation of the outgoing stream.
-	session, client, aid, cid := a.session, a.bili, d.AID, b.dmCID
+	session, client, aid, cid := a.session, a.bili, d.AID, b.vod.dmCID
 	prev, done := a.lastHeartbeat, make(chan struct{})
 	a.lastHeartbeat = done
 	go func() {
@@ -464,34 +400,42 @@ func (a *App) heartbeat(b *playback, flush bool) {
 // A synchronous Load error may leave Status unchanged, so exhaust failed
 // loads here instead of waiting for another Error transition.
 func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)) {
-	if b == nil || b.ctx.Err() != nil || b.stream.Peek() == nil || a.ctrl.Status.Peek() != player.Error {
+	if b == nil || b.recovering || b.ctx.Err() != nil || b.stream.Peek() == nil || a.ctrl.Status.Peek() != player.Error {
 		return
 	}
+	b.recovering = true
 	src := a.ctrl.Source.Peek()
 	pos := a.ctrl.Position.Peek()
 	if b.stream.Peek().err != nil {
 		pos = src.StartAt
 	}
 	for b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs) {
-		if b.videoIdx+1 < len(b.videoURLs) {
+		if b.videoIdx+1 < len(b.videoURLs) && !(a.ctrl.AudioOnly.Peek() && b.audioIdx+1 < len(b.audioURLs)) {
 			b.videoIdx++
 			src.PathOrURL = b.videoURLs[b.videoIdx]
-		}
-		if b.audioIdx+1 < len(b.audioURLs) {
+		} else if b.audioIdx+1 < len(b.audioURLs) {
 			b.audioIdx++
 			src.AudioURL = b.audioURLs[b.audioIdx]
 		}
-		if b.room != nil {
+		if b.isLive() {
 			pos = 0
 		}
 		src.StartAt = pos
 		if err := a.ctrl.Load(src); err == nil {
+			b.recovering = false
 			b.stream.Set(&streamInfo{options: b.qualities, label: b.stream.Peek().label})
 			a.toast("主线路异常，已自动切换备用线路")
 			return
 		}
 	}
-	if b.room != nil || b.failedOver {
+	// Mark an exhausted stream as failed so reactivating its tab retries it.
+	failed := *b.stream.Peek()
+	if failed.err == nil {
+		failed.err = errors.New("播放线路不可用")
+		b.stream.Set(&failed)
+	}
+	if b.isLive() || b.stepDowns >= 2 {
+		b.recovering = false
 		return
 	}
 	var lower bili.QualityOption
@@ -502,7 +446,9 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	}
 	if lower.QN > 0 {
 		a.toast("当前清晰度加载失败，已自动降级为 " + lower.Label)
+		b.stepDowns++
 		load(b, a.video(b.id).PartIndex, pos.Seconds(), lower.QN)
-		b.failedOver = true
+		return
 	}
+	b.recovering = false
 }

@@ -38,15 +38,21 @@ func (a *App) libraryWrite(work func(context.Context) error, done func(bool)) bo
 		a.toast("正在更新，请稍候")
 		return false
 	}
+	a.libraryGen++
+	gen := a.libraryGen
 	a.libraryBusy.Set(true)
 	ctx := a.session
 	go func() {
 		err := work(ctx)
 		a.post(func() {
+			if gen != a.libraryGen {
+				return
+			}
+			defer a.libraryBusy.Set(false)
 			if ctx.Err() != nil {
 				return
 			}
-			a.libraryBusy.Set(false)
+
 			if !a.auth.Peek().IsSignedIn() {
 				return
 			}

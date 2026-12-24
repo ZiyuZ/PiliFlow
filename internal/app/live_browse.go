@@ -67,12 +67,12 @@ func (a *App) loadRooms(f *feed, area int, more, followed bool) {
 }
 
 func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
-	f := a.feeds[tabs.SectionLive]
+	f := a.liveFeed
 	if f == nil {
 		ui.Text("直播服务暂不可用")
 		return
 	}
-	followed := newFeed()
+	followed := a.followedLive
 	area := func() int {
 		if d := f.state.Get(); d != nil {
 			return d.area
@@ -105,7 +105,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 	}))
 	ui.OnCleanup(func() {
 		if followed.cancel != nil {
-			followed.cancel()
+			followed.reset()
 		}
 	})
 	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18))

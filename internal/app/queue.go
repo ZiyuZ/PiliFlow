@@ -7,7 +7,38 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/egoist/mygo/ui"
 )
+
+type queueController struct {
+	queue                  *ui.Signal[[]tabs.VideoSnapshot]
+	queueSource, queueSort *ui.Signal[string]
+	queueOriginal          []tabs.VideoSnapshot
+	shuffleOrder           []int
+	shuffleCurrent         string
+	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
+	history                []tabs.VideoSnapshot
+}
+
+func newQueueController() queueController {
+	return queueController{
+		watchLater:  ui.NewSignalFunc(savedVideos(), nil),
+		queue:       ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
+		queueSource: ui.NewSignal(""),
+		queueSort:   ui.NewSignal("default"),
+	}
+}
+
+func (a *queueController) recordVideo(v tabs.VideoSnapshot) {
+	history := slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })
+	a.history = append([]tabs.VideoSnapshot{v}, history[:min(99, len(history))]...)
+}
+
+func (a *queueController) updateHistory(v tabs.VideoSnapshot) {
+	if i := queueIndex(a.history, v.ID); i >= 0 {
+		a.history[i] = v
+	}
+}
 
 func (a *App) startDynamicQueue() {
 	var videos []tabs.VideoSnapshot
@@ -33,8 +64,8 @@ func (a *App) startDynamicQueue() {
 	a.playQueued(videos[0], true)
 }
 
-func (a *App) setQueue(source string, videos []tabs.VideoSnapshot) {
-	a.shuffleCurrent = ""
+func (a *queueController) setQueue(source string, videos []tabs.VideoSnapshot) {
+	a.resetShuffle()
 	a.queueOriginal = videos
 	a.queueSource.Set(source)
 	a.queueSort.Set("default")
@@ -81,8 +112,11 @@ func (a *App) editableQueue() ([]tabs.VideoSnapshot, int) {
 	return slices.Clone(q), queueIndex(q, a.video(a.tabs.PlayingID.Peek()).ID) + 1
 }
 
+func (a *queueController) resetShuffle() { a.shuffleCurrent = ""; a.shuffleOrder = nil }
+
 func (a *App) sortQueue(mode string) {
 	q, start := a.editableQueue()
+	a.resetShuffle()
 	slices.SortStableFunc(q[start:], func(x, y tabs.VideoSnapshot) int {
 		switch mode {
 		case "short":
@@ -99,6 +133,7 @@ func (a *App) sortQueue(mode string) {
 
 func (a *App) playNextInQueue(videoID string) {
 	q, start := a.editableQueue()
+	a.resetShuffle()
 	i := queueIndex(q, videoID)
 	if i <= start {
 		return
@@ -112,6 +147,7 @@ func (a *App) playNextInQueue(videoID string) {
 
 func (a *App) moveQueueItem(idx, delta int) {
 	q, start := a.editableQueue()
+	a.resetShuffle()
 	j := idx + delta
 	if idx < start || idx >= len(q) || j < start || j >= len(q) {
 		return
@@ -123,6 +159,7 @@ func (a *App) moveQueueItem(idx, delta int) {
 
 func (a *App) removeQueueItem(idx int) {
 	q, start := a.editableQueue()
+	a.resetShuffle()
 	if idx < start || idx >= len(q) {
 		return
 	}
@@ -142,13 +179,17 @@ func (a *App) resolveNextVideo(id tabs.TabID) (tabs.VideoSnapshot, tabs.TabID, b
 // Skip walks the same sequence as automatic playback, without opening skipped tabs.
 func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 	t, ok := a.tabs.TabByID(id)
-	if !ok || t.Video == nil {
+	if !ok || t.Video == nil || skip < 0 {
 		return nextVideo{}
 	}
 	q := a.queue.Get()
+	mode := a.cfg.Get().Player.LoopMode
+	if len(q) == 0 && (mode == "list" || mode == "shuffle") {
+		q = a.queueVideos()
+	}
 	current := queueIndex(q, t.Video.ID)
 	if current >= 0 {
-		switch a.cfg.Get().Player.LoopMode {
+		switch mode {
 		case "list":
 			if skip >= len(q) {
 				return nextVideo{}
@@ -201,6 +242,11 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 }
 
 func (a *App) playNext(id tabs.TabID, n nextVideo) {
+	if n.video.ID != "" && n.video.ID == a.video(id).ID {
+		a.seek(0)
+		a.ctrl.Play()
+		return
+	}
 	if n.tab != "" {
 		a.activate(n.tab)
 	} else if queueIndex(a.queue.Peek(), n.video.ID) >= 0 {

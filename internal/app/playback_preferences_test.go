@@ -50,6 +50,10 @@ func TestRememberRateAcrossVideos(t *testing.T) {
 	a.open(catalog[0].snapshot(), true)
 	a.chooseRate(2.5)
 	a.open(catalog[1].snapshot(), true)
+	defer func() { _ = a.cfgSaver.Close(a.cfg.Peek()) }()
+	if err := a.cfgSaver.Flush(a.cfg.Peek()); err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := store.Load(path)
 	if err != nil || cfg.Player.PlaybackRate != 2.5 || a.ctrl.Rate.Peek() != 2.5 {
 		t.Fatal(err, cfg.Player.PlaybackRate, a.ctrl.Rate.Peek())

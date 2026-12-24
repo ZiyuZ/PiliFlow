@@ -57,7 +57,7 @@ func TestBatch3Music(t *testing.T) {
 
 func TestBatch3Chapter(t *testing.T) {
 	a, b, _ := batchPlayback(t)
-	b.chapters.Set([]bili.VideoChapter{{From: 1, To: 12}, {From: 12, To: 20}})
+	b.vod.chapters.Set([]bili.VideoChapter{{From: 1, To: 12}, {From: 12, To: 20}})
 	a.setAudio(true)
 	a.tabs.SetPlaying(b.id)
 	a.jump(tabs.SectionHome)
@@ -73,7 +73,7 @@ func TestBatch3Chapter(t *testing.T) {
 		t.Fatal("next chapter")
 	}
 	a.chapterLoop.Set(1)
-	a.seek(seconds(19.9))
+	a.ctrl.Position.Set(seconds(19.9))
 	v.Advance(time.Second)
 	if a.ctrl.Position.Peek() != seconds(12) {
 		t.Fatal("wrap", a.ctrl.Position.Peek())
@@ -158,7 +158,7 @@ func TestBatch3Subtitle(t *testing.T) {
 	if err := os.WriteFile(path, []byte("1\n00:00:01,000 --> 00:00:03,000\nHello"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := loadSubtitle(b, path); err != nil || b.activeSub.Peek() != -1 || cueLookup(b.subCues.Peek())(2) != "Hello" {
+	if err := loadSubtitle(b, path); err != nil || b.vod.activeSub.Peek() != -1 || cueLookup(b.vod.subCues.Peek())(2) != "Hello" {
 		t.Fatal("local subtitles", err)
 	}
 }
@@ -187,11 +187,11 @@ func TestBatch3Privacy(t *testing.T) {
 	online, b, _ := batchPlayback(t)
 	online.change(func(c *store.Config) { c.Player.Incognito = true; c.Player.ReportHistory = true })
 	online.auth.Set(AuthSnapshot{Status: AuthSignedIn})
-	b.dmCID = 1
+	b.vod.dmCID = 1
 	b.stream.Set(&streamInfo{})
 	online.seek(seconds(5))
 	online.heartbeat(b, true)
-	if online.lastHeartbeat != nil || b.lastSec != 0 {
+	if online.lastHeartbeat != nil || b.vod.lastSec != 0 {
 		t.Fatal("private heartbeat")
 	}
 }
@@ -220,7 +220,7 @@ func TestBatch3Capture(t *testing.T) {
 func TestBatch3ChapterUI(t *testing.T) {
 	a, b, _ := batchPlayback(t)
 	a.setAudio(true)
-	b.chapters.Set([]bili.VideoChapter{{From: 0, To: 10, Content: "序曲"}, {From: 10, To: 20, Content: "尾声"}})
+	b.vod.chapters.Set([]bili.VideoChapter{{From: 0, To: 10, Content: "序曲"}, {From: 10, To: 20, Content: "尾声"}})
 	v := ui.NewTester(func() { a.musicStage(b.id, theme.ResolveCinema()) }, 920, 580)
 	defer v.Close()
 	if err := v.Click("尾声"); err != nil {

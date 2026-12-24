@@ -20,7 +20,7 @@ func batchPlayback(t *testing.T) (*App, *playback, chan func()) {
 	a.SetBili(bili.NewClient(), func(fn func()) { dispatch <- fn })
 	ctx, cancel := context.WithCancel(a.session)
 	b := newPlayback(ctx, cancel, a.tabs.OpenVideo(tabs.VideoSnapshot{ID: "BV1", BVID: "BV1"}, false))
-	b.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{AID: 7, BVID: "BV1"}})
+	b.vod.detail.Set(&bili.VideoDetail{VideoItem: bili.VideoItem{AID: 7, BVID: "BV1"}})
 	a.live.Set(b)
 	t.Cleanup(func() { cancel(); a.stopSession(); a.ctrl.Close() })
 	if err := a.ctrl.Load(player.MediaSource{ID: "BV1", PathOrURL: "primary", Duration: time.Minute}); err != nil {
@@ -53,7 +53,7 @@ func (f *commentStub) FetchCommentReplies(_ context.Context, aid, id int64, page
 func TestBatchCommentActions(t *testing.T) {
 	a, b, dispatch := batchPlayback(t)
 	c := bili.Comment{RPID: 9, AuthorMID: 42, Likes: 5, ReplyCount: 2, Author: "评论者", Content: "好[赞]", Pinned: true, UpLiked: true}
-	b.comments.Set(&commentList{result: result[bili.Comment]{items: []bili.Comment{c}}, total: 1})
+	b.vod.comments.Set(&commentList{result: result[bili.Comment]{items: []bili.Comment{c}}, total: 1})
 	view := ui.NewTester(func() { ui.Column().Children(func() { a.liveDrawer(b, tabs.DrawerTabComments, theme.Resolve(false)) }) }, 500, 800)
 	defer view.Close()
 	view.Advance(time.Second)
@@ -75,7 +75,7 @@ func TestBatchCommentActions(t *testing.T) {
 	if !ownsComment(a.auth.Peek(), c) || ownsComment(a.auth.Peek(), bili.Comment{AuthorMID: 43}) {
 		t.Fatal("wrong owner")
 	}
-	row := func() bili.Comment { return b.comments.Peek().items[0] }
+	row := func() bili.Comment { return b.vod.comments.Peek().items[0] }
 	a.changeComment(f, b, c, 0, false)
 	if !row().Liked || row().Likes != 6 {
 		t.Fatal("missing optimistic update")
@@ -95,28 +95,28 @@ func TestBatchCommentActions(t *testing.T) {
 	for page := 1; page <= 2; page++ {
 		a.loadThread(f, b, row())
 		awaitDispatch(t, dispatch)()
-		thread := b.threads[9]
+		thread := b.vod.threads[9]
 		if !thread.expanded || thread.more != (page == 1) || len(row().Replies) != page || row().Replies[page-1].RPID != int64(10+page) {
 			t.Fatal("bad page", page)
 		}
 	}
 	a.changeComment(f, b, row(), 0, true)
-	if len(b.comments.Peek().items) != 0 {
+	if len(b.vod.comments.Peek().items) != 0 {
 		t.Fatal("delete not optimistic")
 	}
 	awaitDispatch(t, dispatch)()
-	if f.deleted != 9 || b.comments.Peek().total != 0 {
+	if f.deleted != 9 || b.vod.comments.Peek().total != 0 {
 		t.Fatal("delete failed")
 	}
 }
 
 func TestBatchEpisodesDrawer(t *testing.T) {
 	a, b, _ := batchPlayback(t)
-	b.detail.Peek().Season = &bili.UGCSeason{Title: "测试合集", Sections: []bili.UGCSeasonSection{
+	b.vod.detail.Peek().Season = &bili.UGCSeason{Title: "测试合集", Sections: []bili.UGCSeasonSection{
 		{Title: "上篇", Episodes: []bili.UGCSeasonEpisode{{BVID: "BV1", Title: "第一集"}}},
 		{Title: "下篇", Episodes: []bili.UGCSeasonEpisode{{BVID: "BV2", CID: 22, Title: "第二集"}}},
 	}}
-	b.chapters.Set([]bili.VideoChapter{{Content: "看点一", From: 12.5}})
+	b.vod.chapters.Set([]bili.VideoChapter{{Content: "看点一", From: 12.5}})
 	view := ui.NewTester(func() { ui.Column().Children(func() { a.liveDrawer(b, tabs.DrawerTabEpisodes, theme.Resolve(false)) }) }, 500, 800)
 	defer view.Close()
 	view.Advance(time.Second)
@@ -157,13 +157,18 @@ func TestBatchFailover(t *testing.T) {
 	}
 	a.ctrl.Status.Set(player.Error)
 	a.recoverStream(b, load)
-	if src := a.ctrl.Source.Peek(); src.PathOrURL != "backup" || src.AudioURL != "audio2" || src.StartAt != seconds(17) || loads != 0 {
+	if src := a.ctrl.Source.Peek(); src.PathOrURL != "backup" || src.AudioURL != "" || b.audioIdx != 0 || src.StartAt != seconds(17) || loads != 0 {
 		t.Fatal(src)
 	}
 	a.ctrl.Status.Set(player.Error)
 	a.recoverStream(b, load)
+	if a.ctrl.Source.Peek().AudioURL != "audio2" {
+		t.Fatal("audio backup")
+	}
+	a.ctrl.Status.Set(player.Error)
 	a.recoverStream(b, load)
-	if loads != 1 || !b.failedOver {
+	a.recoverStream(b, load)
+	if loads != 1 || b.stepDowns != 1 {
 		t.Fatal("step down count", loads)
 	}
 }

@@ -98,6 +98,7 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 	}
 	if playing != "" && a.tabs.PlayingID.Peek() == "" {
 		a.endPlayback()
+		a.closePip()
 		a.ctrl.Stop()
 	}
 	if next := a.tabs.ActiveID.Peek(); next != active {

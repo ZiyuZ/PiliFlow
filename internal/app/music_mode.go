@@ -48,8 +48,8 @@ func (a *App) setAudio(on bool) {
 }
 
 func (a *App) chapters() []bili.VideoChapter {
-	if b := a.live.Get(); b != nil {
-		return b.chapters.Get()
+	if b := a.live.Get(); b.isVOD() {
+		return b.vod.chapters.Get()
 	}
 	return nil
 }
@@ -84,7 +84,7 @@ func (a *App) wrapChapter(pos time.Duration) {
 	}
 	ch := a.chapters()
 	if i < len(ch) && ch[i].To > ch[i].From+.15 && pos.Seconds() >= ch[i].To-.15 {
-		a.seek(seconds(ch[i].From))
+		a.seekWithinChapter(seconds(ch[i].From))
 	}
 }
 
@@ -231,7 +231,7 @@ func (a *App) musicContent(v tabs.VideoSnapshot, p theme.Palette) {
 									a.chapterLoop.Set(-1)
 								} else {
 									a.chapterLoop.Set(i)
-									a.seek(seconds(c.From))
+									a.seekWithinChapter(seconds(c.From))
 								}
 							}, s.When(loop, s.TextColor(p.Accent)))
 						})

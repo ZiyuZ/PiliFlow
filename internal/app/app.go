@@ -1,9 +1,8 @@
 package app
 
 import (
-	"context"
 	"log"
-	"slices"
+
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
@@ -17,86 +16,62 @@ import (
 )
 
 type App struct {
+	authController
+	feedController
+	queueController
+	desktopController
 	danmakuScorer                danmaku.Scorer
 	scorerVersion                *ui.Signal[int]
-	audioMode, pipOpen           *ui.Signal[bool]
+	audioMode                    *ui.Signal[bool]
 	chapterLoop                  *ui.Signal[int]
-	pip                          *mygo.Window
 	sleepTimer                   *ui.Signal[int]
 	sleepStop                    bool
-	dismissedBVIDs               map[string]bool
-	filterVersion                *ui.Signal[int]
-	shuffleOrder                 []int
-	shuffleCurrent               string
-	tray                         *mygo.Tray
-	syncSeek                     func()
 	appliedHWDec, appliedQuality string
 
-	followVersion map[int64]uint64
-	followPending map[int64]bool
 	lastHeartbeat <-chan struct{}
-	users         map[tabs.TabID]*userSpaceState
 	live          *ui.Signal[*playback]
 	onlineState
-	dynamicUnread          *ui.Signal[int]
-	dynamicBaseline        string
-	scheduleSessionSave    func()
-	searchHistory          *ui.Signal[[]string]
-	hot                    *ui.Signal[[]string]
-	hotSession             context.Context
-	watchOrder             *ui.Signal[string]
-	paused, libraryBusy    *ui.Signal[bool]
-	pauseGen               uint64
-	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
-	queue                  *ui.Signal[[]tabs.VideoSnapshot]
-	queueSource, queueSort *ui.Signal[string]
-	queueOriginal          []tabs.VideoSnapshot
-	win                    *mygo.Window
-	cfg                    *ui.Signal[store.Config]
-	path                   string
-	tabs                   *tabs.Manager
-	ctrl                   *player.Controller
-	full, diag, top, edge  *ui.Signal[bool]
-	queries                map[tabs.TabID]string
-	auth                   *ui.Signal[AuthSnapshot]
-	loginOpen              *ui.Signal[bool]
-	settingsPage           *ui.Signal[int]
-	category               *ui.Signal[int]
-	history                []tabs.VideoSnapshot
-	scroll                 map[tabs.BrowseSection]*ui.ScrollState
-	strip, catStrip        *ui.ScrollState
-	tabOrigin              map[tabs.TabID]tabs.TabID
-	onClose                func()
+	scheduleSessionSave   func()
+	win                   *mygo.Window
+	cfg                   *ui.Signal[store.Config]
+	path                  string
+	cfgSaver              *store.ConfigSaver
+	tabs                  *tabs.Manager
+	ctrl                  *player.Controller
+	full, diag, top, edge *ui.Signal[bool]
+	settingsPage          *ui.Signal[int]
+	scroll                map[tabs.BrowseSection]*ui.ScrollState
+	strip, catStrip       *ui.ScrollState
+	tabOrigin             map[tabs.TabID]tabs.TabID
+	onClose               func()
 }
 
 func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.Backend) *App {
 	if factory == nil {
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
-	a := &App{auth: ui.NewSignal(AuthSnapshot{Status: AuthGuest}), loginOpen: ui.NewSignal(false), cfg: ui.NewSignalFunc(cfg, nil), path: path, tabs: m, ctrl: player.NewController(factory()), full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false), queries: make(map[tabs.TabID]string), settingsPage: ui.NewSignal(0), category: ui.NewSignal(0), scroll: make(map[tabs.BrowseSection]*ui.ScrollState), strip: ui.NewScrollState()}
+	a := &App{
+		authController:    newAuthController(),
+		feedController:    newFeedController(),
+		queueController:   newQueueController(),
+		desktopController: newDesktopController(),
+		cfg:               ui.NewSignalFunc(cfg, nil), path: path, tabs: m,
+		ctrl: player.NewController(factory()),
+		full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false),
+		settingsPage: ui.NewSignal(0),
+		scroll:       make(map[tabs.BrowseSection]*ui.ScrollState),
+		strip:        ui.NewScrollState(), catStrip: ui.NewScrollState(),
+		tabOrigin: make(map[tabs.TabID]tabs.TabID),
+	}
+
+	a.post = mygo.RunOnMain
+	a.toast = func(string) {}
+	a.cfgSaver = store.NewConfigSaver(path, 300*time.Millisecond, func(err error) { a.post(func() { a.toast("保存配置失败 · " + err.Error()) }) })
 	a.scorerVersion = ui.NewSignal(0)
 	a.audioMode = ui.NewSignal(false)
-	a.pipOpen = ui.NewSignal(false)
 	a.chapterLoop = ui.NewSignal(-1)
 	a.sleepTimer = ui.NewSignal(0)
-	a.dismissedBVIDs = make(map[string]bool)
-	a.filterVersion = ui.NewSignal(0)
-	a.catStrip = ui.NewScrollState()
-	a.tabOrigin = make(map[tabs.TabID]tabs.TabID)
-	a.dynamicUnread = ui.NewSignal(0)
-	a.followVersion = make(map[int64]uint64)
-	a.followPending = make(map[int64]bool)
-	a.users = make(map[tabs.TabID]*userSpaceState)
 	a.live = ui.NewSignal((*playback)(nil))
-	a.searchHistory = ui.NewSignalFunc([]string(nil), nil)
-	a.hot = ui.NewSignalFunc([]string(nil), nil)
-	a.watchOrder = ui.NewSignal("默认顺序")
-	a.paused = ui.NewSignal(false)
-	a.libraryBusy = ui.NewSignal(false)
-	a.watchLater = ui.NewSignalFunc(savedVideos(), nil)
-	a.queue = ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil)
-	a.queueSource = ui.NewSignal("")
-	a.queueSort = ui.NewSignal("default")
 	a.appearance(cfg)
 	a.ctrl.SetVolume(cfg.Player.Volume)
 	if cfg.Player.Muted != a.ctrl.Muted.Peek() {
@@ -152,15 +127,14 @@ func (a *App) change(fn func(*store.Config)) {
 	c := a.cfg.Peek()
 	fn(&c)
 	a.cfg.Set(c)
+	if b := a.live.Peek(); c.Player.Incognito && b.isVOD() {
+		b.vod.resumePromptSec.Set(0)
+	}
 	a.appearance(c)
 	if a.tabs.ActiveID.Peek() == tabs.BrowseTabID && a.tabs.PlayingID.Peek() != "" {
 		a.background()
 	}
-	if a.path != "" {
-		if err := store.Save(a.path, c); err != nil {
-			log.Print(err)
-		}
-	}
+	a.cfgSaver.Schedule(c)
 }
 
 func (a *App) SetOnClose(fn func()) { a.onClose = fn }
@@ -173,7 +147,8 @@ func (a *App) Run() {
 	a.win.OnResize(func() { a.full.Set(a.win.IsFullScreen()) })
 	shutdown := a.attachDesktop()
 	a.win.OnClosed(func() {
-		if b := a.live.Peek(); b != nil && b.room != nil {
+		_ = a.cfgSaver.Close(a.cfg.Peek())
+		if b := a.live.Peek(); b.isLive() {
 			b.cancel()
 		}
 		a.closePip()
@@ -186,10 +161,10 @@ func (a *App) Run() {
 			}
 		}
 		if a.bili != nil {
-			a.stopSession()
 			if a.lastWrite != nil {
 				<-a.lastWrite
 			}
+			a.stopSession()
 		}
 		if a.onClose != nil {
 			a.onClose()
@@ -207,9 +182,9 @@ func (a *App) fullscreen() {
 }
 
 func (a *App) background() {
-	if b := a.live.Peek(); b != nil && b.room != nil && b.cancelChat != nil {
-		b.cancelChat()
-		b.cancelChat = nil
+	if b := a.live.Peek(); b.isLive() && b.live.cancelChat != nil {
+		b.live.cancelChat()
+		b.live.cancelChat = nil
 	}
 	if a.pipOpen.Peek() {
 		return
@@ -221,10 +196,12 @@ func (a *App) background() {
 }
 
 func (a *App) remember() {
-	if b := a.live.Peek(); b != nil && b.room != nil {
+	if b := a.live.Peek(); b.isLive() {
 		return
 	}
-	a.heartbeat(a.live.Peek(), true)
+	if !a.cfg.Peek().Player.Incognito {
+		a.heartbeat(a.live.Peek(), true)
+	}
 	if b := a.live.Peek(); b != nil && (b.stream.Peek() == nil || b.stream.Peek().err != nil) {
 		return
 	}
@@ -237,12 +214,7 @@ func (a *App) remember() {
 			if a.cfg.Peek().Player.Incognito {
 				return
 			}
-			for i := range a.history {
-				if a.history[i].ID == v.ID {
-					a.history[i] = *v
-					break
-				}
-			}
+			a.updateHistory(*v)
 		})
 	}
 }
@@ -291,23 +263,16 @@ func (a *App) activate(id tabs.TabID) {
 	a.tabs.Activate(id)
 	a.ctrl.SetAudioOnly(a.audioMode.Peek())
 	if a.tabs.PlayingID.Peek() == id {
-		if t.Video.IsLive && a.bili != nil {
-			if b := a.live.Peek(); b != nil && b.id == id && b.room != nil {
+		if b := a.live.Peek(); b != nil && b.id == id && b.ctx.Err() == nil && (b.stream.Peek() == nil || b.stream.Peek().err == nil) {
+			if b.isLive() {
 				a.connectLiveChat(b)
-				a.ctrl.Play()
-			} else {
-				a.startLivePlayback(id, *t.Video)
 			}
 			return
 		}
-		if b := a.live.Peek(); b != nil && b.id == id && (a.audioMode.Peek() || a.pipOpen.Peek()) {
-			return
-		}
-		if a.bili != nil && onlineID(*t.Video) != "" {
-			if a.live.Peek() != nil {
-				a.remember()
-			}
-			a.startPlayback(id, a.video(id))
+		if t.Video.IsLive && a.bili != nil {
+			a.startLivePlayback(id, *t.Video)
+		} else if a.bili != nil && onlineID(*t.Video) != "" {
+			a.startPlayback(id, *t.Video)
 		}
 		return
 	}
@@ -315,7 +280,7 @@ func (a *App) activate(id tabs.TabID) {
 	v := *t.Video
 	a.chapterLoop.Set(-1)
 	if !v.IsLive && !a.paused.Peek() && !a.cfg.Peek().Player.Incognito {
-		a.history = append([]tabs.VideoSnapshot{v}, slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })...)
+		a.recordVideo(v)
 	}
 	a.tabs.SetPlaying(id)
 	a.resetRate()
@@ -385,7 +350,7 @@ func (a *App) View() {
 			}
 		})
 		ui.Watch(a.ctrl.Position.Get, func(pos, _ time.Duration) {
-			if b := a.live.Peek(); b != nil && b.room == nil && b.stream.Peek() != nil {
+			if b := a.live.Peek(); b.isVOD() && b.stream.Peek() != nil {
 				a.heartbeat(b, false)
 				a.fetchSegments(b, pos.Seconds())
 			}

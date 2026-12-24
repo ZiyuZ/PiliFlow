@@ -59,12 +59,17 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		a.searchHistory.Set(initial.SearchHistory)
 	}
 	snapshot := func() store.SessionSnapshot {
-		snap := mgr.ExportSession()
+		private := a != nil && a.cfg.Peek().Player.Incognito
+		snap := mgr.ExportSessionOptions(private)
 		snap.DynamicBaseline = initial.DynamicBaseline
 		snap.SearchHistory = initial.SearchHistory
 		if a != nil {
 			snap.DynamicBaseline = a.dynamicBaseline
-			snap.SearchHistory = a.searchHistory.Peek()
+			if private {
+				snap.SearchHistory = nil
+			} else {
+				snap.SearchHistory = a.searchHistory.Peek()
+			}
 		}
 		return snap
 	}
@@ -102,6 +107,7 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 	}
 	ui.Effect(func() {
 		if a != nil {
+			_ = a.cfg.Get().Player.Incognito
 			_ = a.searchHistory.Get()
 		}
 		_ = mgr.Tabs.Get()

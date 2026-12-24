@@ -47,6 +47,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 		w.SettingsRow(title, desc, func() {
 			cfg := a.cfg.Peek()
 			on := ui.NewSignal(*field(&cfg))
+			ui.Watch(func() bool { c := a.cfg.Get(); return *field(&c) }, func(v, _ bool) { on.Set(v) })
 			ui.Switch(on, "").Label(title).OnChange(func() { a.change(func(c *store.Config) { *field(c) = on.Peek() }) })
 		})
 	}
@@ -69,12 +70,13 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 		w.SettingsRow(title, desc, func() { segments(names, values, field, false, "") })
 	}
 	managed := func(title, desc string, control func(bool)) {
-		disabled := a.cfg.Peek().Appearance.LiteMode
-		w.SettingsRow(title, desc, func() {
-			if disabled {
-				ui.Text("已由性能模式接管").Style(theme.Caption, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
-			}
-			ui.Row().Disabled(disabled).Children(func() { control(disabled) })
+		ui.DynamicOn(func() bool { return a.cfg.Get().Appearance.LiteMode }, func(disabled bool) {
+			w.SettingsRow(title, desc, func() {
+				if disabled {
+					ui.Text("已由性能模式接管").Style(theme.Caption, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
+				}
+				ui.Row().Disabled(disabled).Children(func() { control(disabled) })
+			})
 		})
 	}
 	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(680), s.Gap(14), s.AlignSelf(s.Center)).Children(func() {
@@ -88,6 +90,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("性能模式", "关闭玻璃模糊、复杂过渡动效与高开销画面缩放，降低显卡占用", func(c *store.Config) *bool { return &c.Appearance.LiteMode })
 					managed("减少动效", "减少位移和缩放，只保留短暂淡入淡出", func(disabled bool) {
 						on := ui.NewSignal(disabled || a.cfg.Peek().Appearance.ReduceMotion)
+						ui.Watch(func() bool { return a.cfg.Get().Appearance.ReduceMotion }, func(v, _ bool) { on.Set(disabled || v) })
 						ui.Switch(on, "").Label("减少动效").OnChange(func() {
 							if !disabled {
 								a.change(func(c *store.Config) { c.Appearance.ReduceMotion = on.Peek() })
@@ -118,9 +121,9 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 				group("字幕", func() {
 					choice("自动字幕偏好", "", []string{"关闭", "优先人工字幕", "自动含 AI"}, []string{"off", "prefer_human", "auto"}, func(c *store.Config) *string { return &c.Player.SubtitlePref })
-					settingSlider(a, p, "字幕字号", "", w.SliderInputOptions{Min: 12, Max: 36, Step: 1, Unit: "px"}, 1, func(c *store.Config) *int { return &c.Player.SubtitleFontSize })
-					settingSlider(a, p, "字幕背景不透明度", "", w.SliderInputOptions{Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.SubtitleBgOpacity })
-					settingSlider(a, p, "字幕底边距", "", w.SliderInputOptions{Min: 12, Max: 160, Step: 1, Unit: "px"}, 1, func(c *store.Config) *int { return &c.Player.SubtitleBottomPx })
+					intSlider(a, p, "字幕字号", "", w.SliderInputOptions{Min: 12, Max: 36, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.SubtitleFontSize })
+					floatSlider(a, p, "字幕背景不透明度", "", w.SliderInputOptions{Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.SubtitleBgOpacity })
+					intSlider(a, p, "字幕底边距", "", w.SliderInputOptions{Min: 12, Max: 160, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.SubtitleBottomPx })
 				})
 				group("播放与历史", func() {
 					toggle("无痕模式", "不记录观看与搜索历史，不上报播放进度", func(c *store.Config) *bool { return &c.Player.Incognito })
@@ -134,7 +137,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
 					choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
 					toggle("鼠标移至右边缘自动呼出抽屉", "移开后自动收起，按 D 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
-					settingSlider(a, p, "控制栏自动隐藏", "播放时鼠标停止移动后的等待时间，设为 0 表示不自动隐藏", w.SliderInputOptions{Max: 15, Step: .5, Decimals: 1, Unit: "秒", ZeroLabel: "不自动隐藏"}, 1, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
+					floatSlider(a, p, "控制栏自动隐藏", "播放时鼠标停止移动后的等待时间，设为 0 表示不自动隐藏", w.SliderInputOptions{Max: 15, Step: .5, Decimals: 1, Unit: "秒", ZeroLabel: "不自动隐藏"}, 1, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
 					managed("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", func(disabled bool) {
 						segments([]string{"液态玻璃", "毛玻璃", "纯净"}, []string{"liquid", "frosted", "plain"}, func(c *store.Config) *string { return &c.Player.OverlayMaterial }, disabled, "plain")
 					})
@@ -142,8 +145,8 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			case 3:
 
 				group("画面手势与步进", func() {
-					settingSlider(a, p, "快进 / 快退步进", "用于方向键和分区双击", w.SliderInputOptions{Min: 1, Max: 60, Step: 1, Unit: "秒"}, 1, func(c *store.Config) *int { return &c.Player.SeekStepSec })
-					settingSlider(a, p, "滚轮音量步进", "用于滚轮和上下方向键", w.SliderInputOptions{Min: 1, Max: 20, Step: 1, Unit: "%"}, 1, func(c *store.Config) *int { return &c.Player.VolumeStepPct })
+					intSlider(a, p, "快进 / 快退步进", "用于方向键和分区双击", w.SliderInputOptions{Min: 1, Max: 60, Step: 1, Unit: "秒"}, func(c *store.Config) *int { return &c.Player.SeekStepSec })
+					intSlider(a, p, "滚轮音量步进", "用于滚轮和上下方向键", w.SliderInputOptions{Min: 1, Max: 20, Step: 1, Unit: "%"}, func(c *store.Config) *int { return &c.Player.VolumeStepPct })
 					toggle("单击画面切换播放/暂停", "仅在视频画面上生效", func(c *store.Config) *bool { return &c.Player.ClickTogglePlay })
 					toggle("分区双击（左退 / 中全屏 / 右进）", "按画面宽度三等分", func(c *store.Config) *bool { return &c.Player.DoubleClickZones })
 					toggle("画布拖动（左右进退 / 右侧调音量）", "松开后跳转至预览位置", func(c *store.Config) *bool { return &c.Player.DragGestures })
@@ -160,8 +163,9 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 							}
 							selected := ui.NewSignal(rateLabel(cfg.LongPressRate))
 							ui.Select(selected, labels).Label("长按临时倍速").Style(s.Width(122)).OnChange(func() {
-								if i := slices.Index(labels, selected.Peek()); i >= 0 {
-									a.change(func(c *store.Config) { c.Player.LongPressRate = cfg.PlaybackRates[i] })
+								rates := a.cfg.Peek().Player.PlaybackRates
+								if i := slices.IndexFunc(rates, func(r float64) bool { return rateLabel(r) == selected.Peek() }); i >= 0 {
+									a.change(func(c *store.Config) { c.Player.LongPressRate = rates[i] })
 								}
 							})
 						})
@@ -176,12 +180,12 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			case 5:
 				group("显示", func() {
 					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
-					settingSlider(a, p, "弹幕不透明度", "调整弹幕文字的可见度", w.SliderInputOptions{Min: 10, Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuOpacity })
-					settingSlider(a, p, "字号", "弹幕文字大小", w.SliderInputOptions{Min: 12, Max: 48, Step: 1, Unit: "px"}, 1, func(c *store.Config) *int { return &c.Player.DanmakuFontSize })
+					floatSlider(a, p, "弹幕不透明度", "调整弹幕文字的可见度", w.SliderInputOptions{Min: 10, Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuOpacity })
+					intSlider(a, p, "字号", "弹幕文字大小", w.SliderInputOptions{Min: 12, Max: 48, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.DanmakuFontSize })
 					toggle("粗体", "加粗弹幕文字", func(c *store.Config) *bool { return &c.Player.DanmakuBold })
 					choice("文字描边", "浅色画面推荐使用描边", []string{"描边", "阴影", "无"}, []string{"stroke", "shadow", "none"}, func(c *store.Config) *string { return &c.Player.DanmakuOutline })
-					settingSlider(a, p, "滚动速度", "数值越大弹幕越快（1.0× 为默认速度）", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
-					settingSlider(a, p, "显示区域", "占视频画面高度的比例", w.SliderInputOptions{Min: 10, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuArea })
+					floatSlider(a, p, "滚动速度", "数值越大弹幕越快（1.0× 为默认速度）", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
+					floatSlider(a, p, "显示区域", "占视频画面高度的比例", w.SliderInputOptions{Min: 10, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuArea })
 					w.SettingsRow("同屏密度上限", "0 表示不限，开启后最少 10 条", func() {
 						w.SliderInput(p, w.SliderInputOptions{Label: "同屏密度上限", Min: 0, Max: 100, Step: 5, Unit: "条", ZeroLabel: "不限", Value: func() float64 { return float64(a.cfg.Get().Player.DanmakuDensity) }, OnChange: func(v float64) {
 							a.change(func(c *store.Config) {
@@ -204,7 +208,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 							w.SettingsRow("合并时间窗口", "开启合并后可调整", func() { ui.Text("合并已关闭").Style(theme.Caption, s.TextColor(p.TextMuted)) })
 							return
 						}
-						settingSlider(a, p, "合并时间窗口", "在此时间范围内合并相似弹幕", w.SliderInputOptions{Min: 5, Max: 120, Step: 5, Unit: "秒"}, 1, func(c *store.Config) *int { return &c.Player.DanmakuMergeWindowSec })
+						intSlider(a, p, "合并时间窗口", "在此时间范围内合并相似弹幕", w.SliderInputOptions{Min: 5, Max: 120, Step: 5, Unit: "秒"}, func(c *store.Config) *int { return &c.Player.DanmakuMergeWindowSec })
 					})
 					toggle("合并弹幕按热度适度放大", "重复次数越多，字号越大", func(c *store.Config) *bool { return &c.Player.DanmakuEnlargeMerged })
 					toggle("弹幕语义空降提示", "本地分析弹幕与高赞评论中的空降坐标，无需外部服务", func(c *store.Config) *bool { return &c.Player.DanmakuAirdrop })
@@ -320,10 +324,17 @@ func settingSelect[T comparable](a *App, title, desc string, names []string, val
 	})
 }
 
-func settingSlider[T int | float64](a *App, p theme.Palette, title, desc string, opts w.SliderInputOptions, factor float64, field func(*store.Config) *T) {
+func intSlider(a *App, p theme.Palette, title, desc string, opts w.SliderInputOptions, field func(*store.Config) *int) {
 	opts.Label = title
-	opts.Value = func() float64 { c := a.cfg.Get(); return float64(*field(&c)) * factor }
-	opts.OnChange = func(v float64) { a.change(func(c *store.Config) { *field(c) = T(v / factor) }) }
+	opts.Value = func() float64 { c := a.cfg.Get(); return float64(*field(&c)) }
+	opts.OnChange = func(v float64) { a.change(func(c *store.Config) { *field(c) = int(math.Round(v)) }) }
+	w.SettingsRow(title, desc, func() { w.SliderInput(p, opts) })
+}
+
+func floatSlider(a *App, p theme.Palette, title, desc string, opts w.SliderInputOptions, factor float64, field func(*store.Config) *float64) {
+	opts.Label = title
+	opts.Value = func() float64 { c := a.cfg.Get(); return *field(&c) * factor }
+	opts.OnChange = func(v float64) { a.change(func(c *store.Config) { *field(c) = v / factor }) }
 	w.SettingsRow(title, desc, func() { w.SliderInput(p, opts) })
 }
 

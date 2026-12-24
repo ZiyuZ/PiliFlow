@@ -20,13 +20,13 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 		ui.DynamicOn(func() string {
 			st := b.stream.Get()
 			if st == nil {
-				if b.room != nil {
+				if b.isLive() {
 					return "正在连接直播间…"
 				}
 				return "正在获取视频…"
 			}
-			if b.room != nil && (st.err != nil || a.ctrl.Status.Get() == player.Error || a.ctrl.Status.Get() == player.Ended) {
-				if b.room.Get().LiveStatus == 0 || b.room.Get().LiveStatus == 2 {
+			if b.isLive() && (st.err != nil || a.ctrl.Status.Get() == player.Error || a.ctrl.Status.Get() == player.Ended) {
+				if b.live.room.Get().LiveStatus == 0 || b.live.room.Get().LiveStatus == 2 {
 					return "主播暂未开播"
 				}
 				return "直播连接中断"
@@ -49,7 +49,7 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 					actionCard(p, w.Play, msg, "请检查网络连接和账号的播放权限。", "重试", func() {
 						a.remember()
 						v := a.video(id)
-						if b.detail.Peek() == nil {
+						if b.vod.detail.Peek() == nil {
 							a.startPlayback(id, v)
 							return
 						}
@@ -78,7 +78,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
 			}
 			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabDanmaku })
 		}, s.Size(26), s.TextColor(p.TextSecondary), s.Hover(s.TextColor(p.Accent)))
-		if b.room == nil {
+		if b.isVOD() {
 			a.subtitleButton(b, p)
 		}
 		ui.DynamicOn(b.stream.Get, func(st *streamInfo) {
@@ -90,7 +90,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
 				for _, q := range st.options {
 					m.Item(q.Label).Radio(q.QN == b.qn).OnClick(func() {
 						if q.QN != b.qn {
-							if b.room != nil {
+							if b.isLive() {
 								a.loadLiveStream(b, q.QN)
 								return
 							}

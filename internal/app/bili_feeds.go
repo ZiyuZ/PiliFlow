@@ -49,16 +49,9 @@ func friendlyError(err error) string {
 }
 
 type onlineState struct {
-	bili            *bili.Client
-	post            func(func())
-	toast           func(string)
-	stopDynamicPoll context.CancelFunc
-	session         context.Context
-	stopSession     context.CancelFunc
-	lastWrite       <-chan struct{}
-	feeds           map[tabs.BrowseSection]*feed
-	searches        map[tabs.TabID]*feed
-	freshIdx        int
+	bili  *bili.Client
+	post  func(func())
+	toast func(string)
 }
 
 type feedData struct {
@@ -159,6 +152,8 @@ func (a *App) SetBili(client *bili.Client, dispatch func(func())) {
 	for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
 		a.feeds[sec] = newFeed()
 	}
+	a.liveFeed = a.feeds[tabs.SectionLive]
+	a.followedLive = newFeed()
 	a.watchLater.Set(nil)
 }
 
@@ -166,140 +161,6 @@ func (a *App) reload(sec tabs.BrowseSection) { a.loadFeed(sec, 0, false) }
 
 func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 	a.loadPage(sec, folder, more, nil)
-}
-func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *folderFilter) {
-	if a.bili == nil || !a.auth.Peek().canBrowse(sec) {
-		return
-	}
-	f := a.feeds[sec]
-	var data feedData
-	if sec == tabs.SectionFavorites {
-		data.order = "mtime"
-	}
-	var baseline string
-	if more && !canAppend(f.state.Peek()) {
-		return
-	}
-	if old := f.state.Peek(); old != nil {
-		if more {
-			data = *old
-			data.loadingMore = true
-		}
-		if folder != 0 {
-			data.folders = old.folders
-			data.folderID = folder
-			if folder == old.folderID {
-				data.order, data.query = old.order, old.query
-			}
-		}
-	}
-	if filter != nil {
-		data.order, data.query = filter.order, filter.keyword
-	}
-	category := categories[a.category.Peek()]
-	rid, idx := bili.RegionIDs[category], a.freshIdx
-	if more && sec == tabs.SectionHome && rid == 0 {
-		idx++
-	}
-	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
-	c := a.bili
-	a.request(f, data, func(ctx context.Context, d *feedData) error {
-		var err error
-		var rows []bili.VideoItem
-		page := d.page + 1
-		switch sec {
-		case tabs.SectionHome:
-			if rid == 0 {
-				rows, err = c.HomeFeed(ctx, idx)
-			} else {
-				rows, err = c.RegionFeed(ctx, rid, page)
-				// The legacy region endpoint can return API -400 or -404 for every partition.
-				var apiErr *bili.APIError
-				if errors.As(err, &apiErr) && (apiErr.Code == -404 || apiErr.Code == -400) {
-					d.regionSearch = category
-					rows, err = c.SearchVideos(ctx, category, page)
-				}
-			}
-		case tabs.SectionHot:
-			rows, err = c.Popular(ctx, page)
-		case tabs.SectionWatchLater:
-			rows, err = c.WatchLater(ctx)
-		case tabs.SectionHistory:
-			var m, v int64
-			rows, m, v, err = c.History(ctx, d.histMax, d.histViewAt)
-			if err == nil {
-				d.more = (m != 0 || v != 0) && (m != d.histMax || v != d.histViewAt)
-				d.histMax, d.histViewAt = m, v
-			}
-		case tabs.SectionFavorites:
-			if d.folderID == 0 || filter != nil && filter.refresh {
-				d.folders, err = c.FavFolders(ctx, uid)
-				if err != nil || len(d.folders) == 0 {
-					return err
-				}
-				if d.folderID == 0 {
-					d.folderID = d.folders[0].ID
-				}
-			}
-			rows, d.more, err = c.FavVideosQuery(ctx, d.folderID, d.order, d.query, page)
-		case tabs.SectionDynamic:
-			dynamic, e := c.DynamicFeedPage(ctx, d.offset)
-			if e != nil {
-				return e
-			}
-			baseline = dynamic.UpdateBaseline
-			d.more = dynamic.HasMore && dynamic.Offset != "" && dynamic.Offset != d.offset
-			d.offset = dynamic.Offset
-			d.posts = append(d.posts[:len(d.posts):len(d.posts)], dynamic.Posts...)
-			return nil
-		}
-		if err == nil {
-			d.appendPage(rows)
-			if sec != tabs.SectionHistory && sec != tabs.SectionFavorites {
-				d.more = sec != tabs.SectionWatchLater && len(rows) > 0
-			}
-		}
-		return err
-	}, func(d *feedData) {
-		if sec == tabs.SectionDynamic && !more && baseline != "" {
-			a.setDynamicBaseline(baseline)
-		}
-		if sec == tabs.SectionHome && rid == 0 {
-			a.freshIdx = idx
-		}
-		if sec == tabs.SectionWatchLater {
-			videos := make([]tabs.VideoSnapshot, 0, len(d.items))
-			for _, item := range d.items {
-				videos = append(videos, snapshot(item))
-			}
-			a.watchLater.Set(videos)
-		}
-	})
-}
-
-func snapshot(item bili.VideoItem) tabs.VideoSnapshot {
-	return tabs.VideoSnapshot{ID: item.BVID, BVID: item.BVID, AID: item.AID, CID: item.CID, Title: item.Title, Author: item.Author, AuthorMID: item.AuthorMID, CoverURL: item.CoverURL, DurationSec: float64(item.DurationSec)}
-}
-
-func countLabel(n int64) string {
-	if n >= 100000000 {
-		return fmt.Sprintf("%.1f亿", float64(n)/1e8)
-	}
-	if n >= 10000 {
-		return fmt.Sprintf("%.1f万", float64(n)/1e4)
-	}
-	return strconv.FormatInt(n, 10)
-}
-
-func liveCard(item bili.VideoItem) w.Card {
-	c := card(snapshot(item))
-	if item.Views > 0 {
-		c.Views = countLabel(item.Views)
-	}
-	if item.PubDate > 0 {
-		c.Date = time.Unix(item.PubDate, 0).Format("2006-01-02")
-	}
-	return c
 }
 
 func (a *App) liveGrid(p theme.Palette, sec tabs.BrowseSection, d *feedData, width func() float32, retry func()) {
@@ -432,4 +293,29 @@ func pageFooter(p theme.Palette, d *feedData, load func()) {
 		}
 		ui.Button("加载更多").OnClick(load)
 	})
+}
+
+func snapshot(item bili.VideoItem) tabs.VideoSnapshot {
+	return tabs.VideoSnapshot{ID: item.BVID, BVID: item.BVID, AID: item.AID, CID: item.CID, Title: item.Title, Author: item.Author, AuthorMID: item.AuthorMID, CoverURL: item.CoverURL, DurationSec: float64(item.DurationSec)}
+}
+
+func countLabel(n int64) string {
+	if n >= 100000000 {
+		return fmt.Sprintf("%.1f亿", float64(n)/1e8)
+	}
+	if n >= 10000 {
+		return fmt.Sprintf("%.1f万", float64(n)/1e4)
+	}
+	return strconv.FormatInt(n, 10)
+}
+
+func liveCard(item bili.VideoItem) w.Card {
+	c := card(snapshot(item))
+	if item.Views > 0 {
+		c.Views = countLabel(item.Views)
+	}
+	if item.PubDate > 0 {
+		c.Date = time.Unix(item.PubDate, 0).Format("2006-01-02")
+	}
+	return c
 }

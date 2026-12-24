@@ -95,7 +95,7 @@ func TestBatchLiveBrowse(t *testing.T) {
 	if len(a.tabs.Tabs.Peek()) != 2 {
 		t.Fatal("duplicate live tab")
 	}
-	for !a.live.Peek().chatError.Peek() || a.live.Peek().stream.Peek() == nil {
+	for !a.live.Peek().live.chatError.Peek() || a.live.Peek().stream.Peek() == nil {
 		awaitDispatch(t, dispatch)()
 	}
 	view.Advance(time.Second)
@@ -113,7 +113,7 @@ func TestBatchLivePlayer(t *testing.T) {
 		t.Fatal(v)
 	}
 	b := a.live.Peek()
-	for b.stream.Peek() == nil || !b.chatError.Peek() {
+	for b.stream.Peek() == nil || !b.live.chatError.Peek() {
 		awaitDispatch(t, dispatch)()
 	}
 	if src := a.ctrl.Source.Peek(); src.Kind != player.KindLive || src.Title != "直播测试" || src.PathOrURL != "https://first.example/stream.flv" || len(src.Headers) == 0 {
@@ -144,8 +144,9 @@ func TestBatchLivePlayer(t *testing.T) {
 		t.Fatal(src)
 	}
 	a.auth.Set(AuthSnapshot{Status: AuthSignedIn})
-	b.detail.Set(&bili.VideoDetail{AID: 2})
-	b.dmCID = 4
+	if b.isVOD() {
+		t.Fatal("live has VOD state")
+	}
 	a.ctrl.Position.Set(5 * time.Second)
 	a.heartbeat(b, true)
 	if a.lastHeartbeat != nil {
@@ -168,7 +169,7 @@ func TestBatchLiveOfflineRetry(t *testing.T) {
 	for range 2 {
 		awaitDispatch(t, dispatch)()
 	}
-	if b.cancelChat != nil || b.stream.Peek() == nil || b.stream.Peek().err == nil {
+	if b.live.cancelChat != nil || b.stream.Peek() == nil || b.stream.Peek().err == nil {
 		t.Fatal("offline room should not play")
 	}
 	view := ui.NewTester(a.View, 920, 580)
@@ -192,21 +193,21 @@ func TestBatchLiveChat(t *testing.T) {
 	a, dispatch, sent := liveTestApp(t)
 	a.handleSecondInstance([]string{"https://live.bilibili.com/12345"}, "")
 	b := a.live.Peek()
-	for b.stream.Peek() == nil || !b.chatError.Peek() {
+	for b.stream.Peek() == nil || !b.live.chatError.Peek() {
 		awaitDispatch(t, dispatch)()
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
-	b.cancelChat = cancel
-	a.dispatchLiveMessage(ctx, b, bili.LiveMessage{Kind: "popularity", Popularity: 900})
-	if b.liveOnline.Peek() != 27 {
+	b.live.cancelChat = cancel
+	a.dispatchLiveBatch(ctx, b, []bili.LiveMessage{{Kind: "popularity", Popularity: 900}})
+	if b.live.online.Peek() != 27 {
 		t.Fatal("updated before UI dispatch")
 	}
 	awaitDispatch(t, dispatch)()
 	for i := range 205 {
-		a.dispatchLiveMessage(ctx, b, bili.LiveMessage{Kind: "danmaku", Author: "观众", Text: fmt.Sprint(i), Color: 0xffffff})
+		a.dispatchLiveBatch(ctx, b, []bili.LiveMessage{{Kind: "danmaku", Author: "观众", Text: fmt.Sprint(i), Color: 0xffffff}})
 		awaitDispatch(t, dispatch)()
 	}
-	if chat := b.liveChat.Peek(); len(chat) != 200 || chat[0].Text != "5" || b.liveOnline.Peek() != 900 || len(b.dm.Peek().items) != 200 || b.dm.Peek().items[199].TimeSec <= 0 {
+	if chat := b.live.chat.Peek(); len(chat) != 200 || chat[0].Text != "5" || b.live.online.Peek() != 900 || len(b.dm.Peek().items) != 200 || b.dm.Peek().items[199].TimeSec <= 0 {
 		t.Fatal("live message window")
 	}
 	a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true })
@@ -236,7 +237,7 @@ func TestBatchLiveChat(t *testing.T) {
 	}
 	a.loginOpen.Set(false)
 	a.auth.Set(AuthSnapshot{Status: AuthSignedIn})
-	b.dmColor.Set(123)
+	b.colorSignal().Set(123)
 	view.Advance(time.Second)
 	if err := view.Click("发送"); err != nil {
 		t.Fatal(err)
@@ -258,10 +259,10 @@ func TestBatchLiveChat(t *testing.T) {
 	default:
 		t.Fatal("no send")
 	}
-	a.dispatchLiveMessage(ctx, b, bili.LiveMessage{Kind: "popularity", Popularity: 1})
+	a.dispatchLiveBatch(ctx, b, []bili.LiveMessage{{Kind: "popularity", Popularity: 1}})
 	a.jump(tabs.SectionLive)
 	awaitDispatch(t, dispatch)()
-	if ctx.Err() == nil || b.liveOnline.Peek() != 900 {
+	if ctx.Err() == nil || b.live.online.Peek() != 900 {
 		t.Fatal("late socket update after switching tabs")
 	}
 	a.closeTab(b.id)

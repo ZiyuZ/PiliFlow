@@ -19,36 +19,36 @@ func (a *App) commentComposer(b *playback, p theme.Palette) {
 			ui.Button("登录后发表评论").OnClick(func() { a.loginOpen.Set(true) })
 			return
 		}
-		ui.DynamicOn(b.replying.Get, func(c *bili.Comment) {
+		ui.DynamicOn(b.vod.replying.Get, func(c *bili.Comment) {
 			if c != nil {
-				ui.ButtonBase().Label("取消回复").Style(s.AlignSelf(s.Start), s.Padding(4, 8), s.Gap(6), s.Radius(theme.RadiusSM), s.Background(p.Hairline), s.Cursor(s.CursorPointer)).OnClick(func() { b.replying.Set(nil) }).Children(func() {
+				ui.ButtonBase().Label("取消回复").Style(s.AlignSelf(s.Start), s.Padding(4, 8), s.Gap(6), s.Radius(theme.RadiusSM), s.Background(p.Hairline), s.Cursor(s.CursorPointer)).OnClick(func() { b.vod.replying.Set(nil) }).Children(func() {
 					ui.Text("回复 @"+c.Author).Style(theme.Caption, s.TextColor(p.Accent))
 					ui.Icon(w.X).Style(s.Size(12))
 				})
 			}
 		})
 		send := func() {
-			msg := strings.TrimSpace(b.comment.Peek())
-			list := b.comments.Peek()
-			if msg == "" || b.posting.Peek() || list == nil || b.commentsBusy() || !a.requireLogin() {
+			msg := strings.TrimSpace(b.vod.comment.Peek())
+			list := b.vod.comments.Peek()
+			if msg == "" || b.vod.posting.Peek() || list == nil || b.commentsBusy() || !a.requireLogin() {
 				return
 			}
-			target := b.replying.Peek()
+			target := b.vod.replying.Peek()
 			var root, parent int64
 			if target != nil {
-				root, parent = b.replyRoot, target.RPID
+				root, parent = b.vod.replyRoot, target.RPID
 			}
-			b.posting.Set(true)
-			client, aid := a.bili, b.detail.Peek().AID
+			b.vod.posting.Set(true)
+			client, aid := a.bili, b.vod.detail.Peek().AID
 			fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.Comment, error) {
 				return client.PostComment(ctx, aid, msg, root, parent)
 			}, func(c bili.Comment, err error) {
-				b.posting.Set(false)
+				b.vod.posting.Set(false)
 				if err != nil {
 					a.writeError(err)
 					return
 				}
-				next := *b.comments.Peek()
+				next := *b.vod.comments.Peek()
 				next.total++
 				if root == 0 {
 					next.items = append([]bili.Comment{c}, next.items...)
@@ -62,21 +62,21 @@ func (a *App) commentComposer(b *playback, p theme.Palette) {
 						}
 					}
 				}
-				b.comments.Set(&next)
-				if strings.TrimSpace(b.comment.Peek()) == msg {
-					b.comment.Set("")
+				b.vod.comments.Set(&next)
+				if strings.TrimSpace(b.vod.comment.Peek()) == msg {
+					b.vod.comment.Set("")
 				}
-				if target == b.replying.Peek() {
-					b.replying.Set(nil)
+				if target == b.vod.replying.Peek() {
+					b.vod.replying.Set(nil)
 				}
 				a.toast("评论已发送")
 			})
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-			ui.TextInput(b.comment).Placeholder("发表评论…").OnSubmit(send).Style(s.Width(s.Fill))
+			ui.TextInput(b.vod.comment).Placeholder("发表评论…").OnSubmit(send).Style(s.Width(s.Fill))
 			ui.PrimaryButton("发送").Disabled(func() bool {
-				list := b.comments.Get()
-				return list == nil || list.loading || b.posting.Get() || strings.TrimSpace(b.comment.Get()) == ""
+				list := b.vod.comments.Get()
+				return list == nil || list.loading || b.vod.posting.Get() || strings.TrimSpace(b.vod.comment.Get()) == ""
 			}).OnClick(send)
 		})
 	})
@@ -89,19 +89,19 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 			return
 		}
 		send := func() {
-			if b.room != nil {
+			if b.isLive() {
 				a.sendLiveDanmaku(b)
 				return
 			}
 			msg := strings.TrimSpace(b.bullet.Peek())
-			if msg == "" || b.sending.Peek() || b.dmCtx == nil || !a.requireLogin() {
+			if msg == "" || b.sending.Peek() || b.vod.dmCtx == nil || !a.requireLogin() {
 				return
 			}
 			b.sending.Set(true)
-			size, color := b.dmSize.Peek(), b.dmColor.Peek()
-			mode := []int{1, 5, 4}[b.mode.Peek()]
-			client, aid, cid, at := a.bili, b.detail.Peek().AID, b.dmCID, a.ctrl.Position.Peek()
-			fetchPlayback(a, b.dmCtx, func(ctx context.Context) (string, error) {
+			size, color := b.vod.dmSize.Peek(), b.colorSignal().Peek()
+			mode := []int{1, 5, 4}[b.vod.mode.Peek()]
+			client, aid, cid, at := a.bili, b.vod.detail.Peek().AID, b.vod.dmCID, a.ctrl.Position.Peek()
+			fetchPlayback(a, b.vod.dmCtx, func(ctx context.Context) (string, error) {
 				return msg, client.PostDanmaku(ctx, aid, cid, at.Milliseconds(), msg, mode, size, color)
 			}, func(body string, err error) {
 				b.sending.Set(false)
@@ -109,7 +109,7 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 					a.writeError(err)
 					return
 				}
-				item := bili.DanmakuItem{ID: -time.Now().UnixNano(), TimeSec: a.ctrl.Position.Peek().Seconds(), Text: body, Mode: mode, FontSize: size, Color: color}
+				item := bili.DanmakuItem{ID: -time.Now().UnixNano(), TimeSec: at.Seconds(), Text: body, Mode: mode, FontSize: size, Color: color}
 				var items []bili.DanmakuItem
 				if old := b.dm.Peek(); old != nil {
 					items = old.items
@@ -124,12 +124,12 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 			})
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5), s.MarginBottom(6)).Children(func() {
-			if b.room == nil {
+			if b.isVOD() {
 				for _, opt := range []struct {
 					size  int
 					label string
 				}{{18, "小 18"}, {25, "标准 25"}} {
-					ui.Button(opt.label).Label("字号 "+opt.label).Style(theme.Caption, s.Padding(4, 7), s.Radius(theme.RadiusSM), s.When(func() bool { return b.dmSize.Get() == opt.size }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { b.dmSize.Set(opt.size) })
+					ui.Button(opt.label).Label("字号 "+opt.label).Style(theme.Caption, s.Padding(4, 7), s.Radius(theme.RadiusSM), s.When(func() bool { return b.vod.dmSize.Get() == opt.size }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { b.vod.dmSize.Set(opt.size) })
 				}
 			}
 			ui.Spacer()
@@ -138,22 +138,22 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 				value uint32
 			}{{"白", 0xffffff}, {"粉", 0xfb7299}, {"红", 0xfe0302}, {"橙", 0xff7204}, {"黄", 0xffff00}, {"绿", 0x00cd00}, {"蓝", 0x1982ff}, {"紫", 0xcc0273}} {
 				v := sw.value
-				ui.ButtonBase().Label("弹幕颜色 "+sw.name).Style(s.Size(22), s.Align(s.Center), s.Justify(s.Center), s.Radius(11), s.Cursor(s.CursorPointer), s.When(func() bool { return b.dmColor.Get() == v }, s.BorderWidth(2), s.BorderColor(p.Accent))).OnClick(func() { b.dmColor.Set(v) }).Children(func() {
+				ui.ButtonBase().Label("弹幕颜色 "+sw.name).Style(s.Size(22), s.Align(s.Center), s.Justify(s.Center), s.Radius(11), s.Cursor(s.CursorPointer), s.When(func() bool { return b.colorSignal().Get() == v }, s.BorderWidth(2), s.BorderColor(p.Accent))).OnClick(func() { b.colorSignal().Set(v) }).Children(func() {
 					ui.Box().Style(s.Size(14), s.Radius(7), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Background(s.RGBA(uint8(v>>16), uint8(v>>8), uint8(v), 1)))
 				})
 			}
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.MarginBottom(10)).Children(func() {
 			ui.TextInput(b.bullet).Placeholder("发送弹幕…").OnSubmit(send).Style(s.Width(s.Fill))
-			if b.room == nil {
+			if b.isVOD() {
 				labels := []string{"滚动", "顶部", "底部"}
 				ui.ButtonBase().Label("弹幕位置").Style(s.Gap(2), s.Padding(5), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary)).PopoverMenuButton(func(m *ui.Menu) {
 					styleMenu(m)
 					for i, label := range labels {
-						m.Item(label).Radio(i == b.mode.Get()).OnClick(func() { b.mode.Set(i) })
+						m.Item(label).Radio(i == b.vod.mode.Get()).OnClick(func() { b.vod.mode.Set(i) })
 					}
 				}).Children(func() {
-					ui.Text(func() string { return labels[b.mode.Get()] }).Style(theme.Caption)
+					ui.Text(func() string { return labels[b.vod.mode.Get()] }).Style(theme.Caption)
 					ui.Icon(w.ChevronDown).Style(s.Size(12))
 				})
 			}

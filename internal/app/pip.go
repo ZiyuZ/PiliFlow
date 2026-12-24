@@ -16,13 +16,15 @@ import (
 func (a *App) closePip() {
 	if a.pip != nil {
 		a.pip.Close()
+	} else {
+		a.pipOpen.Set(false)
 	}
 }
 
 func (a *App) restorePip() {
 	if id := a.tabs.PlayingID.Peek(); id != "" {
 		a.tabs.Activate(id)
-		if b := a.live.Peek(); b != nil && b.room != nil {
+		if b := a.live.Peek(); b != nil && b.isLive() {
 			a.connectLiveChat(b)
 		}
 	}

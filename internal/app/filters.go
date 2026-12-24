@@ -34,7 +34,14 @@ func videoKey(v tabs.VideoSnapshot) string {
 }
 
 func (a *App) dismissVideo(v tabs.VideoSnapshot) {
-	a.dismissedBVIDs[videoKey(v)] = true
+	key := videoKey(v)
+	if len(a.dismissedBVIDs) >= 500 && !a.dismissedBVIDs[key] {
+		for old := range a.dismissedBVIDs {
+			delete(a.dismissedBVIDs, old)
+			break
+		}
+	}
+	a.dismissedBVIDs[key] = true
 	a.filterVersion.Set(a.filterVersion.Peek() + 1)
 }
 

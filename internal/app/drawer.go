@@ -29,10 +29,14 @@ func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), p theme.Pa
 	motion.Colors = true
 	choices := drawerTabs
 	labels := []string{"简介", "评论", "选集", "推荐", "弹幕", "队列"}
-	live := ui.Untrack(func() bool { return a.video(id).IsLive })
+	video := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
+	live := video.IsLive
 	if live {
 		choices = []tabs.DrawerTab{tabs.DrawerTabDanmaku, tabs.DrawerTabOverview}
 		labels = []string{"直播聊天", "直播间简介"}
+	} else if video.LocalPath != "" {
+		choices = []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabQueue}
+		labels = []string{"简介", "队列"}
 	}
 	index := func() int { return max(0, slices.Index(choices, a.video(id).DrawerTab)) }
 	ui.Column().Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
@@ -54,17 +58,17 @@ func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), p theme.Pa
 		ui.DynamicOn(index, func(i int) {
 			if live {
 				ui.DynamicOn(a.live.Get, func(b *playback) {
-					if b != nil && b.id == id && b.room != nil {
+					if b != nil && b.id == id && b.isLive() {
 						ui.Show(open, func() { a.liveRoomDrawer(b, i == 0, p) })
 					}
 				})
 				return
 			}
-			if drawerTabs[i] == tabs.DrawerTabDanmaku && a.bili != nil && onlineID(ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })) != "" {
-				ui.Column().Style(s.Size(s.Fill), s.Padding(8, 18, 22)).Children(func() { a.drawerBody(id, drawerTabs[i], p) })
+			if choices[i] == tabs.DrawerTabDanmaku && a.bili != nil && onlineID(ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })) != "" {
+				ui.Column().Style(s.Size(s.Fill), s.Padding(8, 18, 22)).Children(func() { a.drawerBody(id, choices[i], p) })
 				return
 			}
-			ui.ScrollView().Style(s.Size(s.Fill), s.Padding(8, 18, 22), s.Gap(12)).Children(func() { a.drawerBody(id, drawerTabs[i], p) })
+			ui.ScrollView().Style(s.Size(s.Fill), s.Padding(8, 18, 22), s.Gap(12)).Children(func() { a.drawerBody(id, choices[i], p) })
 		})
 	})
 }
@@ -73,7 +77,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
 	if tab != tabs.DrawerTabQueue && a.bili != nil && onlineID(v) != "" {
 		ui.DynamicOn(a.live.Get, func(b *playback) {
-			if b != nil && b.id == id {
+			if b.isVOD() && b.id == id {
 				a.liveDrawer(b, tab, p)
 			}
 		})
@@ -85,6 +89,25 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	switch tab {
 	case tabs.DrawerTabOverview:
 		ui.Text(v.Title).Style(title)
+		if v.LocalPath != "" {
+			pill("本地视频", p)
+			ui.Text(v.LocalPath).Style(muted)
+			ui.Text(func() string {
+				duration := a.ctrl.Duration.Get()
+				if duration <= 0 {
+					duration = seconds(v.DurationSec)
+				}
+				return "时长 · " + stamp(duration)
+			}).Style(muted)
+			ui.Text(func() string {
+				d := a.ctrl.Diag.Get()
+				if d.Width <= 0 || d.Height <= 0 {
+					return d.VideoCodec
+				}
+				return fmt.Sprintf("%d × %d  %s", d.Width, d.Height, d.VideoCodec)
+			}).Style(muted)
+			return
+		}
 		info := card(v)
 		if info.Views != "" {
 			ui.Row().Style(s.Gap(5)).Children(func() {
@@ -100,10 +123,6 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 				ui.Text("UP 主 · " + info.Date).Style(muted)
 			})
 		})
-		if v.LocalPath != "" {
-			ui.Text(v.LocalPath).Style(theme.Body)
-			return
-		}
 		ui.Text("这期从「"+v.ID+"」出发，记录创作过程里最喜欢的几个瞬间。建议戴上耳机，留意最后一段的环境声。\n\n片尾放了制作花絮，还有几段没能剪进正片的素材。欢迎在评论区留下你最喜欢的时间点。").Style(theme.Body, s.LineHeight(1.65), s.TextColor(p.Text))
 		ui.Row().Style(s.Gap(6)).Children(func() { pill("#"+v.ID, p); pill("#原创", p); pill("#"+categories[catalog[info.Art].category], p) })
 	case tabs.DrawerTabComments:

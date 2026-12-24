@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"maps"
+	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
@@ -16,18 +17,29 @@ import (
 // segment, duration update or a switch to a different episode.
 func (a *App) watchAirdrops(id tabs.TabID) {
 	ctx := ui.Current()
-	var revision int
-	ui.OnCleanup(func() { revision++ })
+	var stop func()
+	var watched *playback
+	invalidate := func() {
+		if stop != nil {
+			stop()
+			stop = nil
+		}
+		if watched != nil {
+			watched.vod.airdropGen++
+			watched = nil
+		}
+	}
+	ui.OnCleanup(invalidate)
 	ui.Effect(func() {
-		revision++
+		invalidate()
 		b := a.live.Get()
-		if b == nil || b.id != id {
+		if !b.isVOD() || b.id != id {
 			return
 		}
-		dm, comments := b.dm.Get(), b.comments.Get()
+		dm, comments := b.dm.Get(), b.vod.comments.Get()
 		duration := a.ctrl.Duration.Get().Seconds()
 		if duration <= 0 {
-			duration = b.dmDuration
+			duration = b.vod.dmDuration
 		}
 		var items []bili.DanmakuItem
 		var list []bili.Comment
@@ -37,24 +49,31 @@ func (a *App) watchAirdrops(id tabs.TabID) {
 		if comments != nil {
 			list = comments.items
 		}
-		ticket, cid := revision, b.dmCID
-		go func() {
-			points := danmaku.DetectAirdrops(items, list, duration)
-			if b.ctx.Err() != nil {
+		watched = b
+		b.vod.airdropGen++
+		ticket, cid := b.vod.airdropGen, b.vod.dmCID
+		stop = ctx.After(200*time.Millisecond, func() {
+			if ticket != b.vod.airdropGen || b.ctx.Err() != nil {
 				return
 			}
-			ctx.Post(func() {
-				if ticket == revision && b.ctx.Err() == nil && b.dmCID == cid && a.live.Peek() == b {
-					b.airdrops.Set(points)
+			go func() {
+				points := danmaku.DetectAirdrops(items, list, duration)
+				if b.ctx.Err() != nil {
+					return
 				}
-			})
-		}()
+				ctx.Post(func() {
+					if ticket == b.vod.airdropGen && b.ctx.Err() == nil && b.vod.dmCID == cid && a.live.Peek() == b {
+						b.vod.airdrops.Set(points)
+					}
+				})
+			}()
+		})
 	})
 }
 
 func (a *App) timelineDrops() []danmaku.AirdropPoint {
-	if b := a.live.Get(); b != nil && a.cfg.Get().Player.DanmakuAirdrop {
-		return b.airdrops.Get()
+	if b := a.live.Get(); b.isVOD() && a.cfg.Get().Player.DanmakuAirdrop {
+		return b.vod.airdrops.Get()
 	}
 	return nil
 }
@@ -68,21 +87,21 @@ func (a *App) jumpDrop(b *playback, pt danmaku.AirdropPoint) {
 }
 
 func (b *playback) dismissDrop(pt danmaku.AirdropPoint) {
-	seen := maps.Clone(b.dismissedDrops.Peek())
+	seen := maps.Clone(b.vod.dismissedDrops.Peek())
 	seen[pt.TargetSec] = true
-	b.dismissedDrops.Set(seen)
+	b.vod.dismissedDrops.Set(seen)
 }
 
 func (a *App) airdropPrompt(id tabs.TabID, p theme.Palette, open func() bool) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
-		if b == nil || b.id != id {
+		if !b.isVOD() || b.id != id {
 			return
 		}
 		active := func() danmaku.AirdropPoint {
-			if a.cfg.Get().Player.DanmakuAirdrop && b.resumePromptSec.Get() <= 0 {
+			if a.cfg.Get().Player.DanmakuAirdrop && b.vod.resumePromptSec.Get() <= 0 {
 				pos := a.ctrl.Position.Get().Seconds()
-				seen := b.dismissedDrops.Get()
-				for _, pt := range b.airdrops.Get() {
+				seen := b.vod.dismissedDrops.Get()
+				for _, pt := range b.vod.airdrops.Get() {
 					if pos >= pt.TriggerSec-2 && pos < pt.TargetSec-3 && !seen[pt.TargetSec] {
 						return pt
 					}
@@ -105,7 +124,7 @@ func (a *App) airdropPrompt(id tabs.TabID, p theme.Palette, open func() bool) {
 
 func (a *App) airdropChips(b *playback, p theme.Palette) {
 	ui.Dynamic(func() {
-		points := b.airdrops.Get()
+		points := b.vod.airdrops.Get()
 		if len(points) == 0 {
 			return
 		}

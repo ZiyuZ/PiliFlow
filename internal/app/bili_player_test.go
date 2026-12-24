@@ -26,7 +26,7 @@ func TestPlaybackDispatchAfterTabClose(t *testing.T) {
 	view := ui.NewTester(a.View, 1320, 820)
 	defer view.Close()
 	view.Advance(time.Second)
-	b.detail.Set(&bili.VideoDetail{Pages: []bili.VideoPage{{CID: 42, Page: 1, Part: "第一集", DurationSec: 60}}})
+	b.vod.detail.Set(&bili.VideoDetail{Pages: []bili.VideoPage{{CID: 42, Page: 1, Part: "第一集", DurationSec: 60}}})
 	b.stream.Set(&streamInfo{options: []bili.QualityOption{{QN: 80, Label: "1080P"}}, label: "1080P"})
 	view.Advance(time.Second)
 	for _, label := range []string{"第一集", "切换清晰度", "切换弹幕"} {

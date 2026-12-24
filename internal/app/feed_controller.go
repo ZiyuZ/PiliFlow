@@ -1,0 +1,287 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/egoist/mygo/ui"
+)
+
+type feedController struct {
+	feeds                  map[tabs.BrowseSection]*feed
+	searches               map[tabs.TabID]*feed
+	users                  map[tabs.TabID]*userSpaceState
+	freshIdx               int
+	dynamicUnread          *ui.Signal[int]
+	dynamicBaseline        string
+	dismissedBVIDs         map[string]bool
+	followSeq              uint64
+	followVersion          map[int64]uint64
+	followPending          map[int64]bool
+	filterVersion          *ui.Signal[int]
+	watchOrder             *ui.Signal[string]
+	paused, libraryBusy    *ui.Signal[bool]
+	libraryGen             uint64
+	pauseGen               uint64
+	hot                    *ui.Signal[[]string]
+	hotSession             context.Context
+	searchHistory          *ui.Signal[[]string]
+	queries                map[tabs.TabID]string
+	stopDynamicPoll        context.CancelFunc
+	category               *ui.Signal[int]
+	liveFeed, followedLive *feed
+}
+
+func newFeedController() feedController {
+	return feedController{
+		queries:        make(map[tabs.TabID]string),
+		category:       ui.NewSignal(0),
+		dismissedBVIDs: make(map[string]bool),
+		filterVersion:  ui.NewSignal(0),
+		dynamicUnread:  ui.NewSignal(0),
+		followVersion:  make(map[int64]uint64),
+		followPending:  make(map[int64]bool),
+		users:          make(map[tabs.TabID]*userSpaceState),
+		searchHistory:  ui.NewSignalFunc([]string(nil), nil),
+		hot:            ui.NewSignalFunc([]string(nil), nil),
+		watchOrder:     ui.NewSignal("默认顺序"),
+		paused:         ui.NewSignal(false),
+		libraryBusy:    ui.NewSignal(false),
+	}
+}
+
+func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *folderFilter) {
+	if a.bili == nil || !a.auth.Peek().canBrowse(sec) {
+		return
+	}
+	f := a.feeds[sec]
+	if f == nil {
+		return
+	}
+	var data feedData
+	if sec == tabs.SectionFavorites {
+		data.order = "mtime"
+	}
+	var baseline string
+	if more && !canAppend(f.state.Peek()) {
+		return
+	}
+	if old := f.state.Peek(); old != nil {
+		if more {
+			data = *old
+			data.loadingMore = true
+		}
+		if folder != 0 {
+			data.folders = old.folders
+			data.folderID = folder
+			if folder == old.folderID {
+				data.order, data.query = old.order, old.query
+			}
+		}
+	}
+	if filter != nil {
+		data.order, data.query = filter.order, filter.keyword
+	}
+	category := categories[0]
+	if i := a.category.Peek(); i >= 0 && i < len(categories) {
+		category = categories[i]
+	}
+	rid, idx := bili.RegionIDs[category], a.freshIdx
+	if more && sec == tabs.SectionHome && rid == 0 {
+		idx++
+	}
+	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
+	c := a.bili
+	a.request(f, data, func(ctx context.Context, d *feedData) error {
+		var err error
+		var rows []bili.VideoItem
+
+		switch sec {
+		case tabs.SectionHome:
+			rows, err = a.loadHome(ctx, c, d, category, rid, idx)
+		case tabs.SectionHot:
+			rows, err = a.loadHot(ctx, c, d)
+		case tabs.SectionWatchLater:
+			rows, err = a.loadWatchLater(ctx, c, d)
+		case tabs.SectionHistory:
+			rows, err = a.loadHistory(ctx, c, d)
+		case tabs.SectionFavorites:
+			rows, err = a.loadFavorites(ctx, c, d, uid, filter)
+		case tabs.SectionDynamic:
+			baseline, err = a.loadDynamic(ctx, c, d)
+			return err
+		}
+		if err == nil {
+			d.appendPage(rows)
+			if sec != tabs.SectionHistory && sec != tabs.SectionFavorites {
+				d.more = sec != tabs.SectionWatchLater && len(rows) > 0
+			}
+		}
+		return err
+	}, func(d *feedData) {
+		if sec == tabs.SectionDynamic && !more && baseline != "" {
+			a.setDynamicBaseline(baseline)
+		}
+		if sec == tabs.SectionHome && rid == 0 {
+			a.freshIdx = idx
+		}
+		if sec == tabs.SectionWatchLater {
+			videos := make([]tabs.VideoSnapshot, 0, len(d.items))
+			for _, item := range d.items {
+				videos = append(videos, snapshot(item))
+			}
+			a.watchLater.Set(videos)
+		}
+	})
+}
+
+func (a *App) setDynamicBaseline(value string) {
+	a.dynamicUnread.Set(0)
+	if a.dynamicBaseline == value {
+		return
+	}
+	a.dynamicBaseline = value
+	if a.scheduleSessionSave != nil {
+		a.scheduleSessionSave()
+	}
+}
+
+func (a *App) stopDynamicUpdates() {
+	if a.stopDynamicPoll != nil {
+		a.stopDynamicPoll()
+		a.stopDynamicPoll = nil
+	}
+}
+
+func (a *App) startDynamicPolling() {
+	a.stopDynamicUpdates()
+	ctx, cancel := context.WithCancel(a.session)
+	a.stopDynamicPoll = cancel
+	if a.dynamicBaseline == "" {
+		// Seed once through the normal feed cache. Subsequent polls only query counts.
+		a.reload(tabs.SectionDynamic)
+	} else {
+		a.checkDynamicUpdates(ctx)
+	}
+	go func() {
+		ticker := time.NewTicker(3 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				a.post(func() { a.checkDynamicUpdates(ctx) })
+			}
+		}
+	}()
+}
+
+func (a *App) checkDynamicUpdates(ctx context.Context) {
+	baseline := a.dynamicBaseline
+	if ctx.Err() != nil || baseline == "" || !a.auth.Peek().IsSignedIn() {
+		return
+	}
+	c := a.bili
+	go func() {
+		n, err := c.DynamicUpdateCount(ctx, baseline)
+		a.post(func() {
+			if ctx.Err() != nil || baseline != a.dynamicBaseline || !a.auth.Peek().IsSignedIn() {
+				return
+			}
+			if err != nil {
+				a.expireAuth(err)
+				return
+			}
+			a.dynamicUnread.Set(n)
+		})
+	}()
+}
+
+func (fc *feedController) loadHome(ctx context.Context, c *bili.Client, d *feedData, category string, rid, idx int) ([]bili.VideoItem, error) {
+	var rows []bili.VideoItem
+	var err error
+	if rid == 0 {
+		rows, err = c.HomeFeed(ctx, idx)
+	} else {
+		rows, err = c.RegionFeed(ctx, rid, d.page+1)
+		// The legacy region endpoint can return API -400 or -404 for every partition.
+		var apiErr *bili.APIError
+		if errors.As(err, &apiErr) && (apiErr.Code == -404 || apiErr.Code == -400) {
+			d.regionSearch = category
+			rows, err = c.SearchVideos(ctx, category, d.page+1)
+		}
+	}
+	return rows, err
+}
+
+func (fc *feedController) loadHot(ctx context.Context, c *bili.Client, d *feedData) ([]bili.VideoItem, error) {
+	return c.Popular(ctx, d.page+1)
+}
+
+func (fc *feedController) loadWatchLater(ctx context.Context, c *bili.Client, d *feedData) ([]bili.VideoItem, error) {
+	return c.WatchLater(ctx)
+}
+
+func (fc *feedController) loadHistory(ctx context.Context, c *bili.Client, d *feedData) ([]bili.VideoItem, error) {
+	var rows []bili.VideoItem
+	var err error
+	var m, v int64
+	rows, m, v, err = c.History(ctx, d.histMax, d.histViewAt)
+	if err == nil {
+		d.more = (m != 0 || v != 0) && (m != d.histMax || v != d.histViewAt)
+		d.histMax, d.histViewAt = m, v
+	}
+	return rows, err
+}
+
+func (fc *feedController) loadFavorites(ctx context.Context, c *bili.Client, d *feedData, uid int64, filter *folderFilter) ([]bili.VideoItem, error) {
+	var rows []bili.VideoItem
+	var err error
+	if d.folderID == 0 || filter != nil && filter.refresh {
+		d.folders, err = c.FavFolders(ctx, uid)
+		if err != nil || len(d.folders) == 0 {
+			return nil, err
+		}
+		if d.folderID == 0 {
+			d.folderID = d.folders[0].ID
+		}
+	}
+	rows, d.more, err = c.FavVideosQuery(ctx, d.folderID, d.order, d.query, d.page+1)
+	return rows, err
+}
+
+func (fc *feedController) loadDynamic(ctx context.Context, c *bili.Client, d *feedData) (string, error) {
+	dynamic, e := c.DynamicFeedPage(ctx, d.offset)
+	if e != nil {
+		return "", e
+	}
+
+	d.more = dynamic.HasMore && dynamic.Offset != "" && dynamic.Offset != d.offset
+	d.offset = dynamic.Offset
+	d.posts = append(d.posts[:len(d.posts):len(d.posts)], dynamic.Posts...)
+	return dynamic.UpdateBaseline, nil
+}
+
+func (a *feedController) bumpFollowVersion(mid int64) {
+	if len(a.followVersion) >= 500 && a.followVersion[mid] == 0 {
+		for key := range a.followVersion {
+			if !a.followPending[key] {
+				delete(a.followVersion, key)
+				break
+			}
+		}
+		if len(a.followVersion) >= 500 {
+			for key := range a.followVersion {
+				delete(a.followVersion, key)
+				break
+			}
+		}
+	}
+	a.followSeq++
+	a.followVersion[mid] = a.followSeq
+}

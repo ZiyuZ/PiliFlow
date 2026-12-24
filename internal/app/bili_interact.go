@@ -14,21 +14,21 @@ import (
 )
 
 type interactionState struct {
-	relation                *ui.Signal[bili.VideoRelation]
-	followed, busy, favOpen *ui.Signal[bool]
-	folders                 *ui.Signal[*result[bili.FavFolderWithState]]
-	relationGen, folderGen  uint64
-	comment, bullet         *ui.Signal[string]
-	replying                *ui.Signal[*bili.Comment]
-	posting, sending        *ui.Signal[bool]
-	mode                    *ui.Signal[int]
+	relation               *ui.Signal[bili.VideoRelation]
+	busy, favOpen          *ui.Signal[bool]
+	folders                *ui.Signal[*result[bili.FavFolderWithState]]
+	relationGen, folderGen uint64
+	comment                *ui.Signal[string]
+	replying               *ui.Signal[*bili.Comment]
+	posting                *ui.Signal[bool]
+	mode                   *ui.Signal[int]
 }
 
 func newInteractionState() interactionState {
 	return interactionState{
-		relation: ui.NewSignal(bili.VideoRelation{}), followed: ui.NewSignal(false), busy: ui.NewSignal(false), favOpen: ui.NewSignal(false),
+		relation: ui.NewSignal(bili.VideoRelation{}), busy: ui.NewSignal(false), favOpen: ui.NewSignal(false),
 		folders: ui.NewSignal((*result[bili.FavFolderWithState])(nil)),
-		comment: ui.NewSignal(""), bullet: ui.NewSignal(""), replying: ui.NewSignal((*bili.Comment)(nil)), posting: ui.NewSignal(false), sending: ui.NewSignal(false), mode: ui.NewSignal(0),
+		comment: ui.NewSignal(""), replying: ui.NewSignal((*bili.Comment)(nil)), posting: ui.NewSignal(false), mode: ui.NewSignal(0),
 	}
 }
 
@@ -41,18 +41,18 @@ func (a *App) requireLogin() bool {
 }
 
 func (a *App) fetchRelations(b *playback) {
-	d := b.detail.Peek()
+	d := b.vod.detail.Peek()
 	if d == nil || !a.auth.Peek().IsSignedIn() {
 		return
 	}
 	client, bvid := a.bili, onlineID(a.video(b.id))
-	b.relationGen++
-	gen := b.relationGen
+	b.vod.relationGen++
+	gen := b.vod.relationGen
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.VideoRelation, error) {
 		return client.FetchVideoRelation(ctx, bvid, d.AID)
 	}, func(r bili.VideoRelation, err error) {
-		if err == nil && gen == b.relationGen {
-			b.relation.Set(r)
+		if err == nil && gen == b.vod.relationGen {
+			b.vod.relation.Set(r)
 		}
 	})
 	a.fetchFollow(b, d.AuthorMID)
@@ -86,17 +86,17 @@ func (a *App) followButton(mid int64, state *ui.Signal[bool]) {
 					u.followed.Set(v)
 				}
 			}
-			if b := a.live.Peek(); b != nil && (b.detail.Peek() != nil && b.detail.Peek().AuthorMID == mid || b.room != nil && b.room.Peek().UID == mid) {
+			if b := a.live.Peek(); b != nil && (b.isVOD() && b.vod.detail.Peek() != nil && b.vod.detail.Peek().AuthorMID == mid || b.isLive() && b.live.room.Peek().UID == mid) {
 				b.followed.Set(v)
 			}
 		}
-		a.followVersion[mid]++
+		a.bumpFollowVersion(mid)
 		a.followPending[mid] = true
 		apply(!old)
 		client := a.bili
 		fetchPlayback(a, a.session, func(ctx context.Context) (bool, error) { return !old, client.SetFollow(ctx, mid, !old) }, func(v bool, err error) {
 			delete(a.followPending, mid)
-			a.followVersion[mid]++
+			a.bumpFollowVersion(mid)
 			if err != nil {
 				apply(old)
 				a.writeError(err)
@@ -130,25 +130,25 @@ func boolCount(v bool) int64 {
 }
 
 func (a *App) changeRelation(b *playback, write func(context.Context, bili.VideoRelation) (bili.VideoRelation, error), success string) {
-	if !a.requireLogin() || b.busy.Peek() || b.ctx.Err() != nil {
+	if !a.requireLogin() || b.vod.busy.Peek() || b.ctx.Err() != nil {
 		return
 	}
-	old := b.relation.Peek()
-	b.relationGen++
-	b.busy.Set(true)
+	old := b.vod.relation.Peek()
+	b.vod.relationGen++
+	b.vod.busy.Set(true)
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.VideoRelation, error) { return write(ctx, old) }, func(next bili.VideoRelation, err error) {
-		b.busy.Set(false)
+		b.vod.busy.Set(false)
 		if err != nil {
 			a.writeError(err)
 			return
 		}
-		d := *b.detail.Peek()
+		d := *b.vod.detail.Peek()
 		d.Likes = max(0, d.Likes+boolCount(next.Liked)-boolCount(old.Liked))
 		d.Coins = max(0, d.Coins+int64(next.Coins-old.Coins))
 		d.Favorites = max(0, d.Favorites+boolCount(next.Favorited)-boolCount(old.Favorited))
-		b.relation.Set(next)
-		b.favOpen.Set(false)
-		b.detail.Set(&d)
+		b.vod.relation.Set(next)
+		b.vod.favOpen.Set(false)
+		b.vod.detail.Set(&d)
 		if old.Favorited != next.Favorited || success == "收藏已更新" {
 			a.feeds[tabs.SectionFavorites].reset()
 		}
@@ -169,7 +169,7 @@ func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) 
 	})
 	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(6), s.Padding(4), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
 		button := func(icon *ui.SVG, label, text string, on func(bili.VideoRelation) bool) ui.Element {
-			return ui.ButtonBase().Label(label).Tooltip(label).Disabled(b.busy.Get).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(52), s.Justify(s.Center), s.Padding(8, 4), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return on(b.relation.Get()) }, s.TextColor(p.Accent))).Children(func() {
+			return ui.ButtonBase().Label(label).Tooltip(label).Disabled(b.vod.busy.Get).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(52), s.Justify(s.Center), s.Padding(8, 4), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return on(b.vod.relation.Get()) }, s.TextColor(p.Accent))).Children(func() {
 				ui.Column().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
 					ui.Icon(icon).Style(s.Size(16))
 					ui.Text(text).Style(theme.Micro, theme.Tabular, s.MaxLines(1))
@@ -191,7 +191,7 @@ func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) 
 		}
 		button(w.Coins, "投币", countLabel(d.Coins), func(r bili.VideoRelation) bool { return r.Coins > 0 }).PopoverMenuButton(func(m *ui.Menu) {
 			styleMenu(m)
-			n := b.relation.Get().Coins
+			n := b.vod.relation.Get().Coins
 			if n >= 2 {
 				m.Item("已投 2 枚硬币").Disabled(true)
 				return
@@ -204,7 +204,7 @@ func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) 
 		})
 		button(w.Star, "收藏", countLabel(d.Favorites), func(r bili.VideoRelation) bool { return r.Favorited }).OnClick(func() { a.pickFolders(b, d.AID) })
 		complete := func(r bili.VideoRelation) bool { return r.Liked && r.Coins > 0 && r.Favorited }
-		button(w.Zap, "三连", "三连", complete).Disabled(func() bool { return b.busy.Get() || complete(b.relation.Get()) }).OnClick(func() {
+		button(w.Zap, "三连", "三连", complete).Disabled(func() bool { return b.vod.busy.Get() || complete(b.vod.relation.Get()) }).OnClick(func() {
 			a.changeRelation(b, func(ctx context.Context, r bili.VideoRelation) (bili.VideoRelation, error) {
 				next, err := client.TripleVideo(ctx, bvid)
 				next.Coins = max(next.Coins, r.Coins)
@@ -223,29 +223,29 @@ func (a *App) pickFolders(b *playback, aid int64) {
 	}
 	mid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
 	client := a.bili
-	b.folderGen++
-	gen := b.folderGen
-	b.folders.Set(nil)
-	b.favOpen.Set(true)
+	b.vod.folderGen++
+	gen := b.vod.folderGen
+	b.vod.folders.Set(nil)
+	b.vod.favOpen.Set(true)
 	fetchPlayback(a, b.ctx, func(ctx context.Context) ([]bili.FavFolderWithState, error) {
 		return client.FavFoldersForVideo(ctx, mid, aid)
 	}, func(rows []bili.FavFolderWithState, err error) {
-		if gen != b.folderGen {
+		if gen != b.vod.folderGen {
 			return
 		}
-		b.folders.Set(&result[bili.FavFolderWithState]{rows, err})
+		b.vod.folders.Set(&result[bili.FavFolderWithState]{rows, err})
 	})
 }
 
 func (a *App) favDialog(b *playback, aid int64, p theme.Palette) {
-	ui.Dialog(b.favOpen, func(panel ui.Element) {
+	ui.Dialog(b.vod.favOpen, func(panel ui.Element) {
 		panel.Label("选择收藏夹").Style(s.Width(360), s.Padding(20), s.Gap(14), s.Radius(theme.RadiusLG), s.Background(p.DrawerSurface), theme.OverlayShadow)
 		ui.Row().Children(func() {
 			ui.Text("选择收藏夹").Style(theme.SectionTitle)
 			ui.Spacer()
-			w.IconButton(w.X, "关闭收藏夹", func() { b.favOpen.Set(false) }, s.Size(24))
+			w.IconButton(w.X, "关闭收藏夹", func() { b.vod.favOpen.Set(false) }, s.Size(24))
 		})
-		ui.DynamicOn(b.folders.Get, func(r *result[bili.FavFolderWithState]) {
+		ui.DynamicOn(b.vod.folders.Get, func(r *result[bili.FavFolderWithState]) {
 			if r == nil {
 				ui.Text("加载中…")
 				return
@@ -265,7 +265,7 @@ func (a *App) favDialog(b *playback, aid int64, p theme.Palette) {
 					ui.Checkbox(choices[i], fmt.Sprintf("%s (%d)", f.Title, f.MediaCount))
 				}
 			})
-			ui.PrimaryButton("保存").Disabled(b.busy.Get).OnClick(func() {
+			ui.PrimaryButton("保存").Disabled(b.vod.busy.Get).OnClick(func() {
 				var add, del []int64
 				anySelected := false
 				for i, f := range r.items {
@@ -280,7 +280,7 @@ func (a *App) favDialog(b *playback, aid int64, p theme.Palette) {
 					}
 				}
 				if len(add)+len(del) == 0 {
-					b.favOpen.Set(false)
+					b.vod.favOpen.Set(false)
 					return
 				}
 				client := a.bili

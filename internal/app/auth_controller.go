@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
@@ -14,6 +15,22 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
 )
+
+type authController struct {
+	session     context.Context
+	stopSession context.CancelFunc
+	auth        *ui.Signal[AuthSnapshot]
+	loginOpen   *ui.Signal[bool]
+	lastWrite   <-chan struct{}
+	authGen     uint64
+}
+
+func newAuthController() authController {
+	return authController{
+		auth:      ui.NewSignal(AuthSnapshot{Status: AuthGuest}),
+		loginOpen: ui.NewSignal(false),
+	}
+}
 
 func (a *App) restoreSession() {
 	ctx := a.session
@@ -49,12 +66,16 @@ func (a *App) cookieLogin(raw string) bool {
 	}
 	a.changeSession(cookies)
 	a.loadAccount(true)
+	if cookies.BiliJCT == "" {
+		a.toast("Cookie 缺少 bili_jct，部分互动操作可能受限")
+	}
 	return true
 }
 func (a *App) loadAccount(closeDialog bool) {
 	a.stopDynamicUpdates()
 	a.auth.Set(AuthSnapshot{Status: AuthBooting})
 	ctx, write := a.session, a.lastWrite
+	gen := atomic.LoadUint64(&a.authGen)
 	go func() {
 		if write != nil {
 			<-write
@@ -65,11 +86,15 @@ func (a *App) loadAccount(closeDialog bool) {
 		before := a.bili.Cookies()
 		_ = a.bili.EnsureBuvid(ctx)
 		if after := a.bili.Cookies(); after.SESSDATA != "" && (after.Buvid3 != before.Buvid3 || after.Buvid4 != before.Buvid4) {
-			_ = bili.SaveAuth(after)
+			a.post(func() {
+				if ctx.Err() == nil && atomic.LoadUint64(&a.authGen) == gen {
+					a.persistAuth(after)
+				}
+			})
 		}
 		info, err := a.bili.FetchAccount(ctx)
 		a.post(func() {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || atomic.LoadUint64(&a.authGen) != gen {
 				return
 			}
 			if err != nil {
@@ -93,8 +118,8 @@ func (a *App) loadAccount(closeDialog bool) {
 func (a *App) showAccount(v bili.Account) {
 	a.auth.Set(AuthSnapshot{Status: AuthSignedIn, Account: accountInfo{UID: strconv.FormatInt(v.UID, 10), Name: v.Name, AvatarURL: v.AvatarURL, Level: v.Level, VIP: v.VIP, Coins: v.Coins, Following: v.Following, Followers: v.Followers}})
 	if b := a.live.Peek(); b != nil {
-		if b.room != nil {
-			a.fetchFollow(b, b.room.Peek().UID)
+		if b.isLive() {
+			a.fetchFollow(b, b.live.room.Peek().UID)
 		} else {
 			a.fetchRelations(b)
 		}
@@ -110,14 +135,23 @@ func (a *App) showAccount(v bili.Account) {
 
 // Sequence secret writes in UI event order, even across rapid login/logout.
 func (a *App) persistAuth(cookies bili.AuthCookies) {
+	a.enqueueAuth(cookies, a.toast, a.post)
+}
+
+func (a *authController) enqueueAuth(cookies bili.AuthCookies, notify func(string), post func(func())) {
 	prev := a.lastWrite
 	done := make(chan struct{})
 	a.lastWrite = done
 	ctx := a.session
+	gen := atomic.LoadUint64(&a.authGen)
 
 	go func() {
 		if prev != nil {
 			<-prev
+		}
+		if ctx.Err() != nil || atomic.LoadUint64(&a.authGen) != gen {
+			close(done)
+			return
 		}
 		var err error
 		msg := "登录凭据保存失败，重启后需重新登录"
@@ -130,9 +164,9 @@ func (a *App) persistAuth(cookies bili.AuthCookies) {
 		close(done)
 
 		if err != nil {
-			a.post(func() {
-				if ctx.Err() == nil {
-					a.toast(msg)
+			post(func() {
+				if ctx.Err() == nil && atomic.LoadUint64(&a.authGen) == gen {
+					notify(msg)
 				}
 			})
 		}
@@ -141,7 +175,13 @@ func (a *App) persistAuth(cookies bili.AuthCookies) {
 
 func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.stopDynamicUpdates()
+	atomic.AddUint64(&a.authGen, 1)
 	a.stopSession()
+	clear(a.followVersion)
+	clear(a.dismissedBVIDs)
+	a.filterVersion.Set(a.filterVersion.Peek() + 1)
+	a.searchHistory.Set(nil)
+	a.followedLive.reset()
 	a.setDynamicBaseline("")
 	clear(a.followPending)
 	a.session, a.stopSession = context.WithCancel(context.Background())
@@ -152,7 +192,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	}
 	if b := a.live.Peek(); b != nil {
 		a.remember()
-		if b.room != nil {
+		if b.isLive() {
 			a.startLivePlayback(b.id, a.video(b.id))
 		} else {
 			a.startPlayback(b.id, a.video(b.id))
@@ -385,67 +425,4 @@ func drawQR(bits [][]bool) {
 		}
 		p.Image(canvas.Bitmap(), r, ui.FillBox)
 	})
-}
-
-func (a *App) setDynamicBaseline(value string) {
-	a.dynamicUnread.Set(0)
-	if a.dynamicBaseline == value {
-		return
-	}
-	a.dynamicBaseline = value
-	if a.scheduleSessionSave != nil {
-		a.scheduleSessionSave()
-	}
-}
-
-func (a *App) stopDynamicUpdates() {
-	if a.stopDynamicPoll != nil {
-		a.stopDynamicPoll()
-		a.stopDynamicPoll = nil
-	}
-}
-
-func (a *App) startDynamicPolling() {
-	a.stopDynamicUpdates()
-	ctx, cancel := context.WithCancel(a.session)
-	a.stopDynamicPoll = cancel
-	if a.dynamicBaseline == "" {
-		// Seed once through the normal feed cache. Subsequent polls only query counts.
-		a.reload(tabs.SectionDynamic)
-	} else {
-		a.checkDynamicUpdates(ctx)
-	}
-	go func() {
-		ticker := time.NewTicker(3 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				a.post(func() { a.checkDynamicUpdates(ctx) })
-			}
-		}
-	}()
-}
-
-func (a *App) checkDynamicUpdates(ctx context.Context) {
-	baseline := a.dynamicBaseline
-	if ctx.Err() != nil || baseline == "" || !a.auth.Peek().IsSignedIn() {
-		return
-	}
-	c := a.bili
-	go func() {
-		n, err := c.DynamicUpdateCount(ctx, baseline)
-		a.post(func() {
-			if ctx.Err() != nil || baseline != a.dynamicBaseline || !a.auth.Peek().IsSignedIn() {
-				return
-			}
-			if err != nil {
-				a.expireAuth(err)
-				return
-			}
-			a.dynamicUnread.Set(n)
-		})
-	}()
 }

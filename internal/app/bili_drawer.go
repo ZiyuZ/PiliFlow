@@ -25,7 +25,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
 	row := s.Of(s.Gap(8), s.Padding(10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	if tab == tabs.DrawerTabRelated {
-		ui.DynamicOn(b.related.Get, func(r *result[bili.VideoItem]) {
+		ui.DynamicOn(b.vod.related.Get, func(r *result[bili.VideoItem]) {
 			if r == nil {
 				for range 3 {
 					w.CompactRowSkeleton(p)
@@ -45,7 +45,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 		})
 		return
 	}
-	ui.DynamicOn(b.detail.Get, func(d *bili.VideoDetail) {
+	ui.DynamicOn(b.vod.detail.Get, func(d *bili.VideoDetail) {
 		if d == nil {
 			ui.DynamicOn(b.stream.Get, func(st *streamInfo) {
 				if st != nil && st.err != nil {
@@ -128,7 +128,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			})
 		case tabs.DrawerTabComments:
 			a.commentComposer(b, p)
-			ui.DynamicOn(b.comments.Get, func(list *commentList) {
+			ui.DynamicOn(b.vod.comments.Get, func(list *commentList) {
 				if list == nil {
 					w.CommentSkeleton(p)
 					return
@@ -164,7 +164,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 
 func (a *App) chaptersBlock(b *playback, p theme.Palette) {
 	ui.Dynamic(func() {
-		chapters := b.chapters.Get()
+		chapters := b.vod.chapters.Get()
 		if len(chapters) == 0 {
 			return
 		}

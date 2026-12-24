@@ -57,7 +57,7 @@ func TestBatch4Renderer(t *testing.T) {
 
 func TestBatch4Airdrop(t *testing.T) {
 	a, b, _ := batchPlayback(t)
-	b.airdrops.Set([]danmaku.AirdropPoint{{Label: "跳过广告", TriggerSec: 10, TargetSec: 25, Votes: 3}, {Label: "跳过片头", TriggerSec: 30, TargetSec: 50, Votes: 4}})
+	b.vod.airdrops.Set([]danmaku.AirdropPoint{{Label: "跳过广告", TriggerSec: 10, TargetSec: 25, Votes: 3}, {Label: "跳过片头", TriggerSec: 30, TargetSec: 50, Votes: 4}})
 	v := ui.NewTester(func() { a.airdropPrompt(b.id, theme.ResolveCinema(), func() bool { return false }) }, 960, 540)
 	defer v.Close()
 	check := func(sec int, want bool) {
@@ -88,6 +88,7 @@ func TestBatch4Airdrop(t *testing.T) {
 func TestBatch4BlockRules(t *testing.T) {
 	a, _, _ := batchPlayback(t)
 	a.path = filepath.Join(t.TempDir(), "config.toml")
+	a.cfgSaver = store.NewConfigSaver(a.path, time.Hour, nil)
 	v := ui.NewTester(func() { a.danmakuRuleEditor(theme.Resolve(false), "正则屏蔽", true) }, 600, 180)
 	defer v.Close()
 	v.Advance(time.Second)
@@ -112,6 +113,9 @@ func TestBatch4BlockRules(t *testing.T) {
 	a.blockSender("")
 	a.blockSender("abc123")
 	a.blockSender("abc123")
+	if err := a.cfgSaver.Close(a.cfg.Peek()); err != nil {
+		t.Fatal(err)
+	}
 	c, err := store.Load(a.path)
 	if err != nil || len(c.Player.DanmakuBlockUsers) != 1 || c.Player.DanmakuBlockUsers[0] != "abc123" || len(c.Player.DanmakuBlockRegex) != 1 {
 		t.Fatal(err, c.Player)
@@ -127,16 +131,16 @@ func TestBatch4MineAirdrops(t *testing.T) {
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
 			v.Advance(time.Millisecond * 10)
-			if pts := b.airdrops.Peek(); len(pts) == 1 && pts[0].TargetSec == target {
+			if pts := b.vod.airdrops.Peek(); len(pts) == 1 && pts[0].TargetSec == target {
 				return
 			}
 			time.Sleep(time.Millisecond)
 		}
-		t.Fatalf("wanted %v, got %+v", target, b.airdrops.Peek())
+		t.Fatalf("wanted %v, got %+v", target, b.vod.airdrops.Peek())
 	}
-	b.comments.Set(&commentList{result: result[bili.Comment]{items: []bili.Comment{{Pinned: true, Content: "空降 00:35"}}}})
+	b.vod.comments.Set(&commentList{result: result[bili.Comment]{items: []bili.Comment{{Pinned: true, Content: "空降 00:35"}}}})
 	waitFor(35)
-	b.comments.Set(nil)
+	b.vod.comments.Set(nil)
 	b.dm.Set(&result[bili.DanmakuItem]{items: []bili.DanmakuItem{
 		{ID: 1, TimeSec: 5, Mode: 1, Text: "空降 00:45"},
 		{ID: 2, TimeSec: 7, Mode: 1, Text: "空降 00:45"},

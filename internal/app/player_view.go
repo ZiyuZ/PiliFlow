@@ -141,7 +141,7 @@ func (a *App) playerView(id tabs.TabID) {
 	layout := func() (s.Transform, bool) {
 		cfg := a.cfg.Get().Player
 		ratio := c.Source.Get().AspectRatio
-		if d := c.Diag.Get(); d.Width > 0 && d.Height > 0 {
+		if d := c.VideoSize.Get(); d.Width > 0 && d.Height > 0 {
 			ratio = float32(d.Width) / float32(d.Height)
 		}
 		return drawerLayout(size.Get(), ratio, cfg.DrawerMode, cfg.AdaptiveFallback)

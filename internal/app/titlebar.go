@@ -62,7 +62,11 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 			}
 			m.Move(from+1, to+1)
 		})
-		strip.OnClose(func(i int) { a.closeTab(m.Tabs.Peek()[i+1].ID) })
+		strip.OnClose(func(i int) {
+			if list := m.Tabs.Peek(); i >= 0 && i < len(list)-1 {
+				a.closeTab(list[i+1].ID)
+			}
+		})
 		strip.List.Label("视频标签").OnChange(func() {
 			i, list := selectedIdx.Peek(), m.Tabs.Peek()
 			if i >= 0 && i+1 < len(list) && list[i+1].ID != m.ActiveID.Peek() {
