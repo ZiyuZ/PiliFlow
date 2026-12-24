@@ -108,6 +108,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					managed("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", func(disabled bool) {
 						segments([]string{"液态玻璃", "毛玻璃", "纯净"}, []string{"liquid", "frosted", "plain"}, func(c *store.Config) *string { return &c.Player.OverlayMaterial }, disabled, "plain")
 					})
+					choice("动态卡片样式", "三段通栏让视频封面顶到卡片左右边缘", []string{"三段通栏", "内嵌卡片"}, []string{"flush", "inset"}, func(c *store.Config) *string { return &c.Appearance.DynamicCardStyle })
 				})
 			case 1:
 				group("", func() {

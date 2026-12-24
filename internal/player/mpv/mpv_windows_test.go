@@ -4,7 +4,11 @@ package mpv
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +21,88 @@ import (
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/sys/windows"
 )
+
+func ebmlSize(n int) []byte {
+	switch {
+	case n < 0x7f:
+		return []byte{byte(0x80 | n)}
+	case n < 0x3fff:
+		return []byte{byte(0x40 | (n >> 8)), byte(n)}
+	case n < 0x1fffff:
+		return []byte{byte(0x20 | (n >> 16)), byte(n >> 8), byte(n)}
+	default:
+		return []byte{byte(0x10 | (n >> 24)), byte(n >> 16), byte(n >> 8), byte(n)}
+	}
+}
+
+func ebmlElem(id []byte, payload []byte) []byte {
+	out := make([]byte, 0, len(id)+4+len(payload))
+	out = append(out, id...)
+	out = append(out, ebmlSize(len(payload))...)
+	out = append(out, payload...)
+	return out
+}
+
+func ebmlUint(id []byte, v uint64) []byte {
+	var buf [8]byte
+	binary.BigEndian.PutUint64(buf[:], v)
+	i := 0
+	for i < 7 && buf[i] == 0 {
+		i++
+	}
+	return ebmlElem(id, buf[i:])
+}
+
+// buildTestMKV builds a minimal 75-frame 25fps MJPEG Matroska video in pure Go
+// so playback tests work with both full and slim libmpv builds.
+func buildTestMKV(t *testing.T) []byte {
+	t.Helper()
+	ebmlHeader := ebmlElem([]byte{0x1A, 0x45, 0xDF, 0xA3}, bytes.Join([][]byte{
+		ebmlElem([]byte{0x42, 0x82}, []byte("matroska")),
+		ebmlUint([]byte{0x42, 0x87}, 2),
+		ebmlUint([]byte{0x42, 0x85}, 2),
+	}, nil))
+	info := ebmlElem([]byte{0x15, 0x49, 0xA9, 0x66}, ebmlUint([]byte{0x2A, 0xD7, 0xB1}, 1_000_000))
+	videoMeta := ebmlElem([]byte{0xE0}, bytes.Join([][]byte{
+		ebmlUint([]byte{0xB0}, 64),
+		ebmlUint([]byte{0xBA}, 48),
+	}, nil))
+	trackEntry := ebmlElem([]byte{0xAE}, bytes.Join([][]byte{
+		ebmlUint([]byte{0xD7}, 1),
+		ebmlUint([]byte{0x73, 0xC5}, 1),
+		ebmlUint([]byte{0x83}, 1),
+		ebmlElem([]byte{0x86}, []byte("V_MJPEG")),
+		ebmlUint([]byte{0x23, 0xE3, 0x83}, 40_000_000),
+		videoMeta,
+	}, nil))
+	tracks := ebmlElem([]byte{0x16, 0x54, 0xAE, 0x6B}, trackEntry)
+
+	var clusterBody bytes.Buffer
+	clusterBody.Write(ebmlUint([]byte{0xE7}, 0))
+	img := image.NewRGBA(image.Rect(0, 0, 64, 48))
+	var frameBuf bytes.Buffer
+	for i := 0; i < 75; i++ {
+		c := color.RGBA{R: byte(140 + i), G: byte(140 + i), B: byte(140 + i), A: 255}
+		for y := 0; y < 48; y++ {
+			for x := 0; x < 64; x++ {
+				img.SetRGBA(x, y, c)
+			}
+		}
+		frameBuf.Reset()
+		if err := jpeg.Encode(&frameBuf, img, &jpeg.Options{Quality: 85}); err != nil {
+			t.Fatal(err)
+		}
+		block := make([]byte, 4+frameBuf.Len())
+		block[0] = 0x81 // track 1
+		binary.BigEndian.PutUint16(block[1:3], uint16(i*40))
+		block[3] = 0x80 // keyframe
+		copy(block[4:], frameBuf.Bytes())
+		clusterBody.Write(ebmlElem([]byte{0xA3}, block))
+	}
+	cluster := ebmlElem([]byte{0x1F, 0x43, 0xB6, 0x75}, clusterBody.Bytes())
+	segment := ebmlElem([]byte{0x18, 0x53, 0x80, 0x67}, bytes.Join([][]byte{info, tracks, cluster}, nil))
+	return append(ebmlHeader, segment...)
+}
 
 func TestWindowsPlayback(t *testing.T) {
 	path, err := filepath.Abs(filepath.Join("..", "..", "..", ".local", "bin", dllName))
@@ -52,16 +138,8 @@ func TestWindowsPlayback(t *testing.T) {
 			t.Logf("D3D11 device unavailable: %v", err)
 		}
 	}
-	// A short planar YUV video, independent of network and external encoders.
-	var data bytes.Buffer
-	data.WriteString("YUV4MPEG2 W64 H48 F25:1 Ip A1:1 C420jpeg\n")
-	for i := 0; i < 75; i++ {
-		data.WriteString("FRAME\n")
-		data.Write(bytes.Repeat([]byte{byte(140 + i)}, 64*48))
-		data.Write(bytes.Repeat([]byte{128}, 64*48/2))
-	}
-	file := filepath.Join(t.TempDir(), "sample.y4m")
-	if err = os.WriteFile(file, data.Bytes(), 0600); err != nil {
+	file := filepath.Join(t.TempDir(), "sample.mkv")
+	if err = os.WriteFile(file, buildTestMKV(t), 0600); err != nil {
 		t.Fatal(err)
 	}
 	wake := make(chan struct{}, 1)

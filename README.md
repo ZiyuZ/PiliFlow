@@ -4,7 +4,7 @@
 
   # PiliFlow
 
-  **多标签页的第三方哔哩哔哩原生桌面客户端**
+  **原生多标签哔哩哔哩桌面客户端**
 
   [![Platform](https://img.shields.io/badge/platform-Windows-181b22?style=flat-square)](#)
   [![Go](https://img.shields.io/badge/Go-1.27%2B-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)

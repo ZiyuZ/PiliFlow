@@ -54,18 +54,22 @@ func RemoteImage(raw string, maxSide int) ui.Element {
 }
 
 func Cover(c Card) {
-	cover(c, s.AspectRatio(16.0/9))
+	cover(c, s.AspectRatio(16.0/9), theme.RadiusMD)
+}
+
+func CoverFlush(c Card) {
+	cover(c, s.AspectRatio(16.0/9), 0)
 }
 
 func GalleryArt(art int) {
-	cover(Card{Art: art}, s.Height(s.Fill))
+	cover(Card{Art: art}, s.Height(s.Fill), theme.RadiusMD)
 }
 
-func cover(c Card, height s.Attr) {
+func cover(c Card, height s.Attr, radius float32) {
 	colors := prints[c.Art%len(prints)]
 	ink, spot := s.Hex(colors[2]), s.Hex(colors[3])
 	p := theme.OnDark
-	ui.Box().Style(s.Width(s.Fill), height, s.Radius(theme.RadiusMD), s.Overflow(s.Clip),
+	ui.Box().Style(s.Width(s.Fill), height, s.Radius(radius), s.Overflow(s.Clip),
 		ui.GradientFill(ui.LinearGradient{From: s.Hex(colors[0]), To: s.Hex(colors[1]), Angle: 155})).Children(func() {
 		if c.CoverURL != "" {
 			RemoteImage(c.CoverURL, 640).Label("视频封面")

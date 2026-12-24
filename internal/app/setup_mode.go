@@ -139,11 +139,13 @@ func RunSetupMode(o SetupOptions) error {
 	a := newSetup(o, meta)
 	mygo.App.WhenReady(func() {
 		title := "PiliFlow 安装程序"
+		width, height := 460, 344
 		if o.Uninstall {
 			title = "卸载 PiliFlow"
+			width, height = 440, 292
 		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{
-			Title: title, Width: 460, Height: 396, DisableResize: true, DisableMaximize: true,
+			Title: title, Width: width, Height: height, DisableResize: true, DisableMaximize: true,
 			TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.view),
 		})
 		a.win.Center()
@@ -294,24 +296,23 @@ func (a *setup) status() string {
 func (a *setup) view() {
 	icon := aboutIcon()
 	p := theme.Light
-	ui.Themed(ui.LightTheme()).Style(s.Size(s.Fill), s.Background(p.Surface), s.Padding(4, 24, 24), s.Gap(10)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(34)).Children(func() {
+	ui.Themed(ui.LightTheme()).Style(s.Size(s.Fill), s.Background(p.Surface), s.Padding(4, 24, 20), s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(30)).Children(func() {
 			ui.Spacer().DragWindow().Style(s.Height(s.Fill))
 			w.IconButton(w.Minus, "最小化", func() { a.win.Minimize() })
 			w.IconButton(w.X, "关闭窗口", a.close, s.Hover(s.Background(theme.Light.Danger), s.TextColor(p.Surface)))
 		})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(15), s.Align(s.Center)).Children(func() {
-			size := float32(60)
-
-			sub := "多标签页的第三方哔哩哔哩原生桌面客户端"
+		ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
+			size := float32(54)
+			sub := "原生多标签哔哩哔哩桌面客户端"
 			if a.opts.Uninstall {
-				size = 56
-				sub = a.dir.Peek()
+				size = 48
+				sub = "移除 PiliFlow 程序文件、快捷方式和卸载项"
 			}
 			if icon != nil {
 				ui.Image(icon).Style(s.Size(size), s.Shrink(0))
 			}
-			ui.Column().Style(s.Grow(1), s.Width(0), s.Gap(5)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Width(0), s.Gap(4)).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
 					ui.Text(func() string {
 						if a.opts.Uninstall {
@@ -321,7 +322,7 @@ func (a *setup) view() {
 							return "更新 PiliFlow"
 						}
 						return "安装 PiliFlow"
-					}).Style(s.FontSize(25), s.FontWeight(700))
+					}).Style(s.FontSize(22), s.FontWeight(700))
 					if !a.opts.Uninstall {
 						pill("v"+version.Normalize(a.opts.Version), p)
 					}
@@ -329,40 +330,52 @@ func (a *setup) view() {
 				ui.Text(sub).Tooltip(sub).Style(s.TextColor(theme.Light.TextSecondary), s.FontSize(13), s.Width(s.Fill), s.MaxLines(2))
 			})
 		})
-		ui.Spacer()
-		ui.DynamicOn(a.phase.Get, a.body)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.Hairline))
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(10)).Children(func() {
+			ui.DynamicOn(a.phase.Get, a.body)
+		})
 	})
 }
 
 func (a *setup) body(phase string) {
+	p := theme.Light
 	switch phase {
 	case "idle":
 		if !a.opts.Uninstall {
 			a.installOptions()
 			return
 		}
-		ui.Checkbox(a.purge, "同时删除本地配置、缓存与浏览记录")
-		ui.Text("默认保留个人设置与登录状态").Style(s.TextColor(theme.Light.TextSecondary), s.FontSize(13), s.PaddingBottom(14))
+		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(3), s.Radius(theme.RadiusMD), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
+			ui.Text("安装位置").Style(theme.Micro, s.TextColor(p.TextMuted))
+			ui.Text(a.dir.Get).Tooltip(a.dir.Peek()).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill), s.MaxLines(1))
+		})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			ui.Checkbox(a.purge, "同时删除本地配置、缓存与浏览记录")
+			ui.Text("不勾选将保留账号登录与个人设置").Style(theme.Caption, s.TextColor(p.TextMuted))
+		})
+		ui.Spacer()
 		ui.Row().Style(s.Gap(10), s.Width(s.Fill)).Children(func() {
-			ui.Button("取消").OnClick(a.close).Style(s.Height(42), s.Grow(1))
-			ui.PrimaryButton("确认卸载").OnClick(a.start).Style(s.Height(42), s.Grow(1), s.Background(theme.Light.Danger), s.Hover(s.Background(s.Hex("#ac2535"))))
+			ui.Button("取消").OnClick(a.close).Style(s.Height(38), s.Grow(1))
+			ui.PrimaryButton("确认卸载").OnClick(a.start).Style(s.Height(38), s.Grow(1), s.Background(p.Danger), s.Hover(s.Background(s.Hex("#ac2535"))))
 		})
 	case "busy":
-		ui.Text(a.status)
+		ui.Text(a.status).Style(theme.Body, s.TextColor(p.Text))
 		ui.ProgressBar(func() float64 {
-			p := a.progress.Get()
-			if p.Total <= 0 {
+			pr := a.progress.Get()
+			if pr.Total <= 0 {
 				return -1
 			}
-			return float64(p.Done) / float64(p.Total)
+			return float64(pr.Done) / float64(pr.Total)
 		}).Style(s.Width(s.Fill))
+		ui.Spacer()
 		ui.Button("取消").OnClick(func() {
 			if a.cancel != nil {
 				a.cancel()
 			}
 		}).Style(s.AlignSelf(s.End))
 	case "error", "launchError":
-		ui.Text(a.failure).Tooltip(a.failure).Style(s.TextColor(theme.Light.Danger), s.Width(s.Fill), s.MaxLines(4))
+		ui.Text(a.failure).Tooltip(a.failure).Style(theme.Caption, s.TextColor(p.Danger), s.Width(s.Fill), s.MaxLines(4))
+		ui.Spacer()
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.Button("关闭").OnClick(a.close)
 			ui.Spacer()
@@ -376,16 +389,23 @@ func (a *setup) body(phase string) {
 			ui.PrimaryButton("重试").OnClick(a.start)
 		})
 	case "launch":
-		ui.Text("安装完成，正在启动 PiliFlow…")
+		ui.Text("安装完成，正在启动 PiliFlow…").Style(theme.Body, s.TextColor(p.TextSecondary))
 	case "done":
 		if a.opts.Uninstall {
-			ui.Text("PiliFlow 已卸载")
+			ui.Text("PiliFlow 已从本机移除").Style(theme.Body, s.TextColor(p.Text))
+			ui.Text("如有残留窗口，关闭本窗口后会自动清理剩余文件").Style(theme.Caption, s.TextColor(p.TextMuted))
 		} else {
-			ui.Text("安装完成")
+			ui.Text("PiliFlow 已安装就绪").Style(theme.Body, s.TextColor(p.Text))
+			ui.Text(a.dir.Get).Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill), s.MaxLines(1))
 		}
+		ui.Spacer()
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			ui.Spacer()
-			ui.Button("关闭").OnClick(a.close)
+			closeLabel := "关闭"
+			if a.opts.Uninstall {
+				closeLabel = "完成"
+			}
+			ui.Button(closeLabel).OnClick(a.close)
 			if !a.opts.Uninstall {
 				ui.PrimaryButton("立即启动").OnClick(a.launch)
 			}
@@ -398,28 +418,32 @@ func (a *setup) isUpdate(dir string) bool {
 }
 
 func (a *setup) installOptions() {
+	p := theme.Light
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.TextInput(a.dir).Label("安装目录").Style(s.Width(0), s.Grow(1))
 		ui.Button("浏览…").OnClick(func() { a.browse(false) })
 	})
-	ui.Text(func() string {
-		dir, local := a.dir.Get(), a.local.Get()
-		switch {
-		case installer.HasLibMPV(dir):
-			return "目标目录已有播放引擎，无需重复下载"
-		case local != "":
-			return "将使用本地播放引擎：" + filepath.Base(local)
-		default:
-			return "首次安装将自动下载播放引擎（约 10 MB），后续更新无需重复下载"
-		}
-	}).Style(theme.Caption, s.TextColor(theme.Light.TextSecondary), s.Width(s.Fill), s.MaxLines(2))
-	ui.Button("选择本地 libmpv-2.dll").OnClick(func() { a.browse(true) })
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(func() string {
+			dir, local := a.dir.Get(), a.local.Get()
+			switch {
+			case installer.HasLibMPV(dir):
+				return "目标目录已有播放引擎，无需重复下载"
+			case local != "":
+				return "将使用本地播放引擎：" + filepath.Base(local)
+			default:
+				return "首次安装将自动下载播放引擎（约 10 MB），后续更新无需重复下载"
+			}
+		}).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(0), s.Grow(1), s.MaxLines(2))
+		ui.Button("本地 DLL…").Label("选择本地 libmpv-2.dll").Tooltip("选择本地 libmpv-2.dll").OnClick(func() { a.browse(true) })
+	})
 	ui.Checkbox(a.desktop, "创建桌面快捷方式")
+	ui.Spacer()
 	ui.DynamicOn(a.dir.Get, func(dir string) {
 		label := "立即安装"
 		if a.isUpdate(dir) {
 			label = "立即更新"
 		}
-		ui.PrimaryButton(label).Style(s.Width(s.Fill), s.Height(42), s.Radius(10), s.FontWeight(600)).Disabled(strings.TrimSpace(dir) == "").OnClick(a.start)
+		ui.PrimaryButton(label).Style(s.Width(s.Fill), s.Height(40), s.Radius(10), s.FontWeight(600)).Disabled(strings.TrimSpace(dir) == "").OnClick(a.start)
 	})
 }

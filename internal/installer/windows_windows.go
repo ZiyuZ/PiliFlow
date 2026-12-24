@@ -394,16 +394,18 @@ func ScheduleSelfDelete(selfExePath, installDir string) error {
 	if strings.ContainsAny(self, "\"\r\n") || strings.ContainsAny(dir, "\"\r\n") {
 		return errors.New("installer: path contains unsupported characters")
 	}
-	script := `ping 127.0.0.1 -n 3 > nul & del /F /Q "%PILIFLOW_SELF%" & rmdir "%PILIFLOW_DIR%"`
+	script := `for /L %i in (1,1,6) do @(del /F /Q "%PILIFLOW_SELF%" >nul 2>&1 & rmdir "%PILIFLOW_DIR%" >nul 2>&1 & if not exist "%PILIFLOW_SELF%" exit /b 0 & ping 127.0.0.1 -n 2 >nul 2>&1)`
 	cmd := exec.Command("cmd.exe")
 	cmd.Env = append(os.Environ(), "PILIFLOW_SELF="+self, "PILIFLOW_DIR="+dir)
 	// Run from outside the install directory so cmd.exe does not hold a
 	// working-directory lock that would prevent rmdir from removing it.
+	// Use CREATE_NO_WINDOW (not DETACHED_PROCESS) so Windows never allocates a
+	// visible console window for cmd.exe or ping.exe.
 	cmd.Dir = os.TempDir()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CmdLine:       `cmd.exe /D /V:OFF /C ` + script,
 		HideWindow:    true,
-		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
+		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW,
 	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("installer: schedule self-delete: %w", err)

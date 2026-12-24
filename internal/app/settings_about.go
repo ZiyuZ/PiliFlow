@@ -193,7 +193,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 							pill(info.Commit)
 						}
 					})
-					ui.Text("多标签页的第三方哔哩哔哩原生桌面客户端").Style(theme.Body, s.TextColor(p.TextSecondary))
+					ui.Text("原生多标签哔哩哔哩桌面客户端").Style(theme.Body, s.TextColor(p.TextSecondary))
 				})
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
