@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/installer"
 	"github.com/ZiyuZ/PiliFlow/internal/version"
 )
 
@@ -90,6 +91,7 @@ func NewClient() *Client {
 
 func newHTTPClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = installer.ProxyFunc
 	transport.DialContext = (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	transport.TLSHandshakeTimeout = 15 * time.Second
 	transport.ResponseHeaderTimeout = 30 * time.Second

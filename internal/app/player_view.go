@@ -78,6 +78,23 @@ func (a *App) next(id tabs.TabID) {
 }
 
 func (a *App) playerView(id tabs.TabID, appDark bool) {
+	if m := a.mpvSetup; m != nil {
+		ui.DynamicOn(m.missing.Get, func(missing bool) {
+			if !missing {
+				a.readyPlayerView(id, appDark)
+				return
+			}
+			p := ui.Untrack(func() theme.Palette { return theme.Resolve(appDark) })
+			ui.Column().Style(s.Size(s.Fill), s.Justify(s.Center), s.Background(p.Surface)).Children(func() {
+				w.StateCard(p, w.Play, "需要播放引擎（libmpv）", "安装后即可播放当前视频。", "下载播放引擎 libmpv", func() { m.open.Set(true) })
+			})
+		})
+		return
+	}
+	a.readyPlayerView(id, appDark)
+}
+
+func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	c := a.ctrl
 	p := ui.Untrack(theme.ResolveCinema)
 	ctx := ui.Current()

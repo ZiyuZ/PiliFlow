@@ -17,6 +17,7 @@ import (
 )
 
 type App struct {
+	mpvSetup        *mpvSetup
 	nav             navHistory
 	dynamicComments *ui.Signal[*dynamicDiscussion]
 	savingImage     *ui.Signal[bool]
@@ -163,6 +164,7 @@ func (a *App) SetOnClose(fn func()) { a.onClose = fn }
 
 func (a *App) Run() {
 	if a.bili != nil {
+		a.checkMPV()
 		a.restoreSession()
 	}
 	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "PiliFlow", Width: 1320, Height: 820, MinWidth: 920, MinHeight: 580, StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.View)})
@@ -289,6 +291,12 @@ func (a *App) activate(id tabs.TabID) {
 		return
 	}
 	a.tabs.Activate(id)
+	// HybridBackend caches a failed first initialization. Wait for the DLL
+	// before dispatching any real source to it.
+	if m := a.mpvSetup; m != nil && m.missing.Peek() {
+		m.open.Set(true)
+		return
+	}
 	a.ctrl.SetAudioOnly(a.audioMode.Peek())
 	if a.tabs.PlayingID.Peek() == id {
 		if b := a.live.Peek(); b != nil && b.id == id && b.ctx.Err() == nil && (b.stream.Peek() == nil || b.stream.Peek().err == nil) {
@@ -446,6 +454,7 @@ func (a *App) View() {
 			a.accountDialog(p)
 			a.dynamicCommentsDialog(p)
 			a.lightboxDialog(p)
+			a.mpvSetupDialog(p)
 		})
 	})
 }

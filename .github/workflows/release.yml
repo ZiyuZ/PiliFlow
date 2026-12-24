@@ -57,18 +57,15 @@ jobs:
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           echo "Release tag: $tag (prerelease: $prerelease)"
 
-      - name: Install NSIS
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y nsis
-
-      - name: Fetch libmpv (LGPL, checksum-verified)
-        run: go run ./scripts/fetch-libmpv -out resources/windows-amd64
-
-      - name: Build Windows installer
+      - name: Build Windows app and setup stub
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-        run: go tool mygo build -platform windows/amd64 -version "$TAG"
+        run: |
+          set -euo pipefail
+          go tool mygo build -platform windows/amd64 -skip-installer -version "$TAG"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags release \
+            -ldflags "-H=windowsgui -s -w -X github.com/ZiyuZ/PiliFlow/internal/version.Override=$TAG" \
+            -o build/piliflow-setup-stub.exe ./cmd/piliflow-setup
 
       - name: Package release assets
         env:
@@ -76,12 +73,14 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#v}"
+          stage="$(mktemp -d)"
           dist="$GITHUB_WORKSPACE/dist"
           mkdir -p "$dist"
-          (cd build/windows-amd64 && zip -r "$dist/piliflow-${version}-windows-amd64-portable.zip" . -x '*-setup-*.exe')
-          (cd build/windows-amd64 && zip "$dist/piliflow-${version}-windows-amd64-update.zip" *.exe -x '*-setup-*.exe')
-          cp build/windows-amd64/*-setup-*.exe "$dist/"
-          (cd "$dist" && sha256sum *-setup-*.exe *-portable.zip *-update.zip > SHA256SUMS)
+          cp build/windows-amd64/PiliFlow.exe LICENSE "$stage/"
+          go run ./scripts/pack-setup -stub build/piliflow-setup-stub.exe -src "$stage" \
+            -out "$dist/piliflow-${version}-windows-amd64-setup.exe"
+          (cd "$stage" && zip -9 "$dist/piliflow-${version}-windows-amd64-portable.zip" *)
+          (cd "$dist" && sha256sum *-setup.exe *-portable.zip > SHA256SUMS)
           ls -la "$dist"
 
       - name: Publish GitHub Release
