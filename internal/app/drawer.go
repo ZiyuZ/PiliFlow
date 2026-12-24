@@ -5,9 +5,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -24,7 +26,43 @@ func (a *App) relatedIndex(id tabs.TabID, offset int) int {
 	return offset % len(catalog)
 }
 
-func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), p theme.Palette, overlay func() bool) {
+func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), appDark bool, overlay func() bool) {
+	ui.DynamicOn(func() theme.Palette { return theme.ResolveDrawer(a.cfg.Get().Player.DrawerTheme, appDark) }, func(p theme.Palette) {
+		a.drawerPanel(id, open, dismiss, p, overlay)
+	})
+}
+
+func drawerTint(dark bool, opacity float64) s.Color {
+	alpha := float32(max(.5, min(1., opacity)))
+	if alpha >= .995 {
+		alpha = 1
+	}
+	if dark {
+		return s.RGBA(20, 22, 29, alpha)
+	}
+	return s.RGBA(255, 255, 255, alpha)
+}
+
+func (a *App) drawerMaterial(dark bool) ui.Material {
+	cfg := a.cfg.Get()
+	if cfg.Player.DrawerOpacity >= .995 || cfg.Appearance.LiteMode || cfg.Player.OverlayMaterial == "plain" {
+		return nil
+	}
+	tint := drawerTint(dark, cfg.Player.DrawerOpacity)
+	if cfg.Player.OverlayMaterial == "frosted" {
+		return frostedOverlay{tint: tint}
+	}
+	return glass.Glass{Clarity: .30, Tint: tint}
+}
+
+func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p theme.Palette, overlay func() bool) {
+	border := s.RGBA(255, 255, 255, .12)
+	if !p.Dark {
+		border = s.RGBA(15, 23, 42, .12)
+		p.OverlayHover = p.TabHoverBg
+		p.BadgeBg = p.Surface
+	}
+
 	motion := ui.Untrack(theme.TransitionDrawer)
 	motion.Colors = true
 	choices := drawerTabs
@@ -39,17 +77,17 @@ func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), p theme.Pa
 		labels = []string{"简介", "队列"}
 	}
 	index := func() int { return max(0, slices.Index(choices, a.video(id).DrawerTab)) }
-	ui.Column().Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
+	ui.Themed(ui.Untrack(p.Theme)).Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
 		s.Width(theme.DrawerWidth),
-		s.Background(p.DrawerSurface),
-		s.BorderWidth(0, 0, 0, 1), s.BorderColor(p.DrawerBorder), s.When(overlay, s.Top(12), s.Right(12), s.Bottom(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1), s.Background(p.DrawerOverlaySurface), s.BorderColor(p.DrawerOverlayBorder)), theme.OverlayShadow,
+		s.Background(func() s.Color { return drawerTint(p.Dark, a.cfg.Get().Player.DrawerOpacity) }),
+		s.BorderWidth(0, 0, 0, 1), s.BorderColor(border), s.When(overlay, s.Top(12), s.Right(12), s.Bottom(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1)), theme.OverlayShadow,
 		s.When(func() bool { return !open() }, s.Pose(s.Transform{X: theme.DrawerWidth + 12}),
 			s.Opacity(0)),
 		ui.Animate(motion)).MaterialFunc(func() ui.Material {
 		if !overlay() || !open() {
 			return nil
 		}
-		return a.overlayMaterial(true, false)
+		return a.drawerMaterial(p.Dark)
 	}).Children(func() {
 		ui.Row().Style(s.Padding(16, 12, 12), s.Gap(6)).Children(func() {
 			w.SegmentedControl(p, labels, index, func(i int) { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = choices[i] }) }, theme.DrawerWidth-60)
@@ -126,7 +164,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		ui.Text("这期从「"+v.ID+"」出发，记录创作过程里最喜欢的几个瞬间。建议戴上耳机，留意最后一段的环境声。\n\n片尾放了制作花絮，还有几段没能剪进正片的素材。欢迎在评论区留下你最喜欢的时间点。").Style(theme.Body, s.LineHeight(1.65), s.TextColor(p.Text))
 		ui.Row().Style(s.Gap(6)).Children(func() { pill("#"+v.ID, p); pill("#原创", p); pill("#"+categories[catalog[info.Art].category], p) })
 	case tabs.DrawerTabComments:
-		comments(p)
+		a.comments(p)
 	case tabs.DrawerTabQueue:
 		a.queueView(id, p)
 	case tabs.DrawerTabEpisodes, tabs.DrawerTabDanmaku:
@@ -147,16 +185,22 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		}
 	}
 }
-func (a *App) relatedRow(related tabs.VideoSnapshot, p theme.Palette) {
-	ui.Show(func() bool { return !a.blocked(related) }, func() { a.relatedCard(related, p) })
+
+func (a *App) openRelated(v tabs.VideoSnapshot) {
+	a.open(v, !a.cfg.Peek().Navigation.OpenRelatedInBackground)
 }
+
+func (a *App) relatedRow(related tabs.VideoSnapshot, p theme.Palette) {
+	ui.Show(func() bool { return !a.blockedIn(filter.ScopeRelated, related) }, func() { a.relatedCard(related, p) })
+}
+
 func (a *App) relatedCard(related tabs.VideoSnapshot, p theme.Palette) {
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
 	row := s.Of(s.Padding(12), s.Gap(10), s.Radius(theme.RadiusMD), s.Background(p.Hairline), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	over := ui.NewSignal(false)
 	item := ui.Box().OnHover(over.Set).PopoverMenu(a.videoCardMenu(related))
 	item.Children(func() {
-		ui.ButtonBase().Label("推荐：" + related.Title).OnClick(func() { a.openPreferred(related) }).Style(row).Children(func() {
+		ui.ButtonBase().Label("推荐：" + related.Title).OnClick(func() { a.openRelated(related) }).Style(row).Children(func() {
 			ui.Box().Style(s.Width(104), s.Shrink(0), s.Overflow(s.Clip),
 				s.Radius(theme.RadiusSM)).Children(func() { cover := card(related); cover.Caption = ""; cover.Duration = ""; w.Cover(cover) })
 			ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
@@ -165,7 +209,7 @@ func (a *App) relatedCard(related tabs.VideoSnapshot, p theme.Palette) {
 			})
 		})
 		ui.Show(func() bool { return over.Get() || item.FocusWithin() }, func() {
-			ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.ClickOpensInBackground }, func(bg bool) {
+			ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.OpenRelatedInBackground }, func(bg bool) {
 				label := "后台新开"
 				if bg {
 					label = "立即观看"
@@ -180,7 +224,7 @@ func pill(text string, p theme.Palette) {
 	ui.Text(text).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.Background(p.Hairline), s.Padding(5, 7), s.Radius(theme.RadiusXS))
 }
 
-func comments(p theme.Palette) {
+func (a *App) comments(p theme.Palette) {
 	// Newest first. Sort a copy so switching back always restores chronology.
 	type comment struct {
 		name, when, body, reply string
@@ -199,12 +243,16 @@ func comments(p theme.Palette) {
 		ui.Spacer()
 		w.SegmentedControl(p, []string{"最热", "最新"}, order.Get, order.Set, 116)
 	})
-	ui.DynamicOn(order.Get, func(i int) {
+	ui.Dynamic(func() {
+		i := order.Get()
 		sorted := slices.Clone(list)
 		if i == 0 {
 			slices.SortStableFunc(sorted, func(a, b comment) int { return b.likes - a.likes })
 		}
 		for _, c := range sorted {
+			if a.filterEngine().MatchComment(filter.CommentInput{Author: c.name, Content: c.body}) {
+				continue
+			}
 			ui.Row().Style(s.Align(s.Start), s.Gap(10), s.Padding(12), s.Radius(theme.RadiusMD), s.Background(p.Hairline)).Children(func() {
 				avatar(c.name, p)
 				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
@@ -214,7 +262,7 @@ func comments(p theme.Palette) {
 						ui.Text(c.when).Style(theme.Micro, s.TextColor(p.TextMuted))
 					})
 					ui.Text(c.body).Style(theme.Body, s.LineHeight(1.5))
-					if c.reply != "" {
+					if c.reply != "" && !a.filterEngine().MatchComment(filter.CommentInput{Content: c.reply}) {
 						ui.Text(c.reply).Style(theme.Caption, s.TextColor(p.TextMuted), s.Background(p.Hairline), s.Padding(8), s.Radius(theme.RadiusSM), s.LineHeight(1.5))
 					}
 					ui.Text(fmt.Sprintf("赞 %d", c.likes)).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted))

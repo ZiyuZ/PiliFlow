@@ -2,10 +2,11 @@ package app
 
 import (
 	"log"
-
+	"reflect"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -40,6 +41,8 @@ type App struct {
 	tabs                  *tabs.Manager
 	ctrl                  *player.Controller
 	full, diag, top, edge *ui.Signal[bool]
+	compiledFilter        *ui.Signal[*filter.Engine]
+	imageLightbox         *ui.Signal[lightboxState]
 	settingsPage          *ui.Signal[int]
 	scroll                map[tabs.BrowseSection]*ui.ScrollState
 	strip, catStrip       *ui.ScrollState
@@ -51,7 +54,9 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	if factory == nil {
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
+	mergeLegacyAuthors(&cfg.Filter)
 	a := &App{
+		compiledFilter:    ui.NewSignal(filter.New(cfg.Filter)),
 		update:            newUpdateController(),
 		authController:    newAuthController(),
 		feedController:    newFeedController(),
@@ -60,9 +65,10 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		cfg:               ui.NewSignalFunc(cfg, nil), path: path, tabs: m,
 		ctrl: player.NewController(factory()),
 		full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false),
-		settingsPage: ui.NewSignal(0),
-		scroll:       make(map[tabs.BrowseSection]*ui.ScrollState),
-		strip:        ui.NewScrollState(), catStrip: ui.NewScrollState(),
+		imageLightbox: ui.NewSignalFunc(lightboxState{}, nil),
+		settingsPage:  ui.NewSignal(0),
+		scroll:        make(map[tabs.BrowseSection]*ui.ScrollState),
+		strip:         ui.NewScrollState(), catStrip: ui.NewScrollState(),
 		tabOrigin: make(map[tabs.TabID]tabs.TabID),
 	}
 
@@ -128,6 +134,10 @@ func effectiveRenderQuality(cfg store.Config) string {
 func (a *App) change(fn func(*store.Config)) {
 	c := a.cfg.Peek()
 	fn(&c)
+	mergeLegacyAuthors(&c.Filter)
+	if !reflect.DeepEqual(a.cfg.Peek().Filter, c.Filter) {
+		a.compiledFilter.Set(filter.New(c.Filter))
+	}
 	a.cfg.Set(c)
 	if b := a.live.Peek(); c.Player.Incognito && b.isVOD() {
 		b.vod.resumePromptSec.Set(0)
@@ -412,12 +422,13 @@ func (a *App) View() {
 					} else if ui.Untrack(func() bool { t, _ := a.tabs.TabByID(id); return t.Kind == tabs.KindUser }) {
 						a.userSpace(id, p)
 					} else {
-						a.playerView(id)
+						a.playerView(id, p.Dark)
 					}
 				})
 			})
 			a.titlebar(p, hideTop)
 			a.accountDialog(p)
+			a.lightboxDialog(p)
 		})
 	})
 }

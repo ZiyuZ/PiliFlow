@@ -184,7 +184,7 @@ func TestIndependentRecoverySingleFlight(t *testing.T) {
 func TestSettingsReflectExternalIncognito(t *testing.T) {
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	defer a.ctrl.Close()
-	a.settingsPage.Set(2)
+	a.settingsPage.Set(6)
 	a.scroll[tabs.SectionSettings] = ui.NewScrollState()
 	view := ui.NewTester(func() { a.settings(theme.Resolve(false)) }, 1250, 1600)
 	defer view.Close()

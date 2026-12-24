@@ -53,7 +53,7 @@ func TestNewTabAndSections(t *testing.T) {
 		t.Fatal("link was not opened", v.Texts())
 	}
 	click("设置")
-	click("交互与倍速")
+	click("播放与画质")
 	click("长按临时倍速")
 	click("2.5×")
 	if a.cfg.Peek().Player.LongPressRate != 2.5 {

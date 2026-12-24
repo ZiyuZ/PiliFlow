@@ -3,14 +3,17 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
@@ -29,6 +32,7 @@ type replyThread struct {
 func ownsComment(auth AuthSnapshot, c bili.Comment) bool {
 	return auth.IsSignedIn() && c.AuthorMID > 0 && strconv.FormatInt(c.AuthorMID, 10) == auth.Account.UID
 }
+
 func (b *playback) commentsBusy() bool {
 	if !b.isVOD() || b.vod.comments.Peek() == nil || b.vod.commentPending || b.vod.posting.Peek() || b.vod.comments.Peek().loading {
 		return true
@@ -102,6 +106,7 @@ func (a *App) changeComment(api commentAPI, b *playback, c bili.Comment, root in
 		}
 	})
 }
+
 func (a *App) loadThread(api commentAPI, b *playback, c bili.Comment) {
 	if b.commentsBusy() {
 		return
@@ -152,7 +157,7 @@ func (a *App) loadThread(api commentAPI, b *playback, c bili.Comment) {
 	})
 }
 
-func commentContent(c bili.Comment, p theme.Palette) {
+func (a *App) commentContent(c bili.Comment, p theme.Palette) {
 	type piece struct{ text, url string }
 	var parts []piece
 	rest := c.Content
@@ -184,27 +189,108 @@ func commentContent(c bili.Comment, p theme.Palette) {
 			}
 		})
 	}
-	for row := range slices.Chunk(c.Pictures, 3) {
-		ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
-			for _, pic := range row {
-				open := ui.NewSignal(false)
-				ui.Box().Style(s.Size(76), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Cursor(s.CursorPointer)).OnClick(func() { open.Set(true) }).Children(func() { w.RemoteImage(pic, 320) })
-				ui.Dialog(open, func(panel ui.Element) {
-					panel.Label("评论图片").Style(s.Width(720), s.Height(540), s.Padding(12), s.Background(p.DrawerSurface), s.Radius(theme.RadiusLG))
-					ui.Row().Children(func() { ui.Spacer(); w.IconButton(w.X, "关闭图片", func() { open.Set(false) }, s.Size(24)) })
-					raw := pic
-					if strings.HasPrefix(raw, "//") {
-						raw = "https:" + raw
-					}
-					netimage.Image(raw, netimage.Options{Fit: ui.Contain}).Style(s.Size(s.Fill))
-				})
+	if len(c.Pictures) > 0 {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Wrap(true)).Children(func() {
+			for i, pic := range c.Pictures {
+				ui.Box().Label(fmt.Sprintf("查看评论图片 %d", i+1)).Style(s.Size(76), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Cursor(s.CursorPointer)).OnClick(func() { a.openLightbox(c.Pictures, i) }).Children(func() { w.RemoteImage(pic, 320) })
 			}
 		})
 	}
 }
+
+type lightboxState struct {
+	pics  []string
+	index int
+}
+
+func fullImageURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(raw, "//") {
+		raw = "https:" + raw
+	} else if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	u.Scheme = "https"
+	u.Path, _, _ = strings.Cut(u.Path, "@")
+	return u.String()
+}
+
+func (a *App) openLightbox(pics []string, index int) {
+	if index >= 0 && index < len(pics) {
+		a.imageLightbox.Set(lightboxState{pics, index})
+	}
+}
+
+func (a *App) lightboxDialog(p theme.Palette) {
+	open := ui.NewSignal(len(a.imageLightbox.Peek().pics) > 0)
+	ui.Watch(func() bool { return len(a.imageLightbox.Get().pics) > 0 }, func(v, _ bool) { open.Set(v) })
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v {
+			a.imageLightbox.Set(lightboxState{})
+		}
+	})
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Label("评论图片").Style(s.Width(s.Percent(86)), s.MaxWidth(1120), s.Height(s.Percent(84)), s.MaxHeight(780), s.Padding(14), s.Gap(10), s.Radius(theme.RadiusLG), s.Background(p.Surface))
+		n := len(a.imageLightbox.Peek().pics)
+		step := func(delta int) func() {
+			return func() { v := a.imageLightbox.Peek(); v.index = (v.index + n + delta) % n; a.imageLightbox.Set(v) }
+		}
+		current := func() string {
+			v := a.imageLightbox.Get()
+			if len(v.pics) == 0 {
+				return ""
+			}
+			return fullImageURL(v.pics[v.index])
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Text("评论图片").Style(theme.SectionTitle)
+			if n > 1 {
+				ui.Text(func() string { return fmt.Sprintf("%d / %d", a.imageLightbox.Get().index+1, n) }).Style(theme.Caption, theme.Tabular)
+				w.IconButton(w.ChevronLeft, "上一张", step(-1))
+				w.IconButton(w.ChevronRight, "下一张", step(1))
+				ui.Shortcut(0, ui.KeyLeft, step(-1))
+				ui.Shortcut(0, ui.KeyRight, step(1))
+			}
+			ui.Spacer()
+			ui.Button("浏览器打开原图").OnClick(func() {
+				if raw := current(); raw != "" {
+					if err := mygo.Shell.OpenExternal(raw); err != nil {
+						a.toast("无法打开浏览器")
+					}
+				}
+			})
+			w.IconButton(w.X, "关闭图片", func() { open.Set(false) })
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() {
+			ui.DynamicOn(current, func(raw string) {
+				if raw != "" {
+					netimage.Image(raw, netimage.Options{Fit: ui.Contain, MaxSide: 0}).Style(s.Size(s.Fill))
+				}
+			})
+		})
+	})
+}
+
 func (a *App) commentRow(b *playback, c bili.Comment, root int64, p theme.Palette) {
+	ui.Show(func() bool {
+		return !a.filterEngine().MatchComment(filter.CommentInput{Author: c.Author, AuthorMID: c.AuthorMID, AuthorLevel: c.AuthorLevel, Content: c.Content, HasPictures: len(c.Pictures) > 0})
+	}, func() { a.visibleComment(b, c, root, p) })
+}
+
+func (a *App) visibleComment(b *playback, c bili.Comment, root int64, p theme.Palette) {
 	author := func() { a.openUser(c.AuthorMID, c.Author, c.AuthorFace) }
-	ui.Row().Style(s.Align(s.Start), s.Gap(8), s.Padding(8), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
+	ui.Row().PopoverMenu(func(m *ui.Menu) {
+		styleMenu(m)
+		m.Item("复制评论内容").OnClick(func() { mygo.Clipboard.WriteText(c.Content) })
+		if c.AuthorMID > 0 {
+			m.Item("查看主页").OnClick(author)
+			m.Item("屏蔽该评论用户").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
+		}
+	}).Style(s.Align(s.Start), s.Gap(8), s.Padding(8), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
 		ui.Box().Style(s.Cursor(s.CursorPointer)).OnClick(author).Children(func() { face(c.AuthorFace, c.Author, p) })
 		ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
@@ -220,7 +306,7 @@ func (a *App) commentRow(b *playback, c bili.Comment, root int64, p theme.Palett
 				}
 			})
 			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")).Style(theme.Micro, s.TextColor(p.TextMuted))
-			commentContent(c, p)
+			a.commentContent(c, p)
 			ui.Row().Style(s.Gap(10), s.Wrap(true)).Children(func() {
 				style := s.Of(theme.Caption, s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Accent)))
 				actionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(c.Likes)).Style(style, s.When(func() bool { return c.Liked }, s.TextColor(p.Accent))).OnClick(func() { a.changeComment(a.bili, b, c, root, false) })

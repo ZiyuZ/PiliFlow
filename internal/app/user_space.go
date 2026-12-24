@@ -30,9 +30,14 @@ func (a *App) openUser(mid int64, name, face string) {
 		return
 	}
 	origin := a.tabs.ActiveID.Peek()
-	id := a.tabs.OpenUser(tabs.UserSnapshot{MID: mid, Name: name, Face: face, Sort: "pubdate"}, true)
+	bg := a.cfg.Peek().Navigation.OpenUserInBackground
+	id := a.tabs.OpenUser(tabs.UserSnapshot{MID: mid, Name: name, Face: face, Sort: "pubdate"}, !bg)
 	if id != origin {
 		a.tabOrigin[id] = origin
+	}
+	if bg {
+		a.toast("已在后台打开 UP 主空间")
+		return
 	}
 	a.activate(id)
 }
@@ -160,7 +165,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 					actionCard(p, w.User, "投稿加载失败", d.errText, "重试", func() { a.loadUserVideos(u, false) })
 					return
 				}
-				a.liveGrid(p, "", d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadUserVideos(u, false) })
+				a.liveGrid(p, "", "", d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadUserVideos(u, false) })
 				pageFooter(p, d, more)
 			})
 		})

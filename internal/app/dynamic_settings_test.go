@@ -18,7 +18,7 @@ import (
 )
 
 func TestDanmakuTraversal(t *testing.T) {
-	for scale, want := range map[float64]float64{-1: 7.5, 0: 7.5, .2: 15, .5: 15, 1: 7.5, 1.25: 6, 2.5: 3, 4: 3} {
+	for scale, want := range map[float64]float64{-1: 17, 0: 17, .2: 34, .5: 34, 1: 17, 1.25: 13.6, 2.5: 6.8, 4: 6.8} {
 		if got := danmakuTraversal(scale); got != want {
 			t.Errorf("scale %g: got %g, want %g", scale, got, want)
 		}

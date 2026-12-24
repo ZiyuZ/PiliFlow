@@ -74,7 +74,7 @@ func TestWave3PerformanceAndAccent(t *testing.T) {
 	if theme.ReduceMotion.Peek() || a.overlayMaterial(false, true) == nil || b.quality != "high" || a.cfg.Peek().Player.OverlayMaterial != "frosted" {
 		t.Fatal("saved preferences lost")
 	}
-	click("交互与倍速")
+	click("交互与快捷键")
 	click("数据与诊断")
 	if _, ok := v.Find("未设置"); !ok {
 		t.Fatal("memory config directory")

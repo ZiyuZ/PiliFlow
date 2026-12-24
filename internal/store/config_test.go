@@ -517,3 +517,216 @@ func TestConfigSaverFlushCloseAndClosedGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExpandedFilterAndNavigationConfigRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	raw := `[navigation]
+click_opens_in_background = false
+open_user_in_background = true
+open_related_in_background = true
+[player]
+drawer_theme = "light"
+drawer_opacity = 0.75
+[filter]
+min_duration_sec = 30
+max_duration_min = 20
+blocked_keywords = [" Spoiler ", "spoiler", "广告", ""]
+whitelist_keywords = [" 保留 ", "保留", "Keep"]
+blocked_author_mids = [42, 100, 100, -2, 0]
+blocked_author_rules = [" /^spam_/ ", "/^spam_/"]
+blocked_bvids = [" BV1X ", "bv1x", "BV1Y"]
+comment_min_level = 4
+comment_hide_pictures = true
+comment_block_keywords = ["剧透", " 剧透 ", "广告"]
+dynamic_hide_forward = true
+dynamic_hide_images = true
+dynamic_block_keywords = [" 推广 ", "推广", "带货"]
+[filter.scopes]
+home = false
+hot = true
+search = true
+related = false
+dynamic = true
+comments = true
+[[filter.blocked_authors]]
+mid = 42
+name = "UP"
+[[filter.blocked_authors]]
+mid = 42
+name = "Other"
+[[filter.blocked_authors]]
+mid = 7
+name = ""
+[[filter.blocked_authors]]
+name = "NameOnly"
+[[filter.blocked_authors]]
+mid = 0
+name = "nameonly"
+[[filter.blocked_authors]]
+mid = -1
+name = ""
+[[filter.comment_block_users]]
+mid = 99
+name = "Bad"
+[[filter.dynamic_block_authors]]
+name = "Spam"
+`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := cfg.Navigation
+	if n.ClickOpensInBackground || !n.OpenUserInBackground || !n.OpenRelatedInBackground {
+		t.Fatalf("navigation click targets: %+v", n)
+	}
+	if cfg.Player.DrawerTheme != "light" || cfg.Player.DrawerOpacity != 0.75 {
+		t.Fatalf("drawer appearance: %+v", cfg.Player)
+	}
+	f := cfg.Filter
+	wantScopes := FilterScopes{Home: false, Hot: true, Search: true, Related: false, Dynamic: true, Comments: true}
+	if f.Scopes != wantScopes {
+		t.Fatalf("scopes = %+v, want %+v", f.Scopes, wantScopes)
+	}
+	if !reflect.DeepEqual(f.BlockedKeywords, []string{"Spoiler", "广告"}) ||
+		!reflect.DeepEqual(f.WhitelistKeywords, []string{"保留", "Keep"}) ||
+		!reflect.DeepEqual(f.BlockedAuthorRules, []string{"/^spam_/"}) ||
+		!reflect.DeepEqual(f.BlockedBVIDs, []string{"BV1X", "BV1Y"}) ||
+		!reflect.DeepEqual(f.CommentBlockKeywords, []string{"剧透", "广告"}) ||
+		!reflect.DeepEqual(f.DynamicBlockKeywords, []string{"推广", "带货"}) {
+		t.Fatalf("string rules not normalized: %+v", f)
+	}
+	wantAuthors := []BlockedAuthor{{MID: 42, Name: "UP"}, {MID: 7}, {Name: "NameOnly"}, {MID: 100}}
+	if !reflect.DeepEqual(f.BlockedAuthors, wantAuthors) {
+		t.Fatalf("blocked authors = %+v, want %+v", f.BlockedAuthors, wantAuthors)
+	}
+	if !reflect.DeepEqual(f.BlockedAuthorMIDs, []int64{42, 7, 100}) {
+		t.Fatalf("blocked author mids = %+v", f.BlockedAuthorMIDs)
+	}
+	if !reflect.DeepEqual(f.CommentBlockUsers, []BlockedAuthor{{MID: 99, Name: "Bad"}}) ||
+		!reflect.DeepEqual(f.DynamicBlockAuthors, []BlockedAuthor{{Name: "Spam"}}) {
+		t.Fatalf("scope-specific authors = %+v / %+v", f.CommentBlockUsers, f.DynamicBlockAuthors)
+	}
+	if f.MinDurationSec != 30 || f.MaxDurationMin != 20 || f.CommentMinLevel != 4 ||
+		!f.CommentHidePictures || !f.DynamicHideForward || !f.DynamicHideImages {
+		t.Fatalf("filter scalars = %+v", f)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil || !reflect.DeepEqual(again, cfg) {
+		t.Fatalf("expanded config round trip: %+v %v", again, err)
+	}
+}
+
+func TestFilterLegacyMigrationAndDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Filter.Scopes != DefaultFilterScopes() {
+		t.Fatalf("default scopes = %+v", cfg.Filter.Scopes)
+	}
+	all := DefaultFilterScopes()
+	if !all.Home || !all.Hot || !all.Search || !all.Related || !all.Dynamic || !all.Comments {
+		t.Fatalf("all scopes should default true: %+v", all)
+	}
+	if cfg.Navigation.OpenUserInBackground || cfg.Navigation.OpenRelatedInBackground || !cfg.Navigation.ClickOpensInBackground {
+		t.Fatalf("navigation background defaults = %+v", cfg.Navigation)
+	}
+	if cfg.Player.DrawerTheme != "dark" || cfg.Player.DrawerOpacity != 0.90 {
+		t.Fatalf("drawer defaults = %+v", cfg.Player)
+	}
+
+	legacy := `[filter]
+blocked_keywords = [" old ", "OLD", ""]
+blocked_author_mids = [42, 7, 42, -1, 0]
+[[filter.blocked_authors]]
+mid = 42
+name = "Alice"
+`
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg.Filter.BlockedKeywords, []string{"old"}) {
+		t.Fatalf("legacy keywords = %+v", cfg.Filter.BlockedKeywords)
+	}
+	wantAuthors := []BlockedAuthor{{MID: 42, Name: "Alice"}, {MID: 7}}
+	if !reflect.DeepEqual(cfg.Filter.BlockedAuthors, wantAuthors) {
+		t.Fatalf("legacy authors migrated = %+v, want %+v", cfg.Filter.BlockedAuthors, wantAuthors)
+	}
+	if !reflect.DeepEqual(cfg.Filter.BlockedAuthorMIDs, []int64{42, 7}) {
+		t.Fatalf("legacy mids synced = %+v", cfg.Filter.BlockedAuthorMIDs)
+	}
+	if cfg.Filter.Scopes != DefaultFilterScopes() {
+		t.Fatalf("legacy config scopes should default true: %+v", cfg.Filter.Scopes)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil || !reflect.DeepEqual(again, cfg) {
+		t.Fatalf("migrated config round trip: %+v %v", again, err)
+	}
+}
+
+func TestFilterClampsAndDrawerValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for _, tc := range []struct {
+		raw                      string
+		minSec, maxMin, minLevel int
+	}{
+		{"min_duration_sec = -5\nmax_duration_min = -1\ncomment_min_level = -3\n", 0, 0, 0},
+		{"min_duration_sec = 9999\nmax_duration_min = 601\ncomment_min_level = 7\n", 3600, 600, 6},
+		{"min_duration_sec = 3600\nmax_duration_min = 600\ncomment_min_level = 6\n", 3600, 600, 6},
+		{"min_duration_sec = 0\nmax_duration_min = 0\ncomment_min_level = 0\n", 0, 0, 0},
+	} {
+		if err := os.WriteFile(path, []byte("[filter]\n"+tc.raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Filter.MinDurationSec != tc.minSec || cfg.Filter.MaxDurationMin != tc.maxMin || cfg.Filter.CommentMinLevel != tc.minLevel {
+			t.Fatalf("clamp %q: got %d/%d/%d, want %d/%d/%d", tc.raw,
+				cfg.Filter.MinDurationSec, cfg.Filter.MaxDurationMin, cfg.Filter.CommentMinLevel,
+				tc.minSec, tc.maxMin, tc.minLevel)
+		}
+	}
+
+	for _, tc := range []struct {
+		raw   string
+		theme string
+		opac  float64
+	}{
+		{"drawer_theme = \"light\"\ndrawer_opacity = 0.50\n", "light", 0.50},
+		{"drawer_theme = \"system\"\ndrawer_opacity = 1.00\n", "system", 1.00},
+		{"drawer_theme = \"dark\"\ndrawer_opacity = 1.0\n", "dark", 1.0},
+		{"drawer_theme = \"neon\"\ndrawer_opacity = 0.90\n", "dark", 0.90},
+		{"drawer_theme = \"light\"\ndrawer_opacity = 0.49\n", "light", 0.90},
+		{"drawer_theme = \"light\"\ndrawer_opacity = 1.01\n", "light", 0.90},
+		{"drawer_theme = \"light\"\ndrawer_opacity = 0.0\n", "light", 0.90},
+		{"drawer_theme = \"system\"\n", "system", 0.90},
+	} {
+		if err := os.WriteFile(path, []byte("[player]\n"+tc.raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Player.DrawerTheme != tc.theme || cfg.Player.DrawerOpacity != tc.opac {
+			t.Fatalf("drawer %q: got %s/%.2f, want %s/%.2f", tc.raw,
+				cfg.Player.DrawerTheme, cfg.Player.DrawerOpacity, tc.theme, tc.opac)
+		}
+	}
+}

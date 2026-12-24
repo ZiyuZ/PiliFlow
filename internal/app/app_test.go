@@ -66,8 +66,8 @@ func TestBrowsePlaybackAndDrawer(t *testing.T) {
 	click("减少动效")
 	click("浅色")
 	click("减少动效")
-	click("浏览与导航")
-	click("单击视频时在后台打开")
+	click("浏览与标签")
+	click("前台打开")
 	if a.cfg.Peek().Navigation.ClickOpensInBackground {
 		t.Fatal("setting did not change")
 	}

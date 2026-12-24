@@ -9,6 +9,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -88,16 +89,29 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 					actionButton(ui.Button(""), w.RefreshCw, "换一换").OnClick(func() { a.freshIdx++; scroll.ScrollTo(0, 0); a.reload(sec) })
 				}
 				actionButton(ui.Button(""), w.ListVideo, "批量打开").Label("批量后台打开 15 个视频").Tooltip("后台打开前 15 个视频").OnClick(func() {
+					opened := 0
+					openVisible := func(v tabs.VideoSnapshot) {
+						if !a.blocked(v) {
+							a.open(v, false)
+							opened++
+						}
+					}
 					if a.bili != nil {
 						if d := a.feeds[sec].state.Peek(); d != nil {
-							for _, item := range d.items[:min(len(d.items), 15)] {
-								a.open(snapshot(item), false)
+							for _, item := range d.items {
+								openVisible(snapshot(item))
+								if opened == 15 {
+									break
+								}
 							}
 						}
 						return
 					}
-					for _, f := range catalog[:15] {
-						a.open(f.snapshot(), false)
+					for _, f := range catalog {
+						openVisible(f.snapshot())
+						if opened == 15 {
+							break
+						}
 					}
 				})
 			} else if sec == tabs.SectionWatchLater {
@@ -138,7 +152,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 			if f := a.feeds[sec]; f != nil {
 				ui.DynamicOn(f.state.Get, func(d *feedData) {
 					ui.Column().Style(s.Width(s.Fill)).Children(func() {
-						a.liveGrid(p, sec, d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadFeed(sec, d.folderID, false) })
+						a.liveGrid(p, feedScope(sec), sec, d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadFeed(sec, d.folderID, false) })
 						pageFooter(p, d, func() { a.loadFeed(sec, 0, true) })
 					})
 				})
@@ -281,12 +295,13 @@ func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection, availW func() f
 
 func (a *App) videoRows(p theme.Palette, sec tabs.BrowseSection, videos []tabs.VideoSnapshot) {
 	for i, v := range videos {
-		if sec == tabs.SectionHot && a.blocked(v) {
+		if sec == tabs.SectionHot && a.blockedIn(filter.ScopeHot, v) {
 			continue
 		}
 		a.videoRow(p, sec, i, v, card(v))
 	}
 }
+
 func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.VideoSnapshot, c w.Card) {
 	ui.ButtonBase().Group().Label(v.Title).PopoverMenu(a.sectionMenu(v, sec)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerRelease && e.Button == 2 {

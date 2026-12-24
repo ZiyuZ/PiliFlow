@@ -12,6 +12,7 @@ import (
 func TestFeedAndRelatedNavigation(t *testing.T) {
 	cfg := store.DefaultConfig()
 	cfg.Appearance.Theme = "light"
+	cfg.Navigation.OpenRelatedInBackground = true
 	m := tabs.NewManager()
 	a := New(cfg, "", m, nil)
 	defer a.ctrl.Close()

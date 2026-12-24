@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -21,15 +22,18 @@ func keyword(q string) bool {
 	q = strings.Trim(q, "\"")
 	return q != "" && !isWebLink(q) && !targetPrefix.MatchString(q) && !filepath.IsAbs(q) && !strings.Contains(q, "://")
 }
+
 func (a *App) recordQuery(q string) {
 	if a.cfg.Peek().Player.Incognito {
 		return
 	}
 	a.searchHistory.Set(store.PushSearchHistory(a.searchHistory.Peek(), q, 20))
 }
+
 func (a *App) forgetQuery(q string) {
 	a.searchHistory.Set(store.RemoveSearchHistory(a.searchHistory.Peek(), q))
 }
+
 func (a *App) clearQueries() { a.searchHistory.Set(nil) }
 
 func (a *App) loadHotSearch() {
@@ -62,6 +66,7 @@ func (a *App) loadHotSearch() {
 		})
 	}()
 }
+
 func searchChips(list []string, choose func(string), rank bool) {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Wrap(true)).Children(func() {
 		for i, q := range list {
@@ -73,6 +78,7 @@ func searchChips(list []string, choose func(string), rank bool) {
 		}
 	})
 }
+
 func (a *App) searchDiscovery(p theme.Palette, choose func(string)) {
 	ui.OnCleanup(ui.Current().After(0, a.loadHotSearch))
 	ui.Dynamic(func() {
@@ -151,6 +157,7 @@ func (a *App) autocomplete() (func(), *ui.Signal[[]string], func(string)) {
 func (a *App) filterSearch(f *feed, q string, users bool, opts bili.SearchOptions) {
 	a.request(f, feedData{query: q, userTab: users, options: opts}, a.searchPage, nil)
 }
+
 func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() float32, scroll *ui.ScrollState) {
 	refresh := func(users bool, opts bili.SearchOptions) {
 		scroll.ScrollTo(0, 0)
@@ -190,7 +197,7 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 		region := ui.NewSignal(current)
 		ui.Select(region, regions).Label("分区筛选").Style(s.Width(118)).OnChange(func() { opts := d.options; opts.TID = bili.RegionIDs[region.Peek()]; refresh(false, opts) })
 	})
-	a.liveGrid(p, "", d, width, retry)
+	a.liveGrid(p, filter.ScopeSearch, "", d, width, retry)
 }
 
 func (a *App) userResults(p theme.Palette, d *feedData, width func() float32, retry func()) {

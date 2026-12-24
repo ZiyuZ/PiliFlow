@@ -17,6 +17,9 @@ type reply struct {
 	Member struct {
 		Mid           flexInt64 `json:"mid"`
 		Uname, Avatar string
+		LevelInfo     struct {
+			CurrentLevel int `json:"current_level"`
+		} `json:"level_info"`
 	}
 	Content struct {
 		Message  string
@@ -32,18 +35,19 @@ type reply struct {
 
 func commentFromReply(r reply, pinned bool) Comment {
 	c := Comment{
-		RPID:       r.Rpid,
-		TimeUnix:   r.Ctime,
-		Likes:      r.Like,
-		Author:     r.Member.Uname,
-		AuthorFace: mediaURL(r.Member.Avatar),
-		AuthorMID:  int64(r.Member.Mid),
-		Content:    r.Content.Message,
-		Liked:      r.Action == 1,
-		UpLiked:    r.UpAction.Like,
-		Pinned:     pinned,
-		ReplyCount: r.Rcount,
-		Replies:    comments(r.Replies),
+		RPID:        r.Rpid,
+		TimeUnix:    r.Ctime,
+		Likes:       r.Like,
+		Author:      r.Member.Uname,
+		AuthorFace:  mediaURL(r.Member.Avatar),
+		AuthorMID:   int64(r.Member.Mid),
+		AuthorLevel: r.Member.LevelInfo.CurrentLevel,
+		Content:     r.Content.Message,
+		Liked:       r.Action == 1,
+		UpLiked:     r.UpAction.Like,
+		Pinned:      pinned,
+		ReplyCount:  r.Rcount,
+		Replies:     comments(r.Replies),
 	}
 	for _, p := range r.Content.Pictures {
 		if u := mediaURL(p.ImgSrc); u != "" {

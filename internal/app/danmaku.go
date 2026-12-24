@@ -251,5 +251,5 @@ func danmakuTraversal(scale float64) float64 {
 	if scale <= 0 {
 		scale = 1
 	}
-	return 7.5 / max(.5, min(2.5, scale))
+	return 17.0 / max(.5, min(2.5, scale))
 }

@@ -375,7 +375,7 @@ func (a *App) profile(p theme.Palette, auth AuthSnapshot, closeButton func()) {
 			ui.ButtonBase().Label(label).Style(s.Width(s.Fill), s.Height(40), s.Justify(s.Start), s.Gap(10), s.Padding(0, 10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg))).OnClick(func() {
 				a.loginOpen.Set(false)
 				if sec == tabs.SectionSettings {
-					a.settingsPage.Set(4)
+					a.settingsPage.Set(6)
 				}
 				a.jump(sec)
 			}).Children(func() { ui.Icon(sections[sec].icon).Style(s.Size(17)); ui.Text(label).Style(theme.Body) })

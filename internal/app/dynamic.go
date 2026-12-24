@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	contentfilter "github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -86,13 +87,17 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(10, theme.PagePadX, 24)).Children(func() {
 			ui.Column().Style(centered, s.Gap(theme.CardGap)).Children(func() {
 				ui.DynamicOn(cols, func(n int) {
-					ui.DynamicOn(filter.Get, func(i int) {
+					ui.Dynamic(func() {
+						i := filter.Get()
 						if a.bili != nil {
-							ui.DynamicOn(a.feeds[tabs.SectionDynamic].state.Get, func(d *feedData) { a.dynamicPosts(p, d, i, n) })
+							a.dynamicPosts(p, a.feeds[tabs.SectionDynamic].state.Get(), i, n)
 							return
 						}
 						var items []post
 						for _, post := range posts {
+							if a.blockedSamplePost(post) {
+								continue
+							}
 							kind := 2
 							if post.video {
 								kind = 1
@@ -213,6 +218,11 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 	return ui.Column().Style(full, s.Overflow(s.Clip), s.Padding(20, 22), s.Gap(14), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
 		author := ui.Row()
 		if post.live != nil && post.live.AuthorMID > 0 {
+			author.PopoverMenu(func(m *ui.Menu) {
+				styleMenu(m)
+				m.Item("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.live.AuthorMID, name) })
+				m.Item("查看 UP 主空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) })
+			})
 			author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 		}
 		author.Style(full, s.Gap(10)).Children(func() {
@@ -308,6 +318,9 @@ func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter, cols int) {
 	if d != nil {
 		for i := range d.posts {
 			v := &d.posts[i]
+			if a.blockedDynamic(*v) {
+				continue
+			}
 			kind := 2
 			switch v.Type {
 			case "video":
@@ -336,4 +349,21 @@ func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter, cols int) {
 		}
 		pageFooter(p, d, load)
 	}
+}
+
+func (a *App) blockedDynamic(p bili.DynamicPost) bool {
+	input := contentfilter.DynamicInput{Author: p.Author, AuthorMID: p.AuthorMID, Text: p.Text, QuoteTitle: p.QuoteTitle, QuoteText: p.QuoteText, IsForward: p.Type == "DYNAMIC_TYPE_FORWARD" || p.Type == "forward" || p.QuoteText != "", IsImagesOnly: p.Video == nil && len(p.Images) > 0 && p.QuoteText == ""}
+	if p.Video != nil {
+		input.VideoTitle = p.Video.Title
+	}
+	return a.filterEngine().MatchDynamic(input)
+}
+
+func (a *App) blockedSamplePost(item post) bool {
+	v := catalog[item.film].snapshot()
+	input := contentfilter.DynamicInput{Text: item.body, QuoteText: item.quote, Author: v.Author, IsForward: item.quote != "", IsImagesOnly: len(item.gallery) > 0}
+	if item.video {
+		input.VideoTitle = v.Title
+	}
+	return a.filterEngine().MatchDynamic(input)
 }

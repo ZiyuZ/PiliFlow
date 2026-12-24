@@ -9,11 +9,10 @@ import (
 	"sync"
 
 	"github.com/ZiyuZ/PiliFlow/internal/store"
-	"github.com/ZiyuZ/PiliFlow/internal/version"
-	"github.com/ZiyuZ/PiliFlow/resources"
-
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/ZiyuZ/PiliFlow/internal/version"
+	"github.com/ZiyuZ/PiliFlow/resources"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -116,7 +115,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 			})
 		})
 	})
-	group("播放引擎", func() {
+	group("播放引擎诊断", func() {
 		metric := func(name string, value func() string) {
 			w.SettingsRow(name, "", func() { ui.Text(value).Style(theme.Caption, s.TextColor(p.TextSecondary)) })
 		}
@@ -143,25 +142,6 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 				return "关闭（软解）"
 			}
 			return "自动"
-		})
-	})
-	group("快捷键速查", func() {
-		ui.Dynamic(func() {
-			var shortcuts [][2]string
-			for _, pair := range shortcutActions {
-				shortcuts = append(shortcuts, [2]string{a.binding(pair[0]), pair[1]})
-			}
-			shortcuts = append(shortcuts, [][2]string{{"Esc", "退出全屏/关闭抽屉"}, {"Ctrl+T", "新标签页"}, {"Ctrl+W", "关闭标签页"}, {"Ctrl+Shift+T", "恢复已关标签"}, {"Ctrl+1", "返回浏览页"}}...)
-			for i := 0; i < len(shortcuts); i += 2 {
-				ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(12)).Children(func() {
-					for _, pair := range shortcuts[i:min(i+2, len(shortcuts))] {
-						ui.Row().Style(s.Width(0), s.Grow(1), s.Gap(10)).Children(func() {
-							ui.Text(pair[0]).Style(theme.Caption, theme.Tabular, s.FontWeight(600), s.TextColor(p.Text), s.Padding(3, 8), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Background(p.RailBg))
-							ui.Text(pair[1]).Style(theme.Body, s.TextColor(p.TextSecondary))
-						})
-					}
-				})
-			}
 		})
 	})
 }
@@ -301,9 +281,40 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 		})
 	})
 	group("许可与致谢", func() {
-		for _, item := range [][2]string{{"开源协议", "MIT License"}, {"渲染与界面", "Go · MyGo Native UI"}, {"播放引擎", "libmpv（动态加载，LGPL-2.1+）"}} {
-			w.SettingsRow(item[0], "", func() { ui.Text(item[1]).Style(theme.Body, s.TextColor(p.TextSecondary)) })
+		show := ui.NewSignal(false)
+		var selected resources.Credit
+		for _, credit := range resources.Credits() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(4)).Children(func() {
+					ui.Text(credit.Name).Style(theme.Body, s.FontWeight(600))
+					ui.Text(credit.Role).Style(theme.Caption, s.TextColor(p.TextSecondary))
+				})
+				pill(credit.License)
+				if credit.URL != "" {
+					label := "官网"
+					if strings.Contains(credit.URL, "github.com/") {
+						label = "仓库"
+					}
+					ui.Button(label).Label(credit.Name + " " + label).Tooltip(credit.URL).OnClick(open(credit.URL))
+				}
+				if credit.LicenseText != "" {
+					ui.Button("查看许可证").Label("查看许可证 " + credit.Name).OnClick(func() { selected = credit; show.Set(true) })
+				}
+			})
 		}
+		ui.Dialog(show, func(panel ui.Element) {
+			panel.Style(s.Width(s.Percent(84)), s.MaxWidth(880), s.Height(s.Percent(82)), s.Padding(20), s.Gap(14), s.Radius(theme.RadiusLG), s.Background(p.Surface))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Text(selected.LicenseTitle).Style(theme.SectionTitle, s.Width(0), s.Grow(1))
+				ui.Button("复制许可证").OnClick(func() { mygo.Clipboard.WriteText(selected.LicenseText); a.toast("已复制许可证") })
+				w.IconButton(w.X, "关闭许可证", func() { show.Set(false) })
+			})
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() {
+				for _, paragraph := range strings.Split(selected.LicenseText, "\n\n") {
+					ui.Text(paragraph).Style(theme.Mono, s.Width(s.Fill), s.TextColor(p.Text), s.PaddingBottom(12))
+				}
+			})
+		})
 	})
 }
 

@@ -25,9 +25,43 @@ type UpdateConfig struct {
 	IncludePrerelease bool `toml:"include_prerelease"`
 }
 
+type BlockedAuthor struct {
+	MID  int64  `toml:"mid"`
+	Name string `toml:"name"`
+}
+
+type FilterScopes struct {
+	Home     bool `toml:"home"`
+	Hot      bool `toml:"hot"`
+	Search   bool `toml:"search"`
+	Related  bool `toml:"related"`
+	Dynamic  bool `toml:"dynamic"`
+	Comments bool `toml:"comments"`
+}
+
+// DefaultFilterScopes enables content filtering on every feed surface.
+func DefaultFilterScopes() FilterScopes {
+	return FilterScopes{Home: true, Hot: true, Search: true, Related: true, Dynamic: true, Comments: true}
+}
+
 type FilterConfig struct {
-	BlockedKeywords   []string `toml:"blocked_keywords"`
-	BlockedAuthorMIDs []int64  `toml:"blocked_author_mids"`
+	Scopes               FilterScopes    `toml:"scopes"`
+	MinDurationSec       int             `toml:"min_duration_sec"`
+	MaxDurationMin       int             `toml:"max_duration_min"`
+	BlockedKeywords      []string        `toml:"blocked_keywords"`
+	WhitelistKeywords    []string        `toml:"whitelist_keywords"`
+	BlockedAuthorMIDs    []int64         `toml:"blocked_author_mids"`
+	BlockedAuthors       []BlockedAuthor `toml:"blocked_authors"`
+	BlockedAuthorRules   []string        `toml:"blocked_author_rules"`
+	BlockedBVIDs         []string        `toml:"blocked_bvids"`
+	CommentMinLevel      int             `toml:"comment_min_level"`
+	CommentHidePictures  bool            `toml:"comment_hide_pictures"`
+	CommentBlockKeywords []string        `toml:"comment_block_keywords"`
+	CommentBlockUsers    []BlockedAuthor `toml:"comment_block_users"`
+	DynamicHideForward   bool            `toml:"dynamic_hide_forward"`
+	DynamicHideImages    bool            `toml:"dynamic_hide_images"`
+	DynamicBlockKeywords []string        `toml:"dynamic_block_keywords"`
+	DynamicBlockAuthors  []BlockedAuthor `toml:"dynamic_block_authors"`
 }
 
 type AppearanceConfig struct {
@@ -38,6 +72,8 @@ type AppearanceConfig struct {
 }
 type NavigationConfig struct {
 	ClickOpensInBackground  bool   `toml:"click_opens_in_background"`
+	OpenUserInBackground    bool   `toml:"open_user_in_background"`
+	OpenRelatedInBackground bool   `toml:"open_related_in_background"`
 	AutoHideTitleBarInVideo bool   `toml:"auto_hide_title_bar_in_video"`
 	AutoHideRailInVideo     bool   `toml:"auto_hide_rail_in_video"`
 	StartupPage             string `toml:"startup_page"`
@@ -79,6 +115,8 @@ type PlayerConfig struct {
 	DrawerHoverReveal     bool      `toml:"drawer_hover_reveal"`
 	ControlsHideSec       float64   `toml:"controls_hide_sec"`
 	DrawerMode            string    `toml:"drawer_mode"`
+	DrawerTheme           string    `toml:"drawer_theme"`
+	DrawerOpacity         float64   `toml:"drawer_opacity"`
 	AdaptiveFallback      string    `toml:"adaptive_fallback"`
 	Volume                float64   `toml:"volume"`
 	Muted                 bool      `toml:"muted"`
@@ -146,37 +184,117 @@ func normalizeUniqueStrings(input []string) []string {
 	return out
 }
 
+func normalizeUniqueFold(input []string) []string {
+	var out []string
+	seen := make(map[string]bool, len(input))
+	for _, s := range input {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		key := strings.ToLower(s)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+func normalizeBlockedAuthors(input []BlockedAuthor) []BlockedAuthor {
+	var out []BlockedAuthor
+	midIndex := make(map[int64]int)
+	nameIndex := make(map[string]int)
+	for _, a := range input {
+		a.Name = strings.TrimSpace(a.Name)
+		if a.MID <= 0 {
+			a.MID = 0
+			if a.Name == "" {
+				continue
+			}
+			key := strings.ToLower(a.Name)
+			if _, ok := nameIndex[key]; ok {
+				continue
+			}
+			nameIndex[key] = len(out)
+			out = append(out, a)
+			continue
+		}
+		if idx, ok := midIndex[a.MID]; ok {
+			if out[idx].Name == "" && a.Name != "" {
+				out[idx].Name = a.Name
+			}
+			continue
+		}
+		midIndex[a.MID] = len(out)
+		out = append(out, a)
+	}
+	return out
+}
+
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
 func normalizeFilter(f FilterConfig) FilterConfig {
-	var keywords []string
-	for _, kw := range f.BlockedKeywords {
-		kw = strings.TrimSpace(kw)
-		if kw == "" || slices.Contains(keywords, kw) {
-			continue
-		}
-		keywords = append(keywords, kw)
+	out := FilterConfig{
+		Scopes:               f.Scopes,
+		MinDurationSec:       clampInt(f.MinDurationSec, 0, 3600),
+		MaxDurationMin:       clampInt(f.MaxDurationMin, 0, 600),
+		BlockedKeywords:      normalizeUniqueFold(f.BlockedKeywords),
+		WhitelistKeywords:    normalizeUniqueFold(f.WhitelistKeywords),
+		BlockedAuthorRules:   normalizeUniqueFold(f.BlockedAuthorRules),
+		BlockedBVIDs:         normalizeUniqueFold(f.BlockedBVIDs),
+		CommentMinLevel:      clampInt(f.CommentMinLevel, 0, 6),
+		CommentHidePictures:  f.CommentHidePictures,
+		CommentBlockKeywords: normalizeUniqueFold(f.CommentBlockKeywords),
+		CommentBlockUsers:    normalizeBlockedAuthors(f.CommentBlockUsers),
+		DynamicHideForward:   f.DynamicHideForward,
+		DynamicHideImages:    f.DynamicHideImages,
+		DynamicBlockKeywords: normalizeUniqueFold(f.DynamicBlockKeywords),
+		DynamicBlockAuthors:  normalizeBlockedAuthors(f.DynamicBlockAuthors),
 	}
-	var mids []int64
+	authors := slices.Clone(f.BlockedAuthors)
+	present := make(map[int64]bool)
+	for _, a := range authors {
+		if a.MID > 0 {
+			present[a.MID] = true
+		}
+	}
 	for _, mid := range f.BlockedAuthorMIDs {
-		if mid <= 0 || slices.Contains(mids, mid) {
-			continue
+		if mid > 0 && !present[mid] {
+			authors = append(authors, BlockedAuthor{MID: mid})
+			present[mid] = true
 		}
-		mids = append(mids, mid)
 	}
-	return FilterConfig{BlockedKeywords: keywords, BlockedAuthorMIDs: mids}
+	out.BlockedAuthors = normalizeBlockedAuthors(authors)
+	for _, a := range out.BlockedAuthors {
+		if a.MID > 0 {
+			out.BlockedAuthorMIDs = append(out.BlockedAuthorMIDs, a.MID)
+		}
+	}
+	return out
 }
 
 func DefaultConfig() Config {
 	return Config{
 		Appearance: AppearanceConfig{Theme: "system", AccentColor: "pink"},
-		Navigation: NavigationConfig{ClickOpensInBackground: true, StartupPage: "home", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit"},
+		Navigation: NavigationConfig{ClickOpensInBackground: true, OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "home", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit"},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
 			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
-			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
+			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
 			PreferredQuality: 0, PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5,
 			LoopMode: "off", AspectMode: "auto", SubtitleFontSize: 18, SubtitleBgOpacity: 0.72, SubtitleBottomPx: 34, SubtitlePref: "off", Incognito: false},
-		Filter:    normalizeFilter(FilterConfig{}),
+		Filter:    normalizeFilter(FilterConfig{Scopes: DefaultFilterScopes()}),
 		Shortcuts: DefaultShortcuts(),
 		Update:    UpdateConfig{AutoCheck: true, IncludePrerelease: false},
 	}
@@ -219,6 +337,12 @@ func (ConfigStore) Load(path string) (Config, error) {
 	case "queue", "related", "off":
 	default:
 		cfg.Player.AutoPlayNext = DefaultConfig().Player.AutoPlayNext
+	}
+	if !slices.Contains([]string{"dark", "light", "system"}, cfg.Player.DrawerTheme) {
+		cfg.Player.DrawerTheme = defaults.Player.DrawerTheme
+	}
+	if !(cfg.Player.DrawerOpacity >= 0.50 && cfg.Player.DrawerOpacity <= 1.00) {
+		cfg.Player.DrawerOpacity = defaults.Player.DrawerOpacity
 	}
 	cfg.Player.PlaybackRates = NormalizeRates(cfg.Player.PlaybackRates)
 	p, pdefaults := &cfg.Player, defaults.Player

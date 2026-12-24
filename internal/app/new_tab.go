@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -58,6 +59,7 @@ func (a *App) videoCard(p theme.Palette, v tabs.VideoSnapshot) {
 func (a *App) renderVideoCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card) {
 	a.renderSectionCard(p, v, c, "")
 }
+
 func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card, sec tabs.BrowseSection) {
 	if v.AuthorMID > 0 {
 		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
@@ -161,7 +163,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 					if keyword(d.query) {
 						a.resultView(p, results, d, width, scroll)
 					} else {
-						a.liveGrid(p, "", d, width, submit)
+						a.liveGrid(p, filter.ScopeSearch, "", d, width, submit)
 					}
 					pageFooter(p, d, more)
 				})
@@ -195,7 +197,12 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 				ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
 				ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(theme.CardGap), s.Align(s.Start)).Children(func() {
 					for _, v := range items {
-						a.videoCard(p, v)
+						ui.Show(func() bool {
+							if q != "" {
+								return !a.blockedIn(filter.ScopeSearch, v)
+							}
+							return title != "热门推荐" || !a.blocked(v)
+						}, func() { a.videoCard(p, v) })
 					}
 				})
 			})
@@ -221,7 +228,7 @@ func (a *App) discovery(p theme.Palette) {
 	ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
 	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(theme.CardGap), s.Align(s.Start)).Children(func() {
 		for _, v := range items {
-			a.videoCard(p, v)
+			ui.Show(func() bool { return title != "热门推荐" || !a.blocked(v) }, func() { a.videoCard(p, v) })
 		}
 	})
 }

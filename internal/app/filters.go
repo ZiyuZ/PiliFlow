@@ -1,29 +1,44 @@
 package app
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
-	w "github.com/ZiyuZ/PiliFlow/internal/ui"
-	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) blocked(v tabs.VideoSnapshot) bool {
-	a.filterVersion.Get()
-	f := a.cfg.Get().Filter
-	if a.dismissedBVIDs[videoKey(v)] || slices.Contains(f.BlockedAuthorMIDs, v.AuthorMID) {
-		return true
-	}
-	value := strings.ToLower(v.Title + "\n" + v.Author)
-	for _, k := range f.BlockedKeywords {
-		if k != "" && strings.Contains(value, strings.ToLower(k)) {
-			return true
+// Keep a single source of truth so removing a chip also removes migrated IDs.
+func mergeLegacyAuthors(f *store.FilterConfig) {
+	for _, mid := range f.BlockedAuthorMIDs {
+		if mid > 0 && !slices.ContainsFunc(f.BlockedAuthors, func(u store.BlockedAuthor) bool { return u.MID == mid }) {
+			f.BlockedAuthors = append(slices.Clip(f.BlockedAuthors), store.BlockedAuthor{MID: mid})
 		}
 	}
-	return false
+	f.BlockedAuthorMIDs = nil
+}
+
+func (a *App) filterEngine() *filter.Engine {
+	if a.compiledFilter == nil {
+		return nil
+	}
+	return a.compiledFilter.Get()
+}
+func (a *App) blockedIn(scope filter.Scope, v tabs.VideoSnapshot) bool {
+	a.filterVersion.Get()
+	return a.dismissedBVIDs[videoKey(v)] || a.filterEngine().MatchVideo(scope, filter.VideoInput{BVID: v.BVID, Title: v.Title, Author: v.Author, AuthorMID: v.AuthorMID, DurationSec: v.DurationSec})
+}
+
+func (a *App) blocked(v tabs.VideoSnapshot) bool { return a.blockedIn(filter.ScopeHome, v) }
+func feedScope(sec tabs.BrowseSection) filter.Scope {
+	switch sec {
+	case tabs.SectionHome:
+		return filter.ScopeHome
+	case tabs.SectionHot:
+		return filter.ScopeHot
+	}
+	return ""
 }
 
 func videoKey(v tabs.VideoSnapshot) string {
@@ -45,46 +60,44 @@ func (a *App) dismissVideo(v tabs.VideoSnapshot) {
 	a.filterVersion.Set(a.filterVersion.Peek() + 1)
 }
 
-func (a *App) blockAuthor(mid int64) {
+type authorField func(*store.FilterConfig) *[]store.BlockedAuthor
+
+func videoAuthors(f *store.FilterConfig) *[]store.BlockedAuthor   { return &f.BlockedAuthors }
+func commentUsers(f *store.FilterConfig) *[]store.BlockedAuthor   { return &f.CommentBlockUsers }
+func dynamicAuthors(f *store.FilterConfig) *[]store.BlockedAuthor { return &f.DynamicBlockAuthors }
+
+func (a *App) blockUser(mid int64, name string, field authorField, msg string) {
+	if mid <= 0 {
+		return
+	}
 	a.change(func(c *store.Config) {
-		if !slices.Contains(c.Filter.BlockedAuthorMIDs, mid) {
-			c.Filter.BlockedAuthorMIDs = append(slices.Clone(c.Filter.BlockedAuthorMIDs), mid)
+		list := field(&c.Filter)
+		if !slices.ContainsFunc(*list, func(u store.BlockedAuthor) bool { return u.MID == mid }) {
+			*list = append(slices.Clip(*list), store.BlockedAuthor{MID: mid, Name: name})
 		}
 	})
-	a.toast("已在本机屏蔽该 UP 主")
+	a.toast(msg)
 }
 
-func (a *App) filterSettings() {
-	input := ui.NewSignal("")
-	add := func() {
-		k := strings.TrimSpace(input.Peek())
-		if k == "" {
-			return
-		}
-		a.change(func(c *store.Config) {
-			if !slices.ContainsFunc(c.Filter.BlockedKeywords, func(s string) bool { return strings.EqualFold(k, s) }) {
-				c.Filter.BlockedKeywords = append(slices.Clone(c.Filter.BlockedKeywords), k)
-			}
-		})
-		input.Set("")
+func (a *App) blockAuthor(mid int64, name string) {
+	a.blockUser(mid, name, videoAuthors, "已在本机屏蔽该 UP 主")
+}
+
+func (a *App) blockCommentUser(mid int64, name string) {
+	a.blockUser(mid, name, commentUsers, "已屏蔽该用户的评论")
+}
+
+func (a *App) blockDynamicAuthor(mid int64, name string) {
+	a.blockUser(mid, name, dynamicAuthors, "已在动态中屏蔽该 UP 主")
+}
+
+func addUnique(list *[]string, v string) {
+	if !slices.ContainsFunc(*list, func(s string) bool { return strings.EqualFold(s, v) }) {
+		*list = append(slices.Clip(*list), v)
 	}
-	w.SettingsRow("屏蔽关键词", "匹配标题或 UP 主名称", func() {
-		ui.TextInput(input).Placeholder("输入关键词").OnSubmit(add)
-		ui.Button("添加").OnClick(add)
-	})
-	ui.Dynamic(func() {
-		f := a.cfg.Get().Filter
-		for i, k := range f.BlockedKeywords {
-			w.SettingsRow(k, "", func() {
-				ui.Button("移除").OnClick(func() {
-					a.change(func(c *store.Config) {
-						c.Filter.BlockedKeywords = slices.Delete(slices.Clone(f.BlockedKeywords), i, i+1)
-					})
-				})
-			})
-		}
-		w.SettingsRow(fmt.Sprintf("已屏蔽 %d 位 UP 主", len(f.BlockedAuthorMIDs)), "仅在本机生效", func() {
-			ui.Button("清空").OnClick(func() { a.change(func(c *store.Config) { c.Filter.BlockedAuthorMIDs = nil }) })
-		})
-	})
+}
+
+func (a *App) blockVideo(bvid string) {
+	a.change(func(c *store.Config) { addUnique(&c.Filter.BlockedBVIDs, bvid) })
+	a.toast("已屏蔽该视频")
 }

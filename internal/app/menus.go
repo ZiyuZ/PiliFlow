@@ -118,8 +118,11 @@ func (a *App) sectionMenu(v tabs.VideoSnapshot, sec tabs.BrowseSection) func(*ui
 			m.Separator()
 		}
 		if v.AuthorMID > 0 {
-			m.Item("屏蔽该 UP 主").OnClick(func() { a.blockAuthor(v.AuthorMID) })
+			m.Item("屏蔽该 UP 主").OnClick(func() { a.blockAuthor(v.AuthorMID, v.Author) })
 			m.Item("查看 UP 主空间").OnClick(func() { a.openUser(v.AuthorMID, v.Author, "") })
+		}
+		if v.BVID != "" {
+			m.Item("屏蔽该视频（BV）").OnClick(func() { a.blockVideo(v.BVID) })
 		}
 		m.Item("不感兴趣").OnClick(func() { a.dismissVideo(v) })
 		m.Item("立即观看").OnClick(func() { a.open(v, true) })

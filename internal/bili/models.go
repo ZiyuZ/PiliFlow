@@ -191,6 +191,7 @@ type Comment struct {
 	RPID               int64
 	Author, AuthorFace string
 	AuthorMID          int64
+	AuthorLevel        int
 	TimeUnix           int64
 	Content            string
 	Likes              int64

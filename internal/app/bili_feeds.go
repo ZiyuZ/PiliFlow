@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -163,7 +164,7 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 	a.loadPage(sec, folder, more, nil)
 }
 
-func (a *App) liveGrid(p theme.Palette, sec tabs.BrowseSection, d *feedData, width func() float32, retry func()) {
+func (a *App) liveGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, d *feedData, width func() float32, retry func()) {
 	if d != nil && len(d.items) == 0 && d.errText != "" {
 		title, icon := sections[sec].title+"加载失败", sections[sec].icon
 		if sec == tabs.SectionHome && a.category.Peek() != 0 {
@@ -214,7 +215,7 @@ func (a *App) liveGrid(p theme.Palette, sec tabs.BrowseSection, d *feedData, wid
 		ui.Dynamic(func() {
 			for i, item := range d.items {
 				v, c := snapshot(item), liveCard(item)
-				if (sec == tabs.SectionHome || sec == tabs.SectionHot) && a.blocked(v) {
+				if a.blockedIn(scope, v) {
 					continue
 				}
 				if compact {

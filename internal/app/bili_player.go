@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
-
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 )
@@ -338,7 +338,7 @@ func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
 		if r := b.vod.related.Get(); r != nil {
 			for _, item := range r.items {
 				v := snapshot(item)
-				if a.blocked(v) {
+				if a.blockedIn(filter.ScopeRelated, v) {
 					continue
 				}
 				if skip == 0 {
@@ -350,7 +350,16 @@ func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
 		return tabs.VideoSnapshot{}, false
 	}
 	if a.video(id).LocalPath == "" && skip < len(catalog)-1 {
-		return catalog[a.relatedIndex(id, skip+1)].snapshot(), true
+		for i := 1; i < len(catalog); i++ {
+			v := catalog[a.relatedIndex(id, i)].snapshot()
+			if a.blockedIn(filter.ScopeRelated, v) {
+				continue
+			}
+			if skip == 0 {
+				return v, true
+			}
+			skip--
+		}
 	}
 	return tabs.VideoSnapshot{}, false
 }

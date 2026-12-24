@@ -2,9 +2,12 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -74,7 +77,7 @@ func (a *App) next(id tabs.TabID) {
 	}
 }
 
-func (a *App) playerView(id tabs.TabID) {
+func (a *App) playerView(id tabs.TabID, appDark bool) {
 	c := a.ctrl
 	p := ui.Untrack(theme.ResolveCinema)
 	ctx := ui.Current()
@@ -280,8 +283,24 @@ func (a *App) playerView(id tabs.TabID) {
 				}).Style(s.Position(s.Absolute), s.Top(16), s.Left(20), s.MaxWidth(500), s.MaxLines(1), theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Radius(8), s.Padding(6, 10))
 			})
 		}
-		a.drawer(id, open, dismiss, p, func() bool { _, overlay := layout(); return overlay })
+		a.drawer(id, open, dismiss, appDark, func() bool { _, overlay := layout(); return overlay })
 	})
+}
+
+func chapterHoverLabel(sec, durationSec float64, chapters []bili.VideoChapter, drops []danmaku.AirdropPoint) string {
+	ts := stamp(seconds(sec))
+	for _, pt := range drops {
+		if math.Abs(sec-pt.TriggerSec) <= max(3., durationSec*.015) {
+			return fmt.Sprintf("%s · 空降 → %s", ts, stamp(seconds(pt.TargetSec)))
+		}
+	}
+	for i := len(chapters) - 1; i >= 0; i-- {
+		ch := chapters[i]
+		if ch.From <= sec && (ch.To <= ch.From || sec < ch.To) && ch.Content != "" {
+			return fmt.Sprintf("%s · %s", ts, ch.Content)
+		}
+	}
+	return ts
 }
 
 func (a *App) controls(id tabs.TabID, p theme.Palette) {
@@ -297,18 +316,35 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 			}
 			return 0
 		}, func(v, _ float64) { progress.Set(v) })
-		preview := ui.NewSignal("")
+		hoverText, hoverFrac, hovering := ui.NewSignal(""), ui.NewSignal(float32(0)), ui.NewSignal(false)
 		ui.Row().Style(s.Gap(10)).Children(func() {
 			ui.Text(func() string { return stamp(c.Position.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.MinWidth(42))
-			bar := track(progress, p, a).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
-			bar.OnPointerMove(func(x, y float32) {
-				fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
-				preview.Set(stamp(time.Duration(fraction * float32(c.Duration.Peek()))))
-			}).OnHover(func(in bool) {
+			ui.Box().OnHover(func(in bool) {
 				if !in {
-					preview.Set("")
+					hoverText.Set("")
+					hovering.Set(false)
 				}
-			}).Tooltip(preview.Get)
+			}).Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(20)).Children(func() {
+				bar := track(progress, p, a).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
+				bar.OnPointerMove(func(x, y float32) {
+					fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
+					hoverFrac.Set(fraction)
+					duration := c.Duration.Peek().Seconds()
+					hoverText.Set(chapterHoverLabel(float64(fraction)*duration, duration, a.chapters(), a.timelineDrops()))
+					hovering.Set(true)
+				}).Tooltip(hoverText.Get)
+				barSize := bar.Size()
+				ui.Show(hovering.Get, func() {
+					pill := ui.Box().Label("进度预览")
+					size := pill.Size()
+					pill.Style(s.Position(s.Absolute), s.Bottom(26), s.MaxWidth(s.Fill), s.Left(func() float32 {
+						width, w := barSize.Get().Width, size.Get().Width
+						return max(0, min(width-w, width*hoverFrac.Get()-w/2))
+					}), s.Background(s.RGBA(20, 22, 29, .97)), s.Radius(theme.RadiusPill), s.Padding(6, 12), s.BorderWidth(1), s.BorderColor(p.OverlayBorder)).Children(func() {
+						ui.Text(hoverText.Get).Style(theme.Caption, theme.Tabular, s.TextColor(p.Text), s.MaxLines(1))
+					})
+				})
+			})
 			ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.MinWidth(42))
 		})
 	}
@@ -462,15 +498,18 @@ func (a *App) diagnostics(p theme.Palette) {
 }
 
 // Blur replaces the background fill, so tint the sampled image after blurring.
-type frostedOverlay struct{}
+type frostedOverlay struct{ tint s.Color }
 
-func (frostedOverlay) PaintMaterial(p *ui.Painter, r ui.Rect, radii [4]float32) {
+func (f frostedOverlay) PaintMaterial(p *ui.Painter, r ui.Rect, radii [4]float32) {
 	glass.Blur{Radius: 16}.PaintMaterial(p, r, radii)
-	p.FillRadii(r, radii, s.RGBA(14, 16, 24, .70))
+	p.FillRadii(r, radii, f.tint)
 }
 
 func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
 	cfg := a.cfg.Get()
+	if drawer {
+		return a.drawerMaterial(cfg.Player.DrawerTheme != "light")
+	}
 	if cfg.Appearance.LiteMode {
 		return nil
 	}
@@ -478,10 +517,7 @@ func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
 	case "plain":
 		return nil
 	case "frosted":
-		return frostedOverlay{}
-	}
-	if drawer {
-		return glass.Glass{Clarity: .30, Tint: s.RGBA(14, 16, 24, .56)}
+		return frostedOverlay{tint: s.RGBA(14, 16, 24, .70)}
 	}
 	return glass.Glass{Clarity: .32, Tint: s.RGBA(16, 18, 26, .44), Interactive: interactive}
 }

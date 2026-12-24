@@ -153,3 +153,17 @@ func (p Palette) Theme() *ui.Theme {
 	t.Radius, t.FontSize = RadiusSM*Current.Get().CornerScale, 13.5
 	return t
 }
+
+// ResolveDrawer applies the active accent and tokens independently of the cinema backdrop.
+func ResolveDrawer(mode string, appDark bool) Palette {
+	switch mode {
+	case "system":
+		return Resolve(appDark)
+	case "light":
+		p := Light
+		p.setAccent(AccentColorFor(AccentChoice.Get(), false, SystemAccent.Get()))
+		return Current.Get().Apply(p)
+	default:
+		return ResolveCinema()
+	}
+}
