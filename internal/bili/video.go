@@ -10,11 +10,64 @@ import (
 	"strings"
 )
 
+type rawSeason struct {
+	ID                  int64
+	Title, Intro, Cover string
+	Sections            []struct {
+		ID       int64
+		Title    string
+		Episodes []struct {
+			ID, Aid, Cid       int64
+			Bvid, Title, Cover string
+			Arc                struct {
+				Pic      string
+				Duration int
+			}
+			Page struct {
+				Cid      int64
+				Duration int
+			}
+		}
+	}
+}
+
+func (r *rawSeason) season() *UGCSeason {
+	if r == nil || (r.ID == 0 && r.Title == "" && r.Intro == "" && r.Cover == "" && len(r.Sections) == 0) {
+		return nil
+	}
+	s := &UGCSeason{ID: r.ID, Title: r.Title, Intro: r.Intro, Cover: mediaURL(r.Cover), Sections: make([]UGCSeasonSection, 0, len(r.Sections))}
+	for _, sec := range r.Sections {
+		out := UGCSeasonSection{ID: sec.ID, Title: sec.Title, Episodes: make([]UGCSeasonEpisode, 0, len(sec.Episodes))}
+		for _, ep := range sec.Episodes {
+			cid := ep.Cid
+			if cid == 0 {
+				cid = ep.Page.Cid
+			}
+			dur := ep.Arc.Duration
+			if dur == 0 {
+				dur = ep.Page.Duration
+			}
+			out.Episodes = append(out.Episodes, UGCSeasonEpisode{
+				ID:          ep.ID,
+				AID:         ep.Aid,
+				CID:         cid,
+				BVID:        ep.Bvid,
+				Title:       ep.Title,
+				CoverURL:    mediaURL(first(ep.Arc.Pic, ep.Cover)),
+				DurationSec: dur,
+			})
+		}
+		s.Sections = append(s.Sections, out)
+	}
+	return s
+}
+
 func (c *Client) FetchVideoDetail(ctx context.Context, bvid string) (VideoDetail, error) {
 	q := url.Values{"bvid": {bvid}}
 	var d struct {
 		archive
-		Pages []VideoPage
+		Pages  []VideoPage
+		Season *rawSeason `json:"ugc_season"`
 	}
 	if err := c.get(ctx, "/x/web-interface/view", q, &d); err != nil {
 		return VideoDetail{}, err
@@ -26,6 +79,7 @@ func (c *Client) FetchVideoDetail(ctx context.Context, bvid string) (VideoDetail
 		Coins:     d.Stat.Coin,
 		Favorites: d.Stat.Favorite,
 		Shares:    d.Stat.Share,
+		Season:    d.Season.season(),
 	}
 	if v.CID == 0 && len(v.Pages) > 0 {
 		v.CID = v.Pages[0].CID
@@ -58,7 +112,29 @@ type dashTrack struct {
 	Backup                                []string `json:"backup_url"`
 }
 
-func (t dashTrack) url() string { return mediaURL(first(t.BaseURL, t.Base, first(t.Backup...))) }
+func dedupMediaURLs(values ...string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		u := mediaURL(strings.TrimSpace(raw))
+		if u == "" {
+			continue
+		}
+		if _, ok := seen[u]; ok {
+			continue
+		}
+		seen[u] = struct{}{}
+		out = append(out, u)
+	}
+	return out
+}
+
+func (t dashTrack) urls() []string {
+	values := append([]string{t.BaseURL, t.Base}, t.Backup...)
+	return dedupMediaURLs(values...)
+}
+
+func (t dashTrack) url() string { return first(t.urls()...) }
 
 func (t dashTrack) codecRank(preferCodec string) int {
 	switch {
@@ -104,7 +180,10 @@ type playData struct {
 		Display string `json:"display_desc"`
 	} `json:"support_formats"`
 	Dash struct{ Video, Audio []dashTrack }
-	Durl []struct{ URL string }
+	Durl []struct {
+		URL       string
+		BackupURL []string `json:"backup_url"`
+	}
 }
 
 func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
@@ -136,10 +215,12 @@ func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 				audio = a
 			}
 		}
-		s.VideoURL, s.AudioURL = video.url(), audio.url()
+		s.VideoURLs, s.AudioURLs = video.urls(), audio.urls()
+		s.VideoURL, s.AudioURL = first(s.VideoURLs...), first(s.AudioURLs...)
 		s.Quality, s.Width, s.Height, s.VideoCodec = video.ID, video.Width, video.Height, video.Codecs
 	} else if len(d.Durl) > 0 && d.Durl[0].URL != "" {
-		s.VideoURL, s.Quality = mediaURL(d.Durl[0].URL), d.Quality
+		s.VideoURLs = dedupMediaURLs(append([]string{d.Durl[0].URL}, d.Durl[0].BackupURL...)...)
+		s.VideoURL, s.Quality = first(s.VideoURLs...), d.Quality
 		for _, id := range d.Accept {
 			available[id] = true
 		}

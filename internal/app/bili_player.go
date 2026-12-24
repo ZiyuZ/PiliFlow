@@ -14,31 +14,39 @@ import (
 
 type playback struct {
 	interactionState
-	subtitles       *ui.Signal[[]bili.SubtitleTrack]
-	activeSub       *ui.Signal[int64]
-	subCues         *ui.Signal[[]bili.SubtitleCue]
-	cancelSub       context.CancelFunc
-	resumePromptSec *ui.Signal[float64]
-	lastBeat        time.Time
-	lastSec         int64
-	lastCID         int64
-	id              tabs.TabID
-	ctx             context.Context
-	cancel          context.CancelFunc
-	cancelStream    context.CancelFunc
-	cancelComments  context.CancelFunc
-	cancelDanmaku   context.CancelFunc
-	dmCtx           context.Context
-	dmCID           int64
-	dmDuration      float64
-	segments        map[int]bool
-	retryAfter      map[int]time.Time
-	detail          *ui.Signal[*bili.VideoDetail]
-	stream          *ui.Signal[*streamInfo]
-	related         *ui.Signal[*result[bili.VideoItem]]
-	comments        *ui.Signal[*commentList]
-	dm              *ui.Signal[*result[bili.DanmakuItem]]
-	qn              int
+	chapters             *ui.Signal[[]bili.VideoChapter]
+	threads              map[int64]*replyThread
+	replyRoot            int64
+	commentPending       bool
+	videoURLs, audioURLs []string
+	videoIdx, audioIdx   int
+	qualities            []bili.QualityOption
+	failedOver           bool
+	subtitles            *ui.Signal[[]bili.SubtitleTrack]
+	activeSub            *ui.Signal[int64]
+	subCues              *ui.Signal[[]bili.SubtitleCue]
+	cancelSub            context.CancelFunc
+	resumePromptSec      *ui.Signal[float64]
+	lastBeat             time.Time
+	lastSec              int64
+	lastCID              int64
+	id                   tabs.TabID
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	cancelStream         context.CancelFunc
+	cancelComments       context.CancelFunc
+	cancelDanmaku        context.CancelFunc
+	dmCtx                context.Context
+	dmCID                int64
+	dmDuration           float64
+	segments             map[int]bool
+	retryAfter           map[int]time.Time
+	detail               *ui.Signal[*bili.VideoDetail]
+	stream               *ui.Signal[*streamInfo]
+	related              *ui.Signal[*result[bili.VideoItem]]
+	comments             *ui.Signal[*commentList]
+	dm                   *ui.Signal[*result[bili.DanmakuItem]]
+	qn                   int
 }
 type result[T any] struct {
 	items []T
@@ -94,6 +102,8 @@ func fetchPlayback[T any](a *App, ctx context.Context, fetch func(context.Contex
 func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) *playback {
 	return &playback{
 		interactionState: newInteractionState(),
+		chapters:         ui.NewSignalFunc([]bili.VideoChapter(nil), nil),
+		threads:          make(map[int64]*replyThread),
 		subtitles:        ui.NewSignalFunc([]bili.SubtitleTrack(nil), nil),
 		activeSub:        ui.NewSignal(int64(0)),
 		subCues:          ui.NewSignalFunc([]bili.SubtitleCue(nil), nil),
@@ -163,6 +173,8 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
 	b.cancelStream = cancel
+	b.failedOver = false
+	b.videoIdx, b.audioIdx = 0, 0
 	b.qn = qn
 	b.stream.Set(nil)
 	a.ctrl.Stop()
@@ -183,6 +195,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 	if changed {
 		a.selectSubtitle(b, bili.SubtitleTrack{})
 		b.subtitles.Set(nil)
+		b.chapters.Set(nil)
 	}
 	var resume time.Duration
 	applyResume := func() {
@@ -209,6 +222,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		if err != nil {
 			return
 		}
+		b.chapters.Set(info.Chapters)
 		b.subtitles.Set(info.Subtitles)
 		if checkResume {
 			resume = cloudResume(info, cid, pos, duration)
@@ -226,6 +240,7 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 		if s.Width > 0 && s.Height > 0 {
 			ratio = float32(s.Width) / float32(s.Height)
 		}
+		b.videoURLs, b.audioURLs, b.qualities = s.VideoURLs, s.AudioURLs, s.Qualities
 		b.qn = s.Quality
 		a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { t.Quality = s.QualityLabel })
 		err = a.ctrl.Load(player.MediaSource{
@@ -329,10 +344,11 @@ func mergeDanmaku(old, added []bili.DanmakuItem) []bili.DanmakuItem {
 }
 
 func (a *App) loadComments(b *playback, list commentList) {
-	if b.posting.Peek() {
+	if b.comments.Peek() != nil && b.commentsBusy() {
 		return
 	}
 	if list.next == 0 {
+		clear(b.threads)
 		b.replying.Set(nil)
 	}
 	if b.cancelComments != nil {
@@ -412,4 +428,47 @@ func (a *App) heartbeat(b *playback, flush bool) {
 		}
 		_ = client.ReportHeartbeat(ctx, aid, cid, sec)
 	}()
+}
+
+// A synchronous Load error may leave Status unchanged, so exhaust failed
+// loads here instead of waiting for another Error transition.
+func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)) {
+	if b == nil || b.ctx.Err() != nil || b.stream.Peek() == nil || a.ctrl.Status.Peek() != player.Error {
+		return
+	}
+	src := a.ctrl.Source.Peek()
+	pos := a.ctrl.Position.Peek()
+	if b.stream.Peek().err != nil {
+		pos = src.StartAt
+	}
+	for b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs) {
+		if b.videoIdx+1 < len(b.videoURLs) {
+			b.videoIdx++
+			src.PathOrURL = b.videoURLs[b.videoIdx]
+		}
+		if b.audioIdx+1 < len(b.audioURLs) {
+			b.audioIdx++
+			src.AudioURL = b.audioURLs[b.audioIdx]
+		}
+		src.StartAt = pos
+		if err := a.ctrl.Load(src); err == nil {
+			b.stream.Set(&streamInfo{options: b.qualities, label: b.stream.Peek().label})
+			a.toast("主线路异常，已自动切换备用线路")
+			return
+		}
+	}
+	if b.failedOver {
+		return
+	}
+	var lower bili.QualityOption
+	for _, q := range b.qualities {
+		if q.QN < b.qn && q.QN > lower.QN {
+			lower = q
+		}
+	}
+	if lower.QN > 0 {
+		a.toast("当前清晰度加载失败，已自动降级为 " + lower.Label)
+		load(b, a.video(b.id).PartIndex, pos.Seconds(), lower.QN)
+		b.failedOver = true
+	}
 }

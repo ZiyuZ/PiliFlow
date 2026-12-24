@@ -320,6 +320,9 @@ func (a *App) View() {
 	a.toast = ctx.Toast
 	if a.bili != nil {
 		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
+			if status == player.Error {
+				a.recoverStream(a.live.Peek(), a.loadPart)
+			}
 			if status == player.Paused {
 				a.heartbeat(a.live.Peek(), true)
 			}

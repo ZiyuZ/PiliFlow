@@ -102,6 +102,8 @@ func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order string, p
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
+			// Let the single WBI-refresh retry through before honoring cooldown.
+			c.clearCooldown("/x/space/wbi/arc/search")
 			c.resetWBI()
 			timer := time.NewTimer(400 * time.Millisecond)
 			select {

@@ -1,0 +1,274 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/netimage"
+)
+
+type commentAPI interface {
+	LikeComment(context.Context, int64, int64, bool) error
+	DeleteComment(context.Context, int64, int64) error
+	FetchCommentReplies(context.Context, int64, int64, int) ([]bili.Comment, int, bool, error)
+}
+type replyThread struct {
+	page, preview           int
+	expanded, more, loading bool
+}
+
+func ownsComment(auth AuthSnapshot, c bili.Comment) bool {
+	return auth.IsSignedIn() && c.AuthorMID > 0 && strconv.FormatInt(c.AuthorMID, 10) == auth.Account.UID
+}
+func (b *playback) commentsBusy() bool {
+	if b.commentPending || b.posting.Peek() || b.comments.Peek().loading {
+		return true
+	}
+	for _, t := range b.threads {
+		if t.loading {
+			return true
+		}
+	}
+	return false
+}
+
+// Copy the path to the edited row so the previous list remains a rollback snapshot.
+func (a *App) changeComment(api commentAPI, b *playback, c bili.Comment, root int64, remove bool) {
+	if !a.requireLogin() || remove && !ownsComment(a.auth.Peek(), c) || b.commentsBusy() {
+		return
+	}
+	old := b.comments.Peek()
+	next := *old
+	next.items = slices.Clone(old.items)
+	rows := &next.items
+	if root != 0 {
+		i := slices.IndexFunc(next.items, func(v bili.Comment) bool { return v.RPID == root })
+		if i < 0 {
+			return
+		}
+		r := &next.items[i]
+		r.Replies = slices.Clone(r.Replies)
+		rows = &r.Replies
+		if remove {
+			r.ReplyCount = max(0, r.ReplyCount-1)
+		}
+	}
+	i := slices.IndexFunc(*rows, func(v bili.Comment) bool { return v.RPID == c.RPID })
+	if i < 0 {
+		return
+	}
+	if remove {
+		*rows = slices.Delete(*rows, i, i+1)
+		next.total = max(0, next.total-1)
+	} else {
+		v := &(*rows)[i]
+		v.Liked = !c.Liked
+		if v.Liked {
+			v.Likes++
+		} else {
+			v.Likes = max(0, v.Likes-1)
+		}
+	}
+	b.commentPending = true
+	b.comments.Set(&next)
+	aid := b.detail.Peek().AID
+	fetchPlayback(a, b.ctx, func(ctx context.Context) (struct{}, error) {
+		if remove {
+			return struct{}{}, api.DeleteComment(ctx, aid, c.RPID)
+		}
+		return struct{}{}, api.LikeComment(ctx, aid, c.RPID, !c.Liked)
+	}, func(_ struct{}, err error) {
+		b.commentPending = false
+		if err != nil {
+			b.comments.Set(old)
+			a.writeError(err)
+			return
+		}
+		if remove {
+			delete(b.threads, c.RPID)
+			if target := b.replying.Peek(); target != nil && (target.RPID == c.RPID || b.replyRoot == c.RPID) {
+				b.replying.Set(nil)
+			}
+			a.toast("评论已删除")
+		}
+	})
+}
+func (a *App) loadThread(api commentAPI, b *playback, c bili.Comment) {
+	if b.commentsBusy() {
+		return
+	}
+	t := b.threads[c.RPID]
+	if t == nil {
+		t = &replyThread{preview: len(c.Replies), more: true}
+		b.threads[c.RPID] = t
+	}
+	t.expanded = true
+	old := *b.comments.Peek()
+	t.loading = true
+	b.comments.Set(&old)
+	aid, page := b.detail.Peek().AID, t.page+1
+	type replies struct {
+		rows  []bili.Comment
+		total int
+		more  bool
+	}
+	fetchPlayback(a, b.ctx, func(ctx context.Context) (replies, error) {
+		rows, total, more, err := api.FetchCommentReplies(ctx, aid, c.RPID, page)
+		return replies{rows, total, more}, err
+	}, func(r replies, err error) {
+		if b.threads[c.RPID] != t {
+			return
+		}
+		t.loading = false
+		next := *b.comments.Peek()
+		if err != nil {
+			a.toast("回复加载失败 · " + friendlyError(err))
+		} else {
+			t.page, t.more = page, r.more
+			next.items = slices.Clone(next.items)
+			for i := range next.items {
+				v := &next.items[i]
+				if v.RPID != c.RPID {
+					continue
+				}
+				v.ReplyCount = r.total
+				if page == 1 {
+					v.Replies = r.rows
+				} else {
+					v.Replies = append(slices.Clip(v.Replies), r.rows...)
+				}
+			}
+		}
+		b.comments.Set(&next)
+	})
+}
+
+func commentContent(c bili.Comment, p theme.Palette) {
+	type piece struct{ text, url string }
+	var parts []piece
+	rest := c.Content
+	for len(c.Emotes) > 0 {
+		start, url, key := len(rest), "", ""
+		for emote, image := range c.Emotes {
+			if i := strings.Index(rest, emote); emote != "" && i >= 0 && i < start {
+				start, url, key = i, image, emote
+			}
+		}
+		if key == "" {
+			break
+		}
+		parts = append(parts, piece{rest[:start], url})
+		rest = rest[start+len(key):]
+	}
+	if len(parts) == 0 {
+		ui.Text(c.Content).Style(theme.Body, s.LineHeight(1.5))
+	} else {
+		ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(2)).Children(func() {
+			for _, part := range parts {
+				if part.text != "" {
+					ui.Text(part.text).Style(theme.Body)
+				}
+				ui.Box().Style(s.Size(20)).Children(func() { w.RemoteImage(part.url, 64) })
+			}
+			if rest != "" {
+				ui.Text(rest).Style(theme.Body)
+			}
+		})
+	}
+	for row := range slices.Chunk(c.Pictures, 3) {
+		ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
+			for _, pic := range row {
+				open := ui.NewSignal(false)
+				ui.Box().Style(s.Size(76), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Cursor(s.CursorPointer)).OnClick(func() { open.Set(true) }).Children(func() { w.RemoteImage(pic, 320) })
+				ui.Dialog(open, func(panel ui.Element) {
+					panel.Label("评论图片").Style(s.Width(720), s.Height(540), s.Padding(12), s.Background(p.DrawerSurface), s.Radius(theme.RadiusLG))
+					ui.Row().Children(func() { ui.Spacer(); w.IconButton(w.X, "关闭图片", func() { open.Set(false) }, s.Size(24)) })
+					raw := pic
+					if strings.HasPrefix(raw, "//") {
+						raw = "https:" + raw
+					}
+					netimage.Image(raw, netimage.Options{Fit: ui.Contain}).Style(s.Size(s.Fill))
+				})
+			}
+		})
+	}
+}
+func (a *App) commentRow(b *playback, c bili.Comment, root int64, p theme.Palette) {
+	author := func() { a.openUser(c.AuthorMID, c.Author, c.AuthorFace) }
+	ui.Row().Style(s.Align(s.Start), s.Gap(8), s.Padding(8), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
+		ui.Box().Style(s.Cursor(s.CursorPointer)).OnClick(author).Children(func() { face(c.AuthorFace, c.Author, p) })
+		ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
+				ui.Text(c.Author).Style(theme.Body, s.FontWeight(600), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).OnClick(author)
+				badge := func(label string) {
+					ui.Text(label).Style(theme.Micro, s.TextColor(p.Accent), s.Background(p.AccentSoft), s.Padding(2, 5), s.Radius(8))
+				}
+				if c.Pinned {
+					badge("置顶")
+				}
+				if c.UpLiked {
+					badge("UP 觉得很赞")
+				}
+			})
+			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")).Style(theme.Micro, s.TextColor(p.TextMuted))
+			commentContent(c, p)
+			ui.Row().Style(s.Gap(10), s.Wrap(true)).Children(func() {
+				style := s.Of(theme.Caption, s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Accent)))
+				actionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(c.Likes)).Style(style, s.When(func() bool { return c.Liked }, s.TextColor(p.Accent))).OnClick(func() { a.changeComment(a.bili, b, c, root, false) })
+				ui.Text("回复").Style(style).OnClick(func() {
+					if a.requireLogin() {
+						b.replyRoot = root
+						if root == 0 {
+							b.replyRoot = c.RPID
+						}
+						b.replying.Set(&c)
+					}
+				})
+				ui.Show(func() bool { return ownsComment(a.auth.Get(), c) }, func() {
+					ui.Text("删除").Style(style, s.TextColor(p.Danger)).OnClick(func() { a.changeComment(a.bili, b, c, root, true) })
+				})
+			})
+			if root != 0 {
+				return
+			}
+			thread := b.threads[c.RPID]
+			rows := c.Replies
+			if thread != nil && !thread.expanded {
+				rows = rows[:min(len(rows), thread.preview)]
+			}
+			for _, reply := range rows {
+				a.commentRow(b, reply, c.RPID, p)
+			}
+			link := func(label string, click func()) {
+				ui.Text(label).Style(theme.Caption, s.TextColor(p.Accent), s.Cursor(s.CursorPointer)).OnClick(click)
+			}
+			if thread != nil && thread.expanded {
+				if thread.loading {
+					ui.Text("正在加载回复…").Style(theme.Caption)
+				} else if thread.more {
+					link("加载更多回复", func() { a.loadThread(a.bili, b, c) })
+				}
+				link("收起回复", func() { thread.expanded = false; next := *b.comments.Peek(); b.comments.Set(&next) })
+			} else if c.ReplyCount > 0 {
+				link(fmt.Sprintf("展开全部 %d 条回复", c.ReplyCount), func() {
+					if thread != nil && thread.page > 0 {
+						thread.expanded = true
+						next := *b.comments.Peek()
+						b.comments.Set(&next)
+						return
+					}
+					a.loadThread(a.bili, b, c)
+				})
+			}
+		})
+	})
+}

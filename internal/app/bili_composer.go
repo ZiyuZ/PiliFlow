@@ -30,17 +30,19 @@ func (a *App) commentComposer(b *playback, p theme.Palette) {
 		send := func() {
 			msg := strings.TrimSpace(b.comment.Peek())
 			list := b.comments.Peek()
-			if msg == "" || b.posting.Peek() || list == nil || list.loading || !a.requireLogin() {
+			if msg == "" || b.posting.Peek() || list == nil || b.commentsBusy() || !a.requireLogin() {
 				return
 			}
 			target := b.replying.Peek()
-			var root int64
+			var root, parent int64
 			if target != nil {
-				root = target.RPID
+				root, parent = b.replyRoot, target.RPID
 			}
 			b.posting.Set(true)
 			client, aid := a.bili, b.detail.Peek().AID
-			fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.Comment, error) { return client.PostComment(ctx, aid, msg, root, root) }, func(c bili.Comment, err error) {
+			fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.Comment, error) {
+				return client.PostComment(ctx, aid, msg, root, parent)
+			}, func(c bili.Comment, err error) {
 				b.posting.Set(false)
 				if err != nil {
 					a.writeError(err)
@@ -54,6 +56,7 @@ func (a *App) commentComposer(b *playback, p theme.Palette) {
 					next.items = slices.Clone(next.items)
 					for i, v := range next.items {
 						if v.RPID == root {
+							next.items[i].ReplyCount++
 							next.items[i].Replies = append(slices.Clip(v.Replies), c)
 							break
 						}

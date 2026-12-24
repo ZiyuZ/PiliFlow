@@ -45,6 +45,60 @@ type Client struct {
 	expires time.Time
 
 	regionFirst map[int][]string
+
+	cdMu      sync.Mutex
+	cooldowns map[string]time.Time
+}
+
+// riskCooldownDuration controls how long a path stays skipped after a
+// Bilibili risk-control response. Tests may shorten it.
+var riskCooldownDuration = 10 * time.Second
+
+// ErrRateLimited is returned while an endpoint is in risk-control cooldown.
+var ErrRateLimited = &APIError{Code: -352, Message: "请求过于频繁，请稍后重试"}
+
+func isRiskCode(code int) bool {
+	switch code {
+	case -352, -412, -429, -509:
+		return true
+	}
+	return false
+}
+
+func isRiskStatus(status int) bool {
+	return status == http.StatusPreconditionFailed || status == http.StatusTooManyRequests
+}
+
+func (c *Client) inCooldown(path string) bool {
+	c.cdMu.Lock()
+	defer c.cdMu.Unlock()
+	until, ok := c.cooldowns[path]
+	if !ok {
+		return false
+	}
+	if !time.Now().Before(until) {
+		delete(c.cooldowns, path)
+		return false
+	}
+	return true
+}
+
+func (c *Client) markCooldown(path string) {
+	if path == "" || riskCooldownDuration <= 0 {
+		return
+	}
+	c.cdMu.Lock()
+	defer c.cdMu.Unlock()
+	if c.cooldowns == nil {
+		c.cooldowns = make(map[string]time.Time)
+	}
+	c.cooldowns[path] = time.Now().Add(riskCooldownDuration)
+}
+
+func (c *Client) clearCooldown(path string) {
+	c.cdMu.Lock()
+	defer c.cdMu.Unlock()
+	delete(c.cooldowns, path)
 }
 
 func NewClient() *Client {
@@ -141,6 +195,9 @@ func (c *Client) doRequest(ctx context.Context, endpoint string, q, form url.Val
 	if err != nil {
 		return nil, nil, err
 	}
+	if c.inCooldown(req.URL.Path) {
+		return nil, nil, ErrRateLimited
+	}
 	for k, v := range c.StreamHeaders() {
 		req.Header.Set(k, v)
 	}
@@ -166,6 +223,9 @@ func (c *Client) doRequest(ctx context.Context, endpoint string, q, form url.Val
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
+		if isRiskStatus(res.StatusCode) {
+			c.markCooldown(req.URL.Path)
+		}
 		return nil, nil, &HTTPError{Path: req.URL.Path, Status: res.StatusCode}
 	}
 	var r io.Reader = res.Body
@@ -221,6 +281,11 @@ func (c *Client) callWithOptions(ctx context.Context, endpoint string, q, form u
 	}
 	// Guest navigation still supplies valid WBI images.
 	if *env.Code != 0 && !(*env.Code == -101 && endpoint == api+navPath && isKeyRequest(out)) {
+		if isRiskCode(*env.Code) {
+			if u, err := url.Parse(endpoint); err == nil {
+				c.markCooldown(u.Path)
+			}
+		}
 		return nil, &APIError{*env.Code, env.Message}
 	}
 	if out != nil {

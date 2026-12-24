@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -69,6 +68,12 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				}
 			})
 		case tabs.DrawerTabEpisodes:
+			a.chaptersBlock(b, p)
+			season := d.Season != nil && len(d.Season.Sections) > 0
+			if season && len(d.Pages) <= 1 {
+				a.seasonBlock(d, p)
+				return
+			}
 			if len(d.Pages) == 0 {
 				ui.Text("暂无分集").Style(muted)
 			}
@@ -80,11 +85,14 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				if len(d.Pages) == 1 && d.Title != "" {
 					title = d.Title
 				}
-				ui.Row().Style(row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.Hairline), s.TextColor(p.Accent))).OnClick(func() { a.loadPart(b, i, 0, b.qn) }).Children(func() {
+				ui.Row().Style(row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.AccentSoft), s.TextColor(p.Accent))).OnClick(func() { a.loadPart(b, i, 0, b.qn) }).Children(func() {
 					ui.Text(fmt.Sprintf("P%d", page.Page)).Style(theme.Mono)
 					ui.Text(title).Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 					ui.Text(stamp(seconds(float64(page.DurationSec)))).Style(muted)
 				})
+			}
+			if season {
+				a.seasonBlock(d, p)
 			}
 		case tabs.DrawerTabDanmaku:
 			a.danmakuComposer(b, p)
@@ -126,11 +134,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					}, 116)
 				})
 				for _, c := range list.items {
-					commentRow(c, p, func() {
-						if a.requireLogin() {
-							b.replying.Set(&c)
-						}
-					})
+					a.commentRow(b, c, 0, p)
 				}
 				switch {
 				case list.loading:
@@ -148,19 +152,60 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 		}
 	})
 }
-func commentRow(c bili.Comment, p theme.Palette, reply func()) {
-	ui.Row().Style(s.Align(s.Start), s.Gap(8), s.Padding(8), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
-		face(c.AuthorFace, c.Author, p)
-		ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-			ui.Text(c.Author).Style(theme.Body, s.FontWeight(600))
-			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")+" · 赞 "+countLabel(c.Likes)).Style(theme.Micro, s.TextColor(p.TextMuted))
-			ui.Text(c.Content).Style(theme.Body, s.LineHeight(1.5))
-			if reply != nil {
-				ui.ButtonBase().Label("回复").OnClick(reply).Style(s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Accent))).Children(func() { ui.Text("回复").Style(theme.Caption) })
+
+func (a *App) chaptersBlock(b *playback, p theme.Palette) {
+	ui.Dynamic(func() {
+		chapters := b.chapters.Get()
+		if len(chapters) == 0 {
+			return
+		}
+		ui.Text("视频看点 / 章节").Style(theme.SectionTitle)
+		for _, ch := range chapters {
+			at := seconds(ch.From)
+			ui.Row().Style(s.Gap(8), s.Padding(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).OnClick(func() { a.seek(at) }).Children(func() {
+				ui.Text(stamp(at)).Style(theme.Mono, s.TextColor(p.Accent))
+				ui.Text(ch.Content).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2))
+			})
+		}
+	})
+}
+func episodeSnapshot(ep bili.UGCSeasonEpisode) tabs.VideoSnapshot {
+	return tabs.VideoSnapshot{ID: ep.BVID, BVID: ep.BVID, AID: ep.AID, CID: ep.CID, Title: ep.Title, CoverURL: ep.CoverURL, DurationSec: float64(ep.DurationSec)}
+}
+func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
+	season := d.Season
+	initial := 0
+	var videos []tabs.VideoSnapshot
+	for i, sec := range season.Sections {
+		for _, ep := range sec.Episodes {
+			if ep.BVID == d.BVID {
+				initial = i
 			}
-			for _, reply := range c.Replies {
-				commentRow(reply, p, nil)
+			videos = append(videos, episodeSnapshot(ep))
+		}
+	}
+	active := ui.NewSignal(initial)
+	ui.Column().Style(s.Padding(12), s.Gap(8), s.Background(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
+		ui.Text("合集 · "+season.Title).Style(theme.SectionTitle, s.MaxLines(2))
+		ui.Row().Children(func() {
+			ui.Text(fmt.Sprintf("共 %d 集", len(videos))).Style(theme.Caption, s.TextColor(p.TextMuted))
+			ui.Spacer()
+			ui.PrimaryButton("全部加入队列").OnClick(func() { a.setQueue(season.Title, videos); a.toast("已将合集加入播放队列") })
+		})
+	})
+	if len(season.Sections) > 1 {
+		ui.Row().Style(s.Overflow(s.ScrollX), s.Gap(6)).Children(func() {
+			for i, sec := range season.Sections {
+				ui.Button(sec.Title).Style(s.Shrink(0), s.When(func() bool { return active.Get() == i }, s.TextColor(p.Accent))).OnClick(func() { active.Set(i) })
 			}
 		})
+	}
+	ui.DynamicOn(active.Get, func(index int) {
+		for _, ep := range season.Sections[index].Episodes {
+			ui.Row().Style(s.Padding(10), s.Radius(theme.RadiusSM), s.Gap(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return ep.BVID == d.BVID }, s.Background(p.Hairline), s.TextColor(p.Accent))).OnClick(func() { a.open(episodeSnapshot(ep), true) }).Children(func() {
+				ui.Text(ep.Title).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2))
+				ui.Text(stamp(seconds(float64(ep.DurationSec)))).Style(theme.Micro, s.TextColor(p.TextMuted))
+			})
+		}
 	})
 }

@@ -24,10 +24,16 @@ type SubtitleCue struct {
 	Content  string
 }
 
+type VideoChapter struct {
+	From, To          float64
+	Content, ImageURL string
+}
+
 type PlayerInfo struct {
 	LastPlayTimeMS int64
 	LastPlayCID    int64
 	Subtitles      []SubtitleTrack
+	Chapters       []VideoChapter
 }
 
 type UserCard struct {
@@ -96,11 +102,32 @@ type HotSearchItem struct {
 	Icon     string
 }
 
+type UGCSeason struct {
+	ID       int64
+	Title    string
+	Intro    string
+	Cover    string
+	Sections []UGCSeasonSection
+}
+
+type UGCSeasonSection struct {
+	ID       int64
+	Title    string
+	Episodes []UGCSeasonEpisode
+}
+
+type UGCSeasonEpisode struct {
+	ID, AID, CID          int64
+	BVID, Title, CoverURL string
+	DurationSec           int
+}
+
 type VideoDetail struct {
 	VideoItem
 	Pages                           []VideoPage
 	Tags                            []string
 	Likes, Coins, Favorites, Shares int64
+	Season                          *UGCSeason
 }
 
 type VideoPage struct {
@@ -117,6 +144,8 @@ type QualityOption struct {
 
 type PlayStream struct {
 	VideoURL, AudioURL string
+	VideoURLs          []string
+	AudioURLs          []string
 	Quality            int
 	QualityLabel       string
 	Qualities          []QualityOption
@@ -128,9 +157,16 @@ type PlayStream struct {
 type Comment struct {
 	RPID               int64
 	Author, AuthorFace string
+	AuthorMID          int64
 	TimeUnix           int64
 	Content            string
 	Likes              int64
+	Liked              bool
+	UpLiked            bool
+	Pinned             bool
+	ReplyCount         int
+	Pictures           []string
+	Emotes             map[string]string
 	Replies            []Comment
 }
 

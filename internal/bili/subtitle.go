@@ -25,6 +25,13 @@ func (c *Client) FetchPlayerInfo(ctx context.Context, bvid string, cid int64) (P
 				AIStatus int    `json:"ai_status"`
 			}
 		}
+		ViewPoints []struct {
+			Type    int     `json:"type"`
+			From    float64 `json:"from"`
+			To      float64 `json:"to"`
+			Content string  `json:"content"`
+			ImgURL  string  `json:"imgUrl"`
+		} `json:"view_points"`
 	}
 	if err := c.signed(ctx, "/x/player/wbi/v2", url.Values{"bvid": {bvid}, "cid": {num(cid)}}, &d); err != nil {
 		return PlayerInfo{}, err
@@ -38,6 +45,15 @@ func (c *Client) FetchPlayerInfo(ctx context.Context, bvid string, cid int64) (P
 			ID: s.ID, Lan: s.Lan, LanDoc: s.LanDoc, URL: mediaURL(s.URL), IsAI: s.AIType != 0 || strings.HasPrefix(s.Lan, "ai-"),
 		})
 	}
+	for _, p := range d.ViewPoints {
+		if strings.TrimSpace(p.Content) == "" || p.To < p.From {
+			continue
+		}
+		info.Chapters = append(info.Chapters, VideoChapter{
+			From: p.From, To: p.To, Content: p.Content, ImageURL: mediaURL(p.ImgURL),
+		})
+	}
+	sort.SliceStable(info.Chapters, func(i, j int) bool { return info.Chapters[i].From < info.Chapters[j].From })
 	return info, nil
 }
 
