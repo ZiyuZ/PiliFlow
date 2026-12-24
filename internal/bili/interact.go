@@ -22,6 +22,9 @@ func (c *Client) postInteraction(ctx context.Context, path string, form url.Valu
 	if err != nil {
 		return err
 	}
+	if form == nil {
+		form = url.Values{}
+	}
 	form.Set("csrf", token)
 	_, err = c.call(ctx, api+path, nil, form, out)
 	return err

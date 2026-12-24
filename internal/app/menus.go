@@ -105,15 +105,23 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 }
 
 func (a *App) videoCardMenu(v tabs.VideoSnapshot) func(*ui.Menu) {
+	return a.sectionMenu(v, "")
+}
+func (a *App) sectionMenu(v tabs.VideoSnapshot, sec tabs.BrowseSection) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		styleMenu(m)
+		label := map[tabs.BrowseSection]string{tabs.SectionWatchLater: "移出稍后再看", tabs.SectionHistory: "删除此条历史", tabs.SectionFavorites: "移出此收藏夹"}[sec]
+		if label != "" && (sec == tabs.SectionWatchLater || a.bili != nil) {
+			m.Item(label).Danger().OnClick(func() { a.removeLibraryItem(sec, v) })
+			m.Separator()
+		}
 		if v.AuthorMID > 0 {
 			m.Item("查看 UP 主空间").OnClick(func() { a.openUser(v.AuthorMID, v.Author, "") })
 		}
 		m.Item("立即观看").OnClick(func() { a.open(v, true) })
 		m.Item("后台新开标签页").OnClick(func() { a.open(v, false) })
 		a.nextMenuItem(m, v)
-		if a.auth.Peek().CanWatchLater() {
+		if sec != tabs.SectionWatchLater && a.auth.Peek().CanWatchLater() {
 			saved := queueIndex(a.watchLater.Get(), v.ID) >= 0
 			m.Item("加入稍后再看").Checked(saved).Disabled(saved || a.bili != nil && v.BVID == "").OnClick(func() {
 				if a.bili != nil {

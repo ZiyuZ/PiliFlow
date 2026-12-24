@@ -15,7 +15,7 @@ func ApplyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) {
 }
 
 // Read the baseline even when startup does not restore the previous tabs.
-func applyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) string {
+func applyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) store.SessionSnapshot {
 	var snap store.SessionSnapshot
 	if sessionPath != "" {
 		var err error
@@ -36,7 +36,7 @@ func applyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) string
 	default:
 		mgr.JumpToBrowse(tabs.SectionHome)
 	}
-	return snap.DynamicBaseline
+	return snap
 }
 
 // AttachSessionPersistence captures immutable snapshots on the UI thread.
@@ -50,18 +50,21 @@ func (a *App) AttachSessionPersistence(sessionPath, startupPage string) func() {
 }
 
 func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string, a *App) func() {
-	baseline := applyStartupPage(mgr, sessionPath, startupPage)
+	initial := applyStartupPage(mgr, sessionPath, startupPage)
 	if sessionPath == "" {
 		return func() {}
 	}
 	if a != nil {
-		a.dynamicBaseline = baseline
+		a.dynamicBaseline = initial.DynamicBaseline
+		a.searchHistory.Set(initial.SearchHistory)
 	}
 	snapshot := func() store.SessionSnapshot {
 		snap := mgr.ExportSession()
-		snap.DynamicBaseline = baseline
+		snap.DynamicBaseline = initial.DynamicBaseline
+		snap.SearchHistory = initial.SearchHistory
 		if a != nil {
 			snap.DynamicBaseline = a.dynamicBaseline
+			snap.SearchHistory = a.searchHistory.Peek()
 		}
 		return snap
 	}
@@ -98,6 +101,9 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		a.scheduleSessionSave = schedule
 	}
 	ui.Effect(func() {
+		if a != nil {
+			_ = a.searchHistory.Get()
+		}
 		_ = mgr.Tabs.Get()
 		_ = mgr.ActiveID.Get()
 		_ = mgr.BrowseSec.Get()

@@ -75,6 +75,10 @@ type feedData struct {
 	folders             []bili.FavFolder
 	folderID            int64
 	query               string
+	order               string
+	options             bili.SearchOptions
+	userTab             bool
+	users               []bili.SearchUserItem
 }
 
 type feed struct {
@@ -159,8 +163,17 @@ func (a *App) SetBili(client *bili.Client, dispatch func(func())) {
 func (a *App) reload(sec tabs.BrowseSection) { a.loadFeed(sec, 0, false) }
 
 func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
+	a.loadPage(sec, folder, more, nil)
+}
+func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *folderFilter) {
+	if a.bili == nil || !a.auth.Peek().canBrowse(sec) {
+		return
+	}
 	f := a.feeds[sec]
 	var data feedData
+	if sec == tabs.SectionFavorites {
+		data.order = "mtime"
+	}
 	var baseline string
 	if more && !canAppend(f.state.Peek()) {
 		return
@@ -173,7 +186,13 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 		if folder != 0 {
 			data.folders = old.folders
 			data.folderID = folder
+			if folder == old.folderID {
+				data.order, data.query = old.order, old.query
+			}
 		}
+	}
+	if filter != nil {
+		data.order, data.query = filter.order, filter.keyword
 	}
 	category := categories[a.category.Peek()]
 	rid, idx := bili.RegionIDs[category], a.freshIdx
@@ -211,14 +230,16 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 				d.histMax, d.histViewAt = m, v
 			}
 		case tabs.SectionFavorites:
-			if d.folderID == 0 {
+			if d.folderID == 0 || filter != nil && filter.refresh {
 				d.folders, err = c.FavFolders(ctx, uid)
 				if err != nil || len(d.folders) == 0 {
 					return err
 				}
-				d.folderID = d.folders[0].ID
+				if d.folderID == 0 {
+					d.folderID = d.folders[0].ID
+				}
 			}
-			rows, err = c.FavVideos(ctx, d.folderID, page)
+			rows, d.more, err = c.FavVideosQuery(ctx, d.folderID, d.order, d.query, page)
 		case tabs.SectionDynamic:
 			dynamic, e := c.DynamicFeedPage(ctx, d.offset)
 			if e != nil {
@@ -232,7 +253,7 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 		}
 		if err == nil {
 			d.appendPage(rows)
-			if sec != tabs.SectionHistory {
+			if sec != tabs.SectionHistory && sec != tabs.SectionFavorites {
 				d.more = sec != tabs.SectionWatchLater && len(rows) > 0
 			}
 		}
@@ -323,12 +344,16 @@ func (a *App) liveGrid(p theme.Palette, sec tabs.BrowseSection, d *feedData, wid
 			}
 			return
 		}
+		if sec == tabs.SectionWatchLater {
+			ui.Dynamic(func() { a.videoRows(p, sec, sortedLater(a.watchLater.Get(), a.watchOrder.Get())) })
+			return
+		}
 		for i, item := range d.items {
 			v, c := snapshot(item), liveCard(item)
 			if compact {
 				a.videoRow(p, sec, i, v, c)
 			} else {
-				a.renderVideoCard(p, v, c)
+				a.renderSectionCard(p, v, c, sec)
 			}
 		}
 	})

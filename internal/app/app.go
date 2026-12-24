@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"log"
 	"slices"
 	"time"
@@ -28,6 +29,12 @@ type App struct {
 	dynamicUnread          *ui.Signal[int]
 	dynamicBaseline        string
 	scheduleSessionSave    func()
+	searchHistory          *ui.Signal[[]string]
+	hot                    *ui.Signal[[]string]
+	hotSession             context.Context
+	watchOrder             *ui.Signal[string]
+	paused, libraryBusy    *ui.Signal[bool]
+	pauseGen               uint64
 	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
@@ -62,6 +69,11 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a.followPending = make(map[int64]bool)
 	a.users = make(map[tabs.TabID]*userSpaceState)
 	a.live = ui.NewSignal((*playback)(nil))
+	a.searchHistory = ui.NewSignalFunc([]string(nil), nil)
+	a.hot = ui.NewSignalFunc([]string(nil), nil)
+	a.watchOrder = ui.NewSignal("默认顺序")
+	a.paused = ui.NewSignal(false)
+	a.libraryBusy = ui.NewSignal(false)
 	a.watchLater = ui.NewSignalFunc(savedVideos(), nil)
 	a.queue = ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil)
 	a.queueSource = ui.NewSignal("")
@@ -252,7 +264,9 @@ func (a *App) activate(id tabs.TabID) {
 	}
 	a.remember()
 	v := *t.Video
-	a.history = append([]tabs.VideoSnapshot{v}, slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })...)
+	if !a.paused.Peek() {
+		a.history = append([]tabs.VideoSnapshot{v}, slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })...)
+	}
 	a.tabs.SetPlaying(id)
 	a.resetRate()
 	if a.bili != nil && onlineID(v) != "" {

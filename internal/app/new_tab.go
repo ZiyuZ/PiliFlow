@@ -56,6 +56,9 @@ func (a *App) videoCard(p theme.Palette, v tabs.VideoSnapshot) {
 }
 
 func (a *App) renderVideoCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card) {
+	a.renderSectionCard(p, v, c, "")
+}
+func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card, sec tabs.BrowseSection) {
 	if v.AuthorMID > 0 {
 		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
 	}
@@ -65,7 +68,7 @@ func (a *App) renderVideoCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card) {
 		} else {
 			a.openPreferred(v)
 		}
-	}).PopoverMenu(a.videoCardMenu(v))
+	}).PopoverMenu(a.sectionMenu(v, sec))
 }
 
 func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
@@ -94,15 +97,23 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			}
 		})
 	}
+	stopSuggest, suggestions, suggest := a.autocomplete()
+	ui.OnCleanup(stopSuggest)
 	ui.Watch(input.Get, func(q, _ string) {
 		a.queries[id] = q
+		stopSuggest()
 		if results != nil {
 			if d := results.state.Peek(); d != nil && d.query != strings.TrimSpace(q) {
 				results.reset()
 			}
+			if results.state.Peek() == nil {
+				suggest(strings.TrimSpace(q))
+			}
 		}
 	})
 	submit := func() {
+		stopSuggest()
+		suggestions.Set(nil)
 		q := strings.TrimSpace(input.Peek())
 		if q == "" {
 			return
@@ -114,34 +125,41 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		}
 		if v, ok := parseVideo(q); ok {
 			a.open(v, true)
+		} else if keyword(q) {
+			a.recordQuery(q)
 		}
 	}
-	ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(64, theme.PagePadX)).Children(func() {
-		ui.Column().Style(s.MaxWidth(720), s.Width(s.Fill), s.AlignSelf(s.Center), s.Gap(18)).Children(func() {
+	choose := func(q string) { input.Set(q); submit() }
+	page := ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(40, theme.PagePadX))
+	size := page.Size()
+	width := func() float32 { return min(840, size.Get().Width-2*theme.PagePadX) }
+	page.Children(func() {
+		ui.Column().Style(s.MaxWidth(840), s.Width(s.Fill), s.AlignSelf(s.Center), s.Gap(18)).Children(func() {
 			ui.Text("PiliFlow").Style(theme.PageTitle, s.TextColor(p.Text))
 			ui.Text("搜索感兴趣的内容，或直接打开视频").Style(theme.Body, s.TextColor(p.TextMuted))
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 				ui.TextInput(input).Placeholder("搜索视频、UP 主，粘贴 B 站链接 / BV 号，或本地路径…").OnSubmit(submit).AutoFocus().Style(s.Grow(1), s.MinWidth(0))
 				actionButton(ui.PrimaryButton(""), w.Search, "打开 / 搜索").OnClick(submit)
 			})
-			ui.Row().Style(s.Gap(8)).Children(func() {
-				actionButton(ui.Button(""), w.FolderOpen, "打开本地视频…").OnClick(a.openFile)
-				ui.Spacer()
-				ui.Text("热门").Style(theme.Caption, s.TextColor(p.TextMuted))
-				for _, tag := range categories[1:5] {
-					ui.Button(tag).OnClick(func() { input.Set(tag); submit() }).Style(s.Radius(theme.RadiusPill))
+			ui.Dynamic(func() {
+				list := suggestions.Get()
+				if len(list) > 0 {
+					searchChips(list, choose, false)
 				}
 			})
+			actionButton(ui.Button(""), w.FolderOpen, "打开本地视频…").OnClick(a.openFile)
 			if results != nil {
 				ui.DynamicOn(results.state.Get, func(d *feedData) {
 					if d == nil {
+						a.searchDiscovery(p, choose)
 						a.discovery(p)
 						return
 					}
-					if d.errTitle == "" && !isWebLink(d.query) {
-						ui.Text("搜索结果 · "+d.query).Style(theme.SectionTitle, s.TextColor(p.Text))
+					if keyword(d.query) {
+						a.resultView(p, results, d, width, scroll)
+					} else {
+						a.liveGrid(p, "", d, width, submit)
 					}
-					a.liveGrid(p, "", d, func() float32 { return 724 }, submit)
 					pageFooter(p, d, more)
 				})
 				return
@@ -151,6 +169,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 				var items []tabs.VideoSnapshot
 				title := "搜索结果"
 				if q == "" {
+					a.searchDiscovery(p, choose)
 					title = "最近观看"
 					items = a.history[:min(6, len(a.history))]
 					if len(items) == 0 {
@@ -231,6 +250,11 @@ func supportedLink(input string) bool {
 var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|av[0-9]+)$`)
 
 func (a *App) search(id tabs.TabID, f *feed, q string) {
+	if keyword(q) {
+		if _, ok := parseVideo(q); !ok {
+			a.recordQuery(q)
+		}
+	}
 	var target tabs.VideoSnapshot
 	a.request(f, feedData{query: q}, func(ctx context.Context, d *feedData) error {
 		input := strings.Trim(q, "\"")
@@ -274,10 +298,21 @@ func bvidForAID(aid int64) string {
 }
 
 func (a *App) searchPage(ctx context.Context, d *feedData) error {
-	rows, err := a.bili.SearchVideos(ctx, d.query, d.page+1)
+	if d.userTab {
+		users, more, err := a.bili.SearchUsers(ctx, d.query, d.page+1)
+		if err == nil {
+			d.users = append(d.users[:len(d.users):len(d.users)], users...)
+			d.page++
+			d.more = more
+		}
+		return err
+	}
+	opts := d.options
+	opts.Keyword, opts.Page = d.query, d.page+1
+	rows, more, err := a.bili.SearchVideosFiltered(ctx, opts)
 	if err == nil {
 		d.appendPage(rows)
-		d.more = len(rows) > 0
+		d.more = more
 	}
 	return err
 }

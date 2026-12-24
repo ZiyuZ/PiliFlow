@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"html"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -215,42 +213,9 @@ func (c *Client) AddWatchLater(ctx context.Context, bvid string) error {
 	return err
 }
 
-var highlight = regexp.MustCompile(`(?i)</?em\b[^>]*>`)
-
 func (c *Client) SearchVideos(ctx context.Context, keyword string, page int) ([]VideoItem, error) {
-	q := url.Values{"keyword": {keyword}, "page": {strconv.Itoa(max(1, page))}, "search_type": {"video"}}
-	var d struct {
-		Result []struct {
-			Bvid, Title, Author, Pic, Description, Duration string
-			Aid, Mid, Play, Pubdate                         int64
-			VideoReview                                     int64  `json:"video_review"`
-			Face                                            string `json:"upic"`
-		}
-	}
-	if err := c.signed(ctx, "/x/web-interface/wbi/search/type", q, &d); err != nil {
-		return nil, err
-	}
-	var items []VideoItem
-	for _, v := range d.Result {
-		if v.Bvid == "" {
-			continue
-		}
-		items = append(items, VideoItem{
-			BVID:        v.Bvid,
-			AID:         v.Aid,
-			Title:       html.UnescapeString(highlight.ReplaceAllString(v.Title, "")),
-			Author:      v.Author,
-			AuthorMID:   v.Mid,
-			AuthorFace:  mediaURL(v.Face),
-			CoverURL:    mediaURL(v.Pic),
-			DurationSec: duration(v.Duration),
-			Views:       v.Play,
-			Danmaku:     v.VideoReview,
-			PubDate:     v.Pubdate,
-			Desc:        v.Description,
-		})
-	}
-	return items, nil
+	items, _, err := c.SearchVideosFiltered(ctx, SearchOptions{Keyword: keyword, Page: page})
+	return items, err
 }
 
 func (c *Client) FavFolders(ctx context.Context, mid int64) ([]FavFolder, error) {
@@ -260,42 +225,8 @@ func (c *Client) FavFolders(ctx context.Context, mid int64) ([]FavFolder, error)
 }
 
 func (c *Client) FavVideos(ctx context.Context, mediaID int64, page int) ([]VideoItem, error) {
-	q := paging(page)
-	q.Set("media_id", num(mediaID))
-	q.Set("order", "mtime")
-	var d struct {
-		Medias []struct {
-			ID, Pubtime               int64
-			Bvid, Title, Cover, Intro string
-			Duration                  int
-			Upper                     owner
-			Counts                    struct{ Play, Danmaku int64 } `json:"cnt_info"`
-		}
-	}
-	if err := c.get(ctx, "/x/v3/fav/resource/list", q, &d); err != nil {
-		return nil, err
-	}
-	var items []VideoItem
-	for _, v := range d.Medias {
-		if v.Bvid == "" {
-			continue
-		}
-		items = append(items, VideoItem{
-			BVID:        v.Bvid,
-			AID:         v.ID,
-			Title:       v.Title,
-			Author:      v.Upper.Name,
-			AuthorMID:   v.Upper.Mid,
-			AuthorFace:  mediaURL(v.Upper.Face),
-			CoverURL:    mediaURL(v.Cover),
-			DurationSec: v.Duration,
-			Views:       v.Counts.Play,
-			Danmaku:     v.Counts.Danmaku,
-			PubDate:     v.Pubtime,
-			Desc:        v.Intro,
-		})
-	}
-	return items, nil
+	items, _, err := c.FavVideosQuery(ctx, mediaID, "mtime", "", page)
+	return items, err
 }
 
 func (c *Client) History(ctx context.Context, maxID, viewAt int64) ([]VideoItem, int64, int64, error) {

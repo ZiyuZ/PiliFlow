@@ -94,15 +94,20 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 					}
 				})
 			} else if sec == tabs.SectionWatchLater {
-				ui.Text("待播清单").Style(theme.Caption, s.TextColor(p.TextMuted))
 				ui.Spacer()
+				ui.Select(a.watchOrder, []string{"默认顺序", "时长升序", "时长降序"}).Label("稍后再看排序").Style(s.Width(116))
+				if a.bili != nil {
+					a.laterActions(p)
+				}
 				actionButton(ui.PrimaryButton(""), w.Play, "全部连播").OnClick(func() {
-					videos := a.watchLater.Peek()
+					videos := sortedLater(a.watchLater.Peek(), a.watchOrder.Peek())
 					if len(videos) > 0 {
 						a.setQueue("稍后再看", videos)
 						a.playQueued(videos[0], true)
 					}
 				})
+			} else if sec == tabs.SectionHistory && a.bili != nil {
+				a.historyActions(p)
 			} else if sec == tabs.SectionHot {
 				if a.bili != nil {
 					ui.Spacer()
@@ -115,16 +120,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 			}
 		})
 		if a.bili != nil && sec == tabs.SectionFavorites {
-			ui.DynamicOn(a.feeds[sec].state.Get, func(d *feedData) {
-				if d == nil || len(d.folders) == 0 {
-					return
-				}
-				ui.Row().Style(s.Width(s.Fill), s.Padding(0, theme.PagePadX), s.Gap(6), s.Overflow(s.ScrollX)).Children(func() {
-					for _, folder := range d.folders {
-						ui.Button(fmt.Sprintf("%s (%d)", folder.Title, folder.MediaCount)).Style(s.NoShrink(true), s.When(func() bool { return folder.ID == d.folderID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { scroll.ScrollTo(0, 0); a.loadFeed(sec, folder.ID, false) })
-					}
-				})
-			})
+			a.folderActions(p, scroll)
 		}
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24)).Children(func() {
 			if f := a.feeds[sec]; f != nil {
@@ -255,7 +251,7 @@ func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection, availW func() f
 		return s.Repeat(cols, s.Fr(1))
 	}), s.Gap(12), s.Width(s.Fill)).Children(func() {
 		if sec == tabs.SectionWatchLater {
-			ui.Dynamic(func() { a.videoRows(p, sec, a.watchLater.Get()) })
+			ui.Dynamic(func() { a.videoRows(p, sec, sortedLater(a.watchLater.Get(), a.watchOrder.Get())) })
 			return
 		}
 		var videos []tabs.VideoSnapshot
@@ -272,7 +268,7 @@ func (a *App) videoRows(p theme.Palette, sec tabs.BrowseSection, videos []tabs.V
 	}
 }
 func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.VideoSnapshot, c w.Card) {
-	ui.ButtonBase().Label(v.Title).PopoverMenu(a.videoCardMenu(v)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
+	ui.ButtonBase().Group().Label(v.Title).PopoverMenu(a.sectionMenu(v, sec)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerRelease && e.Button == 2 {
 			a.open(v, false)
 		}
@@ -286,7 +282,7 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.Vi
 				ui.Text(fmt.Sprintf("#%d", i+1)).Style(theme.Body, theme.Tabular, s.FontWeight(700), s.Background(bg), s.Radius(theme.RadiusSM), s.Padding(6, 0), s.TextAlign(s.Center), s.TextColor(color), s.Width(36), s.AlignSelf(s.Center))
 			}
 			ui.Column().Style(s.Width(136)).Children(func() { w.Cover(c) })
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.AlignSelf(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.AlignSelf(s.Center)).Children(func() {
 				ui.Text(v.Title).Style(theme.CardTitle, s.TextColor(p.Text))
 				meta := c.Duration
 				if sec == tabs.SectionHot && c.Views != "" {
@@ -294,6 +290,9 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.Vi
 				}
 				ui.Text(v.Author+"  ·  "+meta).Style(theme.Caption, s.TextColor(p.TextMuted))
 			})
+			if sec == tabs.SectionWatchLater {
+				ui.ButtonBase().Label("移出稍后再看").Tooltip("移出稍后再看").OnClick(func() { a.removeLibraryItem(sec, v) }).Style(s.AlignSelf(s.Center), s.Padding(6), s.Opacity(0), s.GroupHover(s.Opacity(1)), s.Focused(s.Opacity(1)), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted)).Children(func() { ui.Icon(w.X).Style(s.Size(16)) })
+			}
 		})
 	})
 }

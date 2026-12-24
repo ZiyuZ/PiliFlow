@@ -67,7 +67,33 @@ type DynamicPost struct {
 type FavFolder struct {
 	ID         int64
 	Title      string
-	MediaCount int `json:"media_count"`
+	MediaCount int    `json:"media_count"`
+	Intro      string `json:"intro,omitempty"`
+	Attr       int    `json:"attr,omitempty"`
+}
+
+type SearchOptions struct {
+	Keyword  string
+	Order    string
+	Duration int
+	TID      int
+	Page     int
+}
+
+type SearchUserItem struct {
+	MID    int64
+	Name   string
+	Face   string
+	Sign   string
+	Fans   int64
+	Videos int64
+	IsUp   bool
+}
+
+type HotSearchItem struct {
+	Keyword  string
+	ShowName string
+	Icon     string
 }
 
 type VideoDetail struct {

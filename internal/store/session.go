@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 )
 
 type SessionSnapshot struct {
@@ -13,6 +14,43 @@ type SessionSnapshot struct {
 	BrowseSection   string             `json:"browse_section"`
 	BrowseScroll    map[string]float32 `json:"browse_scroll"`
 	DynamicBaseline string             `json:"dynamic_baseline,omitempty"`
+	SearchHistory   []string           `json:"search_history,omitempty"`
+}
+
+// PushSearchHistory moves a trimmed query to the front of the history list.
+func PushSearchHistory(list []string, query string, maxItems int) []string {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return list
+	}
+	out := make([]string, 0, len(list)+1)
+	out = append(out, query)
+	seen := map[string]bool{query: true}
+	for _, entry := range list {
+		entry = strings.TrimSpace(entry)
+		if entry == "" || seen[entry] {
+			continue
+		}
+		seen[entry] = true
+		out = append(out, entry)
+	}
+	if maxItems > 0 && len(out) > maxItems {
+		out = out[:maxItems]
+	}
+	return out
+}
+
+// RemoveSearchHistory drops matching entries while preserving order.
+func RemoveSearchHistory(list []string, query string) []string {
+	query = strings.TrimSpace(query)
+	out := make([]string, 0, len(list))
+	for _, entry := range list {
+		if strings.TrimSpace(entry) == query {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 // SessionTab deliberately excludes playback sources and temporary cover URLs.

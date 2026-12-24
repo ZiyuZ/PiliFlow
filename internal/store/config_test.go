@@ -149,6 +149,39 @@ func TestSessionUserAndAuthorMIDRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSearchHistoryAndSnapshotRoundTrip(t *testing.T) {
+	got := PushSearchHistory([]string{" rust ", "go", ""}, "  go  ", 20)
+	if !reflect.DeepEqual(got, []string{"go", "rust"}) {
+		t.Fatalf("push: %v", got)
+	}
+	got = PushSearchHistory([]string{"a", "b", "c"}, "d", 2)
+	if !reflect.DeepEqual(got, []string{"d", "a"}) {
+		t.Fatalf("cap: %v", got)
+	}
+	if got := PushSearchHistory(got, "  ", 20); !reflect.DeepEqual(got, []string{"d", "a"}) {
+		t.Fatalf("empty query mutated list: %v", got)
+	}
+	if got := RemoveSearchHistory([]string{"go", "rust", "go"}, "go"); !reflect.DeepEqual(got, []string{"rust"}) {
+		t.Fatalf("remove: %v", got)
+	}
+
+	path := filepath.Join(t.TempDir(), "session.json")
+	in := SessionSnapshot{
+		Tabs:          []SessionTab{{ID: "search-1", Kind: "search", Title: "go"}},
+		SearchHistory: []string{"go", "rust"},
+	}
+	if err := SaveSession(path, in); err != nil {
+		t.Fatal(err)
+	}
+	out, err := LoadSession(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(out, in) || !reflect.DeepEqual(out.SearchHistory, []string{"go", "rust"}) {
+		t.Fatalf("session round trip: got %+v want %+v", out, in)
+	}
+}
+
 func TestLoadPlaybackRates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	for raw, want := range map[string][]float64{"[]": DefaultConfig().Player.PlaybackRates, "[2.25, 0.5, 2.25, 8.0]": {.5, 1, 2.25}} {

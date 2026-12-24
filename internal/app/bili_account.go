@@ -152,6 +152,8 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	for _, f := range a.searches {
 		f.reset()
 	}
+	a.libraryBusy.Set(false)
+	a.paused.Set(false)
 	a.watchLater.Set(nil)
 	a.history = nil
 	a.setQueue("", nil)
