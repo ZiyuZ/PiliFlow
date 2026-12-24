@@ -51,7 +51,11 @@ func (a *App) loadAccount(closeDialog bool) {
 		if ctx.Err() != nil {
 			return
 		}
+		before := a.bili.Cookies()
 		_ = a.bili.EnsureBuvid(ctx)
+		if after := a.bili.Cookies(); after.SESSDATA != "" && (after.Buvid3 != before.Buvid3 || after.Buvid4 != before.Buvid4) {
+			_ = bili.SaveAuth(after)
+		}
 		info, err := a.bili.FetchAccount(ctx)
 		a.post(func() {
 			if ctx.Err() != nil {
