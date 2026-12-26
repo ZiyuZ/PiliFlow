@@ -27,7 +27,11 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				return
 			}
 			if r.err != nil {
-				ui.Text("推荐加载失败 · " + friendlyError(r.err)).Style(muted)
+				w.StateCard(p, w.Play, "推荐加载失败", friendlyError(r.err), "重试", func() {
+					if a.live.Peek() == b && b.vod.related.Peek() == r {
+						a.loadRelated(b, onlineID(a.video(b.id)))
+					}
+				})
 				return
 			}
 			if len(r.items) == 0 {
@@ -121,17 +125,16 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 		case tabs.DrawerTabDanmaku:
 			a.airdropChips(b, p)
 			a.danmakuComposer(b, p)
+			ui.Show(b.vod.dmFailed.Get, func() {
+				ui.Button("弹幕加载失败，点击重试").OnClick(func() { a.retryDanmaku(b) })
+			})
 			ui.DynamicOn(func() *bulletCache { return a.processedBullets(b) }, func(r *bulletCache) {
 				if r == nil {
-					w.CompactRowSkeleton(p)
-					return
-				}
-				if r.raw.err != nil {
-					ui.Button("弹幕加载失败，点击重试").OnClick(func() { a.retryDanmaku(b) })
+					ui.Show(func() bool { return !b.vod.dmFailed.Get() }, func() { w.CompactRowSkeleton(p) })
 					return
 				}
 				if len(r.items) == 0 {
-					ui.Text("暂无弹幕").Style(muted)
+					ui.Show(func() bool { return !b.vod.dmFailed.Get() }, func() { ui.Text("暂无弹幕").Style(muted) })
 					return
 				}
 				header := s.Of(theme.Micro, s.TextColor(p.TextMuted))

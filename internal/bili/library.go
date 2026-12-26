@@ -93,7 +93,51 @@ func (c *Client) FavVideosQuery(ctx context.Context, mediaID int64, order, keywo
 	if keyword != "" {
 		q.Set("keyword", keyword)
 	}
+	return c.folderMedia(ctx, "/x/v3/fav/resource/list", q)
+}
+
+type Subscription struct {
+	ID           int64
+	Type         int
+	Title, Cover string
+	Count        int `json:"media_count"`
+	Upper        struct{ Name string }
+}
+
+func (c *Client) Subscriptions(ctx context.Context, uid int64, page int) ([]Subscription, bool, error) {
+	q := paging(page)
+	q.Set("up_mid", num(uid))
+	q.Set("platform", "web")
 	var d struct {
+		List    []Subscription
+		HasMore *bool `json:"has_more"`
+		Count   int
+	}
+	if err := c.get(ctx, "/x/v3/fav/folder/collected/list", q, &d); err != nil {
+		return nil, false, err
+	}
+	more := page*20 < d.Count
+	if d.HasMore != nil {
+		more = *d.HasMore
+	}
+	return d.List, more, nil
+}
+
+func (c *Client) SubscriptionVideos(ctx context.Context, folder Subscription, page int) ([]VideoItem, bool, error) {
+	if folder.Type == 11 {
+		return c.FavVideosQuery(ctx, folder.ID, "mtime", "", page)
+	}
+	q := paging(page)
+	q.Set("season_id", num(folder.ID))
+	return c.folderMedia(ctx, "/x/space/fav/season/list", q)
+}
+
+func (c *Client) folderMedia(ctx context.Context, path string, q url.Values) ([]VideoItem, bool, error) {
+	var d struct {
+		Info struct {
+			Count int `json:"media_count"`
+			Upper owner
+		}
 		Medias []struct {
 			ID, Pubtime               int64
 			Bvid, Title, Cover, Intro string
@@ -101,15 +145,18 @@ func (c *Client) FavVideosQuery(ctx context.Context, mediaID int64, order, keywo
 			Upper                     owner
 			Counts                    struct{ Play, Danmaku int64 } `json:"cnt_info"`
 		}
-		HasMore bool `json:"has_more"`
+		HasMore *bool `json:"has_more"`
 	}
-	if err := c.get(ctx, "/x/v3/fav/resource/list", q, &d); err != nil {
+	if err := c.get(ctx, path, q, &d); err != nil {
 		return nil, false, err
 	}
 	var items []VideoItem
 	for _, v := range d.Medias {
 		if v.Bvid == "" {
 			continue
+		}
+		if v.Upper.Name == "" {
+			v.Upper = d.Info.Upper
 		}
 		items = append(items, VideoItem{
 			BVID:        v.Bvid,
@@ -126,5 +173,9 @@ func (c *Client) FavVideosQuery(ctx context.Context, mediaID int64, order, keywo
 			Desc:        v.Intro,
 		})
 	}
-	return items, d.HasMore, nil
+	if d.HasMore != nil {
+		return items, *d.HasMore, nil
+	}
+	page, _ := strconv.Atoi(q.Get("pn"))
+	return items, len(d.Medias) > 0 && (page*20 < d.Info.Count || d.Info.Count == 0 && len(d.Medias) == 20), nil
 }

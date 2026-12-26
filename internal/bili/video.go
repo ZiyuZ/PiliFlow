@@ -186,11 +186,54 @@ type playData struct {
 		New     string `json:"new_description"`
 		Display string `json:"display_desc"`
 	} `json:"support_formats"`
-	Dash struct{ Video, Audio []dashTrack }
+	Dash struct {
+		Video, Audio []dashTrack
+		Dolby        struct{ Audio []dashTrack }
+		Flac         struct{ Audio *dashTrack }
+	}
 	Durl []struct {
 		URL       string
 		BackupURL []string `json:"backup_url"`
 	}
+}
+
+// Prefer the highest bitrate within each format. Keep CDN mirrors separate
+// from the format choice so retries never silently change the chosen track.
+func (d playData) audioTracks() []AudioTrack {
+	var tracks []AudioTrack
+	add := func(kind, label string, candidates []dashTrack) {
+		var best dashTrack
+		for _, c := range candidates {
+			if c.url() != "" && (best.url() == "" || c.Bandwidth > best.Bandwidth) {
+				best = c
+			}
+		}
+		if best.url() != "" {
+			tracks = append(tracks, AudioTrack{kind, label, best.urls()})
+		}
+	}
+	add("standard", "标准", d.Dash.Audio)
+	add("dolby", "杜比", d.Dash.Dolby.Audio)
+	if f := d.Dash.Flac.Audio; f != nil {
+		add("flac", "Hi-Res 无损", []dashTrack{*f})
+	}
+	return tracks
+}
+
+func (s *PlayStream) SelectAudio(preference string) string {
+	if len(s.AudioTracks) == 0 {
+		return ""
+	}
+	selected := s.AudioTracks[0]
+	for _, track := range s.AudioTracks {
+		if track.Kind == preference {
+			selected = track
+			break
+		}
+	}
+	s.AudioURLs = selected.URLs
+	s.AudioURL = first(s.AudioURLs...)
+	return selected.Kind
 }
 
 func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
@@ -205,7 +248,7 @@ func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 	}
 	label := func(id int) string { return first(labels[id], fmt.Sprintf("QN %d", id)) }
 	var s PlayStream
-	var video, audio dashTrack
+	var video dashTrack
 	available := map[int]bool{}
 	for _, v := range d.Dash.Video {
 		if v.url() == "" {
@@ -217,13 +260,10 @@ func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 		}
 	}
 	if video.url() != "" {
-		for _, a := range d.Dash.Audio {
-			if a.url() != "" && (audio.url() == "" || a.Bandwidth > audio.Bandwidth) {
-				audio = a
-			}
-		}
-		s.VideoURLs, s.AudioURLs = video.urls(), audio.urls()
-		s.VideoURL, s.AudioURL = first(s.VideoURLs...), first(s.AudioURLs...)
+		s.AudioTracks = d.audioTracks()
+		s.SelectAudio("standard")
+		s.VideoURLs = video.urls()
+		s.VideoURL = first(s.VideoURLs...)
 		s.Quality, s.Width, s.Height, s.VideoCodec = video.ID, video.Width, video.Height, video.Codecs
 	} else if len(d.Durl) > 0 && d.Durl[0].URL != "" {
 		s.VideoURLs = dedupMediaURLs(append([]string{d.Durl[0].URL}, d.Durl[0].BackupURL...)...)

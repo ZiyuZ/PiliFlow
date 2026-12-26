@@ -88,6 +88,7 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 	format := func(v float64) string { return strconv.FormatFloat(round(v), 'f', -1, 64) }
 	value := ui.NewSignal(ui.Untrack(opts.Value))
 	input := ui.NewSignal(format(value.Peek()))
+	invalid := ui.NewSignal(false)
 	syncValue := func(v float64) { value.Set(v); input.Set(format(v)) }
 	ui.Watch(opts.Value, func(v, _ float64) { syncValue(v) })
 	change := func(v float64) {
@@ -100,9 +101,11 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 	commit := func() {
 		v, err := strconv.ParseFloat(strings.TrimSpace(input.Peek()), 64)
 		if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
+			invalid.Set(true)
 			syncValue(ui.Untrack(opts.Value))
 			return
 		}
+		invalid.Set(v < opts.Min || v > opts.Max)
 		// When zero disables the setting, the first step is its minimum enabled value.
 		if opts.ZeroLabel != "" && opts.Min == 0 && v > 0 && v < opts.Step {
 			v = math.Round(v/opts.Step) * opts.Step
@@ -110,11 +113,13 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 		change(v)
 	}
 	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-		ui.StepSlider(value, opts.Min, opts.Max, opts.Step).Label(opts.Label).Style(s.Width(s.Length(opts.Width))).OnChange(func() { change(value.Peek()) })
+		ui.StepSlider(value, opts.Min, opts.Max, opts.Step).Label(opts.Label).Style(s.Width(s.Length(opts.Width))).OnChange(func() { invalid.Set(false); change(value.Peek()) })
 		field := ui.TextInput(input).OnSubmit(commit).Label(opts.Label+"数值").OnFocusLeave(commit).Style(theme.Body, theme.Tabular, s.Width(58), s.Height(30), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.Text), s.Hover(s.BorderColor(p.TextMuted)), s.Focused(s.BorderColor(p.Accent)))
+		hint := fmt.Sprintf("可输入 %s 至 %s%s", format(opts.Min), format(opts.Max), opts.Unit)
 		if opts.ZeroLabel != "" {
-			field.Tooltip("0 · " + opts.ZeroLabel)
+			hint += "，0 表示" + opts.ZeroLabel
 		}
+		field.Tooltip(hint).Style(s.When(invalid.Get, s.BorderColor(p.Danger)))
 		ui.Text(opts.Unit).Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(20))
 	})
 }

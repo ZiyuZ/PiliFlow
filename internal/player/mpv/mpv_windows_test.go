@@ -48,6 +48,13 @@ func TestWindowsSeparateAudioStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
+	// Exercise decoding, the audio clock and the switch back to video
+	// without requiring an active Windows playback endpoint.
+	if os.Getenv("PILIFLOW_TEST_AUDIO_DEVICE") != "1" {
+		if err := b.property("ao", "null"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dir := t.TempDir()
 	file, wav := filepath.Join(dir, "v.mkv"), filepath.Join(dir, "a.wav")
 	if err = os.WriteFile(file, buildTestMKV(t), 0600); err != nil {

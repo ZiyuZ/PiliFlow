@@ -100,6 +100,8 @@ func (a *App) loadAccount(closeDialog bool) {
 			}
 			if err != nil {
 				if a.expireAuth(err) {
+					// Only clear the persisted login after the account endpoint confirms expiry.
+					a.persistAuth(bili.AuthCookies{})
 					return
 				}
 				a.auth.Set(AuthSnapshot{Status: AuthGuest, Reason: "账号信息读取失败，请检查网络后重试"})
@@ -129,6 +131,8 @@ func (a *App) showAccount(v bili.Account) {
 	for _, u := range a.users {
 		a.loadUserCard(u)
 	}
+	a.fetchPause()
+	a.refreshCloudRules()
 	a.pollMessages(a.session)
 	a.startDynamicPolling()
 	a.reload(tabs.SectionHistory)
@@ -195,6 +199,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.libraryFeed.reset()
 	a.libraryKind.Set(0)
 	a.social.reset()
+	a.resetCloudRules()
 	a.session, a.stopSession = context.WithCancel(context.Background())
 	if cookies.SESSDATA == "" {
 		a.bili.Logout()

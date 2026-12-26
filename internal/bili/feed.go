@@ -246,28 +246,45 @@ func (c *Client) FavVideos(ctx context.Context, mediaID int64, page int) ([]Vide
 
 func (c *Client) History(ctx context.Context, maxID, viewAt int64) ([]VideoItem, int64, int64, error) {
 	q := url.Values{"max": {num(maxID)}, "view_at": {num(viewAt)}, "type": {"archive"}, "ps": {"20"}}
-	var d struct {
-		Cursor struct {
-			Max    int64
-			ViewAt int64 `json:"view_at"`
-		}
-		List []struct {
-			Title, Cover string
-			Duration     int
-			Progress     int
-			ViewAt       int64  `json:"view_at"`
-			Author       string `json:"author_name"`
-			Mid          int64  `json:"author_mid"`
-			Face         string `json:"author_face"`
-			History      struct {
-				Bvid     string
-				Oid, Cid int64
-			}
-		}
-	}
+	var d historyResult
 	if err := c.get(ctx, "/x/web-interface/history/cursor", q, &d); err != nil {
 		return nil, 0, 0, err
 	}
+	return d.videos(), d.Cursor.Max, d.Cursor.ViewAt, nil
+}
+
+func (c *Client) SearchHistory(ctx context.Context, keyword string, page int) ([]VideoItem, bool, error) {
+	q := url.Values{"pn": {strconv.Itoa(max(1, page))}, "keyword": {strings.TrimSpace(keyword)}, "business": {"archive"}}
+	var d historyResult
+	if err := c.get(ctx, "/x/web-interface/history/search", q, &d); err != nil {
+		return nil, false, err
+	}
+	items := d.videos()
+	return items, len(items) > 0 && (d.HasMore == nil || *d.HasMore), nil
+}
+
+type historyResult struct {
+	HasMore *bool `json:"has_more"`
+	Cursor  struct {
+		Max    int64
+		ViewAt int64 `json:"view_at"`
+	}
+	List []struct {
+		Title, Cover string
+		Duration     int
+		Progress     int
+		ViewAt       int64  `json:"view_at"`
+		Author       string `json:"author_name"`
+		Mid          int64  `json:"author_mid"`
+		Face         string `json:"author_face"`
+		History      struct {
+			Bvid     string
+			Oid, Cid int64
+		}
+	}
+}
+
+func (d historyResult) videos() []VideoItem {
 	var items []VideoItem
 	for _, v := range d.List {
 		if v.History.Bvid == "" {
@@ -287,5 +304,5 @@ func (c *Client) History(ctx context.Context, maxID, viewAt int64) ([]VideoItem,
 			ViewedAt:    v.ViewAt,
 		})
 	}
-	return items, d.Cursor.Max, d.Cursor.ViewAt, nil
+	return items
 }

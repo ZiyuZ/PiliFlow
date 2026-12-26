@@ -34,21 +34,26 @@ type playback struct {
 }
 
 type vodState struct {
-	season  *seasonPlayback
-	preview bool
-	ready   <-chan struct{}
-	tags    *ui.Signal[[]string]
+	timeline               *ui.Signal[*videoTimeline]
+	audioChoice, audioKind string
+	audioTracks            []bili.AudioTrack
+	season                 *seasonPlayback
+	preview                bool
+	ready                  <-chan struct{}
+	tags                   *ui.Signal[[]string]
 	*commentState
 	interactionState
-	airdrops        *ui.Signal[[]danmaku.AirdropPoint]
-	dismissedDrops  *ui.Signal[map[float64]bool]
-	dmSize          *ui.Signal[int]
-	dmColor         *ui.Signal[uint32]
-	chapters        *ui.Signal[[]bili.VideoChapter]
-	subtitles       *ui.Signal[[]bili.SubtitleTrack]
-	activeSub       *ui.Signal[int64]
-	subCues         *ui.Signal[[]bili.SubtitleCue]
-	cancelSub       context.CancelFunc
+	airdrops       *ui.Signal[[]danmaku.AirdropPoint]
+	dismissedDrops *ui.Signal[map[float64]bool]
+	dmSize         *ui.Signal[int]
+	dmColor        *ui.Signal[uint32]
+	chapters       *ui.Signal[[]bili.VideoChapter]
+	infoLoaded     bool
+	cancelImport   context.CancelFunc
+	subtitles      *ui.Signal[[]bili.SubtitleTrack]
+	subtitleState
+	secondary       subtitleState
+	subtitleInset   *ui.Signal[float32]
 	resumePromptSec *ui.Signal[float64]
 	skipCloudResume bool
 	lastBeat        time.Time
@@ -59,7 +64,9 @@ type vodState struct {
 	dmBase          *result[bili.DanmakuItem] // immediate predecessor of a chronological append
 	dmCID           int64
 	dmDuration      float64
-	segments        map[int]bool
+	dmCenter        int
+	dmFailed        *ui.Signal[bool]
+	segments        map[int]context.CancelFunc
 	retryAfter      map[int]time.Time
 	detail          *ui.Signal[*bili.VideoDetail]
 	related         *ui.Signal[*result[bili.VideoItem]]
@@ -103,6 +110,8 @@ func playbackBase(ctx context.Context, cancel context.CancelFunc, id tabs.TabID)
 func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) *playback {
 	b := playbackBase(ctx, cancel, id)
 	b.vod = &vodState{
+		timeline:         ui.NewSignal((*videoTimeline)(nil)),
+		dmFailed:         ui.NewSignal(false),
 		commentState:     newCommentState(ctx, 0, 1),
 		interactionState: newInteractionState(),
 		airdrops:         ui.NewSignalFunc([]danmaku.AirdropPoint(nil), nil),
@@ -110,16 +119,15 @@ func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) 
 		dmSize:           ui.NewSignal(25),
 		chapters:         ui.NewSignalFunc([]bili.VideoChapter(nil), nil),
 		subtitles:        ui.NewSignalFunc([]bili.SubtitleTrack(nil), nil),
-		activeSub:        ui.NewSignal(int64(0)),
-		subCues:          ui.NewSignalFunc([]bili.SubtitleCue(nil), nil),
-		resumePromptSec:  ui.NewSignal(0.0),
-		detail:           ui.NewSignal((*bili.VideoDetail)(nil)),
-		tags:             ui.NewSignalFunc([]string(nil), nil),
-		related:          ui.NewSignal((*result[bili.VideoItem])(nil)),
-		relatedScroll:    ui.NewScrollState(),
-		authorVideos:     newFeed(),
-		authorScroll:     ui.NewScrollState(),
-		dmColor:          ui.NewSignal(uint32(0xffffff)),
+		subtitleState:    newSubtitleState(), secondary: newSubtitleState(), subtitleInset: ui.NewSignal(float32(0)),
+		resumePromptSec: ui.NewSignal(0.0),
+		detail:          ui.NewSignal((*bili.VideoDetail)(nil)),
+		tags:            ui.NewSignalFunc([]string(nil), nil),
+		related:         ui.NewSignal((*result[bili.VideoItem])(nil)),
+		relatedScroll:   ui.NewScrollState(),
+		authorVideos:    newFeed(),
+		authorScroll:    ui.NewScrollState(),
+		dmColor:         ui.NewSignal(uint32(0xffffff)),
 	}
 	return b
 }

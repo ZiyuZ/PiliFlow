@@ -133,6 +133,22 @@ func (c *Client) FollowedSeasons(ctx context.Context, mid int64, kind, page int)
 	err := c.get(ctx, "/x/space/bangumi/follow/list", q, &d)
 	return d.List, len(d.List) > 0 && (page-1)*size+len(d.List) < d.Total, err
 }
+
+// Different player endpoints return the preview flag as a boolean or 0/1.
+type previewFlag bool
+
+func (f *previewFlag) UnmarshalJSON(data []byte) error {
+	switch string(data) {
+	case "1", "true", `"1"`:
+		*f = true
+	case "0", "false", "null", `"0"`:
+		*f = false
+	default:
+		return errors.New("bili: invalid preview flag")
+	}
+	return nil
+}
+
 func (c *Client) FetchPGCStream(ctx context.Context, epID, cid int64, bvid string, qn int, codec string) (PlayStream, error) {
 	requested := qn
 	if requested <= 0 {
@@ -142,9 +158,9 @@ func (c *Client) FetchPGCStream(ctx context.Context, epID, cid int64, bvid strin
 	var d struct {
 		Video struct {
 			playData
-			Preview int `json:"is_preview"`
+			Preview previewFlag `json:"is_preview"`
 		} `json:"video_info"`
-		Preview int `json:"is_preview"`
+		Preview previewFlag `json:"is_preview"`
 	}
 	if err := c.get(ctx, "/pgc/player/web/v2/playurl", q, &d); err != nil {
 		return PlayStream{}, pgcError(err)
@@ -153,7 +169,7 @@ func (c *Client) FetchPGCStream(ctx context.Context, epID, cid int64, bvid strin
 	if err != nil {
 		return PlayStream{}, PlaybackRestriction("暂无可用播放地址，请检查会员权益或地区限制")
 	}
-	s.Preview = d.Video.Preview != 0 || d.Preview != 0
+	s.Preview = bool(d.Video.Preview || d.Preview)
 	s.Headers = c.StreamHeaders()
 	return s, nil
 }

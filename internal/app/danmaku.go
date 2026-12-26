@@ -11,7 +11,6 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
-	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,7 +22,36 @@ func (a *App) SetDanmakuScorer(s danmaku.Scorer) {
 	a.scorerVersion.Set(a.scorerVersion.Peek() + 1)
 }
 
+func (a *App) resetCloudRules() {
+	if a.cancelRules != nil {
+		a.cancelRules()
+		a.cancelRules = nil
+	}
+	a.cloudRules.Set(nil)
+}
+
+func (a *App) refreshCloudRules() {
+	a.resetCloudRules()
+	if a.bili == nil || !a.cfg.Peek().Player.DanmakuCloud || !a.auth.Peek().IsSignedIn() {
+		return
+	}
+	ctx, cancel := context.WithCancel(a.session)
+	a.cancelRules = cancel
+	fetchPlayback(a, ctx, a.bili.DanmakuRules, func(r bili.DanmakuRules, err error) {
+		defer cancel()
+		a.cancelRules = nil
+		if err != nil {
+			if !a.expireAuth(err) {
+				a.toast("云端屏蔽规则加载失败，继续使用本地规则")
+			}
+			return
+		}
+		a.cloudRules.Set(&r)
+	})
+}
+
 type bulletCache struct {
+	cloud    *bili.DanmakuRules
 	batch    danmaku.Batch
 	extended bool
 	raw      *result[bili.DanmakuItem]
@@ -53,8 +81,9 @@ func (a *App) processedBullets(b *playback) *bulletCache {
 		Scorer:         a.danmakuScorer,
 		MinScore:       .5,
 	}
+	cloud := a.cloudRules.Get()
 	var visible *bulletCache
-	if prev := b.processed; prev != nil && prev.version == v {
+	if prev := b.processed; prev != nil && prev.version == v && prev.cloud == cloud {
 		p := prev.opts
 		if p.MergeEnabled == o.MergeEnabled &&
 			p.MergeWindowSec == o.MergeWindowSec &&
@@ -82,7 +111,7 @@ func (a *App) processedBullets(b *playback) *bulletCache {
 	o.BlockKeywords = slices.Clone(o.BlockKeywords)
 	o.BlockRegex = slices.Clone(o.BlockRegex)
 	o.BlockUsers = slices.Clone(o.BlockUsers)
-	cache := &bulletCache{raw: raw, opts: o, version: v, pending: ui.NewSignal(visible)}
+	cache := &bulletCache{cloud: cloud, raw: raw, opts: o, version: v, pending: ui.NewSignal(visible)}
 	b.processed = cache
 	if !b.processingBullets {
 		a.processBulletBatch(b, cache)
@@ -102,6 +131,11 @@ func (a *App) processBulletBatch(b *playback, cache *bulletCache) {
 		extended bool
 	}
 	fetchPlayback(a, b.ctx, func(context.Context) (processed, error) {
+		if r := cache.cloud; r != nil {
+			o.BlockKeywords = slices.Concat(o.BlockKeywords, r.Keywords)
+			o.BlockRegex = slices.Concat(o.BlockRegex, r.Regex)
+			o.BlockUsers = slices.Concat(o.BlockUsers, r.Users)
+		}
 		if o.Scorer != nil {
 			a.scorerMu.Lock()
 			defer a.scorerMu.Unlock()
@@ -185,6 +219,17 @@ func (c *danmakuClock) tick(now time.Time, actual, rate float64, playing bool) f
 	return c.clockPos
 }
 
+func bulletLanes(height, line, area, inset float32, avoid bool) int {
+	available := height * area
+	if avoid {
+		available = min(available, height-max(.18*height, inset))
+	}
+	if available < line && avoid && height-inset < line {
+		return 0
+	}
+	return max(1, int(available/line))
+}
+
 func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 	c := a.ctrl
 	ui.DynamicOn(a.live.Get, func(b *playback) {
@@ -198,7 +243,7 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 			var last float64
 			var data, incoming *bulletCache
 			var previous laneSettings
-			el := ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(0), s.When(docked, s.Right(theme.DrawerWidth)), s.Overflow(s.Clip))
+			el := ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(0), s.When(docked, s.Right(drawerWidth())), s.Overflow(s.Clip))
 			ctx := ui.Current()
 			scale := ctx.Scale()
 			var animating bool
@@ -218,7 +263,14 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 				}
 				sample, previousStatus = pos, status
 			})
-			ui.Effect(func() { incoming = a.processedBullets(b); el.Repaint() })
+			var inset float32
+			ui.Effect(func() {
+				if b.isVOD() {
+					inset = b.vod.subtitleInset.Get()
+				}
+				incoming = a.processedBullets(b)
+				el.Repaint()
+			})
 			el.Draw(func(p *ui.Painter, r ui.Rect) {
 				animating = false
 				wakeAt = math.Inf(1)
@@ -238,7 +290,7 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 				if cfg.DanmakuMerge && cfg.DanmakuEnlargeMerged {
 					height = max(height, 1.38*float32(cfg.DanmakuFontSize)+4)
 				}
-				n := max(1, int(r.H*float32(cfg.DanmakuArea)/height))
+				n := bulletLanes(r.H, height, float32(cfg.DanmakuArea), inset, b.isVOD() && cfg.DanmakuAvoidSubs)
 				settings := laneSettings{cfg.DanmakuFontSize, cfg.DanmakuBold, cfg.DanmakuDensity, lifeScroll}
 				reset := len(tracks) != n || pos < last || pos-last > lifeScroll || settings != previous
 				if incoming != data {

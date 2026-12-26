@@ -62,7 +62,7 @@ func prepareSeason(s bili.Season, v tabs.VideoSnapshot, resume bool) (seasonData
 		if !ok && len(s.Episodes) > 0 {
 			e, ok = s.Episodes[0], true
 			for _, ep := range s.Episodes {
-				if !ep.Preview() && ep.CID > 0 {
+				if ep.ID > 0 && !ep.Preview() && ep.AID > 0 && ep.CID > 0 {
 					e = ep
 					break
 				}
@@ -90,7 +90,8 @@ func (a *App) startSeason(b *playback, v tabs.VideoSnapshot) {
 		if err != nil {
 			return seasonData{}, err
 		}
-		if signed && v.EpisodeID == 0 && resume && s.Status.Progress.EpisodeID == 0 {
+		// The public season response can omit account state, even on ep links.
+		if signed && s.Status.Progress.EpisodeID == 0 && (s.Status.Follow == 0 || v.EpisodeID == 0 && resume) {
 			if st, err := client.FetchSeasonStatus(ctx, s.ID); err == nil {
 				s.Status = st
 			}
@@ -153,7 +154,7 @@ func (a *App) toggleSeason(b *playback) {
 		if active := a.live.Peek(); active.isVOD() && active.vod.season != nil && active.vod.season.info.ID == id {
 			active.vod.season.following.Set(on)
 		}
-		if k := a.libraryKind.Peek(); k > 0 && a.tabs.ActiveID.Peek() == tabs.BrowseTabID && a.tabs.BrowseSec.Peek() == tabs.SectionFavorites {
+		if k := a.libraryKind.Peek(); k > 0 && k != librarySubscriptions && a.tabs.ActiveID.Peek() == tabs.BrowseTabID && a.tabs.BrowseSec.Peek() == tabs.SectionFavorites {
 			a.loadLibrary(k, false)
 		}
 	})

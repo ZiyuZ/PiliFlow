@@ -31,7 +31,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 		})
 	})
 	modes := []string{"default", "short", "long"}
-	w.SegmentedControl(p, []string{"默认", "短片优先", "长片优先"}, func() int { return slices.Index(modes, a.queueSort.Get()) }, func(i int) { a.sortQueue(modes[i]) }, theme.DrawerWidth-60).Label("队列排序")
+	w.SegmentedControl(p, []string{"默认", "短片优先", "长片优先"}, func() int { return slices.Index(modes, a.queueSort.Get()) }, func(i int) { a.sortQueue(modes[i]) }, drawerWidth()-60).Label("队列排序")
 	ui.Dynamic(func() {
 		q := a.queueVideos()
 		current := queueIndex(q, a.video(id).ID)

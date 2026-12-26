@@ -206,6 +206,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					})
 					a.rateEditor(p)
 				})
+				group("音轨与进度条", func() {
+					choice("偏好音轨", "下次加载时生效，缺少所选音轨时优先使用标准音轨", []string{"标准", "杜比", "Hi-Res 无损"}, []string{"standard", "dolby", "flac"}, func(c *store.Config) *string { return &c.Player.PreferredAudio })
+					toggle("进度条缩略图", "悬停时预览对应画面", func(c *store.Config) *bool { return &c.Player.TimelineShots })
+					toggle("高能进度条", "在进度条上方显示视频热度曲线", func(c *store.Config) *bool { return &c.Player.TimelineHeat })
+				})
 				group("播放策略", func() {
 
 					settingSelect(a, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
@@ -277,6 +282,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("弹幕语义空降提示", "本地分析弹幕与高赞评论中的空降坐标，无需外部服务", func(c *store.Config) *bool { return &c.Player.DanmakuAirdrop })
 				})
 				group("屏蔽规则", func() {
+					toggle("避让字幕", "为画面底部和已开启的字幕预留空间", func(c *store.Config) *bool { return &c.Player.DanmakuAvoidSubs })
+					toggle("使用云端屏蔽规则", "登录后读取哔哩哔哩账号的弹幕规则，与本地规则一起使用", func(c *store.Config) *bool { return &c.Player.DanmakuCloud })
+					ui.Show(func() bool { return a.cfg.Get().Player.DanmakuCloud && a.auth.Get().IsSignedIn() }, func() {
+						ui.Button("刷新云端屏蔽规则").OnClick(a.refreshCloudRules)
+					})
 					toggle("屏蔽顶部弹幕", "隐藏顶部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockTop })
 					toggle("屏蔽底部弹幕", "隐藏底部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockBottom })
 					toggle("屏蔽滚动弹幕", "隐藏横向移动的弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockScroll })

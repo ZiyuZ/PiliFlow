@@ -53,6 +53,25 @@ func (a *App) expireAuth(err error) bool {
 	}
 	a.stopDynamicUpdates()
 	a.inbox.reset()
+	a.resetCloudRules()
+	a.social.reset()
+	a.closeDynamicComments()
+	for _, sec := range []tabs.BrowseSection{tabs.SectionHistory, tabs.SectionFavorites, tabs.SectionDynamic, tabs.SectionWatchLater} {
+		if f := a.feeds[sec]; f != nil {
+			f.reset()
+		}
+	}
+	a.libraryGen++
+	a.pauseGen++
+	a.libraryBusy.Set(false)
+	if a.folderRequest != nil {
+		a.folderRequest()
+		a.folderRequest = nil
+	}
+	a.setWatchLater(nil)
+	a.watchLaterCount.Set(-1)
+	a.favoritesCount.Set(-1)
+	a.selectHistoryOwner("")
 	a.libraryFeed.reset()
 	a.libraryKind.Set(0)
 	if a.bili != nil && a.bili.IsLoggedIn() {

@@ -182,7 +182,11 @@ func (a *App) change(fn func(*store.Config)) {
 		a.compiledFilter.Set(filter.New(c.Filter))
 	}
 	nav := a.cfg.Peek().Navigation
+	cloudChanged := a.cfg.Peek().Player.DanmakuCloud != c.Player.DanmakuCloud
 	a.cfg.Set(c)
+	if cloudChanged {
+		a.refreshCloudRules()
+	}
 	if !nav.ShowMessageBadge && c.Navigation.ShowMessageBadge {
 		a.pollMessages(a.session)
 	}

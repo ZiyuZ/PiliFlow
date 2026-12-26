@@ -120,6 +120,12 @@ func TestHeartbeatGatesAndDuplicate(t *testing.T) {
 	}
 	cfg.Player.ReportHistory = true
 	a.cfg.Set(cfg)
+	a.paused.Set(true)
+	a.heartbeat(b, true)
+	if a.lastHeartbeat != nil {
+		t.Fatal("paused history was reported")
+	}
+	a.paused.Set(false)
 	b.vod.lastCID, b.vod.lastSec = 9, 15
 	a.heartbeat(b, true)
 	if a.lastHeartbeat != nil {

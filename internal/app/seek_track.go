@@ -14,6 +14,7 @@ import (
 )
 
 type seekTrack struct {
+	timeline      *timelineView
 	ctrl          *player.Controller
 	chapters      func() []bili.VideoChapter
 	timelineDrops func() []danmaku.AirdropPoint
@@ -75,15 +76,17 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 				duration := c.Duration.Peek().Seconds()
 				hoverText.Set(chapterHoverLabel(float64(fraction)*duration, duration, a.chapters(), a.timelineDrops()))
 				hovering.Set(true)
-			}).Tooltip(hoverText.Get)
+				a.timeline.requestShots()
+			})
 			barSize := bar.Size()
 			ui.Show(hovering.Get, func() {
-				pill := ui.Box().Label("进度预览")
+				pill := ui.Column().Label("进度预览")
 				size := pill.Size()
 				pill.Style(s.Position(s.Absolute), s.Bottom(26), s.MaxWidth(s.Fill), s.Left(func() float32 {
 					width, w := barSize.Get().Width, size.Get().Width
 					return max(0, min(width-w, width*hoverFrac.Get()-w/2))
-				}), s.Background(s.RGBA(20, 22, 29, .97)), s.Radius(theme.RadiusPill), s.Padding(6, 12), s.BorderWidth(1), s.BorderColor(p.OverlayBorder)).Children(func() {
+				}), s.Background(s.RGBA(20, 22, 29, .97)), s.Align(s.Center), s.Gap(5), s.Radius(theme.RadiusMD), s.Padding(6, 9), s.BorderWidth(1), s.BorderColor(p.OverlayBorder)).Children(func() {
+					a.timeline.preview(func() float64 { return float64(hoverFrac.Get()) * c.Duration.Get().Seconds() })
 					ui.Text(hoverText.Get).Style(theme.Caption, theme.Tabular, s.TextColor(p.Text), s.MaxLines(1))
 				})
 			})
@@ -136,6 +139,7 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: fill, H: h}, p.Accent, h/2)
 		if a != nil {
 			if d := a.ctrl.Duration.Peek().Seconds(); d > 0 {
+				paintHeat(b, r, mid, p, a.timeline.heat.Peek(), d)
 				for _, pt := range a.timelineDrops() {
 					if pt.TriggerSec >= 0 && pt.TriggerSec < d {
 						b.Fill(ui.Rect{X: r.X + r.W*float32(pt.TriggerSec/d) - 1.5, Y: mid - 4, W: 3, H: 8}, s.RGBA(255, 185, 64, .9), 1)
@@ -162,6 +166,7 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 		}
 		if a != nil {
 			a.chapters()
+			a.timeline.heat.Get()
 			a.timelineDrops()
 			a.ctrl.Duration.Get()
 			_ = cache.Get()

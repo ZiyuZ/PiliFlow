@@ -180,7 +180,13 @@ type LiveMessage struct {
 	Timestamp  time.Time
 }
 
+type AudioTrack struct {
+	Kind, Label string
+	URLs        []string
+}
+
 type PlayStream struct {
+	AudioTracks        []AudioTrack
 	Preview            bool
 	VideoURL, AudioURL string
 	VideoURLs          []string

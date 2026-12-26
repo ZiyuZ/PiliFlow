@@ -74,6 +74,9 @@ func (a *App) drawerMaterial(dark bool) ui.Material {
 	return glass.Glass{Clarity: .30, Tint: tint}
 }
 
+// App.View rebuilds the shell when the development theme tokens change.
+func drawerWidth() float32 { return theme.Current.Peek().DrawerWidth }
+
 func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p theme.Palette, overlay func() bool) {
 	border := s.RGBA(255, 255, 255, .12)
 	if !p.Dark {
@@ -89,10 +92,10 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 	choices, labels := drawerTabs(video, online)
 	index := func() int { return max(0, slices.Index(choices, a.video(id).DrawerTab)) }
 	ui.Themed(ui.Untrack(p.Theme)).Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
-		s.Width(theme.DrawerWidth),
+		s.Width(drawerWidth()),
 		s.Background(func() s.Color { return drawerTint(p.Dark, a.cfg.Get().Player.DrawerOpacity) }),
 		s.BorderWidth(0, 0, 0, 1), s.BorderColor(border), s.When(overlay, s.Top(12), s.Right(12), s.Bottom(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1)), theme.OverlayShadow,
-		s.When(func() bool { return !open() }, s.Pose(s.Transform{X: theme.DrawerWidth + 12}),
+		s.When(func() bool { return !open() }, s.Pose(s.Transform{X: drawerWidth() + 12}),
 			s.Opacity(0)),
 		ui.Animate(motion)).MaterialFunc(func() ui.Material {
 		if !overlay() || !open() {
@@ -101,7 +104,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 		return a.drawerMaterial(p.Dark)
 	}).Children(func() {
 		ui.Row().Style(s.Padding(12, 14), s.Gap(6), s.BorderWidth(0, 0, 1, 0), s.BorderColor(border)).Children(func() {
-			w.SegmentedControl(p, labels, index, func(i int) { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = choices[i] }) }, theme.DrawerWidth-64)
+			w.SegmentedControl(p, labels, index, func(i int) { a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = choices[i] }) }, drawerWidth()-64)
 			w.IconButton(w.X, "关闭抽屉", dismiss, s.Size(28))
 		})
 		ui.DynamicOn(index, func(i int) {

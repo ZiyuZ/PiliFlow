@@ -23,6 +23,8 @@ go tool mygo vet
 go test ./...
 ```
 
+Windows 下的独立音轨启动测试默认使用 mpv 空音频输出，便于在没有声卡的环境中运行。要验证系统音频设备，可在 PowerShell 中设置 `$env:PILIFLOW_TEST_AUDIO_DEVICE = "1"`，再运行 `go test ./internal/player/mpv -run '^TestWindowsSeparateAudioStartup$' -count=1 -v`。
+
 ## 构建发布版
 
 发布版本使用 `-tags=release` 编译，单二进制同时支持主程序与安装/卸载向导（详见 [release.yml](../.github/workflows/release.yml)）：

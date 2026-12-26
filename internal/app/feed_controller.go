@@ -12,6 +12,8 @@ import (
 )
 
 type feedController struct {
+	cloudRules             *ui.Signal[*bili.DanmakuRules]
+	cancelRules            context.CancelFunc
 	social                 *socialState
 	favoritesCount         *ui.Signal[int]
 	folderRequest          context.CancelFunc
@@ -42,6 +44,7 @@ type feedController struct {
 
 func newFeedController() feedController {
 	return feedController{
+		cloudRules:        ui.NewSignal((*bili.DanmakuRules)(nil)),
 		social:            newSocial(),
 		favoritesCount:    ui.NewSignal(-1),
 		searches:          make(map[tabs.TabID]*searchTab),
@@ -79,6 +82,9 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 		return
 	}
 	if old := f.state.Peek(); old != nil {
+		if sec == tabs.SectionHistory {
+			data.query = old.query
+		}
 		if more {
 			data = *old
 			data.loadingMore = true
@@ -125,13 +131,25 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 			return err
 		}
 		if err == nil {
+			before := len(d.items)
 			d.appendPage(rows)
+			if sec == tabs.SectionHistory && d.query != "" && len(d.items) == before {
+				d.more = false
+			}
 			if sec != tabs.SectionHistory && sec != tabs.SectionFavorites {
 				d.more = sec != tabs.SectionWatchLater && len(rows) > 0
 			}
 		}
 		return err
 	}, func(d *feedData) {
+		if sec == tabs.SectionDynamic && !more {
+			// Only keep pending optimistic actions across a full feed refresh.
+			for id, like := range a.social.likes {
+				if !like.Peek().busy {
+					delete(a.social.likes, id)
+				}
+			}
+		}
 		if sec == tabs.SectionDynamic && source == (dynamicSource{}) && !more && baseline != "" {
 			a.setDynamicBaseline(baseline)
 		}
@@ -239,6 +257,10 @@ func (fc *feedController) loadWatchLater(ctx context.Context, c *bili.Client, d 
 func (fc *feedController) loadHistory(ctx context.Context, c *bili.Client, d *feedData) ([]bili.VideoItem, error) {
 	var rows []bili.VideoItem
 	var err error
+	if d.query != "" {
+		rows, d.more, err = c.SearchHistory(ctx, d.query, d.page+1)
+		return rows, err
+	}
 	var m, v int64
 	rows, m, v, err = c.History(ctx, d.histMax, d.histViewAt)
 	if err == nil {

@@ -135,6 +135,11 @@ type PlayerConfig struct {
 	HardwareDecode        string    `toml:"hardware_decode"`
 	BackgroundAudioOnly   bool      `toml:"background_audio_only"`
 	PreferredQuality      int       `toml:"preferred_quality"`
+	PreferredAudio        string    `toml:"preferred_audio"`
+	DanmakuAvoidSubs      bool      `toml:"danmaku_avoid_subtitles"`
+	DanmakuCloud          bool      `toml:"danmaku_cloud"`
+	TimelineHeat          bool      `toml:"timeline_heat"`
+	TimelineShots         bool      `toml:"timeline_shots"`
 	PreferredCodec        string    `toml:"preferred_codec"`
 	RenderQuality         string    `toml:"render_quality"`
 	ReportHistory         bool      `toml:"report_history"`
@@ -323,6 +328,7 @@ func DefaultConfig() Config {
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
+			PreferredAudio: "standard", DanmakuAvoidSubs: true, TimelineHeat: true, TimelineShots: true,
 			PreferredQuality: 0, PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5,
 			LoopMode: "off", AspectMode: "auto", SubtitleFontSize: 18, SubtitleBgOpacity: 0.72, SubtitleBottomPx: 34, SubtitlePref: "off", Incognito: false, KeepAliveTabs: 3},
 		Filter:    normalizeFilter(FilterConfig{Scopes: DefaultFilterScopes()}),
@@ -449,6 +455,9 @@ func (ConfigStore) Load(path string) (Config, error) {
 	}
 	if !slices.Contains([]int{0, 120, 116, 112, 80, 64}, p.PreferredQuality) {
 		p.PreferredQuality = pdefaults.PreferredQuality
+	}
+	if !slices.Contains([]string{"standard", "flac", "dolby"}, p.PreferredAudio) {
+		p.PreferredAudio = pdefaults.PreferredAudio
 	}
 	if !slices.Contains([]string{"auto", "hevc", "avc", "av1"}, p.PreferredCodec) {
 		p.PreferredCodec = pdefaults.PreferredCodec

@@ -94,6 +94,21 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
 			}
 			ui.ButtonBase().Label("切换清晰度").Style(button).PopoverMenuButton(func(m *ui.Menu) {
 				styleMenu(m)
+				if b.isVOD() && len(b.vod.audioTracks) > 1 {
+					m.Submenu("音轨", func(m *ui.Menu) {
+						for _, track := range b.vod.audioTracks {
+							m.Item(track.Label).Radio(track.Kind == b.vod.audioKind).OnClick(func() {
+								if a.live.Peek() != b || b.stream.Peek() != st || b.vod.audioKind == track.Kind {
+									return
+								}
+								b.vod.audioChoice = track.Kind
+								a.rememberEnd(id)
+								a.loadPart(b, a.video(id).PartIndex, a.ctrl.Position.Peek().Seconds(), b.qn)
+							})
+						}
+					})
+					m.Separator()
+				}
 				for _, q := range st.options {
 					m.Item(q.Label).Radio(q.QN == b.qn).OnClick(func() {
 						if q.QN != b.qn {

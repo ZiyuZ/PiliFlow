@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -207,7 +209,13 @@ func (a *App) beginVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan struct{
 		b.vod.oid = d.AID
 		a.loadComments(b.vod.commentState, commentList{})
 	})
-	fetchPlayback(a, ctx, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) }, func(items []bili.VideoItem, err error) { b.vod.related.Set(&result[bili.VideoItem]{items, err}) })
+	a.loadRelated(b, bvid)
+}
+
+func (a *App) loadRelated(b *playback, bvid string) {
+	client := a.bili
+	b.vod.related.Set(nil)
+	fetchPlayback(a, b.ctx, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) }, func(items []bili.VideoItem, err error) { b.vod.related.Set(&result[bili.VideoItem]{items, err}) })
 }
 
 func seconds(n float64) time.Duration { return time.Duration(n * float64(time.Second)) }
@@ -264,13 +272,13 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		qn = prefs.PreferredQuality
 	}
 	b.vod.resumePromptSec.Set(0)
-	changed := b.vod.dmCID != cid
+	changed := b.vod.dmCID != cid || b.vod.dmCtx == nil
 	if changed && b.vod.dmCtx != nil {
 		b.vod.skipCloudResume = false
 	}
-	checkResume := changed || b.vod.dmCtx == nil || b.qn == 0
 	if changed {
 		a.selectSubtitle(b, bili.SubtitleTrack{})
+		b.vod.infoLoaded = false
 		b.vod.subtitles.Set(nil)
 		a.chapterLoop.Set(-1)
 		b.vod.chapters.Set(nil)
@@ -296,23 +304,28 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 			})
 		}
 	}
-	fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayerInfo, error) { return client.FetchPlayerInfo(ctx, bvid, cid) }, func(info bili.PlayerInfo, err error) {
-		if state := b.vod.season; state != nil && state.info.Status.Progress.EpisodeID == v.EpisodeID && info.LastPlayTimeMS <= 0 {
-			info.LastPlayTimeMS = int64(state.info.Status.Progress.Time) * 1000
-			info.LastPlayCID = cid
-		} else if err != nil {
-			return
-		}
-		b.vod.chapters.Set(info.Chapters)
-		b.vod.subtitles.Set(info.Subtitles)
-		if t := preferredSubtitle(info.Subtitles, a.cfg.Peek().Player.SubtitlePref); changed && t.ID != 0 && b.vod.activeSub.Peek() == 0 {
-			a.selectSubtitle(b, t)
-		}
-		if checkResume && !prefs.Incognito && !a.cfg.Peek().Player.Incognito {
-			resume = cloudResume(info, cid, pos, duration)
-			applyResume()
-		}
-	})
+	if !b.vod.infoLoaded {
+		fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayerInfo, error) { return client.FetchPlayerInfo(ctx, bvid, cid) }, func(info bili.PlayerInfo, err error) {
+			if err == nil {
+				b.vod.infoLoaded = true
+				b.vod.chapters.Set(info.Chapters)
+				b.vod.subtitles.Set(info.Subtitles)
+				if t := preferredSubtitle(info.Subtitles, a.cfg.Peek().Player.SubtitlePref); t.ID != 0 && b.vod.activeSub.Peek() == 0 && b.vod.cancelImport == nil {
+					a.selectSubtitle(b, t)
+				}
+			}
+			if state := b.vod.season; state != nil && state.info.Status.Progress.EpisodeID == v.EpisodeID && info.LastPlayTimeMS <= 0 {
+				info.LastPlayTimeMS = int64(state.info.Status.Progress.Time) * 1000
+				info.LastPlayCID = cid
+			} else if err != nil {
+				return
+			}
+			if changed && !prefs.Incognito && !a.cfg.Peek().Player.Incognito {
+				resume = cloudResume(info, cid, pos, duration)
+				applyResume()
+			}
+		})
+	}
 	ready := b.vod.ready
 	codec := prefs.PreferredCodec
 	fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayStream, error) {
@@ -357,6 +370,12 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		if s.Width > 0 && s.Height > 0 {
 			ratio = float32(s.Width) / float32(s.Height)
 		}
+		preferred := b.vod.audioChoice
+		if preferred == "" {
+			preferred = prefs.PreferredAudio
+		}
+		b.vod.audioKind = s.SelectAudio(preferred)
+		b.vod.audioTracks = s.AudioTracks
 		b.videoURLs, b.audioURLs, b.qualities = s.VideoURLs, s.AudioURLs, s.Qualities
 		b.qn = s.Quality
 		b.vod.preview = s.Preview
@@ -396,7 +415,9 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	b.vod.airdrops.Set(nil)
 	b.vod.dismissedDrops.Set(map[float64]bool{})
 	b.vod.dmCID, b.vod.dmDuration = cid, float64(duration)
-	b.vod.segments = make(map[int]bool)
+	b.vod.timeline.Set(newVideoTimeline(b.vod.dmCtx, bvid, d.AID, cid))
+	b.vod.dmCenter = 0
+	b.vod.segments = make(map[int]context.CancelFunc)
 	b.vod.retryAfter = make(map[int]time.Time)
 	b.sending.Set(false)
 	b.vod.dmBase = nil
@@ -408,46 +429,97 @@ func (a *App) retryDanmaku(b *playback) {
 	if b.vod.dmCtx == nil || b.vod.dmCtx.Err() != nil {
 		return
 	}
-	seg := int(a.ctrl.Position.Peek().Seconds()/360) + 1
-	delete(b.vod.retryAfter, seg)
-	b.vod.dmBase = nil
-	b.dm.Set(nil)
-	a.fetchSegment(b, seg)
+	pos := a.ctrl.Position.Peek().Seconds()
+	delete(b.vod.retryAfter, b.vod.segmentAt(pos))
+	a.fetchSegments(b, pos)
+}
+
+const segmentSeconds = 360
+const segmentRadius = 2
+
+func (v *vodState) segmentAt(pos float64) int {
+	if math.IsNaN(pos) || math.IsInf(pos, 0) || pos < 0 {
+		return 1
+	}
+	if v.dmDuration > 0 {
+		pos = min(pos, math.Nextafter(v.dmDuration, 0))
+	}
+	return int(pos/segmentSeconds) + 1
+}
+
+func keepSegments(items []bili.DanmakuItem, center int) ([]bili.DanmakuItem, bool) {
+	if center <= 0 {
+		return items, false
+	}
+	index := func(seg int) int {
+		return sort.Search(len(items), func(i int) bool { return items[i].TimeSec >= float64(seg-1)*segmentSeconds })
+	}
+	lo, hi := index(center-segmentRadius), index(center+segmentRadius+1)
+	if hi-lo == len(items) {
+		return items, false
+	}
+	return slices.Clone(items[lo:hi]), true
 }
 
 func (a *App) fetchSegments(b *playback, pos float64) {
 	if b.vod.dmCtx == nil || b.vod.dmCtx.Err() != nil {
 		return
 	}
-	seg := int(pos/360) + 1
+	v := b.vod
+	seg := v.segmentAt(pos)
+	if v.dmCenter != seg {
+		v.dmCenter = seg
+		v.dmFailed.Set(time.Now().Before(v.retryAfter[seg]))
+		evicted := false
+		for n, cancel := range v.segments {
+			if n < seg-segmentRadius || n > seg+segmentRadius {
+				cancel()
+				delete(v.segments, n)
+				evicted = true
+			}
+		}
+		for n := range v.retryAfter {
+			if n < seg-segmentRadius || n > seg+segmentRadius {
+				delete(v.retryAfter, n)
+			}
+		}
+		if evicted && b.dm.Peek() != nil {
+			a.addDanmakuItems(b, nil)
+		}
+	}
 	a.fetchSegment(b, seg)
-	if pos >= float64(seg*360)-30 && (b.vod.dmDuration <= 0 || float64(seg*360) < b.vod.dmDuration) {
+	if pos >= float64(seg*segmentSeconds)-30 && (b.vod.dmDuration <= 0 || float64(seg*segmentSeconds) < b.vod.dmDuration) {
 		a.fetchSegment(b, seg+1)
 	}
 	// A seek just after a boundary can still show the previous segment's last bullets.
-	if seg > 1 && pos < float64((seg-1)*360)+10 {
+	if seg > 1 && pos < float64((seg-1)*segmentSeconds)+10 {
 		a.fetchSegment(b, seg-1)
 	}
 }
 
 func (a *App) fetchSegment(b *playback, seg int) {
-	if b.vod.segments[seg] || time.Now().Before(b.vod.retryAfter[seg]) {
+	if seg < 1 || b.vod.segments[seg] != nil || time.Now().Before(b.vod.retryAfter[seg]) {
 		return
 	}
-	b.vod.segments[seg] = true
+	if seg == b.vod.dmCenter {
+		b.vod.dmFailed.Set(false)
+	}
+	ctx, cancel := context.WithCancel(b.vod.dmCtx)
+	b.vod.segments[seg] = cancel
 	client, cid := a.bili, b.vod.dmCID
-	fetchPlayback(a, b.vod.dmCtx, func(ctx context.Context) ([]bili.DanmakuItem, error) {
+	fetchPlayback(a, ctx, func(ctx context.Context) ([]bili.DanmakuItem, error) {
 		return client.FetchDanmaku(ctx, cid, seg)
 	}, func(items []bili.DanmakuItem, err error) {
-		old := b.dm.Peek()
+		cancel()
 		if err != nil {
 			delete(b.vod.segments, seg)
 			b.vod.retryAfter[seg] = time.Now().Add(15 * time.Second)
-			if old == nil {
-				b.dm.Set(&result[bili.DanmakuItem]{err: err})
+			if seg == b.vod.dmCenter {
+				b.vod.dmFailed.Set(true)
 			}
 			return
 		}
+		delete(b.vod.retryAfter, seg)
 		a.addDanmakuItems(b, items)
 	})
 }
@@ -456,6 +528,7 @@ func (a *App) fetchSegment(b *playback, seg int) {
 // comment won the race, rebase on the newer snapshot without losing either.
 func (a *App) addDanmakuItems(b *playback, added []bili.DanmakuItem) {
 	base := b.dm.Peek()
+	center := b.vod.dmCenter
 	type merged struct {
 		items    []bili.DanmakuItem
 		appended bool
@@ -466,9 +539,10 @@ func (a *App) addDanmakuItems(b *playback, added []bili.DanmakuItem) {
 			items = base.items
 		}
 		all, appended := mergeSegment(items, added)
-		return merged{all, appended}, nil
+		trimmed, removed := keepSegments(all, center)
+		return merged{trimmed, appended && !removed}, nil
 	}, func(m merged, _ error) {
-		if b.dm.Peek() != base {
+		if b.dm.Peek() != base || b.vod.dmCenter != center {
 			a.addDanmakuItems(b, added)
 			return
 		}
@@ -584,7 +658,7 @@ func (a *App) heartbeat(b *playback, flush bool) {
 			a.scheduleSessionSave()
 		}
 	}
-	if !a.auth.Peek().IsSignedIn() || !a.cfg.Peek().Player.ReportHistory || d == nil || d.AID <= 0 || b.vod.dmCID <= 0 {
+	if !a.auth.Peek().IsSignedIn() || a.paused.Peek() || !a.cfg.Peek().Player.ReportHistory || d == nil || d.AID <= 0 || b.vod.dmCID <= 0 {
 		return
 	}
 	sec := int64(pos / time.Second)
@@ -635,7 +709,7 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	expired := b.isVOD() && !b.refreshed && !b.loadedAt.IsZero() && time.Since(b.loadedAt) > 20*time.Minute
 	audioStream := a.backgroundAudio() && src.AudioURL != ""
 	for !expired && (!audioStream && b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs)) {
-		if b.videoIdx+1 < len(b.videoURLs) && !(a.ctrl.AudioOnly.Peek() && b.audioIdx+1 < len(b.audioURLs)) {
+		if !audioStream && b.videoIdx+1 < len(b.videoURLs) {
 			b.videoIdx++
 			src.PathOrURL = b.videoURLs[b.videoIdx]
 		} else if b.audioIdx+1 < len(b.audioURLs) {
@@ -652,6 +726,16 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 			b.stream.Set(&streamInfo{options: b.qualities, label: b.stream.Peek().label})
 			a.toast("主线路异常，已自动切换备用线路")
 			return
+		}
+	}
+	if !expired && b.isVOD() && b.vod.audioKind != "" && b.vod.audioKind != "standard" && b.vod.audioChoice != "standard" {
+		for _, track := range b.vod.audioTracks {
+			if track.Kind == "standard" {
+				b.vod.audioChoice = "standard"
+				a.toast("当前音轨无法播放，已切换到标准音轨")
+				load(b, a.video(b.id).PartIndex, pos.Seconds(), b.qn)
+				return
+			}
 		}
 	}
 	if !b.refreshed {

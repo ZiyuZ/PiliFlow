@@ -195,6 +195,25 @@ func (a *App) togglePause() {
 		a.pauseGen++
 	}
 }
+func (a *App) historySearch(scroll *ui.ScrollState) {
+	query := ""
+	if d := a.feeds[tabs.SectionHistory].state.Peek(); d != nil {
+		query = d.query
+	}
+	input := ui.NewSignal(query)
+	submit := func() {
+		scroll.ScrollTo(0, 0)
+		a.tabs.BrowseScroll[tabs.SectionHistory] = 0
+		a.loadPage(tabs.SectionHistory, 0, false, &folderFilter{keyword: strings.TrimSpace(input.Peek())})
+	}
+	ui.TextInput(input).Placeholder("搜索观看历史").OnSubmit(submit).Label("搜索观看历史").Style(s.Width(0), s.Grow(1), s.MaxWidth(300))
+	w.IconButton(w.Search, "搜索历史视频", submit)
+	ui.Show(func() bool {
+		d := a.feeds[tabs.SectionHistory].state.Get()
+		return input.Get() != "" || d != nil && d.query != ""
+	}, func() { w.IconButton(w.X, "清除历史搜索", func() { input.Set(""); submit() }) })
+}
+
 func (a *App) historyActions(p theme.Palette) {
 	ui.OnCleanup(ui.Current().After(0, a.fetchPause))
 	ui.Spacer()

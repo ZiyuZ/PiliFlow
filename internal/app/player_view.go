@@ -23,23 +23,23 @@ import (
 // as far left as needed before squeezing.
 func drawerLayout(size ui.Size, ratio float32, mode, fallback string) (s.Transform, bool) {
 	width, height := size.Width, size.Height
-	if width <= theme.DrawerWidth || height <= 0 || ratio <= 0 || mode == "overlay" {
+	if width <= drawerWidth() || height <= 0 || ratio <= 0 || mode == "overlay" {
 		return s.Transform{Scale: 1}, true
 	}
 	fitted := min(width, height*ratio)
 	rightMargin := (width - fitted) / 2
-	if rightMargin >= theme.DrawerWidth {
+	if rightMargin >= drawerWidth() {
 		return s.Transform{Scale: 1}, false
 	}
-	if width-fitted >= theme.DrawerWidth {
-		return s.Transform{X: -(theme.DrawerWidth - rightMargin), Scale: 1}, false
+	if width-fitted >= drawerWidth() {
+		return s.Transform{X: -(drawerWidth() - rightMargin), Scale: 1}, false
 	}
 	if mode == "adaptive" && fallback == "overlay" {
 		return s.Transform{Scale: 1}, true
 	}
 	return s.Transform{
-		X:     -theme.DrawerWidth / 2,
-		Scale: min(1, (width-theme.DrawerWidth)/fitted),
+		X:     -drawerWidth() / 2,
+		Scale: min(1, (width-drawerWidth())/fitted),
 	}, false
 }
 
@@ -50,7 +50,7 @@ func controlsPose(stageW float32, open, overlay bool) s.Transform {
 	if !open || stageW <= 0 {
 		return s.Transform{Scale: 1}
 	}
-	drawerSpan := float32(theme.DrawerWidth)
+	drawerSpan := float32(drawerWidth())
 	if overlay {
 		drawerSpan += 12
 	}
@@ -217,7 +217,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			if _, overlay := layout(); overlay {
 				inset = 12
 			}
-			reveal = x >= bounds.W-theme.DrawerWidth-inset && y >= inset && y < bounds.H-inset
+			reveal = x >= bounds.W-drawerWidth()-inset && y >= inset && y < bounds.H-inset
 		}
 		preview.Set(reveal)
 	}).OnHover(func(in bool) {
@@ -379,7 +379,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
 	if live {
 		a.liveBar(id, p)
 	} else {
-		bar := seekTrack{ctrl: c, chapters: a.chapters, timelineDrops: a.timelineDrops, seek: func(t time.Duration) {
+		bar := seekTrack{timeline: a.bindTimeline(id), ctrl: c, chapters: a.chapters, timelineDrops: a.timelineDrops, seek: func(t time.Duration) {
 			if a.tabs.PlayingID.Peek() == id {
 				a.seek(t)
 			}

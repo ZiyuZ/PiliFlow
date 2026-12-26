@@ -12,14 +12,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const librarySubscriptions = 3
+
 func (a *App) libraryTabs(p theme.Palette, scroll *ui.ScrollState) {
-	w.SegmentedControl(p, []string{"收藏夹", "追番", "追剧"}, a.libraryKind.Get, func(i int) {
+	w.SegmentedControl(p, []string{"收藏夹", "追番", "追剧", "订阅"}, a.libraryKind.Get, func(i int) {
 		if i != a.libraryKind.Peek() {
 			scroll.ScrollTo(0, 0)
 			a.tabs.BrowseScroll[tabs.SectionFavorites] = 0
 			a.libraryKind.Set(i)
 		}
-	}, 230).Label("收藏类型")
+	}, 282).Label("收藏类型")
 }
 func (a *App) loadLibrary(kind int, more bool) {
 	if a.bili == nil || !a.auth.Peek().IsSignedIn() || a.libraryKind.Peek() != kind {
@@ -38,6 +40,14 @@ func (a *App) loadLibrary(kind int, more bool) {
 	mid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
 	client := a.bili
 	a.request(f, base, func(ctx context.Context, d *feedData) error {
+		if kind == librarySubscriptions {
+			rows, next, err := client.Subscriptions(ctx, mid, d.page+1)
+			if err != nil {
+				return err
+			}
+			d.appendSubscriptions(rows, next)
+			return nil
+		}
 		items, next, err := client.FollowedSeasons(ctx, mid, kind, d.page+1)
 		if err != nil {
 			return err
@@ -85,13 +95,21 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 							}
 						case d.errText != "":
 							w.StateCard(p, w.Bookmark, "列表加载失败", d.errText, "重试", refresh)
+						case kind == librarySubscriptions:
+							w.StateCard(p, w.Bookmark, "暂无订阅", "已订阅的收藏夹和合集会显示在这里", "刷新", refresh)
 						default:
 							w.StateCard(p, w.Bookmark, "还没有追看的作品", "打开剧集后，可在简介中添加追番或追剧", "刷新", refresh)
 						}
 					})
 					return
 				}
-				w.VirtualGrid(feedLayout(p, scroll, f, more), func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }, func() []bili.SeasonBrief {
+				layout := feedLayout(p, scroll, f, more)
+				cols := func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }
+				if kind == librarySubscriptions {
+					a.subscriptionGrid(p, f, layout, cols)
+					return
+				}
+				w.VirtualGrid(layout, cols, func() []bili.SeasonBrief {
 					if d := f.state.Get(); d != nil {
 						return d.seasons
 					}

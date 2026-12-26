@@ -29,81 +29,87 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 	ui.Column().OnHover(a.edge.Set).Style(s.ZIndex(1), s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0),
 		s.Width(theme.RailWidth),
 		s.Background(p.RailBg),
-		s.Align(s.Center),
-		s.Padding(10, 0),
-		s.Gap(5), s.Overflow(s.Scroll),
+		s.Overflow(s.Scroll),
 		s.When(func() bool { return !hideTop() }, s.Top(theme.TitleBarHeight)),
 		s.When(func() bool { return hidden() && !a.edge.Get() }, s.X(-theme.RailWidth+7),
 			s.Opacity(0)),
 		s.When(a.full.Get, s.X(-theme.RailWidth),
 			s.Opacity(0)), chromeMotion()).Children(func() {
-		item := func(sec tabs.BrowseSection) {
-			active := func() bool { return a.tabs.ActiveID.Get() == tabs.BrowseTabID && a.tabs.BrowseSec.Get() == sec }
-			info := sections[sec]
-			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(10), s.Size(3, 18),
-					s.Radius(theme.RadiusXS),
-					s.Background(p.Accent),
-					s.Opacity(0),
-					s.When(active,
-						s.Opacity(1)),
-					ui.Animate(ui.Untrack(theme.TransitionTab)))
-				ui.Box().Style(s.Size(38)).Children(func() {
-					w.IconButton(info.icon, info.title, func() { a.jump(sec) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
-					if sec == tabs.SectionSettings {
-						a.updateDot(p, 4, 4)
-					}
-					if sec == tabs.SectionMessages || sec == tabs.SectionDynamic || sec == tabs.SectionFavorites || sec == tabs.SectionWatchLater {
-						w.CountBadge(p, func() int { return a.badgeCount(sec) })
-					}
-				})
-			})
-		}
-		for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionMessages, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
-			item(sec)
-		}
-		ui.Spacer()
-		w.IconButton(w.EyeOff, "无痕模式", func() { a.change(func(c *store.Config) { c.Player.Incognito = !c.Player.Incognito }) }, s.When(func() bool { return a.cfg.Get().Player.Incognito }, s.TextColor(p.Accent), s.Background(p.TabHoverBg)))
-		ui.Show(func() bool { return a.cfg.Get().Player.Incognito }, func() { ui.Text("无痕").Style(theme.Micro, s.TextColor(p.Accent)) })
-		if dev.Enabled() {
-			item(tabs.SectionDevPreview)
-		}
-		ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
-			info := auth.Account
-			if auth.IsBooting() {
-				ui.Box().Style(s.Size(30), s.Radius(theme.RadiusPill), s.Background(p.TabHoverBg))
-				return
-			}
-			if !auth.IsSignedIn() {
-				tip := "登录哔哩哔哩账号"
-				if auth.Reason != "" {
-					tip = auth.Reason
-				}
-				w.IconButton(w.User, tip, func() { a.loginOpen.Set(true) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
-				return
-			}
-			tip := info.displayName()
-			ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(func() { a.loginOpen.Set(true) }).Style(
-				s.Size(38), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer),
-				s.Hover(s.Background(p.TabHoverBg)),
-				ui.Animate(ui.Untrack(theme.TransitionHover)),
-			).Children(func() {
-				w.Avatar(p, info.AvatarURL, info.Name, 26, s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
-			})
+		// The scroll axis is unbounded. Give the spacer at least the viewport
+		// height to distribute, while allowing the buttons to overflow on short windows.
+		ui.Column().Style(s.Width(s.Fill), s.MinHeight(s.Fill), s.Align(s.Center), s.Padding(10, 0), s.Gap(5)).Children(func() {
+			a.railItems(p)
 		})
-		ui.DynamicOn(func() string { return a.cfg.Get().Appearance.Theme }, func(mode string) {
-			icon, tip, next := w.Monitor, "外观：跟随系统（点击切至日间）", "light"
-			switch mode {
-			case "light":
-				icon, tip, next = w.Sun, "外观：日间模式（点击切至夜间）", "dark"
-			case "dark":
-				icon, tip, next = w.Moon, "外观：夜间模式（点击切至跟随系统）", "system"
-			}
-			change := func() { a.change(func(c *store.Config) { c.Appearance.Theme = next }) }
-			w.IconButton(icon, tip, change, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
-		})
-		item(tabs.SectionSettings)
 	})
+}
+
+func (a *App) railItems(p theme.Palette) {
+	item := func(sec tabs.BrowseSection) {
+		active := func() bool { return a.tabs.ActiveID.Get() == tabs.BrowseTabID && a.tabs.BrowseSec.Get() == sec }
+		info := sections[sec]
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(10), s.Size(3, 18),
+				s.Radius(theme.RadiusXS),
+				s.Background(p.Accent),
+				s.Opacity(0),
+				s.When(active,
+					s.Opacity(1)),
+				ui.Animate(ui.Untrack(theme.TransitionTab)))
+			ui.Box().Style(s.Size(38)).Children(func() {
+				w.IconButton(info.icon, info.title, func() { a.jump(sec) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+				if sec == tabs.SectionSettings {
+					a.updateDot(p, 4, 4)
+				}
+				if sec == tabs.SectionMessages || sec == tabs.SectionDynamic || sec == tabs.SectionFavorites || sec == tabs.SectionWatchLater {
+					w.CountBadge(p, func() int { return a.badgeCount(sec) })
+				}
+			})
+		})
+	}
+	for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionMessages, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
+		item(sec)
+	}
+	ui.Spacer()
+	w.IconButton(w.EyeOff, "无痕模式", func() { a.change(func(c *store.Config) { c.Player.Incognito = !c.Player.Incognito }) }, s.When(func() bool { return a.cfg.Get().Player.Incognito }, s.TextColor(p.Accent), s.Background(p.TabHoverBg)))
+	ui.Show(func() bool { return a.cfg.Get().Player.Incognito }, func() { ui.Text("无痕").Style(theme.Micro, s.TextColor(p.Accent)) })
+	if dev.Enabled() {
+		item(tabs.SectionDevPreview)
+	}
+	ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
+		info := auth.Account
+		if auth.IsBooting() {
+			ui.Box().Style(s.Size(30), s.Radius(theme.RadiusPill), s.Background(p.TabHoverBg))
+			return
+		}
+		if !auth.IsSignedIn() {
+			tip := "登录哔哩哔哩账号"
+			if auth.Reason != "" {
+				tip = auth.Reason
+			}
+			w.IconButton(w.User, tip, func() { a.loginOpen.Set(true) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
+			return
+		}
+		tip := info.displayName()
+		ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(func() { a.loginOpen.Set(true) }).Style(
+			s.Size(38), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(p.TabHoverBg)),
+			ui.Animate(ui.Untrack(theme.TransitionHover)),
+		).Children(func() {
+			w.Avatar(p, info.AvatarURL, info.Name, 26, s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
+		})
+	})
+	ui.DynamicOn(func() string { return a.cfg.Get().Appearance.Theme }, func(mode string) {
+		icon, tip, next := w.Monitor, "外观：跟随系统（点击切至日间）", "light"
+		switch mode {
+		case "light":
+			icon, tip, next = w.Sun, "外观：日间模式（点击切至夜间）", "dark"
+		case "dark":
+			icon, tip, next = w.Moon, "外观：夜间模式（点击切至跟随系统）", "system"
+		}
+		change := func() { a.change(func(c *store.Config) { c.Appearance.Theme = next }) }
+		w.IconButton(icon, tip, change, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
+	})
+	item(tabs.SectionSettings)
 }
 
 func (a *App) updateDot(p theme.Palette, top, right float32) {

@@ -90,6 +90,8 @@ func (seasonTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return batchResponse("0", `{"list":[{"season_id":12,"title":"测试追剧"}],"total":1}`), nil
 	case "/pgc/view/web/season":
 		return batchResponse("0", `{"season_id":9,"episodes":[{"id":3,"aid":13,"cid":23,"title":"第三集","duration":45000}]}`), nil
+	case "/pgc/view/web/season/user/status":
+		return batchResponse("0", `{"follow":1,"progress":{"last_ep_id":3,"last_time":15}}`), nil
 	case "/pgc/player/web/v2/playurl":
 		return batchResponse("0", `{"video_info":{"quality":80,"durl":[{"url":"https://test","backup_url":["https://standby"]}]}}`), nil
 	default:
@@ -114,6 +116,21 @@ func TestSeasonPlaybackAndStaleSession(t *testing.T) {
 	}
 	if live.stream.Peek().err != nil || live.vod.oid != 13 || live.vod.dmCID != 23 || a.video(b.id).ID != "ep3" || len(live.videoURLs) != 2 {
 		t.Fatal(a.video(b.id), live.stream.Peek())
+	}
+}
+
+func TestEpisodeLinkLoadsFollowStateInIncognito(t *testing.T) {
+	a, b, post := playbackWithClient(t, bili.NewClientWithTransport(seasonTransport{}))
+	a.auth.Set(AuthSnapshot{Status: AuthSignedIn, Account: accountInfo{UID: "42"}})
+	a.change(func(c *store.Config) { c.Player.Incognito = true })
+	v := seasonSnapshot(0, 3, "")
+	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { *t = v })
+	a.tabs.SetPlaying(b.id)
+	a.startPlayback(b.id, v)
+	awaitDispatch(t, post)()
+	state := a.live.Peek().vod.season
+	if state == nil || !state.following.Peek() {
+		t.Fatal("episode link lost account follow state")
 	}
 }
 

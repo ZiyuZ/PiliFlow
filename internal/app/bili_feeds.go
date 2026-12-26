@@ -60,6 +60,7 @@ type onlineState struct {
 }
 
 type feedData struct {
+	subscriptions       []bili.Subscription
 	seasons             []bili.SeasonBrief
 	members             map[int64]bool
 	rooms               []bili.LiveRoom
@@ -84,7 +85,7 @@ type feedData struct {
 }
 
 func (d *feedData) hasItems() bool {
-	return d != nil && (len(d.items) > 0 || len(d.posts) > 0 || len(d.rooms) > 0 || len(d.users) > 0 || len(d.seasons) > 0)
+	return d != nil && (len(d.items) > 0 || len(d.posts) > 0 || len(d.rooms) > 0 || len(d.users) > 0 || len(d.seasons) > 0 || len(d.subscriptions) > 0)
 }
 
 type feed struct {
@@ -142,7 +143,9 @@ func (a *App) requestWithContext(parent context.Context, f *feed, initial feedDa
 			result.loading, result.loadingMore = false, false
 			if err != nil {
 				if a.auth.Peek().IsSignedIn() {
-					a.expireAuth(err)
+					if a.expireAuth(err) && gen != f.gen {
+						return
+					}
 				}
 				result.errText = friendlyError(err)
 				switch {
@@ -232,7 +235,15 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		return
 	}
 	if d != nil && !d.loading && len(d.items) == 0 {
-		w.StateCard(p, w.Compass, "暂无视频", "", "刷新", retry)
+		if sec == tabs.SectionHistory && d.query != "" {
+			w.StateCard(p, w.Search, "没有匹配的观看记录", "请尝试其他关键词", "刷新", retry)
+			return
+		}
+		icon := sections[sec].icon
+		if sec == "" {
+			icon = w.Search
+		}
+		w.StateCard(p, icon, "暂无视频", "", "刷新", retry)
 		return
 	}
 	if d != nil && d.regionSearch != "" {

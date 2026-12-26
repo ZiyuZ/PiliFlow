@@ -225,6 +225,9 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 				ui.Text(map[tabs.BrowseSection]string{tabs.SectionFavorites: "我的收藏", tabs.SectionHistory: "最近观看", tabs.SectionDevPreview: "控件与动效"}[sec]).Style(theme.Caption)
 			}
 		})
+		if a.bili != nil && sec == tabs.SectionHistory {
+			ui.Row().Style(a.centeredContent(), s.Width(s.Fill), s.Padding(0, theme.PagePadX), s.Gap(6), s.Align(s.Center)).Children(func() { a.historySearch(scroll) })
+		}
 		if a.bili != nil && sec == tabs.SectionFavorites {
 			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() { a.folderActions(p, scroll) })
 		}
@@ -298,6 +301,25 @@ func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
 				}
 			}).Style(s.NoShrink(true), s.Padding(6, 10), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(func() bool { return a.category.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() { ui.Text(label).Style(s.FontSize(13), s.FontWeight(500)) })
 		}
+	})
+	strip := a.catStrip
+	ui.Show(func() bool { return strip.MaxX() > 0 }, func() {
+		move := func(step float32) {
+			x := strip.X()
+			if target, _, ok := strip.Target(); ok {
+				x = target
+			}
+			x = min(strip.MaxX(), max(0, x+step))
+			if theme.ReduceMotion.Peek() {
+				strip.ScrollTo(x, 0)
+			} else {
+				strip.ScrollTo(x, 0, theme.AnimTab)
+			}
+		}
+		ui.Row().Style(s.NoShrink(true)).Children(func() {
+			w.IconButton(w.ChevronLeft, "向左查看分区", func() { move(-180) }, s.Size(26), s.When(func() bool { return strip.X() <= 0 }, s.Opacity(.35)))
+			w.IconButton(w.ChevronRight, "向右查看分区", func() { move(180) }, s.Size(26), s.When(func() bool { return strip.X() >= strip.MaxX() }, s.Opacity(.35)))
+		})
 	})
 }
 
