@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -29,7 +30,8 @@ func TestDynamicReadingAndFooter(t *testing.T) {
 			v.Resize(width, 520)
 			for _, liked := range []bool{false, true} {
 				a.social.likes[d.ID].Set(likeState{on: liked, count: 813})
-				v.Frame()
+				// Find reports the painted bounds, including the like animation.
+				v.Advance(300 * time.Millisecond)
 				var first ui.Rect
 				label := "点赞  813"
 				if liked {

@@ -268,10 +268,11 @@ func TestLibraryBadgeFetchOnEnable(t *testing.T) {
 }
 
 func TestRailCustomization(t *testing.T) {
+	const height = 700
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	defer a.ctrl.Close()
 	a.jump(tabs.SectionSettings)
-	v := ui.NewTester(a.View, 1100, 700)
+	v := ui.NewTester(a.View, 1100, height)
 	defer v.Close()
 	step := func() { v.Advance(400 * time.Millisecond) }
 	click := func(label string) {
@@ -289,8 +290,15 @@ func TestRailCustomization(t *testing.T) {
 		}
 		return r
 	}
-	step()
-	click("自定义侧边栏")
+	openRail := func() {
+		t.Helper()
+		step()
+		scroll := a.scroll[tabs.SectionSettings]
+		scroll.ScrollTo(0, scroll.Y()+find("自定义侧边栏").Center().Y-height/2)
+		step()
+		click("自定义侧边栏")
+	}
+	openRail()
 	v.ClickAt(find("显示首页").Center())
 	click("上移热榜")
 	click("显示直播")
@@ -313,8 +321,7 @@ func TestRailCustomization(t *testing.T) {
 		t.Fatal("hidden page unavailable through quick navigation")
 	}
 	a.jump(tabs.SectionSettings)
-	step()
-	click("自定义侧边栏")
+	openRail()
 	click("恢复默认侧边栏")
 	click("关闭侧边栏设置")
 	if find("首页").Y >= find("热榜").Y || find("热榜").Y >= find("直播").Y || !a.cfg.Peek().Navigation.ShowDynamicBadge {
