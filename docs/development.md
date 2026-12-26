@@ -49,6 +49,7 @@ PowerShell 下可先设置 `$env:GOFLAGS = "-tags=release"` 再执行上述 `go 
 安装包分发规则：
 
 - 将编译出的 `PiliFlow.exe` 重命名为 `*-setup.exe` 即进入安装模式，重命名为 `uninstall.exe` 或传入 `--uninstall` 进入卸载模式。
+- 所有运行方式都以可执行文件所在目录为基准。配置、会话和窗口状态放在 `data/`，崩溃日志放在 `data/logs/`，图片缓存放在 `cache/mygo-netimage/`。安装与应用内升级保留这些目录，发布包只包含程序和许可文件。
 - 版本发现与应用内升级相互独立。客户端从 GitHub Releases 按平台选择便携包或更新包，使用附件 ID 通过 HTTPS 下载。没有适用包时仍展示更新说明和发行页入口。
 - 通过 `--restore-session` 参数可在应用内原地更新重启后强制恢复上次标签页。
 
