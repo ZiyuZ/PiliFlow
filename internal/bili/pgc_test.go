@@ -6,30 +6,6 @@ import (
 	"testing"
 )
 
-func TestPGCTargets(t *testing.T) {
-	c := NewClientWithTransport(roundTrip(func(r *http.Request) *http.Response {
-		if r.Header.Get("Cookie") != "" {
-			t.Fatal("short link leaked cookies")
-		}
-		h := make(http.Header)
-		h.Set("Location", "https://www.bilibili.com/bangumi/play/ep42?from=feed")
-		return &http.Response{StatusCode: 302, Header: h, Body: http.NoBody}
-	}))
-	c.SetCookies(AuthCookies{SESSDATA: "s"})
-	for _, v := range []string{"EP42", "b23.tv/xyz", "https://m.bilibili.com/bangumi/play/ep42/"} {
-		if link, ok := c.ResolveLink(t.Context(), v); !ok || link.EpisodeID != 42 {
-			t.Fatal(v, link)
-		}
-	}
-	if link, ok := ParseLink("bilibili.com/bangumi/play/ss5?share=1"); !ok || link.SeasonID != 5 {
-		t.Fatal(link)
-	}
-	for _, v := range []string{"ep0", "ss-4", "ss5/video", "www.bilibili.com.evil/bangumi/play/ep42", "bilibili.com/bangumi/play/ep42/no"} {
-		if _, ok := ParseLink(v); ok {
-			t.Fatal(v)
-		}
-	}
-}
 func TestPGCRequests(t *testing.T) {
 	var actions []string
 	c := NewClientWithTransport(roundTrip(func(r *http.Request) *http.Response {

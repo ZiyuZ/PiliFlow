@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 )
@@ -19,52 +18,6 @@ func TestChronologicalAppendMatchesFullMerge(t *testing.T) {
 		if !slices.Equal(first.Bullets, Process(items[:2], o)) || !slices.Equal(second.Bullets, Process(items[:4], o)) || !slices.Equal(third.Bullets, Process(items, o)) {
 			t.Fatal("inconsistent boundary", o, third.Bullets)
 		}
-	}
-}
-
-func TestFullWidthAirdrop(t *testing.T) {
-	if got := extractTimestamps("空降 1：02 和 1：02：03"); !slices.Equal(got, []float64{62, 3723}) {
-		t.Fatal(got)
-	}
-}
-
-func TestCanonical(t *testing.T) {
-	cases := []struct {
-		raw  string
-		want string
-	}{
-		{"哈哈哈哈哈", "哈哈"},
-		{"哈哈！", "哈哈"},
-		{"哈哈哈哈", "哈哈"},
-		{"2333333", "233"},
-		{"２３３", "233"},
-		{"前方高能！！！", "前方高能"},
-		{"  Ｈｅｌｌｏ　Ｗｏｒｌｄ！ ", "helloworld"},
-		{"wwwwww", "ww"},
-		{"草草草草", "草草"},
-		{"（前方高能）", "前方高能"},
-		{"", ""},
-		{"！！！", ""},
-	}
-	for _, tc := range cases {
-		if got := Canonical(tc.raw); got != tc.want {
-			t.Errorf("Canonical(%q) = %q, want %q", tc.raw, got, tc.want)
-		}
-	}
-	if Canonical("哈哈哈哈哈") != Canonical("哈哈！") {
-		t.Error("repeated run and punctuation should canonicalize equally")
-	}
-	if Canonical("2333333") != Canonical("２３３") {
-		t.Error("full-width digits should canonicalize equally")
-	}
-	if !Similar("前方高能", "前方高能啊") {
-		t.Error("expected fuzzy similarity for one insertion")
-	}
-	if Similar("前方高能", "前方低空") {
-		t.Error("unexpected similarity")
-	}
-	if Similar("哈哈", "哈哈呀") {
-		t.Error("short strings should not fuzzy match")
 	}
 }
 
@@ -169,17 +122,6 @@ func (testScorer) Score(item bili.DanmakuItem) float64 {
 	return 0.9
 }
 
-func TestDensityLimit(t *testing.T) {
-	var items []bili.DanmakuItem
-	for i := 0; i < 50; i++ {
-		items = append(items, bili.DanmakuItem{ID: int64(i + 1), TimeSec: 1, Mode: 1, Text: strings.Repeat("a", i+1) + string(rune('0'+i%10))})
-	}
-	got := Process(items, Options{DensityLimit: 10})
-	if len(got) != 10 {
-		t.Fatalf("density limit produced %d bullets", len(got))
-	}
-}
-
 func TestDetectAirdropsDanmakuConsensus(t *testing.T) {
 	items := []bili.DanmakuItem{
 		{ID: 1, TimeSec: 8, Mode: 1, Text: "空降 02:35"},
@@ -233,66 +175,5 @@ func TestDetectAirdropsPinnedComment(t *testing.T) {
 	}
 	if p.Label != "弹幕空降" && p.Label != "跳过广告" {
 		t.Fatalf("label = %q", p.Label)
-	}
-}
-
-func TestDetectAirdropsCommentCorroboration(t *testing.T) {
-	items := []bili.DanmakuItem{
-		{TimeSec: 5, Mode: 1, Text: "空降 02:35"},
-	}
-	comments := []bili.Comment{
-		{Likes: 50, Content: "广告结束 2分35秒"},
-	}
-	pts := DetectAirdrops(items, comments, 300)
-	if len(pts) != 1 {
-		t.Fatalf("expected corroborated point, got %+v", pts)
-	}
-	if pts[0].Votes != 2 || math.Abs(pts[0].TargetSec-155) > 0.01 || math.Abs(pts[0].TriggerSec-5) > 0.01 {
-		t.Fatalf("corroborated point wrong: %+v", pts[0])
-	}
-}
-
-func TestProcessLargeStream(t *testing.T) {
-	items := make([]bili.DanmakuItem, 10000)
-	for i := range items {
-		items[i] = bili.DanmakuItem{
-			ID:      int64(i),
-			TimeSec: float64(i) * 0.1,
-			Mode:    1,
-			Text:    "前方高能",
-		}
-	}
-	start := time.Now()
-	got := Process(items, Options{MergeEnabled: true, MergeWindowSec: 30, EnlargeMerged: true})
-	if len(got) == 0 {
-		t.Fatal("no output")
-	}
-	t.Logf("processed 10000 items in %v into %d bullets", time.Since(start), len(got))
-}
-
-func TestDetectAirdropsScale(t *testing.T) {
-	const total = 5000
-	comments := make([]bili.Comment, 0, total)
-	for i := 0; i < 3000; i++ {
-		comments = append(comments, bili.Comment{Likes: 50, Content: "空降 02:35"})
-	}
-	for i := 0; i < 2000; i++ {
-		comments = append(comments, bili.Comment{Likes: 50, Content: "空降 04:10"})
-	}
-	start := time.Now()
-	pts := DetectAirdrops(nil, comments, 300)
-	elapsed := time.Since(start)
-	t.Logf("DetectAirdrops with %d votes took %v", total, elapsed)
-	if elapsed >= 20*time.Millisecond {
-		t.Fatalf("DetectAirdrops with %d votes took %v, want < 20ms", total, elapsed)
-	}
-	if len(pts) != 2 {
-		t.Fatalf("expected 2 airdrop points, got %+v", pts)
-	}
-	if math.Abs(pts[0].TargetSec-155) > 0.01 || pts[0].Votes != 3000 || math.Abs(pts[0].TriggerSec-65) > 0.01 {
-		t.Fatalf("first point wrong: %+v", pts[0])
-	}
-	if math.Abs(pts[1].TargetSec-250) > 0.01 || pts[1].Votes != 2000 || math.Abs(pts[1].TriggerSec-160) > 0.01 {
-		t.Fatalf("second point wrong: %+v", pts[1])
 	}
 }

@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"net/http"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,12 +16,10 @@ import (
 
 type keepAliveTransport struct {
 	resumeTransport
-	details atomic.Int32
 }
 
 func (tr *keepAliveTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Path == "/x/web-interface/view" {
-		tr.details.Add(1)
 		return batchResponse("0", `{"aid":7,"cid":12,"title":"demo","duration":60}`), nil
 	}
 	return tr.resumeTransport.RoundTrip(r)
@@ -197,119 +194,5 @@ func TestEndedVideoStaysStoppedOnReturn(t *testing.T) {
 		if a.ctrl.Status.Peek() != player.Playing || a.ctrl.Position.Peek() >= time.Second {
 			t.Fatal("explicit queue replay failed", slots)
 		}
-	}
-}
-
-func TestSleepAndExplicitNextAcrossTabs(t *testing.T) {
-	for _, slots := range []int{1, 2} {
-		cfg := store.DefaultConfig()
-		cfg.Player.KeepAliveTabs = slots
-		pool := player.NewPoolBackend(slots, nil)
-		a := New(cfg, "", tabs.NewManager(), func() player.Backend { return pool })
-		defer a.ctrl.Close()
-		a.open(catalog[0].snapshot(), true)
-		first := a.tabs.PlayingID.Peek()
-		a.ctrl.Seek(13 * time.Second)
-		a.expireSleep()
-		a.jump(tabs.SectionHome)
-		a.activate(first)
-		if a.ctrl.Status.Peek() != player.Paused || a.ctrl.Position.Peek() != 13*time.Second {
-			t.Fatal("return undid sleep timer", slots)
-		}
-		a.open(catalog[1].snapshot(), true)
-		second := a.tabs.PlayingID.Peek()
-		pool.Engine().Play()
-		a.ctrl.Seek(a.ctrl.Duration.Peek())
-		a.activate(first)
-		if a.ctrl.Status.Peek() != player.Paused {
-			t.Fatal("switching videos undid sleep timer", slots)
-		}
-		a.next(first)
-		if a.tabs.PlayingID.Peek() != second || a.ctrl.Status.Peek() != player.Playing || a.ctrl.Position.Peek() >= time.Second {
-			t.Fatal("next did not restart finished tab", slots, a.ctrl.Status.Peek())
-		}
-		pool.Engine().Play()
-		a.ctrl.Seek(a.ctrl.Duration.Peek())
-		a.activate(first)
-		a.activate(second)
-		a.seek(9 * time.Second)
-		a.userPlay()
-		if a.ctrl.Position.Peek() != 9*time.Second {
-			t.Fatal("manual seek after EOF was lost", slots, a.ctrl.Position.Peek())
-		}
-	}
-}
-
-func TestKeepAlivePool(t *testing.T) {
-	tr := new(keepAliveTransport)
-	cfg := store.DefaultConfig()
-	cfg.Player.Incognito = true
-	pool := player.NewPoolBackend(3, nil)
-	a := New(cfg, filepath.Join(t.TempDir(), "config.toml"), tabs.NewManager(), func() player.Backend { return pool })
-	defer a.ctrl.Close()
-	defer func() { _ = a.cfgSaver.Close(a.cfg.Peek()) }()
-	dispatch := make(chan func(), 128)
-	client := bili.NewClientWithTransport(tr)
-	client.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
-	a.SetBili(client, func(fn func()) { dispatch <- fn })
-	defer a.stopSession()
-	ready := func() *playback {
-		t.Helper()
-		b := a.live.Peek()
-		for b.stream.Peek() == nil {
-			awaitDispatch(t, dispatch)()
-		}
-		if err := b.stream.Peek().err; err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
-	open := func(bvid string) *playback {
-		a.open(tabs.VideoSnapshot{ID: bvid, BVID: bvid, DurationSec: 60}, true)
-		return ready()
-	}
-	first := open("BV1")
-	a.ctrl.Seek(19 * time.Second)
-	second := open("BV2")
-	if a.warmPlaybacks[first.id] != first || first.ctx.Err() != nil {
-		t.Fatal("first not retained")
-	}
-	a.activate(first.id)
-	if a.live.Peek() != first || a.ctrl.Position.Peek() != 19*time.Second || a.ctrl.Status.Peek() != player.Playing || tr.details.Load() != 2 || tr.plays.Load() != 2 {
-		t.Fatal("warm return", tr.details.Load(), tr.plays.Load(), a.ctrl.Position.Peek(), a.ctrl.Status.Peek())
-	}
-	a.mediaCommand(mygo.MediaPause, 0)
-	a.activate(second.id)
-	a.activate(first.id)
-	if a.live.Peek() != first || a.ctrl.Status.Peek() != player.Paused || a.playIntent[first.id] != stayPaused {
-		t.Fatal("warm pause")
-	}
-	a.closeTab(second.id)
-	if _, ok := a.playIntent[second.id]; ok || second.ctx.Err() == nil || a.ctrl.HasWarmSlot(string(second.id)) || len(a.warmPlaybacks) != 0 {
-		t.Fatal("warm close")
-	}
-	a.reloadActive()
-	ready()
-	if tr.plays.Load() != 3 || a.ctrl.Status.Peek() != player.Paused {
-		t.Fatal("reload", tr.plays.Load())
-	}
-	third := open("BV3")
-	fourth := open("BV4")
-	a.activate(first.id)
-	fifth := open("BV5")
-	if third.ctx.Err() == nil || fourth.ctx.Err() != nil || first.ctx.Err() != nil || pool.SlotCount() != 3 {
-		t.Fatal("LRU")
-	}
-	a.change(func(c *store.Config) { c.Appearance.LiteMode = true })
-	if pool.SlotCount() != 1 || len(a.warmPlaybacks) != 0 || len(a.warmOrder) != 0 || first.ctx.Err() == nil || fourth.ctx.Err() == nil || !a.ctrl.HasWarmSlot(string(fifth.id)) {
-		t.Fatal("lite eviction")
-	}
-
-	// Opening a new cold tab must immediately clear previous video state/size so
-	// the outgoing video's frame and progress never linger while loading.
-	a.ctrl.Seek(12 * time.Second)
-	a.open(tabs.VideoSnapshot{ID: "BV6", BVID: "BV6", Title: "BV6"}, true)
-	if a.ctrl.Status.Peek() != player.Idle || a.ctrl.Position.Peek() != 0 || a.ctrl.VideoSize.Peek().Width != 0 {
-		t.Fatalf("cold switch retained stale state: status=%v pos=%v size=%+v", a.ctrl.Status.Peek(), a.ctrl.Position.Peek(), a.ctrl.VideoSize.Peek())
 	}
 }

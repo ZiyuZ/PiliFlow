@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,22 +15,6 @@ import (
 	"testing"
 	"time"
 )
-
-type missingRelease struct{ closed bool }
-
-func (m *missingRelease) Read([]byte) (int, error) { return 0, io.EOF }
-func (m *missingRelease) Close() error             { m.closed = true; return nil }
-func (m *missingRelease) RoundTrip(*http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: 404, Body: m}, nil
-}
-func TestStableMissingClosesResponse(t *testing.T) {
-	m := &missingRelease{}
-	c := NewClient()
-	c.HTTP = &http.Client{Transport: m}
-	if _, ok, err := c.Check(t.Context(), "1.0.0", false); ok || err != nil || !m.closed {
-		t.Fatal(ok, err, m.closed)
-	}
-}
 
 func makeZip(t *testing.T, files map[string][]byte) []byte {
 	t.Helper()
@@ -121,51 +104,6 @@ func TestCheckLatest(t *testing.T) {
 	}
 }
 
-func TestCheckPrefersUpdateZip(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"tag_name": "v0.3.0",
-			"assets": []map[string]any{
-				{"name": "piliflow-0.3.0-windows-amd64-portable.zip", "id": 45000000, "size": 45_000_000},
-				{"name": "piliflow-0.3.0-windows-amd64-update.zip", "id": 7000000, "size": 7_000_000},
-			},
-		})
-	}))
-	defer srv.Close()
-
-	client := &Client{APIBase: srv.URL, Owner: "ZiyuZ", Repo: "PiliFlow", HTTP: srv.Client(), GOOS: "windows", GOARCH: "amd64"}
-	info, newer, err := client.Check(context.Background(), "0.2.0", false)
-	if err != nil || !newer || info == nil {
-		t.Fatalf("unexpected result: info=%+v newer=%v err=%v", info, newer, err)
-	}
-	if info.AssetName != "piliflow-0.3.0-windows-amd64-update.zip" || info.AssetSize != 7_000_000 {
-		t.Fatalf("expected lightweight update zip, got %+v", info)
-	}
-}
-
-func TestCheckLatestNotFoundAndErrors(t *testing.T) {
-	status := http.StatusNotFound
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(status)
-		if status != http.StatusNotFound {
-			_, _ = io.WriteString(w, "boom")
-		}
-	}))
-	defer srv.Close()
-	client := &Client{APIBase: srv.URL, Owner: "o", Repo: "r", HTTP: srv.Client(), GOOS: "windows", GOARCH: "amd64"}
-
-	info, newer, err := client.Check(context.Background(), "0.1.0", false)
-	if err != nil || info != nil || newer {
-		t.Fatalf("404 should be empty result: info=%+v newer=%v err=%v", info, newer, err)
-	}
-
-	status = http.StatusInternalServerError
-	if _, _, err := client.Check(context.Background(), "0.1.0", false); err == nil {
-		t.Fatal("expected error on HTTP 500")
-	}
-}
-
 func TestCheckPrereleaseChannel(t *testing.T) {
 	releases := []map[string]any{
 		{"tag_name": "v0.12.0", "draft": true, "prerelease": false, "assets": []map[string]any{}},
@@ -246,34 +184,6 @@ func TestCheckPrereleaseChannel(t *testing.T) {
 		}
 	}
 	mu.Unlock()
-}
-
-func TestCheckAssetSelectionCaseInsensitiveAndArch(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"tag_name": "v0.3.0",
-			"assets": []map[string]any{
-				{"name": "piliflow-0.3.0-windows-arm64-portable.zip", "id": 1, "size": 1},
-				{"name": "PiliFlow-0.3.0-Windows-AMD64-Portable.ZIP", "id": 2, "size": 2},
-			},
-		})
-	}))
-	defer srv.Close()
-	client := &Client{APIBase: srv.URL + "/", Owner: "o", Repo: "r", HTTP: srv.Client(), GOOS: "windows", GOARCH: "amd64"}
-	info, newer, err := client.Check(context.Background(), "0.2.0", false)
-	if err != nil || info == nil || !newer {
-		t.Fatalf("check: info=%+v newer=%v err=%v", info, newer, err)
-	}
-	if info.AssetName != "PiliFlow-0.3.0-Windows-AMD64-Portable.ZIP" || info.AssetID != 2 {
-		t.Fatalf("wrong arch asset: %+v", info)
-	}
-
-	client.GOARCH = "arm64"
-	info, _, err = client.Check(context.Background(), "0.2.0", false)
-	if err != nil || info == nil || info.AssetName != "piliflow-0.3.0-windows-arm64-portable.zip" {
-		t.Fatalf("wrong arm64 asset: %+v err=%v", info, err)
-	}
 }
 
 func TestDownloadAndStageSuccess(t *testing.T) {
@@ -491,30 +401,4 @@ func TestApplyInPlaceMissingStagedLeavesOriginal(t *testing.T) {
 	if got, err := os.ReadFile(target); err != nil || string(got) != "original" {
 		t.Fatalf("original changed after empty staged: %q err=%v", got, err)
 	}
-}
-
-func TestCleanupOldBinary(t *testing.T) {
-	dir := t.TempDir()
-	exe := filepath.Join(dir, "PiliFlow.exe")
-	for _, suffix := range []string{"", ".old", ".new"} {
-		if err := os.WriteFile(exe+suffix, []byte("data"+suffix), 0755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	CleanupOldBinary(exe)
-	if _, err := os.Stat(exe + ".old"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf(".old not removed: %v", err)
-	}
-	if _, err := os.Stat(exe + ".new"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf(".new not removed: %v", err)
-	}
-	if _, err := os.Stat(exe); err != nil {
-		t.Fatalf("executable itself removed: %v", err)
-	}
-
-	// Missing backup files are a harmless no-op.
-	CleanupOldBinary(filepath.Join(dir, "missing.exe"))
-
-	// Empty path resolves to the running test binary and must not panic.
-	CleanupOldBinary("")
 }

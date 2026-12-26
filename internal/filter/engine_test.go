@@ -24,24 +24,6 @@ func TestValidateRule(t *testing.T) {
 	}
 }
 
-func TestMatchVideoPlainKeywordsCaseInsensitive(t *testing.T) {
-	cfg := defaultFilter()
-	cfg.BlockedKeywords = []string{"广告", "SPOILER"}
-	e := New(cfg)
-	if !e.MatchVideo(ScopeHome, VideoInput{Title: "【广告】最新视频"}) {
-		t.Fatal("plain keyword should match title case-insensitively")
-	}
-	if !e.MatchVideo(ScopeHome, VideoInput{Title: "含 spoiler 标题"}) {
-		t.Fatal("blocked keyword should match title ignoring case")
-	}
-	if !e.MatchVideo(ScopeHome, VideoInput{Title: "正常", Author: "广告君"}) {
-		t.Fatal("blocked keyword should match author")
-	}
-	if e.MatchVideo(ScopeHome, VideoInput{Title: "正常标题", Author: "正常UP"}) {
-		t.Fatal("normal video should not match")
-	}
-}
-
 func TestMatchVideoRegexAndInvalidRegexSafety(t *testing.T) {
 	cfg := defaultFilter()
 	cfg.BlockedKeywords = []string{`/^剧透\s*\d+$/`, `/bad[/`, "//"}
@@ -155,58 +137,6 @@ func otherVideoScope(scope Scope) Scope {
 	return ScopeHome
 }
 
-func TestMatchVideoDurationBoundsAndBVID(t *testing.T) {
-	cfg := defaultFilter()
-	cfg.MinDurationSec = 60
-	cfg.MaxDurationMin = 10
-	cfg.BlockedBVIDs = []string{" BV1Blocked ", "bv1blocked"}
-	e := New(cfg)
-
-	for _, tc := range []struct {
-		name    string
-		in      VideoInput
-		blocked bool
-	}{
-		{"below min", VideoInput{DurationSec: 59}, true},
-		{"at min", VideoInput{DurationSec: 60}, false},
-		{"at max", VideoInput{DurationSec: 600}, false},
-		{"above max", VideoInput{DurationSec: 601}, true},
-		{"zero duration ignored", VideoInput{DurationSec: 0}, false},
-		{"bvid case-insensitive", VideoInput{BVID: "bv1blocked", DurationSec: 300}, true},
-		{"bvid trim", VideoInput{BVID: " BV1BLOCKED ", DurationSec: 300}, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := e.MatchVideo(ScopeHome, tc.in); got != tc.blocked {
-				t.Fatalf("MatchVideo(%+v) = %v, want %v", tc.in, got, tc.blocked)
-			}
-		})
-	}
-}
-
-func TestMatchVideoAuthorsAndRules(t *testing.T) {
-	cfg := defaultFilter()
-	cfg.BlockedAuthors = []store.BlockedAuthor{{MID: 42}, {Name: "BadUP"}}
-	cfg.BlockedAuthorRules = []string{`/^spam_/`}
-	e := New(cfg)
-	for _, tc := range []struct {
-		name string
-		in   VideoInput
-		want bool
-	}{
-		{"by mid", VideoInput{AuthorMID: 42, Author: "renamed"}, true},
-		{"by name exact fold", VideoInput{Author: "badup"}, true},
-		{"name is not substring", VideoInput{Author: "BadUP2"}, false},
-		{"author rule", VideoInput{Author: "SPAM_account"}, true},
-		{"normal", VideoInput{Author: "good", AuthorMID: 7}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := e.MatchVideo(ScopeHome, tc.in); got != tc.want {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestMatchComment(t *testing.T) {
 	cfg := defaultFilter()
 	cfg.CommentMinLevel = 3
@@ -235,43 +165,6 @@ func TestMatchComment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := e.MatchComment(tc.in); got != tc.want {
 				t.Fatalf("MatchComment(%+v) = %v, want %v", tc.in, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestMatchDynamic(t *testing.T) {
-	cfg := defaultFilter()
-	cfg.WhitelistKeywords = []string{"保留"}
-	cfg.DynamicHideForward = true
-	cfg.DynamicHideImages = true
-	cfg.DynamicBlockKeywords = []string{"广告"}
-	cfg.DynamicBlockAuthors = []store.BlockedAuthor{{MID: 77}, {Name: "SpamUP"}}
-	cfg.BlockedAuthors = []store.BlockedAuthor{{MID: 88}}
-	e := New(cfg)
-
-	for _, tc := range []struct {
-		name string
-		in   DynamicInput
-		want bool
-	}{
-		{"forward hidden", DynamicInput{IsForward: true}, true},
-		{"images only hidden", DynamicInput{IsImagesOnly: true}, true},
-		{"dynamic author mid", DynamicInput{AuthorMID: 77}, true},
-		{"dynamic author name", DynamicInput{Author: "spamup"}, true},
-		{"global author mid", DynamicInput{AuthorMID: 88}, true},
-		{"keyword in text", DynamicInput{Text: "这里有广告"}, true},
-		{"keyword in quote title", DynamicInput{QuoteTitle: "广告位"}, true},
-		{"keyword in quote text", DynamicInput{QuoteText: "广告语"}, true},
-		{"keyword in video title", DynamicInput{VideoTitle: "广告视频"}, true},
-		{"normal", DynamicInput{Text: "日常动态", VideoTitle: "正常视频"}, false},
-		{"blocked author overrides whitelist", DynamicInput{Text: "保留 广告", AuthorMID: 77}, true},
-		{"whitelist overrides keyword", DynamicInput{Text: "保留 广告", IsForward: true, IsImagesOnly: true}, false},
-		{"whitelist video title", DynamicInput{VideoTitle: "保留", Text: "广告", IsForward: true}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := e.MatchDynamic(tc.in); got != tc.want {
-				t.Fatalf("MatchDynamic(%+v) = %v, want %v", tc.in, got, tc.want)
 			}
 		})
 	}

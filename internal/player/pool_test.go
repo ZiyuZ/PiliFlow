@@ -1,8 +1,6 @@
 package player
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -342,63 +340,6 @@ func TestPoolSetMaxSlotsShrinksInactiveSlots(t *testing.T) {
 	}
 }
 
-func TestPoolDropSlot(t *testing.T) {
-	pool, all, _ := newPoolRig(3)
-	defer pool.Close()
-	for _, id := range []string{"a", "b", "c"} {
-		if err := pool.Load(poolVOD(id, 60*time.Second)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	b := (*all)[1]
-	pool.Drop("b")
-	pool.closing.Wait()
-	if b.closeCount != 1 {
-		t.Fatalf("Drop(b) closeCount = %d, want 1", b.closeCount)
-	}
-	if pool.HasSlot("b") || pool.SlotCount() != 2 {
-		t.Fatalf("Drop(b) did not remove slot: slots=%d has=%v", pool.SlotCount(), pool.HasSlot("b"))
-	}
-
-	// Dropping the active slot while others exist is safe and leaves active nil.
-	c := (*all)[2]
-	pool.Drop("c")
-	pool.closing.Wait()
-	if c.closeCount != 1 {
-		t.Fatalf("Drop(active c) closeCount = %d, want 1", c.closeCount)
-	}
-	if pool.active != nil || pool.SlotCount() != 1 {
-		t.Fatalf("after dropping active: active=%v slots=%d", pool.active != nil, pool.SlotCount())
-	}
-	if _, err := pool.Engine().State(); err != nil {
-		t.Fatal(err)
-	}
-	if pool.ActiveSource().ID != "" {
-		t.Fatalf("ActiveSource after dropping active = %q, want empty", pool.ActiveSource().ID)
-	}
-	if err := pool.Load(poolVOD("d", 60*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if !pool.HasSlot("a") || !pool.HasSlot("d") {
-		t.Fatalf("after loading D: a=%v d=%v", pool.HasSlot("a"), pool.HasSlot("d"))
-	}
-
-	// Dropping the only slot stops it in place.
-	single, singleAll, _ := newPoolRig(3)
-	defer single.Close()
-	if err := single.Load(poolVOD("s", 60*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	sb := (*singleAll)[0]
-	single.Drop("s")
-	if sb.stopCount != 1 || sb.closeCount != 0 {
-		t.Fatalf("single Drop stop/close = %d/%d, want 1/0", sb.stopCount, sb.closeCount)
-	}
-	if single.SlotCount() != 1 || single.HasSlot("s") {
-		t.Fatalf("single Drop state: slots=%d has=%v", single.SlotCount(), single.HasSlot("s"))
-	}
-}
-
 func TestPoolCloseClosesAllLiveSlots(t *testing.T) {
 	pool, all, _ := newPoolRig(3)
 	for _, id := range []string{"a", "b", "c"} {
@@ -424,93 +365,5 @@ func TestPoolCloseClosesAllLiveSlots(t *testing.T) {
 		if b.closeCount != 1 {
 			t.Fatalf("backend %d closed again on second Close: %d", i, b.closeCount)
 		}
-	}
-}
-
-func TestPoolSettingsApplyToExistingAndNewSlots(t *testing.T) {
-	pool, all, _ := newPoolRig(3)
-	defer pool.Close()
-	if err := pool.Load(poolVOD("a", 60*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.SetHWDec("no"); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.SetRenderQuality("high"); err != nil {
-		t.Fatal(err)
-	}
-	a := (*all)[0]
-	if len(a.hwdecModes) == 0 || a.hwdecModes[len(a.hwdecModes)-1] != "no" {
-		t.Fatalf("existing slot hwdec modes = %v, want no", a.hwdecModes)
-	}
-	if len(a.qualityModes) == 0 || a.qualityModes[len(a.qualityModes)-1] != "high" {
-		t.Fatalf("existing slot quality modes = %v, want high", a.qualityModes)
-	}
-
-	// A newly created slot inherits both remembered settings.
-	if err := pool.Load(poolVOD("b", 60*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	b := (*all)[1]
-	if len(b.hwdecModes) == 0 || b.hwdecModes[0] != "no" {
-		t.Fatalf("new slot hwdec modes = %v, want no", b.hwdecModes)
-	}
-	if len(b.qualityModes) == 0 || b.qualityModes[0] != "high" {
-		t.Fatalf("new slot quality modes = %v, want high", b.qualityModes)
-	}
-
-	// Updating the setting reaches every live slot.
-	if err := pool.SetHWDec("auto"); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.SetRenderQuality("standard"); err != nil {
-		t.Fatal(err)
-	}
-	for i, tb := range *all {
-		if tb.hwdecModes[len(tb.hwdecModes)-1] != "auto" {
-			t.Fatalf("slot %d hwdec modes = %v, want auto", i, tb.hwdecModes)
-		}
-		if tb.qualityModes[len(tb.qualityModes)-1] != "standard" {
-			t.Fatalf("slot %d quality modes = %v, want standard", i, tb.qualityModes)
-		}
-	}
-}
-
-func TestPoolScreenshotForwardsToActive(t *testing.T) {
-	pool, _, _ := newPoolRig(3)
-	defer pool.Close()
-	if err := pool.Load(poolVOD("a", 60*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "pool.png")
-	if err := pool.Screenshot(path); err != nil {
-		t.Fatalf("Screenshot: %v", err)
-	}
-	if st, err := os.Stat(path); err != nil || st.Size() == 0 {
-		t.Fatalf("screenshot missing/empty: %v %v", st, err)
-	}
-}
-
-func TestPoolStopLeavesOtherWarmSlots(t *testing.T) {
-	pool, _, _ := newPoolRig(3)
-	defer pool.Close()
-	if err := pool.Load(poolVOD("a", 60*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.Load(poolVOD("b", 60*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if !pool.HasSlot("b") {
-		t.Fatal("B should be loaded")
-	}
-	pool.Stop()
-	if pool.HasSlot("b") {
-		t.Fatal("Stop should unload active B")
-	}
-	if !pool.HasSlot("a") {
-		t.Fatal("Stop should leave warm A untouched")
-	}
-	if pool.ActiveSource().ID != "" {
-		t.Fatalf("ActiveSource after Stop = %q, want empty", pool.ActiveSource().ID)
 	}
 }

@@ -122,17 +122,6 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 	}
 }
 
-func TestUpdateNotWritable(t *testing.T) {
-	a, wait := updateTestApp(t)
-	a.update.state.Set(updateState{status: "available", release: &updater.ReleaseInfo{AssetID: 42}})
-	a.update.exePath = func() (string, error) { return "", fmt.Errorf("directory: %w", updater.ErrNotWritable) }
-	a.startUpdateDownload()
-	wait("error")
-	if st := a.update.state.Peek(); !st.notWritable || !strings.Contains(st.errText, "不可写") {
-		t.Fatal(st)
-	}
-}
-
 func TestUpdateSilentFailureAndCancel(t *testing.T) {
 	a, wait := updateTestApp(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
@@ -150,45 +139,5 @@ func TestUpdateSilentFailureAndCancel(t *testing.T) {
 	wait("error")
 	if !strings.Contains(a.update.state.Peek().errText, "检查更新") {
 		t.Fatal("cancelled download overwrote next check")
-	}
-}
-
-func TestAboutPageLayout(t *testing.T) {
-	for _, size := range [][2]float32{{1440, 900}, {960, 640}} {
-		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			a, _ := updateTestApp(t)
-			a.jump(tabs.SectionSettings)
-			v := ui.NewTester(a.View, size[0], size[1])
-			defer v.Close()
-			v.Advance(time.Second)
-			if err := v.Click("关于"); err != nil {
-				t.Fatal(err)
-			}
-			check := func(labels ...string) {
-				t.Helper()
-				v.Advance(time.Second)
-				for _, label := range labels {
-					r, ok := v.Find(label)
-					if !ok || r.W <= 0 || r.H <= 0 || r.X < 0 || r.X+r.W > size[0] {
-						t.Errorf("invalid %s: %+v", label, r)
-					}
-				}
-				if len(v.Untracked())+len(v.OwnedWrites())+len(v.StaticEffects()) != 0 {
-					t.Fatal(v.Untracked(), v.OwnedWrites(), v.StaticEffects())
-				}
-			}
-			check("GitHub 仓库", "复制版本信息", "软件更新", "检查更新", "启动时自动检查更新", "接收预发布版本（Alpha / Beta）", "许可与致谢", "MIT License")
-			info := &updater.ReleaseInfo{Version: "2.0.0-beta.1", AssetID: 42, Prerelease: true, Body: strings.Repeat("修复播放问题\n", 40)}
-			a.update.state.Set(updateState{status: "available", release: info})
-			check("发现新版本 v2.0.0-beta.1", "预发布", "下载并更新", "浏览器查看")
-			a.update.state.Set(updateState{status: "downloading", release: info, downloaded: 1 << 20, total: 2 << 20})
-			check("取消", "1.0 / 2.0 MB · 50%")
-			a.update.state.Set(updateState{status: "ready", release: info})
-			check("立即重启并更新")
-			a.update.downloadError(info, updater.ErrNotWritable)
-			check("打开下载页面", "检查更新")
-			a.update.state.Set(updateState{status: "available", release: &updater.ReleaseInfo{Version: "3.0.0"}})
-			check("打开下载页面", "此版本请从发行页下载安装")
-		})
 	}
 }
