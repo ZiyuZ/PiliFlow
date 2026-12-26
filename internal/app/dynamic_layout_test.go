@@ -8,6 +8,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
@@ -79,7 +80,8 @@ func TestDynamicLayout(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%g/%d", style, width, n), func(t *testing.T) {
 					cfg := store.DefaultConfig()
 					cfg.Appearance.DynamicCardStyle = style
-					a := &App{cfg: ui.NewSignalFunc(cfg, nil)}
+					a := New(cfg, "", tabs.NewManager(), nil)
+					defer a.ctrl.Close()
 					live := &bili.DynamicPost{Author: "作者", Video: &bili.VideoItem{BVID: "BVtest", Title: strings.Repeat("视频标题", 10), CoverURL: "mock:video", DurationSec: 75}, Images: make([]string, n)}
 					for i := range live.Images {
 						live.Images[i] = fmt.Sprintf("mock:image%d", i)
@@ -152,7 +154,8 @@ func TestDynamicLayout(t *testing.T) {
 }
 
 func TestDynamicFeedResize(t *testing.T) {
-	a := &App{}
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
 	v := ui.NewTester(func() { a.dynamicFeed(theme.Resolve(false), ui.NewScrollState()) }, 800, 1100)
 	defer v.Close()
 	for _, width := range []float32{800, 1000, 1450, 800} {

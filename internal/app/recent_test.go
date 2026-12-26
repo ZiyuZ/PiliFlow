@@ -124,6 +124,13 @@ func TestHistoryCoverProgress(t *testing.T) {
 	}
 	v.CID--
 	v.PositionSec = 45
+	id := a.tabs.OpenVideo(v, true)
+	a.tabs.SetPlaying(id)
+	a.updateHistory(v)
+	if bar() != .5 {
+		t.Fatal("unplayed tab changed the progress on the cover")
+	}
+	a.startedTab = id
 	a.updateHistory(v)
 	if bar() != .75 {
 		t.Fatal("stale progress on mounted cover")

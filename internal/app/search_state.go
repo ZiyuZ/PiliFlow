@@ -128,12 +128,11 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 	filtered := d.options.Duration != 0 || d.options.TID != 0
 	compact := func() bool { return !d.userTab && width() < 710 }
 	ui.Row().Style(a.feedContent(), s.Wrap(compact), s.Align(s.Center), s.Gap(10), s.MinHeight(48), s.MarginBottom(18)).Children(func() {
-		w.SegmentedControl(p, []string{"视频", "UP 主"}, func() int {
-			if d.userTab {
-				return 1
-			}
-			return 0
-		}, func(i int) { refresh(i == 1, d.options) }, 140).Label("搜索结果类型")
+		kind := 0
+		if d.userTab {
+			kind = 1
+		}
+		w.SegmentedChoice(p, []string{"视频", "UP 主"}, ui.NewSignal(kind), func(i int) { refresh(i == 1, d.options) }, 140).Label("搜索结果类型")
 		ui.Spacer()
 		a.topButton(p, scroll)
 		if !d.userTab {
@@ -168,7 +167,7 @@ func searchFilters(p theme.Palette, options bili.SearchOptions, width func() flo
 	choose := func(i int) { opts := options; opts.Order = orders[i]; apply(opts) }
 	ui.DynamicOn(func() bool { return width() >= 940 }, func(wide bool) {
 		if wide {
-			w.SegmentedControl(p, labels, func() int { return order }, choose, 400)
+			w.SegmentedChoice(p, labels, ui.NewSignal(order), choose, 400)
 			return
 		}
 		sig := ui.NewSignal(labels[order])

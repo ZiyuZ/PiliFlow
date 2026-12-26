@@ -122,21 +122,26 @@ func TestAlphaBrowseMemory(t *testing.T) {
 			}
 			a.jump(tabs.SectionSettings)
 			view.Frame()
-			if canceled || f.state.Peek() != d || a.tabs.BrowseScroll[sec] != 320 {
+			wantY := float32(320)
+			if sec == tabs.SectionDynamic {
+				// The divider records the reading position. Reopening starts at the latest post.
+				wantY = 0
+			}
+			if canceled || f.state.Peek() != d || a.tabs.BrowseScroll[sec] != wantY {
 				t.Fatal("lost feed on unmount")
 			}
 			a.scroll[sec] = ui.NewScrollState()
 			a.jump(sec)
 			view.Frame()
 			view.Advance(time.Second)
-			if a.scroll[sec].Y() != 320 {
+			if a.scroll[sec].Y() != wantY {
 				t.Fatal("scroll after settings", a.scroll[sec].Y())
 			}
 			a.open(catalog[0].snapshot(), true)
 			view.Frame()
 			a.activate(tabs.BrowseTabID)
 			view.Advance(time.Second)
-			if a.scroll[sec].Y() != 320 || a.dynamicFilter.Peek() != 2 || f.state.Peek() != d {
+			if a.scroll[sec].Y() != wantY || a.dynamicFilter.Peek() != 2 || f.state.Peek() != d {
 				t.Fatal(a.scroll[sec].Y(), a.dynamicFilter.Peek())
 			}
 		})
