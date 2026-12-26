@@ -96,6 +96,14 @@ func TestSettingsPagesAndRules(t *testing.T) {
 		if a.settingsPage.Peek() != i {
 			t.Fatalf("page %s: %d", name, a.settingsPage.Peek())
 		}
+		if i == 1 {
+			for _, want := range []string{"home", "restore"} {
+				click("启动时恢复上次会话")
+				if got := a.cfg.Peek().Navigation.StartupPage; got != want {
+					t.Fatal(got, want)
+				}
+			}
+		}
 		if i == 5 {
 			click("标题关键词黑名单输入")
 			v.Type("/[/")

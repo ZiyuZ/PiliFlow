@@ -764,9 +764,10 @@ func TestControllerPoolLRUAndDropAndShrink(t *testing.T) {
 		t.Fatalf("evicted B stopCount = %d, want 1", b.stopCount)
 	}
 
-	// DropSlot closes and removes a warm slot immediately.
+	// DropSlot removes a warm slot immediately and closes it off-thread.
 	c := (*all)[2]
 	ctrl.DropSlot("c")
+	pool.closing.Wait()
 	if ctrl.HasWarmSlot("c") || c.closeCount != 1 {
 		t.Fatalf("DropSlot(c): has=%v closeCount=%d", ctrl.HasWarmSlot("c"), c.closeCount)
 	}
@@ -776,6 +777,7 @@ func TestControllerPoolLRUAndDropAndShrink(t *testing.T) {
 	clk.Advance(1 * time.Second)
 	before := pool.Engine().Position()
 	ctrl.SetMaxSlots(1)
+	pool.closing.Wait()
 	if pool.SlotCount() != 1 || ctrl.HasWarmSlot("a") || !ctrl.HasWarmSlot("d") {
 		t.Fatalf("after SetMaxSlots(1): slots=%d a=%v d=%v", pool.SlotCount(), ctrl.HasWarmSlot("a"), ctrl.HasWarmSlot("d"))
 	}

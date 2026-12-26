@@ -3,8 +3,10 @@ package app
 import (
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo/ui"
@@ -54,6 +56,9 @@ func (a *App) AttachSessionPersistence(sessionPath, startupPage string) func() {
 }
 
 func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string, a *App) func() {
+	if a != nil && a.cfg.Peek().Player.Incognito && startupPage == "restore" {
+		startupPage = "home"
+	}
 	initial := applyStartupPage(mgr, sessionPath, startupPage)
 	if a != nil {
 		a.initHistory()
@@ -63,7 +68,21 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 	}
 	if a != nil {
 		a.dynamicBaseline = initial.DynamicBaseline
-		a.searchHistory.Set(initial.SearchHistory)
+		if !a.cfg.Peek().Player.Incognito {
+			a.searchHistory.Set(initial.SearchHistory)
+		}
+		if startupPage == "restore" {
+			if initial.SettingsPage >= 0 && initial.SettingsPage <= 8 {
+				a.settingsPage.Set(initial.SettingsPage)
+			}
+			for _, t := range initial.Tabs {
+				if t.Kind == string(tabs.KindNewTab) && keyword(t.Query) {
+					tab := a.searchTab(tabs.TabID(t.ID))
+					tab.input.Set(t.Query)
+					tab.restoreQuery = t.Query
+				}
+			}
+		}
 	}
 	snapshot := func() store.SessionSnapshot {
 		private := a != nil && a.cfg.Peek().Player.Incognito
@@ -76,13 +95,16 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 				snap.SearchHistory = nil
 			} else {
 				snap.SearchHistory = a.searchHistory.Peek()
+				a.captureSession(&snap)
 			}
 		}
 		return snap
 	}
-	var mu sync.Mutex
+	// Scheduling runs on the UI thread. Only writers take writeMu, so a
+	// slow disk never blocks scheduling another checkpoint during playback.
+	var writeMu sync.Mutex
 	var timer *time.Timer
-	var generation uint64
+	var generation atomic.Uint64
 	var closed bool
 	save := func(snap store.SessionSnapshot) {
 		if err := store.SaveSession(sessionPath, snap); err != nil {
@@ -94,32 +116,29 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 			return
 		}
 		snap := snapshot()
-		mu.Lock()
-		defer mu.Unlock()
 		if timer != nil {
 			timer.Stop()
 		}
-		generation++
-		key := generation
+		key := generation.Add(1)
 		timer = time.AfterFunc(300*time.Millisecond, func() {
-			mu.Lock()
-			defer mu.Unlock()
-			if key == generation {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			if key == generation.Load() {
 				save(snap)
 			}
 		})
 	}
 	saveNow := func() {
-		snap := snapshot()
-		mu.Lock()
-		defer mu.Unlock()
 		if closed {
 			return
 		}
-		generation++
+		generation.Add(1)
 		if timer != nil {
 			timer.Stop()
 		}
+		snap := snapshot()
+		writeMu.Lock()
+		defer writeMu.Unlock()
 		save(snap)
 	}
 	if a != nil {
@@ -130,23 +149,50 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		if a != nil {
 			_ = a.cfg.Get().Player.Incognito
 			_ = a.searchHistory.Get()
+			_ = a.settingsPage.Get()
+			_ = a.ctrl.Status.Get()
+			for _, t := range mgr.Tabs.Get() {
+				if t.Kind == tabs.KindNewTab {
+					_ = a.searchTab(t.ID).state.Get()
+				}
+			}
 		}
 		_ = mgr.Tabs.Get()
 		_ = mgr.ActiveID.Get()
 		_ = mgr.BrowseSec.Get()
 		schedule()
 	})
+	if a != nil {
+		// A hot rebuild can terminate the process without running OnClosed.
+		ui.Watch(func() int64 { return int64(a.ctrl.Position.Get() / (3 * time.Second)) }, func(_, _ int64) { schedule() })
+	}
 	return func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if closed {
-			return
-		}
+		saveNow()
 		closed = true
-		generation++
-		if timer != nil {
-			timer.Stop()
+	}
+}
+
+func (a *App) captureSession(snap *store.SessionSnapshot) {
+	snap.SettingsPage = a.settingsPage.Peek()
+	sec := a.tabs.BrowseSec.Peek()
+	if scroll := a.scroll[sec]; a.tabs.ActiveID.Peek() == tabs.BrowseTabID && scroll != nil && ui.Untrack(scroll.MaxY) > 0 {
+		snap.BrowseScroll[string(sec)] = ui.Untrack(scroll.Y)
+	}
+	for i := range snap.Tabs {
+		t := &snap.Tabs[i]
+		if tab := a.searches[tabs.TabID(t.ID)]; tab != nil {
+			if d := tab.state.Peek(); d != nil && keyword(d.query) {
+				t.Query = d.query
+			} else {
+				t.Query = tab.restoreQuery
+			}
 		}
-		save(snapshot())
+		if t.Video == nil || t.Video.IsLive || t.ID != string(a.tabs.PlayingID.Peek()) {
+			continue
+		}
+		switch a.ctrl.Status.Peek() {
+		case player.Playing, player.Paused, player.Ended, player.Buffering:
+			t.Video.PositionSec = a.ctrl.Position.Peek().Seconds()
+		}
 	}
 }

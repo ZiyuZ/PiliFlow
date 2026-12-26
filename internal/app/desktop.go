@@ -107,7 +107,7 @@ func (a *App) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 	case mygo.MediaNext:
 		a.next(id)
 	case mygo.MediaPrevious:
-		if a.stepChapter(-1) {
+		if a.undoAdvance() || a.stepChapter(-1) {
 			return
 		}
 		if q := a.queue.Peek(); a.audioMode.Peek() && queueIndex(q, a.video(id).ID) > 0 {
@@ -179,8 +179,21 @@ func (a *App) attachNowPlaying() func() {
 			mygo.NowPlaying.SetPlayback(playbackState(c.Status.Peek()), c.Position.Peek())
 		}
 	}
-	ui.Effect(func() {
-		id, status := a.tabs.PlayingID.Get(), c.Status.Get()
+	// Tab list mutations (including a background close) must not republish
+	// the artwork and transport metadata to Windows.
+	type mediaInfo struct {
+		id                   tabs.TabID
+		status               player.BackendStatus
+		title, artist, cover string
+		kind                 player.MediaKind
+		rate                 float64
+		duration             time.Duration
+	}
+	ui.Watch(func() mediaInfo {
+		id, src := a.tabs.PlayingID.Get(), c.Source.Get()
+		return mediaInfo{id, c.Status.Get(), src.Title, src.Author, a.video(id).CoverURL, src.Kind, c.Rate.Get(), c.Duration.Get()}
+	}, func(info, _ mediaInfo) {
+		id, status := info.id, info.status
 		if closed {
 			return
 		}
@@ -188,10 +201,7 @@ func (a *App) attachNowPlaying() func() {
 			reset()
 			return
 		}
-		_ = c.Source.Get()
-		_ = c.Rate.Get()
-		_ = c.Duration.Get()
-		url := a.video(id).CoverURL
+		url := info.cover
 		if url != cover || id != coverTab {
 			coverTab = id
 			if cancel != nil {

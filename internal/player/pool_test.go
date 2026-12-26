@@ -62,6 +62,61 @@ func poolVOD(id string, dur time.Duration) MediaSource {
 	return MediaSource{ID: id, Title: id, Kind: KindVOD, Duration: dur, AspectRatio: 16.0 / 9.0}
 }
 
+func TestPoolRepublishesStoppedFrameOnce(t *testing.T) {
+	pool, _, clk := newPoolRig(2)
+	defer pool.Close()
+	eng := pool.Engine()
+	for _, id := range []string{"a", "b"} {
+		if err := pool.Load(poolVOD(id, time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		eng.Seek(time.Minute)
+		if _, changed, ok := eng.Frame(clk.Now()); !ok || !changed {
+			t.Fatal("missing first picture", id)
+		}
+	}
+	if !pool.Activate("a") {
+		t.Fatal("lost warm slot")
+	}
+	for _, want := range []bool{true, false} {
+		if _, changed, ok := eng.Frame(clk.Now()); !ok || changed != want {
+			t.Fatal("republish", changed, ok, want)
+		}
+	}
+}
+
+type slowCloseBackend struct {
+	*MockBackend
+	release chan struct{}
+}
+
+func (b *slowCloseBackend) Close() error {
+	<-b.release
+	return b.MockBackend.Close()
+}
+
+func TestBackgroundDropDoesNotWaitForDecoder(t *testing.T) {
+	release := make(chan struct{})
+	pool := NewPoolBackend(2, func() Backend { return &slowCloseBackend{NewMockBackend(), release} })
+	defer pool.Close()
+	defer close(release)
+	for _, key := range []string{"a", "b"} {
+		if err := pool.Load(poolVOD(key, time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan struct{})
+	go func() { pool.Drop("a"); close(done) }()
+	select {
+	case <-done:
+		if pool.HasSlot("a") || pool.ActiveSource().ID != "b" {
+			t.Fatal("drop changed active slot")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("background close blocked the caller")
+	}
+}
+
 func TestPoolWarmSwitchPreservesPosition(t *testing.T) {
 	pool, all, clk := newPoolRig(3)
 	defer pool.Close()
@@ -226,6 +281,7 @@ func TestPoolSetMaxSlotsShrinksInactiveSlots(t *testing.T) {
 	posBefore := pool.Engine().Position()
 
 	pool.SetMaxSlots(1)
+	pool.closing.Wait()
 	if pool.SlotCount() != 1 {
 		t.Fatalf("SlotCount after SetMaxSlots(1) = %d, want 1", pool.SlotCount())
 	}
@@ -280,6 +336,7 @@ func TestPoolDropSlot(t *testing.T) {
 	}
 	b := (*all)[1]
 	pool.Drop("b")
+	pool.closing.Wait()
 	if b.closeCount != 1 {
 		t.Fatalf("Drop(b) closeCount = %d, want 1", b.closeCount)
 	}
@@ -290,6 +347,7 @@ func TestPoolDropSlot(t *testing.T) {
 	// Dropping the active slot while others exist is safe and leaves active nil.
 	c := (*all)[2]
 	pool.Drop("c")
+	pool.closing.Wait()
 	if c.closeCount != 1 {
 		t.Fatalf("Drop(active c) closeCount = %d, want 1", c.closeCount)
 	}

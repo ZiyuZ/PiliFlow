@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"math"
 	"slices"
 	"sort"
@@ -15,7 +16,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// SetDanmakuScorer installs a quality filter on the UI thread. Nil disables it.
+// SetDanmakuScorer installs a filter on the UI thread. Score runs on a
+// background worker, serialized across playback sessions. Nil disables it.
 func (a *App) SetDanmakuScorer(s danmaku.Scorer) {
 	a.danmakuScorer = s
 	a.scorerVersion.Set(a.scorerVersion.Peek() + 1)
@@ -26,6 +28,7 @@ type bulletCache struct {
 	opts    danmaku.Options
 	version int
 	items   []danmaku.Bullet
+	pending *ui.Signal[*bulletCache]
 }
 
 func (a *App) processedBullets(b *playback) *bulletCache {
@@ -48,7 +51,8 @@ func (a *App) processedBullets(b *playback) *bulletCache {
 		Scorer:         a.danmakuScorer,
 		MinScore:       .5,
 	}
-	if prev := b.processed; prev != nil && prev.raw == raw && prev.version == v {
+	var visible *bulletCache
+	if prev := b.processed; prev != nil && prev.version == v {
 		p := prev.opts
 		if p.MergeEnabled == o.MergeEnabled &&
 			p.MergeWindowSec == o.MergeWindowSec &&
@@ -59,11 +63,56 @@ func (a *App) processedBullets(b *playback) *bulletCache {
 			slices.Equal(p.BlockKeywords, o.BlockKeywords) &&
 			slices.Equal(p.BlockRegex, o.BlockRegex) &&
 			slices.Equal(p.BlockUsers, o.BlockUsers) {
-			return prev
+			if prev.raw == raw {
+				if prev.pending != nil {
+					return prev.pending.Get()
+				}
+				return prev
+			}
+			// Keep the existing lanes visible while processing the next segment.
+			if prev.pending != nil {
+				visible = prev.pending.Peek()
+			} else if b.isLive() || (len(prev.items) > 0 && len(raw.items) >= len(prev.raw.items) && raw.items[0].ID == prev.raw.items[0].ID) {
+				visible = prev
+			}
 		}
 	}
-	b.processed = &bulletCache{raw: raw, opts: o, version: v, items: danmaku.Process(raw.items, o)}
-	return b.processed
+	o.BlockKeywords = slices.Clone(o.BlockKeywords)
+	o.BlockRegex = slices.Clone(o.BlockRegex)
+	o.BlockUsers = slices.Clone(o.BlockUsers)
+	cache := &bulletCache{raw: raw, opts: o, version: v, pending: ui.NewSignal(visible)}
+	b.processed = cache
+	if !b.processingBullets {
+		a.processBulletBatch(b, cache)
+	}
+	return cache.pending.Get()
+}
+
+// Both the overlay and drawer consume the same immutable result. Bound work
+// to one running batch plus the newest request, including bursts of live chat.
+func (a *App) processBulletBatch(b *playback, cache *bulletCache) {
+	b.processingBullets = true
+	raw, o := cache.raw, cache.opts
+	fetchPlayback(a, b.ctx, func(context.Context) ([]danmaku.Bullet, error) {
+		if o.Scorer != nil {
+			a.scorerMu.Lock()
+			defer a.scorerMu.Unlock()
+		}
+		return danmaku.Process(raw.items, o), nil
+	}, func(items []danmaku.Bullet, _ error) {
+		b.processingBullets = false
+		if next := b.processed; next != cache {
+			if next != nil && next.pending != nil {
+				a.processBulletBatch(b, next)
+			}
+			return
+		}
+		if b.dm.Peek() == raw {
+			pending := cache.pending
+			cache.items, cache.pending = items, nil
+			pending.Set(cache)
+		}
+	})
 }
 
 func admitBullet(tracks []bullet, item danmaku.Bullet, limit int) bool {
@@ -146,9 +195,6 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 					return
 				}
 				playing := c.Status.Peek() == player.Playing
-				if playing {
-					p.AnimationFrame()
-				}
 				pos := clock.tick(time.Now(), c.Position.Peek().Seconds(), c.Rate.Peek(), playing)
 				if b.isLive() {
 					pos = time.Since(b.live.startedAt).Seconds()
@@ -218,6 +264,7 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 					}
 				}
 				alpha := float32(cfg.DanmakuOpacity)
+				animate := false
 				for i, t := range tracks {
 					if t.layout == nil || pos < t.start || pos >= t.end {
 						continue
@@ -226,25 +273,35 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 					x := (r.W - width) / 2
 					if t.mode <= 3 {
 						x = r.W - (r.W+width)*float32((pos-t.start)/lifeScroll)
+						animate = true
 					}
 					x += r.X
 					y := r.Y + float32(i)*height + 3
-					dark := s.RGBA(0, 0, 0, .85*alpha)
-					switch cfg.DanmakuOutline {
-					case "stroke":
-						const d, k = 1.4, 1.4 * .7
-						p.TextColored(t.layout, x, y+1.8, s.RGBA(0, 0, 0, .32*alpha), nil)
-						for _, off := range [8][2]float32{{-d, 0}, {d, 0}, {0, d}, {0, -d}, {-k, k}, {k, k}, {k, -k}, {-k, -k}} {
-							p.TextColored(t.layout, x+off[0], y+off[1], dark, nil)
-						}
-					case "shadow":
-						p.TextColored(t.layout, x+1.5, y+1.5, dark, nil)
-					}
-					p.TextColored(t.layout, x, y, s.RGBA(uint8(t.color>>16), uint8(t.color>>8), uint8(t.color), alpha), nil)
+					drawBullet(p, t, x, y, alpha, cfg.DanmakuOutline)
+				}
+				if playing && animate {
+					p.AnimationFrame()
 				}
 			})
 		})
 	})
+}
+
+func drawBullet(p *ui.Painter, t bullet, x, y, alpha float32, outline string) {
+	r, g, b := uint8(t.color>>16), uint8(t.color>>8), uint8(t.color)
+	edge := s.RGBA(0, 0, 0, alpha)
+	if 299*int(r)+587*int(g)+114*int(b) < 90000 {
+		edge = s.RGBA(255, 255, 255, alpha)
+	}
+	switch outline {
+	case "stroke":
+		for _, off := range [4][2]float32{{-1, 0}, {1, 0}, {0, 1}, {0, -1}} {
+			p.TextColored(t.layout, x+off[0], y+off[1], edge, nil)
+		}
+	case "shadow":
+		p.TextColored(t.layout, x+1, y+1, edge, nil)
+	}
+	p.TextColored(t.layout, x, y, s.RGBA(r, g, b, alpha), nil)
 }
 
 func danmakuTraversal(scale float64) float64 {

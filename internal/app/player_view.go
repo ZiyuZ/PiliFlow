@@ -409,7 +409,17 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 					hovering.Set(false)
 				}
 			}).Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(20)).Children(func() {
-				bar := track(progress, p, a).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() { a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek()))) })
+				bar := track(progress, p, a).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() {
+					if a.tabs.PlayingID.Peek() == id {
+						a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek())))
+					}
+				})
+				bar.OnPointer(func(e ui.PointerEvent) {
+					// Keep the start of the track easy to grab. Require a deliberate overshoot.
+					if e.Kind == ui.PointerRelease && e.Button == 0 && e.X < -12 {
+						a.undoAdvance()
+					}
+				})
 				bar.OnPointerMove(func(x, y float32) {
 					fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
 					hoverFrac.Set(fraction)
@@ -493,6 +503,13 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 	})
 }
 
+func bufferedEnd(progress, cached, duration float64) float64 {
+	if !(cached > 0 && duration > 0) {
+		return progress
+	}
+	return min(1, progress+cached/duration)
+}
+
 // Keep the full hit area while only painting a fine line and thumb.
 func track(value *ui.Signal[float64], p theme.Palette, app ...*App) ui.Element {
 	over := ui.NewSignal(false)
@@ -505,6 +522,13 @@ func track(value *ui.Signal[float64], p theme.Palette, app ...*App) ui.Element {
 		mid := r.Y + r.H/2
 		fill := r.W * float32(value.Peek())
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: r.W, H: h}, p.Text.Alpha(.24), h/2)
+		if len(app) > 0 {
+			c := app[0].ctrl
+			end := bufferedEnd(value.Peek(), c.Diag.Peek().CacheDurationSec, c.Duration.Peek().Seconds())
+			if width := r.W*float32(end) - fill; width > 0 {
+				b.Fill(ui.Rect{X: r.X + fill, Y: mid - h/2, W: width, H: h}, p.Text.Alpha(.52), h/2)
+			}
+		}
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: fill, H: h}, p.Accent, h/2)
 		if len(app) > 0 {
 			if d := app[0].ctrl.Duration.Peek().Seconds(); d > 0 {
@@ -527,6 +551,7 @@ func track(value *ui.Signal[float64], p theme.Palette, app ...*App) ui.Element {
 			app[0].chapters()
 			app[0].timelineDrops()
 			app[0].ctrl.Duration.Get()
+			app[0].ctrl.Diag.Get()
 		}
 		value.Get()
 		over.Get()
@@ -603,7 +628,7 @@ func (a *App) diagnostics(p theme.Palette) {
 			}
 			return fmt.Sprintf("%d × %d", d.RenderWidth, d.RenderHeight)
 		})
-		metric("帧率", func(d player.Diagnostics) string {
+		metric("滤镜输出 / 片源", func(d player.Diagnostics) string {
 			if d.ActualFPS > 0 && d.FPS > 0 {
 				return fmt.Sprintf("%.1f / %.1f fps", d.ActualFPS, d.FPS)
 			}
@@ -611,6 +636,12 @@ func (a *App) diagnostics(p theme.Palette) {
 				return ""
 			}
 			return fmt.Sprintf("%.2f fps", d.FPS)
+		})
+		metric("提交帧率 / 最长间隔", func(d player.Diagnostics) string {
+			if d.RenderFPS <= 0 {
+				return ""
+			}
+			return fmt.Sprintf("%.1f fps / %d ms", d.RenderFPS, d.MaxFrameGap.Milliseconds())
 		})
 		metric("网络缓冲", func(d player.Diagnostics) string {
 			if d.PausedForCache && d.BufferingPct > 0 && d.BufferingPct < 100 {

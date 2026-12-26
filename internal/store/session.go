@@ -15,6 +15,7 @@ type SessionSnapshot struct {
 	BrowseScroll    map[string]float32 `json:"browse_scroll"`
 	DynamicBaseline string             `json:"dynamic_baseline,omitempty"`
 	SearchHistory   []string           `json:"search_history,omitempty"`
+	SettingsPage    int                `json:"settings_page,omitempty"`
 }
 
 // PushSearchHistory moves a trimmed query to the front of the history list.
@@ -59,6 +60,7 @@ type SessionTab struct {
 	Kind    string        `json:"kind"`
 	Title   string        `json:"title"`
 	ScrollY float32       `json:"scroll_y,omitempty"`
+	Query   string        `json:"query,omitempty"`
 	Video   *SessionVideo `json:"video,omitempty"`
 	User    *SessionUser  `json:"user,omitempty"`
 }

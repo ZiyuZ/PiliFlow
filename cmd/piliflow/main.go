@@ -85,11 +85,6 @@ func main() {
 	}
 	mygo.App.WhenReady(func() {
 		mgr := tabs.NewManager()
-		opts := dev.Options{Dispatch: mygo.RunOnMain}
-		// Release builds have a no-op dev package without session options.
-		if d, ok := any(&opts).(interface{ DisableSession() }); ok {
-			d.DisableSession()
-		}
 		quality := cfg.Player.RenderQuality
 		if cfg.Appearance.LiteMode {
 			quality = "lite"
@@ -114,7 +109,7 @@ func main() {
 			startupPage = "restore"
 		}
 		flush := a.AttachSessionPersistence(sessionPath, startupPage)
-		cleanupDev := dev.Attach(mgr, opts)
+		cleanupDev := dev.WatchTokens("", mygo.RunOnMain)
 		client := bili.NewClient()
 		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})
 		a.SetBili(client, mygo.RunOnMain)

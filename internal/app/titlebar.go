@@ -2,7 +2,9 @@ package app
 
 import (
 	"log"
+	"math"
 	"path/filepath"
+	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -22,6 +24,18 @@ func (a *App) openFile() {
 		path := paths[0]
 		a.open(tabs.VideoSnapshot{ID: path, Title: filepath.Base(path), LocalPath: path, Author: "本地视频"}, true)
 	}
+}
+
+const tabGap = 4
+
+// When the strip overflows, fit whole tabs and exactly half of the next.
+func tabWidth(width float32, count int) float32 {
+	const normal = 176
+	if width <= 0 || float32(count)*(normal+tabGap)-tabGap <= width {
+		return normal
+	}
+	full := max(1, int((width+tabGap)/(normal+tabGap)))
+	return min(theme.TabMaxWidth, max(theme.TabMinWidth, (width-float32(full)*tabGap)/(float32(full)+.5)))
 }
 
 func (a *App) titlebar(p theme.Palette, hidden func() bool) {
@@ -61,6 +75,48 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 		selectedIdx := ui.NewSignal(ui.Untrack(activeIndex))
 		ui.Watch(activeIndex, func(i, _ int) { selectedIdx.Set(i) })
 		strip := ui.TabsBase(selectedIdx)
+		size := strip.List.Size()
+		width := func() float32 { return tabWidth(size.Get().Width, len(m.Tabs.Get())-1) }
+		// Trackpads and scrollbar drags move freely, then settle at a tab edge.
+		ctx := ui.Current()
+		ui.Effect(func() {
+			x, limit := a.strip.X(), a.strip.MaxX()
+			if x <= 0 || x >= limit || a.strip.Scrolling() {
+				return
+			}
+			step := width() + tabGap
+			target := float32(math.Round(float64(x/step))) * step
+			if limit-x < float32(math.Abs(float64(target-x))) {
+				target = limit
+			}
+			if math.Abs(float64(target-x)) > 1 {
+				ui.OnCleanup(ctx.After(150*time.Millisecond, func() {
+					if theme.ReduceMotion.Peek() {
+						a.strip.ScrollTo(target, 0)
+					} else {
+						a.strip.ScrollTo(target, 0, theme.AnimTab)
+					}
+				}))
+			}
+		})
+		type stripLayout struct {
+			width         float32
+			count, active int
+		}
+		ui.Watch(func() stripLayout {
+			return stripLayout{size.Get().Width, len(m.Tabs.Get()) - 1, activeIndex()}
+		}, func(l, _ stripLayout) {
+			if l.width <= 0 {
+				return
+			}
+			step := tabWidth(l.width, l.count) + tabGap
+			first := int(math.Round(float64(a.strip.X() / step)))
+			full := max(1, int((l.width+tabGap)/step))
+			if l.active >= 0 {
+				first = max(l.active-full+1, min(first, l.active))
+			}
+			a.strip.ScrollTo(float32(first)*step, 0)
+		})
 		strip.Reorder(func(from, to int) {
 			// MyGo reports an insertion gap. Move takes the final index after removal.
 			if to > from {
@@ -86,14 +142,24 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 			if target, _, ok := a.strip.Target(); ok {
 				x = target
 			}
-			x = min(a.strip.MaxX(), max(0, x+ev.DY))
+			if ev.Precise {
+				x += ev.DY
+			} else {
+				step := ui.Untrack(width) + tabGap
+				if ev.DY > 0 {
+					x = (float32(math.Floor(float64(x/step+.001))) + 1) * step
+				} else {
+					x = (float32(math.Ceil(float64(x/step-.001))) - 1) * step
+				}
+			}
+			x = min(a.strip.MaxX(), max(0, x))
 			if ev.Precise || theme.ReduceMotion.Peek() {
 				a.strip.ScrollTo(x, 0)
 			} else {
 				a.strip.ScrollTo(x, 0, theme.AnimTab)
 			}
 			return true
-		}).Style(s.Height(s.Fill), s.NoShrink(false), s.Shrink(1), s.Overflow(s.ScrollX), s.Gap(4)).Children(func() {
+		}).Style(s.Height(s.Fill), s.NoShrink(false), s.Shrink(1), s.Overflow(s.ScrollX), s.Gap(tabGap)).Children(func() {
 			type label struct {
 				id    tabs.TabID
 				title string
@@ -119,17 +185,12 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 				el := strip.Tab().Group().Label("切换到"+l.title).Tooltip(l.title).PopoverMenu(a.tabMenu(l.id)).Style(pill,
 					s.MinWidth(theme.TabMinWidth),
 					s.MaxWidth(theme.TabMaxWidth),
-					s.Width(176), s.Shrink(0), s.PaddingRight(4),
+					s.Width(width), s.Shrink(0), s.PaddingRight(4),
 					s.Checked(selected),
 					s.Enter(s.X(14), s.Scale(.94),
 						s.Opacity(0)),
 					s.Exit(s.Y(-7),
 						s.Opacity(0)))
-				ui.Watch(active, func(on, _ bool) {
-					if on {
-						el.ScrollIntoView(ui.ScrollIntoViewOptions{})
-					}
-				})
 				el.Children(func() {
 					ui.Show(func() bool { return m.PlayingID.Get() == l.id && !active() }, func() {
 						w.IconButton(func() *ui.SVG {

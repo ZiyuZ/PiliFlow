@@ -3,6 +3,7 @@ package player
 import (
 	"errors"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -32,6 +33,7 @@ type PoolBackend struct {
 	factory       func() Backend
 	slots         []*poolSlot // MRU first
 	active        *poolSlot
+	closing       sync.WaitGroup
 	audioOnly     bool
 	videoHidden   bool
 	viewW, viewH  int
@@ -172,6 +174,7 @@ func (p *PoolBackend) Activate(key string) bool {
 				p.detach(p.active)
 			}
 			p.active = found
+			p.eng.republish = true
 			p.moveToFront(found)
 			p.attach(found)
 			p.applySettings(found)
@@ -232,6 +235,7 @@ func (p *PoolBackend) Activate(key string) bool {
 	target.loaded = false
 	target.src = MediaSource{}
 	p.active = target
+	p.eng.republish = false
 	p.moveToFront(target)
 	p.attach(target)
 	p.applySettings(target)
@@ -319,7 +323,8 @@ func (p *PoolBackend) HasSlot(key string) bool {
 }
 
 // Drop removes key from the pool. Dropping the only slot stops and recycles
-// it in place; otherwise the slot's backend is closed and removed.
+// it in place. Inactive slots have already been paused and detached by
+// Activate. Release their native resources off the UI thread.
 func (p *PoolBackend) Drop(key string) {
 	idx := -1
 	for i, s := range p.slots {
@@ -332,22 +337,32 @@ func (p *PoolBackend) Drop(key string) {
 		return
 	}
 	s := p.slots[idx]
-	if len(p.slots) == 1 {
+	if len(p.slots) == 1 && s == p.active {
 		s.backend.Stop()
 		s.key = ""
 		s.loaded = false
 		s.src = MediaSource{}
 		return
 	}
+	p.retire(idx)
+}
+
+func (p *PoolBackend) retire(idx int) {
+	s := p.slots[idx]
+	p.slots = slices.Delete(p.slots, idx, idx+1)
 	if s == p.active {
 		p.detach(s)
 		p.active = nil
+		s.backend.Engine().Pause()
 	}
-	s.backend.Close()
-	p.slots = append(p.slots[:idx], p.slots[idx+1:]...)
+	p.closing.Go(func() {
+		if err := s.backend.Close(); err != nil {
+			log.Printf("player: closing retired slot: %v", err)
+		}
+	})
 }
 
-// SetMaxSlots updates the slot budget and immediately closes LRU inactive
+// SetMaxSlots updates the slot budget and immediately detaches LRU inactive
 // slots until the live count is within budget.
 func (p *PoolBackend) SetMaxSlots(n int) {
 	p.maxSlots = clampPoolSlots(n)
@@ -360,9 +375,7 @@ func (p *PoolBackend) SetMaxSlots(n int) {
 		if idx < 0 {
 			break
 		}
-		p.detach(victim)
-		victim.backend.Close()
-		p.slots = append(p.slots[:idx], p.slots[idx+1:]...)
+		p.retire(idx)
 	}
 }
 
@@ -456,6 +469,7 @@ func (p *PoolBackend) Stop() {
 
 // Close closes every live slot and releases the pool.
 func (p *PoolBackend) Close() error {
+	p.closing.Wait()
 	var firstErr error
 	for _, s := range p.slots {
 		p.detach(s)
@@ -471,10 +485,11 @@ func (p *PoolBackend) Close() error {
 }
 
 type poolEngine struct {
-	p       *PoolBackend
-	wakeMu  sync.Mutex
-	wake    func()
-	onFrame func()
+	p         *PoolBackend
+	republish bool
+	wakeMu    sync.Mutex
+	wake      func()
+	onFrame   func()
 
 	loop   bool
 	rate   float64
@@ -525,7 +540,14 @@ func (e *poolEngine) SetOnFrame(fn func()) {
 
 func (e *poolEngine) Frame(t time.Time) (ui.VideoPicture, bool, bool) {
 	if cur := e.cur(); cur != nil {
-		return cur.Frame(t)
+		pic, changed, ok := cur.Frame(t)
+		// A paused or ended slot may never produce another frame. Its last
+		// picture is unchanged locally, but new to the shared VideoPlayer.
+		if ok && e.republish {
+			e.republish = false
+			changed = true
+		}
+		return pic, changed, ok
 	}
 	return ui.VideoPicture{}, false, false
 }

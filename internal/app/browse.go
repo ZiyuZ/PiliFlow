@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
@@ -70,6 +71,13 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 		a.scroll[sec] = ui.NewScrollState()
 	}
 	scroll := a.scroll[sec]
+	if a.scheduleSessionSave != nil {
+		ctx := ui.Current()
+		ui.Effect(func() {
+			scroll.Y()
+			ui.OnCleanup(ctx.After(150*time.Millisecond, a.scheduleSessionSave))
+		})
+	}
 	if sec == tabs.SectionDynamic || sec == tabs.SectionWatchLater || sec == tabs.SectionFavorites || a.bili != nil && sec == tabs.SectionHistory {
 		ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
 			if auth.IsBooting() {

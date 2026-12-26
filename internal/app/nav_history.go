@@ -10,6 +10,7 @@ type navEntry struct {
 	browseSec tabs.BrowseSection
 }
 type navHistory struct {
+	autoFrom   tabs.TabID
 	items      []navEntry
 	index      int
 	navigating bool
@@ -25,6 +26,7 @@ func (a *App) recordNav(e navEntry) {
 	if h.version == nil || h.navigating || h.items[h.index] == e {
 		return
 	}
+	h.autoFrom = ""
 	h.items = append(h.items[:h.index+1], e)
 	if len(h.items) > 64 {
 		h.items = h.items[1:]
@@ -63,12 +65,30 @@ func (a *App) goBack() { a.stepNav(-1) }
 
 func (a *App) goForward() { a.stepNav(1) }
 
+// Only cross the start of a video after an automatic transition. The
+// previous tab may have been closed, or the queue reordered since EOF.
+func (a *App) canUndoAdvance() bool {
+	h := &a.nav
+	return h.autoFrom != "" && h.index > 0 && h.items[h.index-1].tabID == h.autoFrom &&
+		h.items[h.index].tabID == a.tabs.PlayingID.Peek() && a.tabs.ActiveID.Peek() == a.tabs.PlayingID.Peek() &&
+		a.playIntent[h.autoFrom] == finished && !a.audioMode.Peek()
+}
+
+func (a *App) undoAdvance() bool {
+	if !a.canUndoAdvance() {
+		return false
+	}
+	a.goBack()
+	return true
+}
+
 func (a *App) stepNav(delta int) {
 	i := a.navTarget(delta)
 	if i < 0 {
 		return
 	}
 	h := &a.nav
+	h.autoFrom = ""
 	h.index, h.navigating = i, true
 	defer func() { h.navigating = false; h.version.Set(h.version.Peek() + 1) }()
 	e := h.items[i]

@@ -123,7 +123,12 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 		switch mode {
 		case seeking:
 			d := c.Duration.Peek()
-			target = max(0, min(d, start+time.Duration(dx/width*float64(90*time.Second))))
+			target = min(d, start+time.Duration(dx/width*float64(90*time.Second)))
+			if target < 0 && a.canUndoAdvance() {
+				show("松开返回上一个视频", false)
+				return
+			}
+			target = max(0, target)
 			show(fmt.Sprintf("%s / %s  (%+.0fs)", stamp(target), stamp(d), (target-start).Seconds()), false)
 		case volumeDrag:
 			setVolume(volume-dy/260, false)
@@ -161,6 +166,9 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 				click(px, py)
 			} else if prior != idle {
 				if prior == seeking {
+					if target < 0 && a.undoAdvance() {
+						return
+					}
 					a.seek(target)
 				}
 				show("", false)
@@ -183,8 +191,12 @@ func (a *App) seekStep(direction int) {
 	if a.ctrl.Source.Peek().Kind == player.KindLive {
 		return
 	}
+	delta := time.Duration(direction*a.cfg.Peek().Player.SeekStepSec) * time.Second
+	if direction < 0 && a.ctrl.Position.Peek()+delta < 0 && a.undoAdvance() {
+		return
+	}
 	a.chapterLoop.Set(-1)
-	a.ctrl.SeekRelative(time.Duration(direction*a.cfg.Peek().Player.SeekStepSec) * time.Second)
+	a.ctrl.SeekRelative(delta)
 	a.afterSeek()
 }
 func (a *App) seek(pos time.Duration) { a.chapterLoop.Set(-1); a.seekWithinChapter(pos) }

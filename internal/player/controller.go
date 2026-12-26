@@ -216,7 +216,7 @@ func (c *Controller) Seek(d time.Duration) {
 		d = dur
 	}
 	c.player.Seek(d)
-	c.sync()
+	c.syncState(true)
 }
 
 // SeekRelative moves by delta from the current position.
@@ -493,7 +493,7 @@ func (c *Controller) syncDiagnostics(force bool) {
 	old := c.Diag.Peek()
 	if force || resized || old.BackendName != d.BackendName || old.RenderPath != d.RenderPath ||
 		old.HWDec != d.HWDec || old.VideoCodec != d.VideoCodec || old.AudioOnly != d.AudioOnly ||
-		old.PausedForCache != d.PausedForCache || old.RenderWidth != d.RenderWidth ||
+		old.PausedForCache != d.PausedForCache || !c.playing && old.CacheDurationSec != d.CacheDurationSec || old.RenderWidth != d.RenderWidth ||
 		old.RenderHeight != d.RenderHeight || old.VideoHidden != d.VideoHidden ||
 		now.Sub(c.lastDiagAt) >= 250*time.Millisecond {
 		c.lastDiagAt = now

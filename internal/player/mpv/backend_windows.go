@@ -58,10 +58,12 @@ type Backend struct {
 
 	mu                                     sync.Mutex
 	wake                                   func()
+	wakePending                            bool
 	diag                                   player.Diagnostics
+	cadence                                frameCadence
 	pos, duration                          time.Duration
 	viewW, viewH                           int
-	videoHidden, forceRedraw               bool
+	videoHidden, forceRedraw, paused       bool
 	live, loaded, buffering, ended, active bool
 	failure                                error
 }
@@ -191,6 +193,7 @@ func (b *Backend) SetWake(f func()) {
 		f = nil
 	}
 	b.wake = f
+	b.wakePending = false
 	active := b.active
 	b.mu.Unlock()
 	// A paused first frame may already be waiting before the window attaches.
@@ -202,10 +205,15 @@ func (b *Backend) SetWake(f func()) {
 func (b *Backend) notify() {
 	b.mu.Lock()
 	wake := b.wake
-	b.mu.Unlock()
-	if wake != nil {
-		wake()
+	// MyGo posts a main-thread tick for every wake. Merge property changes
+	// and render callbacks until that tick samples the latest state.
+	if wake == nil || b.wakePending {
+		b.mu.Unlock()
+		return
 	}
+	b.wakePending = true
+	b.mu.Unlock()
+	wake()
 }
 
 func (b *Backend) Interval() time.Duration { return 0 }
@@ -305,6 +313,9 @@ func (b *Backend) Play() {
 		return
 	}
 	defer b.opMu.RUnlock()
+	b.mu.Lock()
+	b.paused = false
+	b.mu.Unlock()
 	b.fail(b.property("pause", "no"))
 }
 
@@ -313,6 +324,10 @@ func (b *Backend) Pause() {
 		return
 	}
 	defer b.opMu.RUnlock()
+	b.mu.Lock()
+	b.paused = true
+	b.resetCadence()
+	b.mu.Unlock()
 	b.fail(b.property("pause", "yes"))
 }
 
@@ -369,6 +384,8 @@ func (b *Backend) Seek(t time.Duration) {
 		return
 	}
 	b.pos = max(0, t)
+	b.resetCadence()
+	b.diag.CacheDurationSec = 0
 	b.ended = false
 	loaded, pos := b.loaded, b.pos
 	b.mu.Unlock()
@@ -418,6 +435,7 @@ func (b *Backend) SetAudioOnly(v bool) {
 	}
 	b.mu.Lock()
 	b.diag.AudioOnly = v
+	b.resetCadence()
 	b.hasFrame = false
 	b.mu.Unlock()
 	b.notify()
@@ -459,6 +477,7 @@ func (b *Backend) SetVideoHidden(hidden bool) {
 		return
 	}
 	b.videoHidden = hidden
+	b.resetCadence()
 	b.diag.VideoHidden = hidden
 	if !hidden && b.active && b.loaded {
 		b.forceRedraw = true
@@ -602,6 +621,7 @@ func (b *Backend) Load(src player.MediaSource) error {
 	}
 	b.mu.Lock()
 	b.active = true
+	b.paused = true
 	b.live = src.Kind == player.KindLive
 	b.pos, b.duration = src.StartAt, src.Duration
 	b.mu.Unlock()
@@ -623,7 +643,9 @@ func (b *Backend) stop() {
 	b.mu.Lock()
 	active := b.active
 	b.active, b.loaded, b.buffering, b.ended, b.hasFrame = false, false, false, false, false
+	b.wakePending, b.forceRedraw = false, false
 	b.pos, b.duration, b.failure = 0, 0, nil
+	b.resetCadence()
 	b.diag = player.Diagnostics{BackendName: "libmpv", EngineVersion: b.diag.EngineVersion, RenderPath: b.diag.RenderPath, AudioOnly: b.diag.AudioOnly, VideoHidden: b.videoHidden, HWDec: "none"}
 	b.mu.Unlock()
 	if active {

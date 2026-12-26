@@ -3,6 +3,7 @@ package app
 import (
 	"log"
 	"reflect"
+	"sync"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
@@ -27,6 +28,7 @@ type App struct {
 	queueController
 	desktopController
 	danmakuScorer                danmaku.Scorer
+	scorerMu                     sync.Mutex
 	scorerVersion                *ui.Signal[int]
 	audioMode                    *ui.Signal[bool]
 	chapterLoop                  *ui.Signal[int]

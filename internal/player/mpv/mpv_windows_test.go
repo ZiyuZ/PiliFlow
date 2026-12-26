@@ -222,6 +222,99 @@ func TestWindowsPlayback(t *testing.T) {
 	}
 }
 
+func TestWakeCoalescing(t *testing.T) {
+	b := &Backend{handle: 1}
+	n := 0
+	b.SetWake(func() { n++ })
+	for range 100 {
+		b.notify()
+	}
+	if n != 1 {
+		t.Fatal("duplicate wake", n)
+	}
+	b.Frame(time.Now())
+	b.notify()
+	if n != 2 {
+		t.Fatal("lost wake after frame", n)
+	}
+}
+
+func TestFrameCadence(t *testing.T) {
+	b := new(Backend)
+	now := time.Unix(1, 0)
+	for i := range 51 {
+		b.recordPicture(now.Add(time.Duration(i) * 20 * time.Millisecond))
+	}
+	if b.diag.RenderFPS != 50 || b.diag.MaxFrameGap != 20*time.Millisecond {
+		t.Fatal(b.diag)
+	}
+	b.resetCadence()
+	b.recordPicture(now.Add(time.Hour))
+	if b.diag.RenderFPS != 0 || b.diag.MaxFrameGap != 0 {
+		t.Fatal("included pause in interval")
+	}
+}
+
+func TestWindowsFastPlayback(t *testing.T) {
+	path, err := filepath.Abs(filepath.Join("..", "..", "..", ".local", "bin", dllName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		t.Skip("local libmpv absent")
+	}
+	b, err := New(Config{LibraryPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	file := filepath.Join(t.TempDir(), "fast.mkv")
+	if err := os.WriteFile(file, buildTestMKV(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	wake := make(chan struct{}, 1)
+	b.SetWake(func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
+	if err := b.Load(player.MediaSource{PathOrURL: file}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(10 * time.Second)
+	var start time.Time
+	frames := 0
+	for {
+		select {
+		case <-wake:
+			_, changed, ok := b.Frame(time.Now())
+			state, err := b.State()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok && changed {
+				frames++
+				if start.IsZero() {
+					b.SetRate(2.5)
+					start = time.Now()
+					b.Play()
+				}
+			}
+			if state == ui.VideoEnded {
+				d := b.Diagnostics()
+				t.Logf("25fps @2.5x %s: %d pictures, elapsed %s, %.1f fps, max gap %s, drops %d/%d", d.RenderPath, frames, time.Since(start), d.RenderFPS, d.MaxFrameGap, d.DroppedFrames, d.DecoderDroppedFrames)
+				if frames < 2 {
+					t.Fatal("no video frames during playback")
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatalf("stalled at %v: %+v", b.Position(), b.Diagnostics())
+		}
+	}
+}
+
 // Hold a screenshot inside the native call so Close must drain an in-flight
 // operation, even on machines without libmpv or a GPU.
 func TestConcurrentClose(t *testing.T) {

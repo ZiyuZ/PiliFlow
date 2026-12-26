@@ -110,11 +110,7 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 					return
 				}
 				item := bili.DanmakuItem{ID: -time.Now().UnixNano(), TimeSec: at.Seconds(), Text: body, Mode: mode, FontSize: size, Color: color}
-				var items []bili.DanmakuItem
-				if old := b.dm.Peek(); old != nil {
-					items = old.items
-				}
-				b.dm.Set(&result[bili.DanmakuItem]{items: mergeDanmaku(items, []bili.DanmakuItem{item})})
+				a.addDanmakuItems(b, []bili.DanmakuItem{item})
 				if strings.TrimSpace(b.bullet.Peek()) == body {
 					b.bullet.Set("")
 				}

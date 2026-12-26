@@ -76,7 +76,14 @@ func (b *Backend) events() {
 				prop := properties[e.user-1]
 				if p.format == prop.format && p.data != nil {
 					b.changed(prop.name, p.data)
-					shouldWake = prop.wake
+					// Playing video already wakes us for each picture. A paused
+					// stream can keep filling its forward buffer without frames.
+					shouldWake = prop.wake || prop.name == "demuxer-cache-duration" && b.paused
+					if prop.name == "time-pos" && !b.paused && !b.cadence.last.IsZero() && time.Since(b.cadence.last) < 50*time.Millisecond {
+						// The render notification samples position too. Keep time
+						// updates for audio-only playback and stalls.
+						shouldWake = false
+					}
 				}
 			}
 		}
@@ -96,6 +103,9 @@ func (b *Backend) changed(k string, p unsafe.Pointer) {
 	case "paused-for-cache":
 		v := *(*int32)(p) != 0
 		b.buffering = v
+		if v {
+			b.resetCadence()
+		}
 		b.diag.PausedForCache = v
 	case "eof-reached":
 		b.ended = *(*int32)(p) != 0

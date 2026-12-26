@@ -78,7 +78,7 @@ func TestConfigNewFieldsDefaultsAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Appearance.AccentColor != "pink" || cfg.Appearance.LiteMode ||
-		cfg.Navigation.StartupPage != "home" || cfg.Navigation.NewTabPosition != "end" ||
+		cfg.Navigation.StartupPage != "restore" || cfg.Navigation.NewTabPosition != "end" ||
 		cfg.Navigation.CloseFocus != "right" || cfg.Navigation.AutoCloseQueuedTab || cfg.Navigation.CloseBehavior != "quit" ||
 		cfg.Player.PreferredQuality != 0 || cfg.Player.PreferredCodec != "auto" ||
 		!cfg.Player.ReportHistory || !cfg.Player.AutoResume || cfg.Player.SeekStepSec != 10 || cfg.Player.VolumeStepPct != 5 ||

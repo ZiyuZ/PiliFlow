@@ -106,6 +106,8 @@ type Diagnostics struct {
 	RenderHeight         int
 	FPS                  float64
 	ActualFPS            float64
+	RenderFPS            float64 // pictures submitted per wall-clock second
+	MaxFrameGap          time.Duration
 	DroppedFrames        int
 	DecoderDroppedFrames int
 	RecentDrops          int
@@ -134,6 +136,9 @@ func (d Diagnostics) StutterDiagnosis(live bool) (StutterKind, string) {
 	}
 	if d.RecentDrops >= 3 {
 		return StutterLocal, "本地解码/渲染掉帧"
+	}
+	if d.MaxFrameGap >= 100*time.Millisecond && d.FPS >= 20 && d.CacheDurationSec >= 1 && !d.VideoHidden && !d.AudioOnly {
+		return StutterLocal, "画面提交间隔过长"
 	}
 	if d.FPS >= 15 && d.ActualFPS > 0 && d.ActualFPS < d.FPS*0.80 && (!live || d.CacheDurationSec >= 1.0) {
 		return StutterLocal, "本地渲染帧率不足"

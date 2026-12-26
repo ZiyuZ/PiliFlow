@@ -195,6 +195,8 @@ func TestPlaybackDispatchAfterTabClose(t *testing.T) {
 	a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = tabs.DrawerTabDanmaku })
 	b.dm.Set(&result[bili.DanmakuItem]{items: []bili.DanmakuItem{{ID: 1, Text: "时间轴测试", TimeSec: 5, Mode: 1}}})
 	view.Advance(time.Second)
+	awaitDispatch(t, dispatch)()
+	view.Advance(time.Second)
 	if _, ok := view.Find("时间轴测试"); !ok {
 		t.Fatal("missing timeline")
 	}

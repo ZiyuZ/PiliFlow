@@ -107,11 +107,40 @@ func (b *Backend) skipFrame() {
 	b.lib.swap(b.render)
 }
 
+type frameCadence struct {
+	start, last time.Time
+	frames      int
+	gap         time.Duration
+}
+
+// Called with mu held. Do not count pauses, seeks, or hidden windows as stalls.
+func (b *Backend) resetCadence() {
+	b.cadence = frameCadence{}
+	b.diag.RenderFPS, b.diag.MaxFrameGap = 0, 0
+}
+
+func (b *Backend) recordPicture(now time.Time) {
+	c := &b.cadence
+	if c.start.IsZero() {
+		c.start, c.last = now, now
+		return
+	}
+	c.frames++
+	c.gap = max(c.gap, now.Sub(c.last))
+	c.last = now
+	if elapsed := now.Sub(c.start); elapsed >= time.Second {
+		b.diag.RenderFPS = float64(c.frames) / elapsed.Seconds()
+		b.diag.MaxFrameGap = c.gap
+		*c = frameCadence{start: now, last: now}
+	}
+}
+
 func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	if !b.enter() {
 		return ui.VideoPicture{}, false, false
 	}
 	b.mu.Lock()
+	b.wakePending = false
 	observer := b.onFrame
 	b.mu.Unlock()
 	// An observer may itself close the player. Release both locks first.
@@ -150,6 +179,15 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 			if errors.Is(err, errAcquireTimeout) {
 				b.acquireTimeouts++
 				if b.acquireTimeouts < 5 {
+					// update() consumed the notification. Advance the video clock
+					// and request another draw even if this was a paused seek.
+					if due {
+						b.skipFrame()
+					}
+					b.mu.Lock()
+					b.forceRedraw = true
+					b.mu.Unlock()
+					b.notify()
 					return b.picture, false, hasFrame
 				}
 			}
@@ -168,6 +206,9 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	b.picture = pic
 	b.mu.Lock()
 	b.hasFrame = true
+	if due && !b.paused && !b.buffering && !b.ended {
+		b.recordPicture(time.Now())
+	}
 	b.diag.RenderWidth = w
 	b.diag.RenderHeight = h
 	b.mu.Unlock()

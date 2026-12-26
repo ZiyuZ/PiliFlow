@@ -173,7 +173,8 @@ func (d *device) draw(b *Backend, w, h int) (ui.VideoPicture, error) {
 	// mpv_d3d11_fbo contains one ID3D11Texture2D*.
 	var block int32
 	params := []param{{d3dFBO, unsafe.Pointer(&s.texture)}, {blockForTarget, unsafe.Pointer(&block)}, {}}
-	acquire := s.mutex.call(8, 0, 100)
+	// Never spend multiple display intervals waiting on the UI compositor.
+	acquire := s.mutex.call(8, 0, 1)
 	if acquire == 0x102 || acquire == 0x80 { // WAIT_TIMEOUT or WAIT_ABANDONED
 		if err := hresult("GetDeviceRemovedReason", d.dev.call(39)); err != nil {
 			return ui.VideoPicture{}, err

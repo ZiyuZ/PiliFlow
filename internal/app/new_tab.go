@@ -82,8 +82,9 @@ func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card,
 // mounted editor and stop when the user navigates away.
 type searchTab struct {
 	*feed
-	input  *ui.Signal[string]
-	scroll *ui.ScrollState
+	input        *ui.Signal[string]
+	scroll       *ui.ScrollState
+	restoreQuery string
 }
 
 func (a *App) searchTab(id tabs.TabID) *searchTab {
@@ -96,6 +97,7 @@ func (a *App) searchTab(id tabs.TabID) *searchTab {
 func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	tab := a.searchTab(id)
 	input, scroll := tab.input, tab.scroll
+	compact := ui.NewSignal(a.bili != nil && (tab.state.Peek() != nil || tab.restoreQuery != ""))
 	var results *feed
 	more := func() {
 		d := results.state.Peek()
@@ -108,6 +110,14 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	}
 	if a.bili != nil {
 		results = tab.feed
+		if q := tab.restoreQuery; q != "" {
+			ui.OnCleanup(ui.Current().After(0, func() {
+				tab.restoreQuery = ""
+				if input.Peek() == q && results.state.Peek() == nil {
+					a.request(results, feedData{query: q}, a.searchPage, nil)
+				}
+			}))
+		}
 		watchScrollBottom(scroll, results, more)
 		ui.OnCleanup(func() {
 			// A link may open a player. Never do that after leaving this tab.
@@ -116,7 +126,6 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			}
 		})
 	}
-	compact := ui.NewSignal(results != nil && results.state.Peek() != nil)
 	stopSuggest, suggestions, suggest := a.autocomplete()
 	ui.OnCleanup(stopSuggest)
 	selected := ui.NewSignal(-1)
@@ -133,6 +142,9 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			compact.Set(false)
 		}
 		if results != nil {
+			if q != "" && tab.restoreQuery == q {
+				return
+			}
 			if d := results.state.Peek(); d != nil {
 				if d.query == q {
 					return

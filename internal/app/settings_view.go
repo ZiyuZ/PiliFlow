@@ -117,7 +117,20 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 			case 1:
 				group("", func() {
-					settingSelect(a, "启动默认页", "下次启动时生效，恢复标签页时保持暂停", []string{"首页", "热榜", "动态", "恢复上次标签页"}, []string{"home", "hot", "dynamic", "restore"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
+					restore := ui.NewSignal(a.cfg.Peek().Navigation.StartupPage == "restore")
+					w.SettingsRow("启动时恢复上次会话", "恢复标签页和观看进度，视频保持暂停。无痕模式不保存标签页。", func() {
+						ui.Switch(restore, "").Label("启动时恢复上次会话").OnChange(func() {
+							a.change(func(c *store.Config) {
+								c.Navigation.StartupPage = "home"
+								if restore.Peek() {
+									c.Navigation.StartupPage = "restore"
+								}
+							})
+						})
+					})
+					ui.Show(func() bool { return !restore.Get() }, func() {
+						settingSelect(a, "启动默认页", "", []string{"首页", "热榜", "动态"}, []string{"home", "hot", "dynamic"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
+					})
 				})
 				group("侧栏气泡数字", func() {
 					toggle("动态未读数气泡", "", func(c *store.Config) *bool { return &c.Navigation.ShowDynamicBadge })
@@ -147,13 +160,16 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				group("标签页与窗口", func() {
 					choice("新标签插入位置", "", []string{"标签栏末尾", "当前标签右侧"}, []string{"end", "right"}, func(c *store.Config) *string { return &c.Navigation.NewTabPosition })
 					choice("关闭标签后焦点落到", "", []string{"右侧标签", "左侧标签", "上次活跃"}, []string{"right", "left", "recent"}, func(c *store.Config) *string { return &c.Navigation.CloseFocus })
-					toggle("队列连播完自动关闭已播完的标签页", "切换至下一条视频后关闭上一条", func(c *store.Config) *bool { return &c.Navigation.AutoCloseQueuedTab })
 					toggle("播放时自动隐藏顶栏", "将鼠标移到窗口顶部即可显示标签页", func(c *store.Config) *bool { return &c.Navigation.AutoHideTitleBarInVideo })
 					toggle("播放时自动隐藏侧栏", "将鼠标移到窗口左侧即可显示导航", func(c *store.Config) *bool { return &c.Navigation.AutoHideRailInVideo })
 					choice("关闭窗口行为", "托盘不可用时直接退出", []string{"直接退出", "最小化到托盘"}, []string{"quit", "tray"}, func(c *store.Config) *string { return &c.Navigation.CloseBehavior })
 				})
 
 			case 2:
+				group("播放结束后", func() {
+					choice("自动播放下一个视频", "顺序连播会依次播放队列和右侧标签。推荐连播还会在末尾继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
+					toggle("连播时关闭上一页", "关闭后无法后退查看上一条视频的评论", func(c *store.Config) *bool { return &c.Navigation.AutoCloseQueuedTab })
+				})
 				group("视频源与解码", func() {
 					settingSelect(a, "默认清晰度", "选择 B 站视频源的优先清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
 					choice("偏好视频编码", "视频源可用时优先选择此编码", []string{"自动", "HEVC", "AVC", "AV1"}, []string{"auto", "hevc", "avc", "av1"}, func(c *store.Config) *string { return &c.Player.PreferredCodec })
@@ -194,7 +210,6 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					settingSelect(a, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
 
 					toggle("自动续播上次观看进度", "自动跳转到云端或本地上次观看位置", func(c *store.Config) *bool { return &c.Player.AutoResume })
-					choice("播完自动连播", "先播队列和后续标签，连播推荐会在末尾继续播放", []string{"连播队列", "连播推荐", "停止"}, []string{"queue", "related", "off"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
 					toggle("后台标签保持音频播放", "返回浏览页时继续播放声音并保留视频缓冲", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
 				})
 				group("字幕", func() {

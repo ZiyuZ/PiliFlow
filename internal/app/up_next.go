@@ -19,7 +19,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 	// Mounting an already ended tab must not restart a cancelled countdown.
 	canAdvance := func() bool {
 		p := a.cfg.Get().Player
-		return !a.sleepStop && a.sleepTimer.Get() != -1 && p.LoopMode != "single" && (p.AutoPlayNext != "off" || p.LoopMode == "list" || p.LoopMode == "shuffle")
+		return !a.sleepStop && a.sleepTimer.Get() != -1 && p.LoopMode != "single" && p.AutoPlayNext != "off"
 	}
 	previous := a.ctrl.Status.Peek()
 	ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
@@ -42,6 +42,9 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 		if n := candidate(); n != (nextVideo{}) {
 			cancel()
 			a.playNext(id, n)
+			if a.tabs.PlayingID.Peek() != id && a.tabs.PlayingID.Peek() == a.tabs.ActiveID.Peek() {
+				a.nav.autoFrom = id
+			}
 		}
 	}
 	var stopTimer func()

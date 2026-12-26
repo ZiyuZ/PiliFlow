@@ -12,6 +12,7 @@ import (
 
 type playback struct {
 	processed            *bulletCache
+	processingBullets    bool
 	videoURLs, audioURLs []string
 	videoIdx, audioIdx   int
 	qualities            []bili.QualityOption

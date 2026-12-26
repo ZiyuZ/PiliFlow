@@ -350,10 +350,24 @@ func (a *App) fetchSegment(b *playback, seg int) {
 			}
 			return
 		}
-		if old != nil {
-			items = mergeDanmaku(old.items, items)
-		} else {
-			items = mergeDanmaku(nil, items)
+		a.addDanmakuItems(b, items)
+	})
+}
+
+// Merge immutable snapshots off-thread. If a concurrent segment or posted
+// comment won the race, rebase on the newer snapshot without losing either.
+func (a *App) addDanmakuItems(b *playback, added []bili.DanmakuItem) {
+	base := b.dm.Peek()
+	fetchPlayback(a, b.vod.dmCtx, func(context.Context) ([]bili.DanmakuItem, error) {
+		var items []bili.DanmakuItem
+		if base != nil {
+			items = base.items
+		}
+		return mergeDanmaku(items, added), nil
+	}, func(items []bili.DanmakuItem, _ error) {
+		if b.dm.Peek() != base {
+			a.addDanmakuItems(b, added)
+			return
 		}
 		b.dm.Set(&result[bili.DanmakuItem]{items: items})
 	})
