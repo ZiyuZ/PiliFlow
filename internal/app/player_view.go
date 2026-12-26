@@ -152,13 +152,15 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		preview.Set(false)
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
 	}
-	ui.Dynamic(func() {
+	ui.DynamicOn(func() [12]ui.Key {
+		return [12]ui.Key{a.key("audio_mode"), a.key("pip"), a.key("screenshot"), a.key("danmaku"), a.key("play_pause"), a.key("seek_back"), a.key("seek_forward"), a.key("vol_up"), a.key("vol_down"), a.key("fullscreen"), a.key("drawer"), a.key("mute")}
+	}, func(keys [12]ui.Key) {
 		for key, fn := range map[ui.Key]func(){
-			a.key("audio_mode"): a.toggleAudio, a.key("pip"): a.togglePip, a.key("screenshot"): a.screenshot, a.key("danmaku"): func() { a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled }) },
-			a.key("play_pause"): func() { a.toggleVideo(id) },
-			a.key("seek_back"):  func() { a.seekStep(-1) }, a.key("seek_forward"): func() { a.seekStep(1) },
-			a.key("vol_up"): func() { a.volumeStep(1) }, a.key("vol_down"): func() { a.volumeStep(-1) },
-			a.key("fullscreen"): a.fullscreen, a.key("drawer"): toggle, a.key("mute"): c.ToggleMute, ui.KeyEscape: func() {
+			keys[0]: a.toggleAudio, keys[1]: a.togglePip, keys[2]: a.screenshot, keys[3]: func() { a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled }) },
+			keys[4]: func() { a.toggleVideo(id) },
+			keys[5]: func() { a.seekStep(-1) }, keys[6]: func() { a.seekStep(1) },
+			keys[7]: func() { a.volumeStep(1) }, keys[8]: func() { a.volumeStep(-1) },
+			keys[9]: a.fullscreen, keys[10]: toggle, keys[11]: c.ToggleMute, ui.KeyEscape: func() {
 				if open() {
 					dismiss()
 				} else if a.full.Peek() {
@@ -567,6 +569,12 @@ func track(value *ui.Signal[float64], p theme.Palette, a *App, hidden func() boo
 		}
 		b.Fill(ui.Rect{X: r.X + fill - thumb, Y: mid - thumb, W: thumb * 2, H: thumb * 2}, p.Text, thumb)
 	})
+	cache := ui.NewMemo(func() int {
+		if a == nil || hidden() {
+			return 0
+		}
+		return int(a.ctrl.Diag.Get().CacheDurationSec * 4)
+	})
 	ui.Effect(func() {
 		if hidden() {
 			return
@@ -575,7 +583,7 @@ func track(value *ui.Signal[float64], p theme.Palette, a *App, hidden func() boo
 			a.chapters()
 			a.timelineDrops()
 			a.ctrl.Duration.Get()
-			a.ctrl.Diag.Get()
+			_ = cache.Get()
 		}
 		value.Get()
 		over.Get()

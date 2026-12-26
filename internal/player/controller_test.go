@@ -59,6 +59,21 @@ func TestResumeCannotReplayBetweenFrames(t *testing.T) {
 	}
 }
 
+func TestProgressUpdatesWithinBucketAfterSeek(t *testing.T) {
+	b, _, _ := newMockRig()
+	c := NewController(b)
+	defer c.Close()
+	if err := c.Load(MediaSource{ID: "seek", PathOrURL: "mock://vod", Duration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []time.Duration{100 * time.Millisecond, 125 * time.Millisecond, 90 * time.Millisecond} {
+		c.Seek(at)
+		if c.Progress.Peek() != at {
+			t.Fatal(c.Progress.Peek(), at)
+		}
+	}
+}
+
 func TestControllerLoadVODAndLive(t *testing.T) {
 	b, eng, clk := newMockRig()
 	ctrl := NewController(b)

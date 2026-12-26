@@ -169,6 +169,7 @@ func (a *App) musicStage(id tabs.TabID, p theme.Palette) {
 }
 
 func (a *App) musicContent(v tabs.VideoSnapshot, p theme.Palette) {
+	current := ui.NewMemo(func() int { return activeChapter(a.chapters(), a.ctrl.Progress.Get().Seconds()) })
 	ui.Show(func() bool { return !a.cfg.Get().Appearance.LiteMode && v.CoverURL != "" }, func() {
 		w.RemoteImage(v.CoverURL, 512).Style(s.Position(s.Absolute), s.Size(s.Fill), s.Opacity(.48))
 		ui.Box().Style(s.Position(s.Absolute), s.Size(s.Fill)).Material(frostedOverlay{})
@@ -190,7 +191,7 @@ func (a *App) musicContent(v tabs.VideoSnapshot, p theme.Palette) {
 			}).Children(func() { ui.Text(v.Author).Style(theme.Body, s.TextColor(p.Accent)) })
 			ui.Text(func() string {
 				ch := a.chapters()
-				if i := activeChapter(ch, a.ctrl.Position.Get().Seconds()); i >= 0 {
+				if i := current.Get(); i >= 0 && i < len(ch) {
 					return "当前章节：" + ch[i].Content
 				}
 				return ""
@@ -214,10 +215,7 @@ func (a *App) musicContent(v tabs.VideoSnapshot, p theme.Palette) {
 				ui.Text("章节曲目列表").Style(theme.HUDTitle)
 				ui.ScrollView().Style(s.Size(s.Fill)).Children(func() {
 					for i, c := range ch {
-						active := func() bool {
-							pos := a.ctrl.Position.Get().Seconds()
-							return pos >= c.From && (i == len(ch)-1 || pos < ch[i+1].From)
-						}
+						active := func() bool { return current.Get() == i }
 						loop := func() bool { return a.chapterLoop.Get() == i }
 						ui.Row().Style(s.Width(s.Fill), s.Radius(8), s.When(active, s.Background(p.OverlayHover))).Children(func() {
 							ui.ButtonBase().Label(c.Content).Style(s.Width(0), s.Grow(1), s.Padding(10), s.Gap(10), s.Cursor(s.CursorPointer)).OnClick(func() { a.chapterLoop.Set(-1); a.seek(seconds(c.From)) }).Children(func() {

@@ -98,10 +98,14 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(10, theme.PagePadX, 24)).Children(func() {
 			ui.Column().Style(centered, s.Gap(theme.CardGap)).Children(func() {
 				ui.DynamicOn(cols, func(n int) {
-					ui.Dynamic(func() {
-						if a.cfg != nil {
-							_ = a.cfg.Get().Appearance.DynamicCardStyle
+					style := ui.NewMemo(func() string {
+						if a.cfg == nil {
+							return ""
 						}
+						return a.cfg.Get().Appearance.DynamicCardStyle
+					})
+					ui.Dynamic(func() {
+						_ = style.Get()
 						i := filter.Get()
 						if a.bili != nil {
 							a.dynamicPostGrid(p, a.feeds[tabs.SectionDynamic].state.Get, i, n)

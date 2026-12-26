@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -101,17 +102,30 @@ func cueLookup(cues []bili.SubtitleCue) func(float64) string {
 		end = max(end, c.To)
 		ends[i] = end
 	}
+	// Reuse the rendered line until the next cue boundary, including overlapping cues.
+	var last, next float64
+	var cached string
 	return func(pos float64) string {
+		if pos >= last && pos < next {
+			return cached
+		}
+		last, next = pos, math.Inf(1)
 		i := sort.Search(len(ends), func(i int) bool { return ends[i] >= pos })
 		var lines string
-		for ; i < len(cues) && cues[i].From <= pos; i++ {
+		for ; i < len(cues); i++ {
+			if cues[i].From > pos {
+				next = min(next, cues[i].From)
+				break
+			}
 			if pos <= cues[i].To {
+				next = min(next, math.Nextafter(cues[i].To, math.Inf(1)))
 				if lines != "" {
 					lines += "\n"
 				}
 				lines += cues[i].Content
 			}
 		}
+		cached = lines
 		return lines
 	}
 }
@@ -126,17 +140,25 @@ func (a *App) subtitleOverlay(id tabs.TabID, p theme.Palette, hidden func() bool
 			if len(cues) == 0 {
 				return
 			}
-			cfg := a.cfg.Get().Player
 			lookup := cueLookup(cues)
-			passive := func(float32, float32, ui.Rect) bool { return false }
-			ui.Box().HitTest(passive).Style(s.Position(s.Absolute), s.Bottom(112), s.Left(0), s.Right(0), s.Align(s.Center), s.Justify(s.Center),
-				s.When(func() bool { return a.video(id).DrawerOpen }, s.Right(theme.DrawerWidth)),
-				s.When(hidden, s.Bottom(cfg.SubtitleBottomPx)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
-				ui.DynamicOn(func() string { return lookup(a.ctrl.Position.Get().Seconds()) }, func(line string) {
-					if line == "" {
-						return
-					}
-					ui.Text(line).HitTest(passive).Style(s.MaxWidth(s.Percent(78)), s.TextAlign(s.Center), s.FontSize(cfg.SubtitleFontSize), s.FontWeight(600), s.LineHeight(1.4), s.TextColor(s.RGBA(255, 255, 255, 1)), s.Background(s.RGBA(8, 10, 14, float32(cfg.SubtitleBgOpacity))), s.Padding(5, 12), s.Radius(theme.RadiusSM))
+			type appearance struct {
+				SubtitleFontSize, SubtitleBottomPx int
+				SubtitleBgOpacity                  float64
+			}
+			ui.DynamicOn(func() appearance {
+				c := a.cfg.Get().Player
+				return appearance{c.SubtitleFontSize, c.SubtitleBottomPx, c.SubtitleBgOpacity}
+			}, func(cfg appearance) {
+				passive := func(float32, float32, ui.Rect) bool { return false }
+				ui.Box().HitTest(passive).Style(s.Position(s.Absolute), s.Bottom(112), s.Left(0), s.Right(0), s.Align(s.Center), s.Justify(s.Center),
+					s.When(func() bool { return a.video(id).DrawerOpen }, s.Right(theme.DrawerWidth)),
+					s.When(hidden, s.Bottom(cfg.SubtitleBottomPx)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
+					ui.DynamicOn(func() string { return lookup(a.ctrl.Position.Get().Seconds()) }, func(line string) {
+						if line == "" {
+							return
+						}
+						ui.Text(line).HitTest(passive).Style(s.MaxWidth(s.Percent(78)), s.TextAlign(s.Center), s.FontSize(cfg.SubtitleFontSize), s.FontWeight(600), s.LineHeight(1.4), s.TextColor(s.RGBA(255, 255, 255, 1)), s.Background(s.RGBA(8, 10, 14, float32(cfg.SubtitleBgOpacity))), s.Padding(5, 12), s.Radius(theme.RadiusSM))
+					})
 				})
 			})
 		})

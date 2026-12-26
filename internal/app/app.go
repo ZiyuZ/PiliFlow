@@ -467,7 +467,7 @@ func (a *App) View() {
 				a.heartbeat(a.live.Peek(), true)
 			}
 		})
-		ui.Watch(a.ctrl.Position.Get, func(pos, _ time.Duration) {
+		ui.Watch(a.ctrl.Progress.Get, func(pos, _ time.Duration) {
 			b := a.live.Peek()
 			if b != nil && b.refreshed && a.ctrl.Status.Peek() == player.Playing && !b.loadedAt.IsZero() && time.Since(b.loadedAt) >= 15*time.Second {
 				b.refreshed = false

@@ -164,9 +164,10 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		a.scheduleSessionSave = schedule
 		a.prepareSessionWrite = prepare
 	}
+	private := ui.NewMemo(func() bool { return a != nil && a.cfg.Get().Player.Incognito })
 	ui.Effect(func() {
 		if a != nil {
-			_ = a.cfg.Get().Player.Incognito
+			_ = private.Get()
 			_ = a.searchHistory.Get()
 			_ = a.historyVersion.Get()
 			_ = a.paused.Get()
@@ -185,7 +186,7 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 	})
 	if a != nil {
 		// A hot rebuild can terminate the process without running OnClosed.
-		ui.Watch(func() int64 { return int64(a.ctrl.Position.Get() / (15 * time.Second)) }, func(_, _ int64) { schedule() })
+		ui.Watch(func() int64 { return int64(a.ctrl.Progress.Get() / (15 * time.Second)) }, func(_, _ int64) { schedule() })
 	}
 	return func() {
 		if closed {

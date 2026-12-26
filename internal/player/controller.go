@@ -43,6 +43,7 @@ type Controller struct {
 	Source    *ui.Signal[MediaSource]
 	Status    *ui.Signal[BackendStatus]
 	Position  *ui.Signal[time.Duration]
+	Progress  *ui.Signal[time.Duration] // 200 ms buckets, exact on seek and status transitions
 	Duration  *ui.Signal[time.Duration]
 	Volume    *ui.Signal[float64]
 	Muted     *ui.Signal[bool]
@@ -70,6 +71,7 @@ func NewController(backend Backend) *Controller {
 		Source:     ui.NewSignalFunc(MediaSource{}, mediaSourceEqual),
 		Status:     ui.NewSignal(Idle),
 		Position:   ui.NewSignal(time.Duration(0)),
+		Progress:   ui.NewSignal(time.Duration(0)),
 		Duration:   ui.NewSignal(time.Duration(0)),
 		Volume:     ui.NewSignal(player.Volume()),
 		Muted:      ui.NewSignal(player.Muted()),
@@ -109,6 +111,7 @@ func (c *Controller) load(src MediaSource, autoplay bool) error {
 		c.playing = false
 		c.ErrText.Set(err.Error())
 		c.Position.Set(0)
+		c.Progress.Set(0)
 		c.Duration.Set(0)
 		c.syncDiagnostics(true)
 		c.Status.Set(Error)
@@ -417,6 +420,7 @@ func (c *Controller) ActivateSlot(key string) bool {
 	c.resetDropWindow()
 	c.Source.Set(MediaSource{})
 	c.Position.Set(0)
+	c.Progress.Set(0)
 	c.Duration.Set(0)
 	c.VideoSize.Set(VideoSize{})
 	c.ErrText.Set("")
@@ -478,6 +482,7 @@ func (c *Controller) Stop() {
 	c.resetDropWindow()
 	c.backend.Stop()
 	c.Position.Set(0)
+	c.Progress.Set(0)
 	c.Duration.Set(0)
 	c.ErrText.Set("")
 	c.syncDiagnostics(true)
@@ -515,6 +520,7 @@ func (c *Controller) Close() error {
 	c.loaded = false
 	c.playing = false
 	c.Position.Set(0)
+	c.Progress.Set(0)
 	c.Status.Set(Idle)
 	return err
 }
@@ -588,7 +594,12 @@ func (c *Controller) syncState(force bool) {
 	if err != nil {
 		status = Error
 	}
-	c.syncDiagnostics(force || status != c.Status.Peek())
+	const step = 200 * time.Millisecond
+	changed := force || status != c.Status.Peek()
+	if changed || pos/step != c.Progress.Peek()/step {
+		c.Progress.Set(pos)
+	}
+	c.syncDiagnostics(changed)
 	if err != nil {
 		c.ErrText.Set(err.Error())
 		c.Status.Set(Error)

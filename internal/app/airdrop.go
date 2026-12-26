@@ -30,10 +30,11 @@ func (a *App) watchAirdrops(id tabs.TabID) {
 		}
 	}
 	ui.OnCleanup(invalidate)
+	enabled := ui.NewMemo(func() bool { return a.cfg.Get().Player.DanmakuAirdrop })
 	ui.Effect(func() {
 		invalidate()
 		b := a.live.Get()
-		if !b.isVOD() || b.id != id {
+		if !enabled.Get() || !b.isVOD() || b.id != id {
 			return
 		}
 		dm, comments := b.dm.Get(), b.vod.comments.Get()
@@ -99,7 +100,7 @@ func (a *App) airdropPrompt(id tabs.TabID, p theme.Palette, open func() bool) {
 		}
 		active := func() danmaku.AirdropPoint {
 			if a.cfg.Get().Player.DanmakuAirdrop && b.vod.resumePromptSec.Get() <= 0 {
-				pos := a.ctrl.Position.Get().Seconds()
+				pos := a.ctrl.Progress.Get().Seconds()
 				seen := b.vod.dismissedDrops.Get()
 				for _, pt := range b.vod.airdrops.Get() {
 					if pos >= pt.TriggerSec-2 && pos < pt.TargetSec-3 && !seen[pt.TargetSec] {
