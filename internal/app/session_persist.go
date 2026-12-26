@@ -142,29 +142,27 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 			}
 		})
 	}
-	flush := func(worker func(func())) {
+	prepare := func() func() error {
 		if closed {
-			return
+			return func() error { return nil }
 		}
-		generation.Add(1)
+		key := generation.Add(1)
 		if timer != nil {
 			timer.Stop()
 		}
 		snap := snapshot()
-		write := func() {
+		return func() error {
 			writeMu.Lock()
 			defer writeMu.Unlock()
-			save(snap)
-		}
-		if worker == nil {
-			write()
-		} else {
-			worker(write)
+			if generation.Load() != key {
+				return nil
+			}
+			return store.SaveSession(sessionPath, snap)
 		}
 	}
 	if a != nil {
 		a.scheduleSessionSave = schedule
-		a.flushSessionNow = func() { flush(nil) }
+		a.prepareSessionWrite = prepare
 	}
 	ui.Effect(func() {
 		if a != nil {
@@ -190,8 +188,21 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		ui.Watch(func() int64 { return int64(a.ctrl.Position.Get() / (15 * time.Second)) }, func(_, _ int64) { schedule() })
 	}
 	return func() {
-		flush(onExit)
+		if closed {
+			return
+		}
+		write := prepare()
 		closed = true
+		run := func() {
+			if err := write(); err != nil {
+				log.Print(err)
+			}
+		}
+		if onExit != nil {
+			onExit(run)
+		} else {
+			run()
+		}
 	}
 }
 

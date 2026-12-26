@@ -85,23 +85,39 @@ func (s *ConfigSaver) flushTimer(id uint64) {
 	}
 }
 
-// Flush cancels any pending debounce timer, waits for an in-flight background
-// write to finish, then synchronously persists cfg.
-func (s *ConfigSaver) Flush(cfg Config) error {
+// PrepareFlush captures a checkpoint without blocking the UI thread.
+// A later change or shutdown supersedes the returned write.
+func (s *ConfigSaver) PrepareFlush(cfg Config) func() error {
 	if s == nil || s.path == "" {
-		return nil
+		return func() error { return nil }
 	}
 	s.mu.Lock()
+	s.revision++
+	id := s.revision
 	if s.timer != nil {
 		s.timer.Stop()
 		s.timer = nil
 	}
 	s.dirty = false
 	s.mu.Unlock()
+	snapshot := cfg.Clone()
+	return func() error {
+		s.writeMu.Lock()
+		defer s.writeMu.Unlock()
+		s.mu.Lock()
+		current := !s.closed && id == s.revision
+		s.mu.Unlock()
+		if !current {
+			return nil
+		}
+		return Save(s.path, snapshot)
+	}
+}
 
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	return Save(s.path, cfg)
+// Flush cancels any pending debounce timer, waits for an in-flight background
+// write to finish, then synchronously persists cfg.
+func (s *ConfigSaver) Flush(cfg Config) error {
+	return s.PrepareFlush(cfg)()
 }
 
 // Close marks the saver closed, stops pending writes, and flushes cfg once.
@@ -123,5 +139,7 @@ func (s *ConfigSaver) Close(cfg Config) error {
 	s.dirty = false
 	s.mu.Unlock()
 
-	return s.Flush(cfg)
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return Save(s.path, cfg)
 }

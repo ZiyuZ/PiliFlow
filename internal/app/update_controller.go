@@ -79,7 +79,7 @@ func (u *updateController) stop() {
 func (a *App) checkUpdates(manual bool) {
 	u := &a.update
 	status := u.state.Peek().status
-	if u.stopped || status == "checking" || status == "downloading" || status == "ready" {
+	if u.stopped || status == "checking" || status == "downloading" || status == "ready" || status == "applying" {
 		return
 	}
 	current, pre := version.Current().Version, a.cfg.Peek().Update.IncludePrerelease
@@ -191,18 +191,45 @@ func (a *App) applyUpdateAndRelaunch() {
 	if a.update.stopped || st.status != "ready" || st.stagedPath == "" {
 		return
 	}
-	if err := a.cfgSaver.Flush(a.cfg.Peek()); err != nil {
-		a.toast("保存配置失败，请检查后重试")
-		return
-	}
 	a.remember()
-	if a.flushSessionNow != nil {
-		a.flushSessionNow()
+	saveConfig := a.cfgSaver.PrepareFlush(a.cfg.Peek())
+	var saveSession func() error
+	if a.prepareSessionWrite != nil {
+		saveSession = a.prepareSessionWrite()
 	}
-	if err := updater.ApplyInPlace(st.targetPath, st.stagedPath); err != nil {
-		a.update.state.Set(updateState{status: "error", release: st.release, errText: "更新失败 · " + err.Error()})
-		return
-	}
-	a.update.stop()
-	a.update.relaunch(RestoreSessionArg)
+	ctx, post := a.lifetime, a.post
+	a.update.state.Set(updateState{status: "applying", release: st.release})
+	a.finish(func() {
+		err := saveConfig()
+		if err == nil && saveSession != nil {
+			err = saveSession()
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		saved := err == nil
+		if saved {
+			err = updater.ApplyInPlace(st.targetPath, st.stagedPath)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		post(func() {
+			if ctx.Err() != nil || a.update.stopped || a.update.state.Peek().status != "applying" {
+				return
+			}
+			if !saved {
+				a.update.state.Set(st)
+				a.toast("保存配置或会话失败，请检查后重试")
+				return
+			}
+			if err != nil {
+				a.update.state.Set(updateState{status: "error", release: st.release, errText: "更新失败 · " + err.Error()})
+				return
+			}
+			a.update.state.Set(updateState{status: "relaunching", release: st.release})
+			a.update.stop()
+			a.update.relaunch(RestoreSessionArg)
+		})
+	})
 }

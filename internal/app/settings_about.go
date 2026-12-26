@@ -263,6 +263,8 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 						}
 						return float64(state.downloaded) / float64(state.total)
 					}).Style(s.Width(s.Fill), s.TextColor(p.Accent))
+				case "applying", "relaunching":
+					ui.Text("正在保存会话并更新…").Style(theme.Body, s.TextColor(p.Text))
 				case "ready":
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
 						ui.Text("v"+r.Version+" 已下载并校验完成").Style(theme.Body, s.TextColor(p.Text))

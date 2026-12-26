@@ -55,7 +55,7 @@ type App struct {
 	live          *ui.Signal[*playback]
 	onlineState
 	scheduleSessionSave   func()
-	flushSessionNow       func()
+	prepareSessionWrite   func() func() error
 	win                   *mygo.Window
 	cfg                   *ui.Signal[store.Config]
 	path                  string

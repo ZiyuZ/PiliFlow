@@ -111,6 +111,10 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 		t.Fatal("missing restart indicator")
 	}
 	a.applyUpdateAndRelaunch()
+	if relaunched != 0 || a.update.state.Peek().status != "applying" {
+		t.Fatal("expected asynchronous update")
+	}
+	wait("relaunching")
 	if relaunched != 1 || len(relaunchArgs) != 1 || relaunchArgs[0] != RestoreSessionArg {
 		t.Fatalf("relaunch = %d args=%q, want 1 [%s]", relaunched, relaunchArgs, RestoreSessionArg)
 	}
