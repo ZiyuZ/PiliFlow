@@ -153,7 +153,18 @@ func TestRestartCheckpoint(t *testing.T) {
 	a.userPause()
 	a.seek(37 * time.Second)
 	ui.Flush()
-	time.Sleep(500 * time.Millisecond)
+	// Wait for the debounced, atomic write without forcing a shutdown flush.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		snap, err := store.LoadSession(path)
+		if err == nil && snap.ActiveID == string(a.tabs.ActiveID.Peek()) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("missing playback checkpoint: %+v, %v", snap, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	b := New(cfg, "", tabs.NewManager(), nil)
 	defer b.ctrl.Close()
 	defer b.AttachSessionPersistence(path, cfg.Navigation.StartupPage)()
