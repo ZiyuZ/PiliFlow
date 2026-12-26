@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -28,6 +29,25 @@ import (
 type imageTransport struct {
 	base    *http.Transport
 	headers map[string]string
+}
+
+// MyGo netimage remembers os.UserCacheDir on first disk access and does
+// not use PathCache. Prime it before starting the UI or any downloads.
+func initImageCache(dir string) {
+	key := "LOCALAPPDATA"
+	if runtime.GOOS != "windows" {
+		key = "XDG_CACHE_HOME"
+	}
+	old, set := os.LookupEnv(key)
+	if err := os.Setenv(key, dir); err != nil {
+		log.Fatal(err)
+	}
+	if set {
+		defer os.Setenv(key, old)
+	} else {
+		defer os.Unsetenv(key)
+	}
+	netimage.Forget("") // An empty URL cannot be an actual cached image.
 }
 
 func newImageTransport(headers map[string]string) *imageTransport {
@@ -74,11 +94,18 @@ func main() {
 		return
 	}
 	updater.CleanupOldBinary("")
-	var path, sessionPath string
-	if dir, err := os.UserConfigDir(); err == nil {
-		path = filepath.Join(dir, "PiliFlow", "config.toml")
-		sessionPath = filepath.Join(filepath.Dir(path), "session.json")
+	dir := filepath.Dir(exe)
+	data, cache := filepath.Join(dir, "data"), filepath.Join(dir, "cache")
+	logs := filepath.Join(data, "logs")
+	mygo.App.SetPath(mygo.PathUserData, data)
+	mygo.App.SetPath(mygo.PathLogs, logs)
+	mygo.App.SetPath(mygo.PathCache, cache)
+	if err := os.MkdirAll(logs, 0700); err != nil {
+		log.Print(err)
 	}
+	initImageCache(cache)
+	path := filepath.Join(data, "config.toml")
+	sessionPath := filepath.Join(data, "session.json")
 	cfg, path, configNotice := store.LoadForStartup(path, store.Load)
 	initial, sessionPath, sessionNotice := store.LoadForStartup(sessionPath, store.LoadSession)
 	var finalWrites sync.WaitGroup

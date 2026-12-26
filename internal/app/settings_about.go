@@ -20,7 +20,7 @@ import (
 )
 
 func imageCacheSize() string {
-	root, err := os.UserCacheDir()
+	root, err := mygo.App.Path(mygo.PathCache)
 	if err != nil {
 		return "不可用"
 	}
@@ -101,15 +101,11 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(12)).Children(func() {
 			ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(4)).Children(func() {
-				ui.Text("配置文件目录").Style(theme.Body, s.FontWeight(500))
+				ui.Text("应用数据目录").Style(theme.Body, s.FontWeight(500))
 				ui.Text(dir).Tooltip(dir).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill))
 			})
 			ui.Button("打开目录").Disabled(a.path == "").OnClick(func() {
-				err := os.MkdirAll(dir, 0700)
-				if err == nil {
-					err = mygo.Shell.OpenPath(dir)
-				}
-				if err != nil {
+				if err := mygo.Shell.OpenPath(dir); err != nil {
 					ctx.Toast("无法打开目录 · " + err.Error())
 				}
 			})

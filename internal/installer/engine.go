@@ -415,20 +415,8 @@ func Uninstall(ctx context.Context, opts UninstallOptions, onProgress func(Progr
 		if err := bili.ClearAuth(); err != nil {
 			recordErr(fmt.Errorf("installer: clear stored login: %w", err))
 		}
-		var userDirs []string
-		if configDir, err := os.UserConfigDir(); err == nil && configDir != "" {
-			userDirs = append(userDirs, filepath.Join(configDir, "PiliFlow"))
-		}
-		if cacheDir, err := os.UserCacheDir(); err == nil && cacheDir != "" {
-			userDirs = append(userDirs, filepath.Join(cacheDir, "mygo-netimage"))
-		}
-		for _, dir := range userDirs {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if err := os.RemoveAll(dir); err != nil {
-				recordErr(fmt.Errorf("installer: remove user data %s: %w", dir, err))
-			}
+		if opts.InstallDir != "" {
+			recordErr(removeUserData(opts.InstallDir))
 		}
 	}
 
@@ -455,6 +443,35 @@ func Uninstall(ctx context.Context, opts UninstallOptions, onProgress func(Progr
 
 	emitProgress(onProgress, Progress{Stage: StageDone, Detail: "卸载完成"})
 	return nil
+}
+
+// The user may have selected an existing directory. Leave unrelated files
+// under generic names like data and cache alone.
+func removeUserData(root string) error {
+	data, cache := filepath.Join(root, "data"), filepath.Join(root, "cache")
+	remove := func(path string) error {
+		err := os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) || isDirNotEmptyError(err) {
+			return nil
+		}
+		return err
+	}
+	entries, err := os.ReadDir(data)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		backup := strings.HasSuffix(name, ".bak") && (strings.HasPrefix(name, "config.toml.") || strings.HasPrefix(name, "session.json."))
+		if !entry.IsDir() && (name == "config.toml" || name == "session.json" || name == "window-state.json" || backup) {
+			if err := remove(filepath.Join(data, name)); err != nil {
+				return err
+			}
+		}
+	}
+	logs := filepath.Join(data, "logs")
+	return errors.Join(remove(filepath.Join(logs, "crash.log")), remove(logs), remove(data),
+		os.RemoveAll(filepath.Join(cache, "mygo-netimage")), remove(cache))
 }
 
 func isDirNotEmptyError(err error) bool {
