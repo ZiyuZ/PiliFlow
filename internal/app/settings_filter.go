@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -50,47 +49,30 @@ func (a *App) filterSettings(p theme.Palette, group func(string, func())) {
 var validBV = regexp.MustCompile("(?i)^BV[0-9a-z]{10}$")
 
 func (a *App) filterRules(p theme.Palette, title, desc string, field func(*store.FilterConfig) *[]string, bv bool) {
-	input, problem := ui.NewSignal(""), ui.NewSignal("")
-	add := func() {
-		v := strings.TrimSpace(input.Peek())
-		if v == "" {
-			return
-		}
+	filterChips(a, p, title, desc, field, func(v string) string { return v }, func(v string) string {
 		if bv {
 			if !validBV.MatchString(v) {
-				problem.Set("请输入有效的 12 位 BV 号")
-				return
+				return "请输入有效的 12 位 BV 号"
 			}
 			v = "BV" + v[2:]
 		} else if err := filter.ValidateRule(v); err != nil {
-			problem.Set("正则表达式无效 · " + err.Error())
-			return
+			return "正则表达式无效 · " + err.Error()
 		}
 		a.change(func(c *store.Config) { addUnique(field(&c.Filter), v) })
-		input.Set("")
-		problem.Set("")
-	}
-	filterChips(a, p, title, field, func(v string) string { return v }, func() {
-		ui.TextInput(input).Placeholder("输入后按回车添加").OnSubmit(add).Label(title+"输入").Style(s.Width(0), s.Grow(1))
-		ui.Button("添加").Label("添加" + title).OnClick(add)
-	}, func() {
-		if desc != "" {
-			ui.Text(desc).Style(theme.Caption, s.TextColor(p.TextMuted))
-		}
-		ui.Show(func() bool { return problem.Get() != "" }, func() { ui.Text(problem.Get).Style(theme.Caption, s.TextColor(p.Danger)) })
+		return ""
 	})
 }
 
 func (a *App) authorChips(p theme.Palette, title string, field authorField) {
-	filterChips(a, p, title, field, func(u store.BlockedAuthor) string {
+	filterChips(a, p, title, "", field, func(u store.BlockedAuthor) string {
 		if u.Name != "" {
 			return u.Name
 		}
 		return fmt.Sprintf("UID %d", u.MID)
-	}, func() { ui.Spacer() }, nil)
+	}, nil)
 }
 
-func filterChips[T comparable](a *App, p theme.Palette, title string, field func(*store.FilterConfig) *[]T, label func(T) string, editor, hint func()) {
+func filterChips[T comparable](a *App, p theme.Palette, title, desc string, field func(*store.FilterConfig) *[]T, label func(T) string, insert func(string) string) {
 	values := func() []T { f := a.cfg.Get().Filter; return *field(&f) }
 	remove := func(value *T) {
 		a.change(func(c *store.Config) {
@@ -102,29 +84,5 @@ func filterChips[T comparable](a *App, p theme.Palette, title string, field func
 			*list = slices.DeleteFunc(slices.Clone(*list), func(v T) bool { return v == *value })
 		})
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(6)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text(title).Style(theme.Body, s.FontWeight(500))
-			editor()
-			ui.Button("清空").Label("清空" + title).Disabled(func() bool { return len(values()) == 0 }).OnClick(func() { remove(nil) })
-		})
-		if hint != nil {
-			hint()
-		}
-		ui.Dynamic(func() {
-			items := values()
-			if len(items) == 0 {
-				return
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
-				for _, v := range items {
-					name := label(v)
-					ui.ButtonBase().Label("移除"+name).Tooltip(name).Style(s.Gap(6), s.Padding(4, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText), s.Cursor(s.CursorPointer)).OnClick(func() { remove(&v) }).Children(func() {
-						ui.Text(name).Style(theme.Caption, s.MaxLines(1), s.MaxWidth(240))
-						ui.Icon(w.X).Style(s.Size(12))
-					})
-				}
-			})
-		})
-	})
+	w.TagRuleEditor(p, title, desc, values, label, insert, remove)
 }

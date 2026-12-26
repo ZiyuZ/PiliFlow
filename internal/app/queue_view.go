@@ -24,7 +24,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 		}).Style(theme.Caption, s.TextColor(p.Accent), s.Background(p.AccentSoft), s.Padding(5, 8), s.Radius(theme.RadiusXS))
 		ui.Spacer()
 		ui.Show(func() bool { return len(a.queue.Get()) > 0 }, func() {
-			actionButton(ui.ButtonBase(), w.Trash2, "清空队列").Style(s.Padding(5, 7), s.TextColor(p.TextSecondary), s.Hover(s.TextColor(p.Danger)), s.Cursor(s.CursorPointer)).OnClick(func() { a.setQueue("", nil) })
+			w.ActionButton(ui.ButtonBase(), w.Trash2, "清空队列").Style(s.Padding(5, 7), s.TextColor(p.TextSecondary), s.Hover(s.TextColor(p.Danger)), s.Cursor(s.CursorPointer)).OnClick(func() { a.setQueue("", nil) })
 		})
 	})
 	modes := []string{"default", "short", "long"}
@@ -54,7 +54,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 						ui.Text(v.Title).Style(theme.Body, s.MaxLines(1), s.TextColor(p.Text), s.When(i == current, s.TextColor(p.AccentText)))
 						ui.Text(v.Author).Style(theme.Caption, s.MaxLines(1), s.TextColor(p.TextMuted))
 					})
-					pill(durationLabel(v), p)
+					w.Pill(durationLabel(v), p)
 				})
 				if i > current {
 					ui.Show(func() bool { return over.Get() || row.FocusWithin() }, func() {

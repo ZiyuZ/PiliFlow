@@ -40,12 +40,8 @@ func (a *App) settings(p theme.Palette) {
 }
 
 func (a *App) settingsContent(p theme.Palette, pages []section) {
-	group := func(name string, rows func()) {
-		if name != "" {
-			ui.Text(name).Style(theme.SectionTitle, s.TextColor(p.Text))
-		}
-		ui.Column().Style(s.Width(s.Fill), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(rows)
-	}
+
+	group := func(name string, rows func()) { w.SettingsGroup(p, name, rows) }
 	toggle := a.settingsToggle
 	segments := func(names, values []string, field func(*store.Config) *string, disabled bool, override string) {
 		slot := 74
@@ -335,21 +331,19 @@ func (a *App) rateEditor(p theme.Palette) {
 			ui.Dynamic(func() {
 				cfg := a.cfg.Get().Player
 				for _, r := range cfg.PlaybackRates {
-					chip := ui.Row().Style(s.Height(32), s.Padding(0, 8), s.Gap(4), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.Text))
-					chip.Children(func() {
-						ui.Text(rateLabel(r)).Style(theme.Body, theme.Tabular)
-						if r != 1 {
-							ui.ButtonBase().Label("移除"+rateLabel(r)).OnClick(func() { a.change(func(c *store.Config) { removeRate(c, r) }) }).Style(s.Size(18), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.Hairline), s.TextColor(p.Danger))).Children(func() { ui.Icon(w.X).Style(s.Size(12)) })
-						}
-					})
+					var remove func()
+					if r != 1 {
+						remove = func() { a.change(func(c *store.Config) { removeRate(c, r) }) }
+					}
+					w.RemovableChip(p, rateLabel(r), "移除"+rateLabel(r), nil, remove)
 				}
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			ui.TextInput(input).Placeholder("输入倍速，如 2.25").OnSubmit(add).Style(s.Width(144))
-			actionButton(ui.Button(""), w.Plus, "添加").OnClick(add)
+			w.ActionButton(ui.Button(""), w.Plus, "添加").OnClick(add)
 			ui.Spacer()
-			actionButton(ui.Button(""), w.RotateCcw, "恢复默认").OnClick(func() {
+			w.ActionButton(ui.Button(""), w.RotateCcw, "恢复默认").OnClick(func() {
 				a.change(func(c *store.Config) {
 					d := store.DefaultConfig().Player
 					c.Player.PlaybackRates = d.PlaybackRates
@@ -470,41 +464,19 @@ func (a *App) addDanmakuRule(value string, regex bool) error {
 }
 
 func (a *App) danmakuRuleEditor(p theme.Palette, title string, regex bool) {
-	input, problem := ui.NewSignal(""), ui.NewSignal("")
-	add := func() {
-		if err := a.addDanmakuRule(input.Peek(), regex); err != nil {
-			problem.Set("正则表达式无效 · " + err.Error())
-			return
+	w.TagRuleEditor(p, title, "", func() []string { cfg := a.cfg.Get(); return *danmakuRules(&cfg, regex) }, func(v string) string { return v }, func(v string) string {
+		if err := a.addDanmakuRule(v, regex); err != nil {
+			return "正则表达式无效 · " + err.Error()
 		}
-		input.Set("")
-		problem.Set("")
-	}
-	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(6)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Text(title).Style(theme.Body, s.FontWeight(500))
-			ui.TextInput(input).Placeholder("输入后按回车添加").OnSubmit(add).Label(title + "输入").Style(s.Width(s.Fill))
-			ui.Button("添加").Label("添加" + title).Disabled(func() bool { return strings.TrimSpace(input.Get()) == "" }).OnClick(add)
-		})
-		ui.Show(func() bool { return problem.Get() != "" }, func() { ui.Text(problem.Get).Style(theme.Caption, s.TextColor(p.Danger)) })
-		ui.Dynamic(func() {
-			cfg := a.cfg.Get()
-			values := *danmakuRules(&cfg, regex)
-			if len(values) == 0 {
+		return ""
+	}, func(value *string) {
+		a.change(func(c *store.Config) {
+			rules := danmakuRules(c, regex)
+			if value == nil {
+				*rules = nil
 				return
 			}
-			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(5)).Children(func() {
-				for _, value := range values {
-					ui.ButtonBase().Label("移除"+value).Tooltip(value).Style(s.Gap(6), s.Padding(4, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText), s.Cursor(s.CursorPointer)).OnClick(func() {
-						a.change(func(c *store.Config) {
-							rules := danmakuRules(c, regex)
-							*rules = slices.DeleteFunc(slices.Clone(*rules), func(v string) bool { return v == value })
-						})
-					}).Children(func() {
-						ui.Text(value).Style(theme.Caption, s.MaxLines(1), s.MaxWidth(240))
-						ui.Icon(w.X).Style(s.Size(12))
-					})
-				}
-			})
+			*rules = slices.DeleteFunc(slices.Clone(*rules), func(v string) bool { return v == *value })
 		})
 	})
 }

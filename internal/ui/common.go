@@ -1,0 +1,139 @@
+package ui
+
+import (
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"math"
+	"unicode/utf8"
+)
+
+func HorizontalStrip(strip *ui.ScrollState) ui.Element {
+	return ui.Row().TrackScroll(strip).Scrollbars(false).OnScroll(StripWheel(strip, nil)).Style(s.MinWidth(0), s.Overflow(s.ScrollX))
+}
+func StripWheel(strip *ui.ScrollState, step func() float32) func(ui.ScrollEvent) bool {
+	return func(ev ui.ScrollEvent) bool {
+		if ev.DX != 0 || ev.DY == 0 || strip.MaxX() == 0 {
+			return false
+		}
+		x := strip.X()
+		if target, _, ok := strip.Target(); ok {
+			x = target
+		}
+		if step != nil && !ev.Precise && step() > 0 {
+			size := step()
+			if ev.DY > 0 {
+				x = (float32(math.Floor(float64(x/size+.001))) + 1) * size
+			} else {
+				x = (float32(math.Ceil(float64(x/size-.001))) - 1) * size
+			}
+		} else {
+			x += ev.DY
+		}
+		x = min(strip.MaxX(), max(0, x))
+		if ev.Precise || theme.ReduceMotion.Peek() {
+			strip.ScrollTo(x, 0)
+		} else {
+			strip.ScrollTo(x, 0, theme.AnimTab)
+		}
+		return true
+	}
+}
+func ActionButton(button ui.Element, icon *ui.SVG, label string) ui.Element {
+	return button.Label(label).Style(s.Gap(6), s.NoShrink(true)).Children(func() {
+		ui.Icon(icon).Style(s.Size(16))
+		ui.Text(label).Style(theme.Body, s.FontWeight(500))
+	})
+}
+func Pill(text string, p theme.Palette) {
+	ui.Text(text).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.Background(p.Bg), s.Padding(4, 9), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.Hairline))
+}
+func Badge(p theme.Palette, text string) ui.Element {
+	return ui.Text(text).Style(theme.Caption, theme.Tabular, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
+}
+func DialogFrame(p theme.Palette, open *ui.Signal[bool], label string, width s.Length, content func(ui.Element)) {
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Style(s.Width(width), s.MaxWidth(s.Percent(95)), s.Padding(22), s.Gap(16), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusLG), theme.OverlayShadow)
+		if label != "" {
+			panel.Label(label)
+		}
+		content(panel)
+	})
+}
+func DialogTitle(title, closeLabel string, close func(), actions func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Text(title).Style(theme.SectionTitle, s.Width(0), s.Grow(1))
+		if actions != nil {
+			actions()
+		}
+		IconButton(X, closeLabel, close, s.Size(26))
+	})
+}
+func ConfirmDialog(p theme.Palette, title, body string, run func()) func() {
+	open := ui.NewSignal(false)
+	DialogFrame(p, open, title, 370, func(panel ui.Element) {
+		ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
+		ui.Text(body).Style(theme.Body, s.TextColor(p.TextSecondary))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+			ui.Spacer()
+			ui.Button("取消").OnClick(func() { open.Set(false) })
+			ui.PrimaryButton("确认" + title).OnClick(func() { open.Set(false); run() })
+		})
+	})
+	return func() { open.Set(true) }
+}
+func SettingsGroup(p theme.Palette, name string, rows func()) {
+	if name != "" {
+		ui.Text(name).Style(theme.SectionTitle, s.TextColor(p.Text))
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(rows)
+}
+func PageFooter(p theme.Palette, loading, failed bool, load func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Height(60), s.Align(s.Center), s.Gap(8)).Children(func() {
+		if loading {
+			ui.Text("加载中…").Style(theme.Caption, s.TextColor(p.TextMuted))
+			return
+		}
+		if failed {
+			ui.Text("加载失败").Style(theme.Caption, s.TextColor(p.TextMuted))
+		}
+		ui.Button("加载更多").OnClick(load)
+	})
+}
+func Avatar(p theme.Palette, url, name string, size s.Length, attrs ...s.Attr) {
+	ui.Box().Style(s.Size(size), s.Shrink(0), s.Radius(theme.RadiusPill), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft)).Style(attrs...).Children(func() {
+		if url != "" {
+			RemoteImage(url, 128).Style(s.Size(s.Fill))
+			return
+		}
+		r, _ := utf8.DecodeRuneInString(name)
+		if r == utf8.RuneError || r == 0 {
+			ui.Icon(User).Style(s.Size(size/2), s.TextColor(p.TextSecondary))
+			return
+		}
+		ui.Text(string(r)).Style(theme.SectionTitle, s.FontSize(max(12, float32(size)*.43)), s.TextColor(p.AccentText))
+	})
+}
+func AuthorHeaderCard(p theme.Palette, url, name, sign, stats string, compact bool, action func()) {
+	size := s.Length(64)
+	title, body := theme.PageTitle, theme.Body
+	lines := 2
+	if compact {
+		size = 52
+		title, body = theme.CardTitle, theme.Caption
+		lines = 1
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14)).Children(func() {
+		Avatar(p, url, name, size)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
+			ui.Text(name).Style(title, s.TextColor(p.Text), s.MaxLines(1))
+			if sign != "" {
+				ui.Text(sign).Style(body, s.TextColor(p.TextSecondary), s.MaxLines(lines))
+			}
+			ui.Text(stats).Style(theme.Caption, s.TextColor(p.TextMuted))
+		})
+		if action != nil {
+			action()
+		}
+	})
+}

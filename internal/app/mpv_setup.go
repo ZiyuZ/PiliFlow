@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -128,8 +129,8 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 	if m == nil {
 		return
 	}
-	ui.Dialog(m.open, func(panel ui.Element) {
-		panel.Style(s.Width(462), s.Gap(16), s.Padding(24), s.Radius(theme.RadiusLG), s.Background(p.Surface))
+	w.DialogFrame(p, m.open, "播放引擎", 462, func(panel ui.Element) {
+		panel.Style(s.Padding(24))
 		if m.missing.Peek() {
 			ui.Text("需要播放引擎（libmpv）").Style(theme.SectionTitle)
 			ui.Text("PiliFlow 使用开源 LGPL 播放引擎 libmpv 进行硬件解码播放（约 10 MB，仅首次需要下载，后续更新无需重复下载）。").Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))

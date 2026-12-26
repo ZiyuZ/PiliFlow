@@ -145,20 +145,6 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 	}
 }
 
-func confirmAction(p theme.Palette, title, body string, run func()) func() {
-	open := ui.NewSignal(false)
-	ui.Dialog(open, func(panel ui.Element) {
-		panel.Label(title).Style(s.Width(370), s.Padding(22), s.Gap(16), s.Radius(theme.RadiusLG), s.Background(p.Surface), theme.OverlayShadow)
-		ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
-		ui.Text(body).Style(theme.Body, s.TextColor(p.TextSecondary))
-		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			ui.Spacer()
-			ui.Button("取消").OnClick(func() { open.Set(false) })
-			ui.PrimaryButton("确认" + title).OnClick(func() { open.Set(false); run() })
-		})
-	})
-	return func() { open.Set(true) }
-}
 func (a *App) clearLibrary(sec tabs.BrowseSection, work func(context.Context) error) {
 	a.libraryWrite(work, func(ok bool) {
 		if !ok {
@@ -176,7 +162,7 @@ func (a *App) clearLibrary(sec tabs.BrowseSection, work func(context.Context) er
 }
 func (a *App) laterActions(p theme.Palette) {
 	ui.Button("清理已看").OnClick(func() { a.clearLibrary(tabs.SectionWatchLater, a.bili.ClearWatchedWatchLater) })
-	ui.Button("清空").OnClick(confirmAction(p, "清空稍后再看", "将移出清单中的全部视频，此操作无法撤销。", func() { a.clearLibrary(tabs.SectionWatchLater, a.bili.ClearAllWatchLater) }))
+	ui.Button("清空").OnClick(w.ConfirmDialog(p, "清空稍后再看", "将移出清单中的全部视频，此操作无法撤销。", func() { a.clearLibrary(tabs.SectionWatchLater, a.bili.ClearAllWatchLater) }))
 }
 func (a *App) fetchPause() {
 	if a.bili == nil || !a.auth.Peek().IsSignedIn() {
@@ -220,7 +206,7 @@ func (a *App) historyActions(p theme.Palette) {
 		}
 		ui.Button(label).OnClick(a.togglePause)
 	})
-	ui.Button("清空历史").OnClick(confirmAction(p, "清空历史", "将删除账号中的全部观看历史，此操作无法撤销。", func() { a.clearLibrary(tabs.SectionHistory, a.bili.ClearHistory) }))
+	ui.Button("清空历史").OnClick(w.ConfirmDialog(p, "清空历史", "将删除账号中的全部观看历史，此操作无法撤销。", func() { a.clearLibrary(tabs.SectionHistory, a.bili.ClearHistory) }))
 }
 
 type folderFilter struct {
@@ -307,12 +293,12 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 		private.Set(folder.Attr&1 != 0)
 		open.Set(true)
 	}
-	ui.Dialog(open, func(panel ui.Element) {
+	w.DialogFrame(p, open, "", 400, func(panel ui.Element) {
 		heading, action := "新建收藏夹", "创建"
 		if editing.ID != 0 {
 			heading, action = "编辑收藏夹", "保存"
 		}
-		panel.Label(heading).Style(s.Width(400), s.Padding(22), s.Gap(16), s.Background(p.Surface), s.Radius(theme.RadiusLG), theme.OverlayShadow)
+		panel.Label(heading)
 		ui.Text(heading).Style(theme.SectionTitle, s.TextColor(p.Text))
 		ui.TextInput(title).Label("收藏夹名称").Placeholder("收藏夹名称").AutoFocus().Style(s.Width(s.Fill))
 		ui.TextInput(intro).Label("简介").Placeholder("简介（选填）").Style(s.Width(s.Fill))
@@ -328,7 +314,7 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 			})
 		})
 	})
-	confirm := confirmAction(p, "删除收藏夹", "将删除此收藏夹及其全部收藏记录，此操作无法撤销。", func() { a.deleteFolder(removing.ID) })
+	confirm := w.ConfirmDialog(p, "删除收藏夹", "将删除此收藏夹及其全部收藏记录，此操作无法撤销。", func() { a.deleteFolder(removing.ID) })
 	menu := func(folder bili.FavFolder, first bool) func(*ui.Menu) {
 		return func(m *ui.Menu) {
 			styleMenu(m)
@@ -356,7 +342,7 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 		}
 		row := s.Of(s.Width(s.Fill), s.Padding(0, theme.PagePadX), s.Align(s.Center), s.Gap(8))
 		ui.Row().Style(row).Children(func() {
-			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Overflow(s.ScrollX)).Children(func() {
+			w.HorizontalStrip(ui.NewScrollState()).Style(s.Grow(1), s.Gap(6)).Children(func() {
 				for i, f := range d.folders {
 					ui.Button(fmt.Sprintf("%s (%d)", f.Title, f.MediaCount)).PopoverMenu(menu(f, i == 0)).Style(s.NoShrink(true), s.When(func() bool { return f.ID == d.folderID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() {
 						scroll.ScrollTo(0, 0)
@@ -365,7 +351,7 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 					})
 				}
 			})
-			actionButton(ui.Button(""), w.Plus, "新建收藏夹").OnClick(func() { edit(bili.FavFolder{}) })
+			w.ActionButton(ui.Button(""), w.Plus, "新建收藏夹").OnClick(func() { edit(bili.FavFolder{}) })
 			for i, f := range d.folders {
 				if f.ID == d.folderID {
 					ui.PopoverMenuButton("管理", menu(f, i == 0))

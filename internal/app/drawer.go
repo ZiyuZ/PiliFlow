@@ -146,7 +146,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	case tabs.DrawerTabOverview:
 		ui.Text(v.Title).Style(title)
 		if v.LocalPath != "" {
-			pill("本地视频", p)
+			w.Pill("本地视频", p)
 			ui.Text(v.LocalPath).Style(muted)
 			ui.Text(func() string {
 				duration := a.ctrl.Duration.Get()
@@ -168,19 +168,23 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		if info.Views != "" {
 			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
 				for _, m := range []string{"播放 " + info.Views, "赞 3.2万", "投币 8156", "收藏 1.1万"} {
-					pill(m, p)
+					w.Pill(m, p)
 				}
 			})
 		}
 		ui.Row().Style(s.Padding(8, 10), s.Gap(8), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
-			avatar(v.Author, p)
+			w.Avatar(p, "", v.Author, 34)
 			ui.Column().Style(s.Gap(3)).Children(func() {
 				ui.Text(v.Author).Style(theme.Body, s.FontWeight(600))
 				ui.Text("UP 主 · " + info.Date).Style(muted)
 			})
 		})
 		ui.Text("这期从「"+v.ID+"」出发，记录创作过程里最喜欢的几个瞬间。建议戴上耳机，留意最后一段的环境声。\n\n片尾放了制作花絮，还有几段没能剪进正片的素材。欢迎在评论区留下你最喜欢的时间点。").Style(theme.Body, s.LineHeight(1.65), s.TextColor(p.Text))
-		ui.Row().Style(s.Gap(6)).Children(func() { pill("#"+v.ID, p); pill("#原创", p); pill("#"+categories[catalog[info.Art].category], p) })
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			w.Pill("#"+v.ID, p)
+			w.Pill("#原创", p)
+			w.Pill("#"+categories[catalog[info.Art].category], p)
+		})
 	case tabs.DrawerTabComments:
 		a.comments(p)
 	case tabs.DrawerTabQueue:
@@ -277,10 +281,6 @@ func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku 
 	})
 }
 
-func pill(text string, p theme.Palette) {
-	ui.Text(text).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.Background(p.Bg), s.Padding(4, 9), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.Hairline))
-}
-
 func (a *App) comments(p theme.Palette) {
 	// Newest first. Sort a copy so switching back always restores chronology.
 	type comment struct {
@@ -311,7 +311,7 @@ func (a *App) comments(p theme.Palette) {
 				continue
 			}
 			ui.Row().Style(s.Align(s.Start), s.Gap(10), s.Padding(10, 2), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline)).Children(func() {
-				avatar(c.name, p)
+				w.Avatar(p, "", c.name, 34)
 				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 					ui.Row().Children(func() {
 						ui.Text(c.name).Style(theme.Body, s.FontWeight(600))

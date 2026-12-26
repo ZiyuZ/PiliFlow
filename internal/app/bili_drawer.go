@@ -15,14 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func face(url, name string, p theme.Palette) {
-	if url == "" {
-		avatar(name, p)
-		return
-	}
-	ui.Box().Style(s.Size(34), s.Shrink(0), s.Radius(17), s.Overflow(s.Clip)).Children(func() { w.RemoteImage(url, 96) })
-}
-
 func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
 	row := s.Of(s.Gap(8), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
@@ -83,7 +75,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				if len(tags) > 0 {
 					ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 						for _, tag := range tags {
-							pill("#"+tag, p)
+							w.Pill("#"+tag, p)
 						}
 					})
 				}
@@ -260,7 +252,7 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 		})
 	})
 	if len(season.Sections) > 1 {
-		ui.Row().Style(s.Overflow(s.ScrollX), s.Gap(6)).Children(func() {
+		w.HorizontalStrip(ui.NewScrollState()).Style(s.Gap(6)).Children(func() {
 			for i, sec := range season.Sections {
 				ui.Button(sec.Title).Style(s.Shrink(0), s.When(func() bool { return active.Get() == i }, s.TextColor(p.Accent))).OnClick(func() { active.Set(i) })
 			}

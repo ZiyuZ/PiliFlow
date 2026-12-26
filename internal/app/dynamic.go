@@ -38,19 +38,6 @@ var posts = []post{
 	{film: 16, when: "前天 17:45", body: "雪停了，带大家一起滑完今天的最后一趟。", video: true, shares: "52", replies: "86", likes: "1792"},
 }
 
-func avatar(name string, p theme.Palette) {
-	avatarSize(name, p, 34)
-}
-func avatarSize(name string, p theme.Palette, size float32) {
-	initial, _ := utf8.DecodeRuneInString(name)
-	if name == "" {
-		initial = '影'
-	}
-	ui.Box().Style(s.Size(size), s.Shrink(0), s.Radius(theme.RadiusPill), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft)).Children(func() {
-		ui.Text(string(initial)).Style(theme.SectionTitle, s.TextColor(p.AccentText))
-	})
-}
-
 func (a *App) refreshDynamic() {
 	if scroll := a.scroll[tabs.SectionDynamic]; scroll != nil {
 		scroll.ScrollTo(0, 0)
@@ -300,11 +287,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 				author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 			}
 			author.Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
-				if face != "" {
-					ui.Box().Style(s.Size(30), s.Shrink(0), s.Overflow(s.Clip), s.Radius(theme.RadiusPill)).Children(func() { w.RemoteImage(face, 96) })
-				} else {
-					avatarSize(name, p, 30)
-				}
+				w.Avatar(p, face, name, 30)
 				ui.Text(name).Style(theme.Body, s.FontWeight(600), s.MaxLines(1), s.MinWidth(0))
 			})
 			if post.video {
@@ -527,7 +510,7 @@ func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, col
 				w.FeedCardSkeleton(p)
 			}
 		case d.errText != "" && !d.more:
-			actionCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", func() { a.reload(tabs.SectionDynamic) })
+			w.StateCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", func() { a.reload(tabs.SectionDynamic) })
 		default:
 			if empty() {
 				ui.Text("暂无此类动态").Style(theme.Body, s.TextColor(p.TextMuted))

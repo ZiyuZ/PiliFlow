@@ -47,8 +47,8 @@ func (a *App) dynamicCommentsDialog(p theme.Palette) {
 				a.closeDynamicComments()
 			}
 		})
-		ui.Dialog(open, func(panel ui.Element) {
-			panel.Label("动态评论").Style(s.Width(620), s.MaxWidth(s.Percent(90)), s.Height(s.Percent(82)), s.MaxHeight(720), s.Radius(theme.RadiusLG), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Padding(18), s.Gap(12))
+		w.DialogFrame(p, open, "动态评论", 620, func(panel ui.Element) {
+			panel.Style(s.MaxWidth(s.Percent(90)), s.Height(s.Percent(82)), s.MaxHeight(720), s.Padding(18), s.Gap(12))
 			b := d.state
 			scroll := ui.NewScrollState()
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {

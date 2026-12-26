@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -32,27 +31,15 @@ func (a *App) previewLogin() {
 }
 
 func accountAvatar(p theme.Palette, auth AuthSnapshot, size s.Length) {
-	info := auth.Account
-	circle := ui.Row().Style(s.Size(size), s.Overflow(s.Clip), s.Radius(theme.RadiusPill), s.Align(s.Center), s.Justify(s.Center), s.Background(p.TabHoverBg))
 	if auth.IsSignedIn() {
-		circle.Style(s.Background(p.AccentSoft), s.BorderWidth(1.5), s.BorderColor(p.Accent))
+		w.Avatar(p, auth.Account.AvatarURL, auth.Account.Name, size, s.BorderWidth(1.5), s.BorderColor(p.Accent))
+		return
 	}
-	circle.Children(func() {
-		if !auth.IsSignedIn() {
-			ui.Icon(w.User).Style(s.Size(19), s.TextColor(p.TextSecondary))
-			return
-		}
-		if info.AvatarURL != "" {
-			w.RemoteImage(info.AvatarURL, 128)
-			return
-		}
-		r, _ := utf8.DecodeRuneInString(info.Name)
-		ui.Text(string(r)).Style(theme.SectionTitle, s.TextColor(p.AccentText))
-	})
+	w.Avatar(p, "", "", size, s.Background(p.TabHoverBg))
 }
 
 func (a *App) logoutButton(p theme.Palette) {
-	actionButton(ui.Button(""), w.LogOut, "退出登录").Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OnAccent))).OnClick(a.logout)
+	w.ActionButton(ui.Button(""), w.LogOut, "退出登录").Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OnAccent))).OnClick(a.logout)
 }
 
 func (a *App) accountSettings(p theme.Palette) {
@@ -71,7 +58,7 @@ func (a *App) accountSettings(p theme.Palette) {
 				}
 				ui.Text(label).Style(theme.Body)
 				ui.Spacer()
-				actionButton(ui.PrimaryButton(""), w.LogIn, "立即登录").OnClick(func() { a.loginOpen.Set(true) })
+				w.ActionButton(ui.PrimaryButton(""), w.LogIn, "立即登录").OnClick(func() { a.loginOpen.Set(true) })
 				return
 			}
 			ui.Column().Style(s.Gap(4)).Children(func() {
@@ -85,8 +72,8 @@ func (a *App) accountSettings(p theme.Palette) {
 }
 
 func (a *App) accountDialog(p theme.Palette) {
-	ui.Dialog(a.loginOpen, func(panel ui.Element) {
-		panel.Label("哔哩哔哩账号").Style(s.Width(420), s.When(func() bool { return a.auth.Get().IsSignedIn() }, s.Width(380)), s.Padding(22), s.Gap(16), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusLG), theme.OverlayShadow)
+	w.DialogFrame(p, a.loginOpen, "哔哩哔哩账号", 420, func(panel ui.Element) {
+		panel.Style(s.When(func() bool { return a.auth.Get().IsSignedIn() }, s.Width(380)))
 		closeButton := func() {
 			w.IconButton(w.X, "关闭账号弹窗", func() { a.loginOpen.Set(false) }, s.TextColor(p.TextMuted), s.Radius(theme.RadiusSM))
 		}
@@ -107,7 +94,7 @@ func (a *App) accountDialog(p theme.Palette) {
 			if auth.Status == AuthExpired {
 				ui.Text(auth.Reason).Style(theme.Body, s.TextColor(p.Danger))
 			} else if auth.Reason != "" {
-				actionCard(p, w.User, "账号信息读取失败", "请检查网络连接。若登录已过期，请退出后重新扫码。", "重试", func() { a.loadAccount(true) })
+				w.StateCard(p, w.User, "账号信息读取失败", "请检查网络连接。若登录已过期，请退出后重新扫码。", "重试", func() { a.loadAccount(true) })
 				a.logoutButton(p)
 				return
 			}
@@ -203,7 +190,7 @@ func qrLogin(p theme.Palette) {
 			}
 			return fmt.Sprintf("等待扫码 · 剩余 %d 秒", left.Get())
 		}).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
-		actionButton(ui.Button(""), w.RefreshCw, "刷新二维码").OnClick(func() { seed.Set(seed.Peek() + 1); restart() })
+		w.ActionButton(ui.Button(""), w.RefreshCw, "刷新二维码").OnClick(func() { seed.Set(seed.Peek() + 1); restart() })
 	})
 }
 
@@ -339,7 +326,7 @@ func (a *App) smsLogin(p theme.Palette) {
 		})
 	})
 	ui.Text(msg.Get).Style(theme.Caption, s.TextColor(p.TextMuted))
-	actionButton(ui.PrimaryButton(""), w.LogIn, "登录").Style(s.Width(s.Fill)).Disabled(busy.Get).OnClick(login)
+	w.ActionButton(ui.PrimaryButton(""), w.LogIn, "登录").Style(s.Width(s.Fill)).Disabled(busy.Get).OnClick(login)
 }
 
 func (a *App) profile(p theme.Palette, auth AuthSnapshot, closeButton func()) {

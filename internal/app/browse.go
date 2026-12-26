@@ -145,9 +145,9 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 			if sec == tabs.SectionHome {
 				a.categoryStrip(p, scroll)
 				if a.bili != nil {
-					actionButton(ui.Button(""), w.RefreshCw, "换一换").OnClick(func() { a.freshIdx++; scroll.ScrollTo(0, 0); a.reload(sec) })
+					w.ActionButton(ui.Button(""), w.RefreshCw, "换一换").OnClick(func() { a.freshIdx++; scroll.ScrollTo(0, 0); a.reload(sec) })
 				}
-				actionButton(ui.Button(""), w.ListVideo, "批量打开").Label("批量后台打开 15 个视频").Tooltip("后台打开前 15 个视频").OnClick(func() {
+				w.ActionButton(ui.Button(""), w.ListVideo, "批量打开").Label("批量后台打开 15 个视频").Tooltip("后台打开前 15 个视频").OnClick(func() {
 					opened := 0
 					openVisible := func(v tabs.VideoSnapshot) {
 						if !a.blocked(v) {
@@ -179,8 +179,8 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				if a.bili != nil {
 					a.laterActions(p)
 				}
-				actionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
-				actionButton(ui.PrimaryButton(""), w.Play, "全部连播").OnClick(func() {
+				w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
+				w.ActionButton(ui.PrimaryButton(""), w.Play, "全部连播").OnClick(func() {
 					videos := sortedLater(a.watchLater.Peek(), a.watchOrder.Peek())
 					if len(videos) > 0 {
 						a.setQueue("稍后再看", videos)
@@ -192,14 +192,14 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 			} else if sec == tabs.SectionHot {
 				if a.bili != nil {
 					ui.Spacer()
-					actionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { scroll.ScrollTo(0, 0); a.reload(sec) })
+					w.ActionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { scroll.ScrollTo(0, 0); a.reload(sec) })
 					return
 				}
 				ui.Text("按播放量排序").Style(theme.Caption, s.TextColor(p.TextMuted))
 			} else {
 				if sec == tabs.SectionFavorites {
 					ui.Spacer()
-					actionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
+					w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
 				}
 				ui.Text(map[tabs.BrowseSection]string{tabs.SectionFavorites: "我的收藏", tabs.SectionHistory: "最近观看", tabs.SectionDevPreview: "控件与动效"}[sec]).Style(theme.Caption)
 			}
@@ -263,27 +263,8 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 	})
 }
 
-func horizontalStrip(strip *ui.ScrollState) ui.Element {
-	return ui.Row().TrackScroll(strip).Scrollbars(false).OnScroll(func(ev ui.ScrollEvent) bool {
-		if ev.DX != 0 || ev.DY == 0 || strip.MaxX() == 0 {
-			return false
-		}
-		x := strip.X()
-		if target, _, ok := strip.Target(); ok {
-			x = target
-		}
-		x = min(strip.MaxX(), max(0, x+ev.DY))
-		if ev.Precise || theme.ReduceMotion.Peek() {
-			strip.ScrollTo(x, 0)
-		} else {
-			strip.ScrollTo(x, 0, theme.AnimTab)
-		}
-		return true
-	}).Style(s.MinWidth(0), s.Overflow(s.ScrollX))
-}
-
 func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
-	horizontalStrip(a.catStrip).Style(s.Grow(1), s.Gap(6)).Children(func() {
+	w.HorizontalStrip(a.catStrip).Style(s.Grow(1), s.Gap(6)).Children(func() {
 		for i, label := range categories {
 			if a.bili != nil && i != 0 && bili.RegionIDs[label] == 0 {
 				continue
@@ -314,7 +295,7 @@ func (a *App) authGate(p theme.Palette, sec tabs.BrowseSection) {
 		if auth := a.auth.Peek(); auth.Reason != "" {
 			subtitle = auth.Reason
 		}
-		actionCard(p, icon, title, subtitle, "立即登录", func() { a.loginOpen.Set(true) })
+		w.StateCard(p, icon, title, subtitle, "立即登录", func() { a.loginOpen.Set(true) }, w.LogIn)
 	})
 }
 

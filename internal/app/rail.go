@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"unicode/utf8"
 
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -91,22 +90,7 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 				s.Hover(s.Background(p.TabHoverBg)),
 				ui.Animate(ui.Untrack(theme.TransitionHover)),
 			).Children(func() {
-				avatar := ui.Box().Style(s.Size(26), s.Shrink(0), s.Radius(theme.RadiusPill), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center))
-				if info.AvatarURL != "" {
-					avatar = avatar.Style(s.Background(p.SurfaceHover), s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
-					avatar.Children(func() {
-						w.RemoteImage(info.AvatarURL, 96).Style(s.Size(s.Fill), s.Radius(theme.RadiusPill))
-					})
-				} else {
-					avatar = avatar.Style(s.Background(p.AccentSoft), s.BorderWidth(1), s.BorderColor(p.Hairline))
-					avatar.Children(func() {
-						r, _ := utf8.DecodeRuneInString(info.Name)
-						if r == utf8.RuneError || r == 0 {
-							r = '?'
-						}
-						ui.Text(string(r)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.AccentText))
-					})
-				}
+				w.Avatar(p, info.AvatarURL, info.Name, 26, s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
 			})
 		})
 		ui.DynamicOn(func() string { return a.cfg.Get().Appearance.Theme }, func(mode string) {

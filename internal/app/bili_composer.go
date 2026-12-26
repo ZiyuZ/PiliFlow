@@ -21,10 +21,7 @@ func (a *App) commentComposer(b *commentState, p theme.Palette) {
 		}
 		ui.DynamicOn(b.replying.Get, func(c *bili.Comment) {
 			if c != nil {
-				ui.ButtonBase().Label("取消回复").Style(s.AlignSelf(s.Start), s.Padding(4, 8), s.Gap(6), s.Radius(theme.RadiusSM), s.Background(p.AccentSoft), s.Cursor(s.CursorPointer)).OnClick(func() { b.replying.Set(nil) }).Children(func() {
-					ui.Text("回复 @"+c.Author).Style(theme.Caption, s.TextColor(p.Accent))
-					ui.Icon(w.X).Style(s.Size(12))
-				})
+				w.RemovableChip(p, "回复 @"+c.Author, "取消回复", nil, func() { b.replying.Set(nil) })
 			}
 		})
 		send := func() {

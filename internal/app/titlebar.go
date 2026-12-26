@@ -134,32 +134,7 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 			if i >= 0 && i+1 < len(list) && list[i+1].ID != m.ActiveID.Peek() {
 				a.activate(list[i+1].ID)
 			}
-		}).ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 3, ThumbWidth: 3}).TrackScroll(a.strip).OnScroll(func(ev ui.ScrollEvent) bool {
-			if ev.DX != 0 || ev.DY == 0 || a.strip.MaxX() == 0 {
-				return false
-			}
-			x := a.strip.X()
-			if target, _, ok := a.strip.Target(); ok {
-				x = target
-			}
-			if ev.Precise {
-				x += ev.DY
-			} else {
-				step := ui.Untrack(width) + tabGap
-				if ev.DY > 0 {
-					x = (float32(math.Floor(float64(x/step+.001))) + 1) * step
-				} else {
-					x = (float32(math.Ceil(float64(x/step-.001))) - 1) * step
-				}
-			}
-			x = min(a.strip.MaxX(), max(0, x))
-			if ev.Precise || theme.ReduceMotion.Peek() {
-				a.strip.ScrollTo(x, 0)
-			} else {
-				a.strip.ScrollTo(x, 0, theme.AnimTab)
-			}
-			return true
-		}).Style(s.Height(s.Fill), s.NoShrink(false), s.Shrink(1), s.Overflow(s.ScrollX), s.Gap(tabGap)).Children(func() {
+		}).ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 3, ThumbWidth: 3}).TrackScroll(a.strip).OnScroll(w.StripWheel(a.strip, func() float32 { return ui.Untrack(width) + tabGap })).Style(s.Height(s.Fill), s.NoShrink(false), s.Shrink(1), s.Overflow(s.ScrollX), s.Gap(tabGap)).Children(func() {
 			type label struct {
 				id    tabs.TabID
 				title string

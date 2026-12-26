@@ -113,19 +113,14 @@ func (a *App) searchHistoryView(p theme.Palette, choose func(string)) {
 						ui.Text(label).Style(s.FontSize(13))
 					})
 				}
-				w.IconButton(w.Trash2, "清空搜索历史", confirmAction(p, "清空搜索历史", "将删除此设备保存的全部搜索词。", a.clearQueries), s.Size(28), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Danger)))
+				w.IconButton(w.Trash2, "清空搜索历史", w.ConfirmDialog(p, "清空搜索历史", "将删除此设备保存的全部搜索词。", a.clearQueries), s.Size(28), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Danger)))
 			})
 			if !showAll {
 				history = history[:min(6, len(history))]
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 				for _, q := range history {
-					ui.Row().Style(s.Align(s.Center), s.Background(p.Surface), s.Hover(s.Background(p.SurfaceHover)), s.Radius(theme.RadiusPill), s.PaddingRight(5)).Children(func() {
-						ui.ButtonBase().Label(q).Tooltip(q).OnClick(func() { choose(q) }).Style(s.Padding(7, 4, 7, 14), s.MaxWidth(204), s.Cursor(s.CursorPointer), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() { ui.Text(q).Style(theme.Body, s.MaxLines(1)) })
-						ui.ButtonBase().Label("删除搜索词 "+q).OnClick(func() { a.forgetQuery(q) }).Style(s.Size(22), s.Radius(11), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.TextFaint), s.Hover(s.TextColor(p.Danger), s.Background(p.Hairline))).Children(func() {
-							ui.Icon(w.X).Style(s.Size(13))
-						})
-					})
+					w.RemovableChip(p, q, "删除搜索词 "+q, func() { choose(q) }, func() { a.forgetQuery(q) })
 				}
 			})
 		})

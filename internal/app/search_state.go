@@ -201,7 +201,7 @@ func (a *App) userResults(p theme.Palette, d *feedData, width func() float32, re
 	}
 	if len(d.users) == 0 {
 		if d.errText != "" {
-			actionCard(p, w.User, "UP 主加载失败", d.errText, "重试", retry)
+			w.StateCard(p, w.User, "UP 主加载失败", d.errText, "重试", retry)
 		} else {
 			w.StateCard(p, w.User, "没有匹配的 UP 主", "试试其他关键词", "", nil)
 		}
@@ -213,22 +213,7 @@ func (a *App) userResults(p theme.Palette, d *feedData, width func() float32, re
 	})).Children(func() {
 		for _, u := range d.users {
 			ui.ButtonBase().Label(u.Name).OnClick(func() { a.openUser(u.MID, u.Name, u.Face) }).Style(s.Width(s.Fill), s.Background(p.Surface), s.Hover(s.Background(p.SurfaceHover)), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusMD), s.Padding(16)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14)).Children(func() {
-					ui.Box().Style(s.Size(52), s.Shrink(0), s.Radius(26), s.Overflow(s.Clip), s.Background(p.AccentSoft), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						if u.Face != "" {
-							w.RemoteImage(u.Face, 120)
-						} else {
-							ui.Icon(w.User).Style(s.Size(26), s.TextColor(p.AccentText))
-						}
-					})
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
-						ui.Text(u.Name).Style(theme.CardTitle, s.TextColor(p.Text), s.MaxLines(1))
-						if u.Sign != "" {
-							ui.Text(u.Sign).Style(theme.Caption, s.TextColor(p.TextSecondary), s.MaxLines(1))
-						}
-						ui.Text(fmt.Sprintf("粉丝 %s  ·  投稿 %s", countLabel(u.Fans), countLabel(u.Videos))).Style(theme.Caption, s.TextColor(p.TextMuted))
-					})
-				})
+				w.AuthorHeaderCard(p, u.Face, u.Name, u.Sign, fmt.Sprintf("粉丝 %s  ·  投稿 %s", countLabel(u.Fans), countLabel(u.Videos)), true, nil)
 			})
 		}
 	})

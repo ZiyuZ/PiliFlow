@@ -82,7 +82,7 @@ func CommentSkeleton(p theme.Palette) ui.Element {
 
 // StateCard is a centered empty, auth-gate or error-retry card with a soft
 // icon badge, title, muted subtitle and an optional primary action.
-func StateCard(p theme.Palette, icon *ui.SVG, title, subtitle, actionLabel string, onAction func()) ui.Element {
+func StateCard(p theme.Palette, icon *ui.SVG, title, subtitle, actionLabel string, onAction func(), actionIcon ...*ui.SVG) ui.Element {
 	return ui.Column().Style(
 		s.Width(s.Fill), s.MaxWidth(400), s.AlignSelf(s.Center),
 		s.Align(s.Center), s.Justify(s.Center),
@@ -101,7 +101,14 @@ func StateCard(p theme.Palette, icon *ui.SVG, title, subtitle, actionLabel strin
 			ui.Text(subtitle).Style(theme.Body, s.TextColor(p.TextMuted), s.TextAlign(s.Center), s.LineHeight(1.55), s.MaxWidth(320))
 		}
 		if actionLabel != "" && onAction != nil {
-			ui.PrimaryButton(actionLabel).OnClick(onAction).Style(s.Margin(8, 0, 0))
+			if len(actionIcon) == 0 && (actionLabel == "重试" || actionLabel == "刷新" || actionLabel == "刷新直播流") {
+				actionIcon = []*ui.SVG{RefreshCw}
+			}
+			if len(actionIcon) > 0 && actionIcon[0] != nil {
+				ActionButton(ui.PrimaryButton(""), actionIcon[0], actionLabel).OnClick(onAction).Style(s.Margin(8, 0, 0))
+			} else {
+				ui.PrimaryButton(actionLabel).OnClick(onAction).Style(s.Margin(8, 0, 0))
+			}
 		}
 	})
 }

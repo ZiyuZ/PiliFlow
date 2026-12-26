@@ -113,7 +113,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 				ui.Button(opt.Name).OnClick(func() { reload(opt.ID) }).Style(s.Radius(theme.RadiusPill), s.When(func() bool { return area() == opt.ID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 			}
 			ui.Spacer()
-			actionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { reload(area()); loadFollowed() })
+			w.ActionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { reload(area()); loadFollowed() })
 		})
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), a.centeredContent(), s.Gap(14)).Children(func() {
@@ -122,7 +122,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 						return
 					}
 					ui.Text("正在直播的关注主播").Style(theme.SectionTitle, s.TextColor(p.Text))
-					horizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
+					w.HorizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
 						for _, r := range d.rooms {
 							ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
 								ui.Box().Style(s.Size(36)).Children(func() {
@@ -149,7 +149,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 						if d.errText != "" {
 							title = "直播加载失败"
 						}
-						actionCard(p, w.Radio, title, d.errText, "重试", func() { reload(d.area) })
+						w.StateCard(p, w.Radio, title, d.errText, "重试", func() { reload(d.area) })
 						return
 					}
 					ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList {
@@ -176,7 +176,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 }
 
 func liveAvatar(r bili.LiveRoom, p theme.Palette) {
-	face(r.Face, r.Uname, p)
+	w.Avatar(p, r.Face, r.Uname, 34)
 }
 
 func (a *App) roomCard(r bili.LiveRoom, p theme.Palette) {

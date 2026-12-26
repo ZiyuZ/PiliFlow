@@ -169,9 +169,7 @@ var aboutIcon = sync.OnceValue(func() *ui.Bitmap {
 
 func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 	info := version.Current()
-	pill := func(text string) {
-		ui.Text(text).Style(theme.Caption, theme.Tabular, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
-	}
+	pill := func(text string) { w.Badge(p, text) }
 	openLink := func(url string) {
 		if err := mygo.Shell.OpenExternal(url); err != nil {
 			a.toast("无法打开浏览器")
@@ -319,12 +317,10 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 				}
 			})
 		}
-		ui.Dialog(show, func(panel ui.Element) {
-			panel.Style(s.Width(s.Percent(84)), s.MaxWidth(880), s.Height(s.Percent(82)), s.Padding(20), s.Gap(14), s.Radius(theme.RadiusLG), s.Background(p.Surface))
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Text(selected.LicenseTitle).Style(theme.SectionTitle, s.Width(0), s.Grow(1))
+		w.DialogFrame(p, show, selected.LicenseTitle, s.Percent(84), func(panel ui.Element) {
+			panel.Style(s.MaxWidth(880), s.Height(s.Percent(82)))
+			w.DialogTitle(selected.LicenseTitle, "关闭许可证", func() { show.Set(false) }, func() {
 				ui.Button("复制许可证").OnClick(func() { mygo.Clipboard.WriteText(selected.LicenseText); a.toast("已复制许可证") })
-				w.IconButton(w.X, "关闭许可证", func() { show.Set(false) })
 			})
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(16, 18), s.Radius(theme.RadiusMD), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
 				for _, paragraph := range strings.Split(selected.LicenseText, "\n\n") {

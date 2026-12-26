@@ -408,7 +408,7 @@ func (a *App) liveQR(p theme.Palette) {
 				color, label = p.Danger, "重试"
 			}
 			ui.Text(v.message).Style(theme.Body, s.TextColor(color))
-			actionButton(ui.Button(""), w.RefreshCw, label).OnClick(refresh)
+			w.ActionButton(ui.Button(""), w.RefreshCw, label).OnClick(refresh)
 		})
 	})
 }

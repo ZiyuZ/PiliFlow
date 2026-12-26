@@ -144,7 +144,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 		ui.Column().Style(s.Width(s.Fill), a.centeredContent(), s.Gap(18)).Children(func() {
 			ui.Dynamic(func() {
 				if message := u.cardError.Get(); message != "" {
-					actionCard(p, w.User, "空间信息加载失败", message, "重试", func() { a.loadUserCard(u) })
+					w.StateCard(p, w.User, "空间信息加载失败", message, "重试", func() { a.loadUserCard(u) })
 					return
 				}
 				c := u.card.Get()
@@ -153,21 +153,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 					return
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Padding(20), s.Align(s.Center), s.Gap(16), s.Background(p.Surface), s.Radius(theme.RadiusLG), theme.CardShadow).Children(func() {
-					ui.Box().Style(s.Size(64), s.Shrink(0), s.Radius(32), s.Overflow(s.Clip), s.Background(p.AccentSoft)).Children(func() {
-						if c.Face != "" {
-							w.RemoteImage(c.Face, 160)
-						} else {
-							ui.Icon(w.User).Style(s.Size(32), s.AlignSelf(s.Center))
-						}
-					})
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
-						ui.Text(c.Name).Style(theme.PageTitle, s.TextColor(p.Text))
-						if c.Sign != "" {
-							ui.Text(c.Sign).Style(theme.Body, s.TextColor(p.TextSecondary), s.MaxLines(2))
-						}
-						ui.Text(fmt.Sprintf("粉丝 %s  ·  关注 %s  ·  投稿 %s", countLabel(c.Follower), countLabel(c.Following), countLabel(c.ArchiveCount))).Style(theme.Caption, s.TextColor(p.TextMuted))
-					})
-					a.followButton(u.mid, u.followed)
+					w.AuthorHeaderCard(p, c.Face, c.Name, c.Sign, fmt.Sprintf("粉丝 %s  ·  关注 %s  ·  投稿 %s", countLabel(c.Follower), countLabel(c.Following), countLabel(c.ArchiveCount)), false, func() { a.followButton(u.mid, u.followed) })
 				})
 			})
 			w.SegmentedControl(p, []string{"最新发布", "最多播放", "最多收藏"}, func() int { return slices.Index(orders, u.order.Get()) }, func(i int) {
@@ -181,7 +167,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 			}, 294)
 			ui.DynamicOn(u.videos.state.Get, func(d *feedData) {
 				if d != nil && d.errText != "" && len(d.items) == 0 {
-					actionCard(p, w.User, "投稿加载失败", d.errText, "重试", func() { a.loadUserVideos(u, false) })
+					w.StateCard(p, w.User, "投稿加载失败", d.errText, "重试", func() { a.loadUserVideos(u, false) })
 					return
 				}
 				a.liveGrid(p, "", "", d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadUserVideos(u, false) })

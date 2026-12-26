@@ -256,7 +256,7 @@ func (a *App) visibleComment(b *commentState, c bili.Comment, root int64, p them
 			m.Item("屏蔽该评论用户").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
 		}
 	}).Style(s.Align(s.Start), s.Gap(8), row).Children(func() {
-		ui.Box().Style(s.Cursor(s.CursorPointer)).OnClick(author).Children(func() { face(c.AuthorFace, c.Author, p) })
+		ui.Box().Style(s.Cursor(s.CursorPointer)).OnClick(author).Children(func() { w.Avatar(p, c.AuthorFace, c.Author, 34) })
 		ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
 				ui.Text(c.Author).Style(theme.Body, s.FontWeight(600), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).OnClick(author)
@@ -274,7 +274,7 @@ func (a *App) visibleComment(b *commentState, c bili.Comment, root int64, p them
 			a.commentContent(c, p)
 			ui.Row().Style(s.Gap(10), s.Wrap(true)).Children(func() {
 				style := s.Of(theme.Caption, s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Accent)))
-				actionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(c.Likes)).Style(style, s.When(func() bool { return c.Liked }, s.TextColor(p.Accent))).OnClick(func() { a.changeComment(a.bili, b, c, root, false) })
+				w.ActionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(c.Likes)).Style(style, s.When(func() bool { return c.Liked }, s.TextColor(p.Accent))).OnClick(func() { a.changeComment(a.bili, b, c, root, false) })
 				ui.Text("回复").Style(style).OnClick(func() {
 					if a.requireLogin() {
 						b.replyRoot = root
@@ -401,7 +401,7 @@ func (a *App) commentRows(b *commentState, p theme.Palette) {
 			if list.err != nil {
 				icon, label = w.RefreshCw, "评论加载失败，重试"
 			}
-			actionButton(ui.ButtonBase(), icon, label).Style(s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.Accent)).OnClick(func() { a.loadComments(b, *list) })
+			w.ActionButton(ui.ButtonBase(), icon, label).Style(s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.Accent)).OnClick(func() { a.loadComments(b, *list) })
 		case len(list.items) == 0:
 			ui.Text("暂无评论").Style(theme.Caption, s.TextColor(p.TextMuted))
 		}

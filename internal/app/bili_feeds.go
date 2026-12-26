@@ -215,11 +215,11 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 				title = d.errTitle
 			}
 		}
-		actionCard(p, icon, title, d.errText, "重试", retry)
+		w.StateCard(p, icon, title, d.errText, "重试", retry)
 		return
 	}
 	if d != nil && !d.loading && len(d.items) == 0 {
-		actionCard(p, w.Compass, "暂无视频", "", "刷新", retry)
+		w.StateCard(p, w.Compass, "暂无视频", "", "刷新", retry)
 		return
 	}
 	if d != nil && d.regionSearch != "" {
@@ -361,22 +361,6 @@ func watchScrollBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
 	})
 }
 
-func pageFooter(p theme.Palette, d *feedData, load func()) {
-	if d == nil || !d.more {
-		return
-	}
-	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Height(60), s.Align(s.Center), s.Gap(8)).Children(func() {
-		if d.loadingMore {
-			ui.Text("加载中…").Style(theme.Caption, s.TextColor(p.TextMuted))
-			return
-		}
-		if d.errText != "" {
-			ui.Text("加载失败").Style(theme.Caption, s.TextColor(p.TextMuted))
-		}
-		ui.Button("加载更多").OnClick(load)
-	})
-}
-
 func snapshot(item bili.VideoItem) tabs.VideoSnapshot {
 	return tabs.VideoSnapshot{ID: item.BVID, BVID: item.BVID, AID: item.AID, CID: item.CID, Title: item.Title, Author: item.Author, AuthorMID: item.AuthorMID, CoverURL: item.CoverURL, DurationSec: float64(item.DurationSec)}
 }
@@ -400,4 +384,10 @@ func liveCard(item bili.VideoItem) w.Card {
 		c.Date = time.Unix(item.PubDate, 0).Format("2006-01-02")
 	}
 	return c
+}
+
+func pageFooter(p theme.Palette, d *feedData, load func()) {
+	if d != nil && d.more {
+		w.PageFooter(p, d.loadingMore, d.errText != "", load)
+	}
 }

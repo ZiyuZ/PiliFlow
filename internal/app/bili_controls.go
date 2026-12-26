@@ -44,9 +44,9 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 			}
 			ui.Column().Style(s.Position(s.Absolute), s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				if msg == "主播暂未开播" || msg == "直播连接中断" {
-					actionCard(p, w.Radio, msg, "稍后可重新连接直播间。", "刷新直播流", func() { a.startLivePlayback(id, a.video(id)) })
+					w.StateCard(p, w.Radio, msg, "稍后可重新连接直播间。", "刷新直播流", func() { a.startLivePlayback(id, a.video(id)) })
 				} else if msg == "无法播放视频" {
-					actionCard(p, w.Play, msg, "请检查网络连接和账号的播放权限。", "重试", func() {
+					w.StateCard(p, w.Play, msg, "请检查网络连接和账号的播放权限。", "重试", func() {
 						a.remember()
 						v := a.video(id)
 						if b.vod.detail.Peek() == nil {

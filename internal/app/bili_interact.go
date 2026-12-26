@@ -161,7 +161,7 @@ func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) 
 	client, bvid := a.bili, ui.Untrack(func() string { return onlineID(a.video(b.id)) })
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(8, 10), s.Radius(theme.RadiusMD), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
 		ui.ButtonBase().Label(d.Author).OnClick(func() { a.openUser(d.AuthorMID, d.Author, d.AuthorFace) }).Style(s.Grow(1), s.MinWidth(0), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() {
-			face(d.AuthorFace, d.Author, p)
+			w.Avatar(p, d.AuthorFace, d.Author, 34)
 			ui.Text(d.Author).Style(theme.Body, s.FontWeight(600), s.MinWidth(0), s.MaxLines(1))
 		})
 		a.followButton(d.AuthorMID, b.followed)
@@ -237,13 +237,9 @@ func (a *App) pickFolders(b *playback, aid int64) {
 }
 
 func (a *App) favDialog(b *playback, aid int64, p theme.Palette) {
-	ui.Dialog(b.vod.favOpen, func(panel ui.Element) {
-		panel.Label("选择收藏夹").Style(s.Width(360), s.Padding(20), s.Gap(14), s.Radius(theme.RadiusLG), s.Background(p.DrawerSurface), theme.OverlayShadow)
-		ui.Row().Children(func() {
-			ui.Text("选择收藏夹").Style(theme.SectionTitle)
-			ui.Spacer()
-			w.IconButton(w.X, "关闭收藏夹", func() { b.vod.favOpen.Set(false) }, s.Size(24))
-		})
+	w.DialogFrame(p, b.vod.favOpen, "选择收藏夹", 360, func(panel ui.Element) {
+		panel.Style(s.Background(p.DrawerSurface))
+		w.DialogTitle("选择收藏夹", "关闭收藏夹", func() { b.vod.favOpen.Set(false) }, nil)
 		ui.DynamicOn(b.vod.folders.Get, func(r *result[bili.FavFolderWithState]) {
 			if r == nil {
 				ui.Text("加载中…")
