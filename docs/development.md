@@ -1,0 +1,64 @@
+# 开发文档
+
+## 环境要求与快速启动
+
+- **系统**：Windows（amd64 / arm64，主开发与 CI 环境为 Windows amd64）
+- **Go**：1.27+（见 [go.mod](../go.mod)）
+
+首次开发前先拉取裁剪版 `libmpv-2.dll`（下载至 `.local/bin/`），然后启动开发模式：
+
+```sh
+go run ./scripts/fetch-libmpv
+go tool mygo dev
+```
+
+开发构建（未带 `-tags release`）会启用侧栏中的「组件预览」页面（`internal/dev/preview.go`）及搜索栏的本地视频选择入口。
+
+## 静态检查与测试
+
+与 GitHub Actions CI（[ci.yml](../.github/workflows/ci.yml)）保持一致：
+
+```sh
+go tool mygo vet
+go test ./...
+```
+
+## 构建发布版
+
+发布版本使用 `-tags=release` 编译，单二进制同时支持主程序与安装/卸载向导（详见 [release.yml](../.github/workflows/release.yml)）：
+
+```sh
+# Bash / CI 环境
+GOFLAGS=-tags=release go tool mygo build -platform windows/amd64 -skip-installer -version v0.1.0
+```
+
+PowerShell 下可先设置 `$env:GOFLAGS = "-tags=release"` 再执行上述 `go tool mygo build` 命令。
+
+安装包分发规则：
+
+- 将编译出的 `PiliFlow.exe` 重命名为 `*-setup.exe` 即进入安装模式，重命名为 `uninstall.exe` 或传入 `--uninstall` 进入卸载模式。
+- 通过 `--restore-session` 参数可在应用内原地更新重启后强制恢复上次标签页。
+
+## 目录结构
+
+| 路径 | 职责 |
+| --- | --- |
+| `cmd/piliflow` | 程序入口、安装模式分发、单实例锁、配置与会话加载 |
+| `internal/app` | 应用主状态机、界面视图、交互控制器、安装/更新 UI |
+| `internal/bili` | B 站 Web API、WBI 签名、登录认证、DASH/直播流、Protobuf 弹幕与直播 WebSocket |
+| `internal/player` | 与引擎解耦的播放控制器、LRU 多标签保活池、Hybrid 后端 |
+| `internal/player/mpv` | Windows 下基于 purego + D3D11 共享纹理的 `libmpv` 封装与软件回退 |
+| `internal/danmaku` | 弹幕文本规范化、模糊合并聚类、本地语义空降挖掘 |
+| `internal/filter` | 面向视频、动态与评论的纯 Go 内容过滤引擎 |
+| `internal/store` | `config.toml` 与 `session.json` 持久化与防抖保存 |
+| `internal/tabs` | 多标签页状态管理与会话快照导出/恢复 |
+| `internal/theme` | 浅色/深色/影院调色板、强调色、动效与设计 Token |
+| `internal/ui` | 通用原生控件、视频卡片、骨架屏、Markdown 与图片查看器 |
+| `internal/installer` | Windows 安装/卸载逻辑、快捷方式、注册表项、`libmpv` 拉取与系统代理读取 |
+| `internal/updater` | GitHub Releases 检查、SHA-256 校验与 rename-swap 原地更新 |
+| `internal/version` | 版本号解析与 SemVer 2.0 比较 |
+| `internal/dev` | 仅开发构建包含的组件与动效预览页、Token 热重载 |
+
+## 工程与文档约定
+
+开发与文档维护规则见仓库根目录的 [AGENTS.md](../AGENTS.md)。
