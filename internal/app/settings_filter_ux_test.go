@@ -184,7 +184,7 @@ func TestProgressPreviewBounds(t *testing.T) {
 	a, b, _ := batchPlayback(t)
 	b.vod.chapters.Set([]bili.VideoChapter{{Content: "章节标题"}})
 	v := ui.NewTester(func() {
-		ui.Column().Style(s.Width(s.Fill), s.PaddingTop(70)).Children(func() { a.controls(b.id, theme.ResolveCinema()) })
+		ui.Column().Style(s.Width(s.Fill), s.PaddingTop(70)).Children(func() { a.controls(b.id, theme.ResolveCinema(), func() bool { return false }) })
 	}, 720, 240)
 	defer v.Close()
 	v.Advance(time.Second)

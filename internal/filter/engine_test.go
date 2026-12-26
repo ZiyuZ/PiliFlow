@@ -66,7 +66,7 @@ func TestMatchVideoRegexAndInvalidRegexSafety(t *testing.T) {
 	}
 }
 
-func TestMatchVideoWhitelistOverridesEverything(t *testing.T) {
+func TestExplicitBlocksOverrideWhitelist(t *testing.T) {
 	cfg := defaultFilter()
 	cfg.WhitelistKeywords = []string{"保留", `/^安全/`}
 	cfg.BlockedKeywords = []string{"广告"}
@@ -77,11 +77,14 @@ func TestMatchVideoWhitelistOverridesEverything(t *testing.T) {
 	cfg.MaxDurationMin = 1
 	e := New(cfg)
 
-	if e.MatchVideo(ScopeHome, VideoInput{BVID: "BV1Blocked", Title: "保留 广告", Author: "UP", AuthorMID: 42, DurationSec: 1}) {
-		t.Fatal("whitelist should override all blacklist rules")
+	if !e.MatchVideo(ScopeHome, VideoInput{BVID: "BV1Blocked", Title: "保留 广告"}) {
+		t.Fatal("explicit video block lost")
 	}
-	if e.MatchVideo(ScopeHome, VideoInput{Title: "安全视频", Author: "UP", AuthorMID: 42, DurationSec: 9999}) {
-		t.Fatal("regex whitelist should override all blacklist rules")
+	if !e.MatchVideo(ScopeHome, VideoInput{Title: "安全视频", Author: "UP", AuthorMID: 42}) {
+		t.Fatal("explicit author block lost")
+	}
+	if e.MatchVideo(ScopeHome, VideoInput{Title: "安全视频 广告", Author: "UP", DurationSec: 9999}) {
+		t.Fatal("whitelist should override broad rules")
 	}
 	if !e.MatchVideo(ScopeHome, VideoInput{BVID: "BV1Blocked", Title: "普通标题", DurationSec: 30}) {
 		t.Fatal("non-whitelisted video should still be blocked")
@@ -262,7 +265,8 @@ func TestMatchDynamic(t *testing.T) {
 		{"keyword in quote text", DynamicInput{QuoteText: "广告语"}, true},
 		{"keyword in video title", DynamicInput{VideoTitle: "广告视频"}, true},
 		{"normal", DynamicInput{Text: "日常动态", VideoTitle: "正常视频"}, false},
-		{"whitelist overrides keyword", DynamicInput{Text: "保留 广告", IsForward: true, IsImagesOnly: true, AuthorMID: 77}, false},
+		{"blocked author overrides whitelist", DynamicInput{Text: "保留 广告", AuthorMID: 77}, true},
+		{"whitelist overrides keyword", DynamicInput{Text: "保留 广告", IsForward: true, IsImagesOnly: true}, false},
 		{"whitelist video title", DynamicInput{VideoTitle: "保留", Text: "广告", IsForward: true}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -694,8 +694,7 @@ func (a *setup) installOptions(p theme.Palette) {
 			stop()
 		}
 	})
-	ui.Effect(func() {
-		dir := a.dir.Get()
+	ui.Watch(a.dir.Get, func(dir, _ string) {
 		revision++
 		id := revision
 		installed.Set(false)

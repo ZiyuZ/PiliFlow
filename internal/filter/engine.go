@@ -234,9 +234,6 @@ func (e *Engine) MatchVideo(scope Scope, v VideoInput) bool {
 	if !e.ScopeEnabled(scope) {
 		return false
 	}
-	if e.whitelist.match(v.Title) {
-		return false
-	}
 	if bvid := strings.ToLower(strings.TrimSpace(v.BVID)); bvid != "" {
 		if _, ok := e.blockedBVIDs[bvid]; ok {
 			return true
@@ -244,6 +241,9 @@ func (e *Engine) MatchVideo(scope Scope, v VideoInput) bool {
 	}
 	if matchesAuthors(e.blockedAuthors, v.AuthorMID, v.Author) {
 		return true
+	}
+	if e.whitelist.match(v.Title) {
+		return false
 	}
 	if e.blockedAuthorRules.match(v.Author) {
 		return true
@@ -287,6 +287,10 @@ func (e *Engine) MatchDynamic(d DynamicInput) bool {
 	if !e.ScopeEnabled(ScopeDynamic) {
 		return false
 	}
+	if matchesAuthors(e.dynamicBlockAuthors, d.AuthorMID, d.Author) ||
+		matchesAuthors(e.blockedAuthors, d.AuthorMID, d.Author) {
+		return true
+	}
 	combined := strings.Join([]string{d.Text, d.QuoteTitle, d.QuoteText, d.VideoTitle}, "\n")
 	if e.whitelist.match(combined) || e.whitelist.match(d.VideoTitle) {
 		return false
@@ -295,10 +299,6 @@ func (e *Engine) MatchDynamic(d DynamicInput) bool {
 		return true
 	}
 	if e.dynamicHideImages && d.IsImagesOnly {
-		return true
-	}
-	if matchesAuthors(e.dynamicBlockAuthors, d.AuthorMID, d.Author) ||
-		matchesAuthors(e.blockedAuthors, d.AuthorMID, d.Author) {
 		return true
 	}
 	if e.dynamicKeywords.match(combined) {

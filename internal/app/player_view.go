@@ -350,7 +350,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				s.Background(p.OverlaySurface),
 				s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow,
 				s.When(hidden,
-					s.Opacity(0), s.Y(12)), chromeMotion()).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() { a.controls(id, p) })
+					s.Opacity(0), s.Y(12)), chromeMotion()).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() { a.controls(id, p, hidden) })
 		})
 		a.watchAirdrops(id)
 		a.airdropPrompt(id, p, open)
@@ -387,29 +387,50 @@ func chapterHoverLabel(sec, durationSec float64, chapters []bili.VideoChapter, d
 	return ts
 }
 
-func (a *App) controls(id tabs.TabID, p theme.Palette) {
+func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
 	c := a.ctrl
 	live := ui.Untrack(func() bool { return a.video(id).IsLive })
 	if live {
 		a.liveBar(id, p)
 	} else {
 		progress := ui.NewSignal(0.0)
-		ui.Watch(func() float64 {
-			if d := c.Duration.Get(); d > 0 {
-				return float64(c.Position.Get()) / float64(d)
+		second := ui.NewSignal(time.Duration(0))
+		type timeline struct {
+			position, duration time.Duration
+			hidden             bool
+		}
+		ui.Watch(func() timeline {
+			if hidden() {
+				return timeline{hidden: true}
 			}
-			return 0
-		}, func(v, _ float64) { progress.Set(v) })
+			pos, d := c.Position.Get(), c.Duration.Get()
+			// Keep scrubbing precise. During normal playback only the
+			// displayed second needs to advance the control.
+			if c.Status.Get() == player.Playing && pos < d {
+				pos = pos.Truncate(time.Second)
+			}
+			return timeline{pos, d, false}
+		}, func(v, _ timeline) {
+			if v.hidden {
+				return
+			}
+			second.Set(v.position.Truncate(time.Second))
+			if v.duration <= 0 {
+				progress.Set(0)
+				return
+			}
+			progress.Set(float64(v.position) / float64(v.duration))
+		})
 		hoverText, hoverFrac, hovering := ui.NewSignal(""), ui.NewSignal(float32(0)), ui.NewSignal(false)
 		ui.Row().Style(s.Gap(10)).Children(func() {
-			ui.Text(func() string { return stamp(c.Position.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.MinWidth(42))
+			ui.Text(func() string { return stamp(second.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.MinWidth(42))
 			ui.Box().OnHover(func(in bool) {
 				if !in {
 					hoverText.Set("")
 					hovering.Set(false)
 				}
 			}).Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(20)).Children(func() {
-				bar := track(progress, p, a).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() {
+				bar := track(progress, p, a, hidden).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() {
 					if a.tabs.PlayingID.Peek() == id {
 						a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek())))
 					}
@@ -464,7 +485,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette) {
 			}
 		})
 		volume := ui.NewSignal(c.Volume.Peek())
-		track(volume, p).Label("音量").Style(s.Width(52)).OnChange(func() { c.SetVolume(volume.Peek()) })
+		track(volume, p, nil, hidden).Label("音量").Style(s.Width(52)).OnChange(func() { c.SetVolume(volume.Peek()) })
 		ui.Spacer()
 		ui.Watch(c.Volume.Get, func(v, _ float64) { volume.Set(v) })
 		if !live {
@@ -511,7 +532,7 @@ func bufferedEnd(progress, cached, duration float64) float64 {
 }
 
 // Keep the full hit area while only painting a fine line and thumb.
-func track(value *ui.Signal[float64], p theme.Palette, app ...*App) ui.Element {
+func track(value *ui.Signal[float64], p theme.Palette, a *App, hidden func() bool) ui.Element {
 	over := ui.NewSignal(false)
 	el := ui.SliderBase(value, 0, 1).OnHover(over.Set).Style(s.Height(22), s.Cursor(s.CursorPointer))
 	el.Draw(func(b *ui.Painter, r ui.Rect) {
@@ -522,22 +543,22 @@ func track(value *ui.Signal[float64], p theme.Palette, app ...*App) ui.Element {
 		mid := r.Y + r.H/2
 		fill := r.W * float32(value.Peek())
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: r.W, H: h}, p.Text.Alpha(.24), h/2)
-		if len(app) > 0 {
-			c := app[0].ctrl
+		if a != nil {
+			c := a.ctrl
 			end := bufferedEnd(value.Peek(), c.Diag.Peek().CacheDurationSec, c.Duration.Peek().Seconds())
 			if width := r.W*float32(end) - fill; width > 0 {
 				b.Fill(ui.Rect{X: r.X + fill, Y: mid - h/2, W: width, H: h}, p.Text.Alpha(.52), h/2)
 			}
 		}
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: fill, H: h}, p.Accent, h/2)
-		if len(app) > 0 {
-			if d := app[0].ctrl.Duration.Peek().Seconds(); d > 0 {
-				for _, pt := range app[0].timelineDrops() {
+		if a != nil {
+			if d := a.ctrl.Duration.Peek().Seconds(); d > 0 {
+				for _, pt := range a.timelineDrops() {
 					if pt.TriggerSec >= 0 && pt.TriggerSec < d {
 						b.Fill(ui.Rect{X: r.X + r.W*float32(pt.TriggerSec/d) - 1.5, Y: mid - 4, W: 3, H: 8}, s.RGBA(255, 185, 64, .9), 1)
 					}
 				}
-				for _, ch := range app[0].chapters() {
+				for _, ch := range a.chapters() {
 					if ch.From > 0 && ch.From < d {
 						b.Fill(ui.Rect{X: r.X + r.W*float32(ch.From/d) - 1, Y: mid - 4, W: 2, H: 8}, p.Text.Alpha(.78), 1)
 					}
@@ -547,11 +568,14 @@ func track(value *ui.Signal[float64], p theme.Palette, app ...*App) ui.Element {
 		b.Fill(ui.Rect{X: r.X + fill - thumb, Y: mid - thumb, W: thumb * 2, H: thumb * 2}, p.Text, thumb)
 	})
 	ui.Effect(func() {
-		if len(app) > 0 {
-			app[0].chapters()
-			app[0].timelineDrops()
-			app[0].ctrl.Duration.Get()
-			app[0].ctrl.Diag.Get()
+		if hidden() {
+			return
+		}
+		if a != nil {
+			a.chapters()
+			a.timelineDrops()
+			a.ctrl.Duration.Get()
+			a.ctrl.Diag.Get()
 		}
 		value.Get()
 		over.Get()

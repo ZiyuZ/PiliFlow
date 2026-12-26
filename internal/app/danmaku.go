@@ -24,11 +24,13 @@ func (a *App) SetDanmakuScorer(s danmaku.Scorer) {
 }
 
 type bulletCache struct {
-	raw     *result[bili.DanmakuItem]
-	opts    danmaku.Options
-	version int
-	items   []danmaku.Bullet
-	pending *ui.Signal[*bulletCache]
+	batch    danmaku.Batch
+	extended bool
+	raw      *result[bili.DanmakuItem]
+	opts     danmaku.Options
+	version  int
+	items    []danmaku.Bullet
+	pending  *ui.Signal[*bulletCache]
 }
 
 func (a *App) processedBullets(b *playback) *bulletCache {
@@ -93,13 +95,26 @@ func (a *App) processedBullets(b *playback) *bulletCache {
 func (a *App) processBulletBatch(b *playback, cache *bulletCache) {
 	b.processingBullets = true
 	raw, o := cache.raw, cache.opts
-	fetchPlayback(a, b.ctx, func(context.Context) ([]danmaku.Bullet, error) {
+	previous := cache.pending.Peek()
+	live := b.isLive()
+	type processed struct {
+		batch    danmaku.Batch
+		extended bool
+	}
+	fetchPlayback(a, b.ctx, func(context.Context) (processed, error) {
 		if o.Scorer != nil {
 			a.scorerMu.Lock()
 			defer a.scorerMu.Unlock()
 		}
-		return danmaku.Process(raw.items, o), nil
-	}, func(items []danmaku.Bullet, _ error) {
+		if !live && previous != nil {
+			old := previous.raw.items
+			n := len(old)
+			if n > 0 && n < len(raw.items) && old[n-1].TimeSec <= raw.items[n].TimeSec && slices.Equal(old, raw.items[:n]) {
+				return processed{danmaku.Append(previous.batch, raw.items[n:], o), true}, nil
+			}
+		}
+		return processed{danmaku.Append(danmaku.Batch{}, raw.items, o), false}, nil
+	}, func(result processed, _ error) {
 		b.processingBullets = false
 		if next := b.processed; next != cache {
 			if next != nil && next.pending != nil {
@@ -109,7 +124,8 @@ func (a *App) processBulletBatch(b *playback, cache *bulletCache) {
 		}
 		if b.dm.Peek() == raw {
 			pending := cache.pending
-			cache.items, cache.pending = items, nil
+			cache.batch, cache.extended = result.batch, result.extended
+			cache.items, cache.pending = result.batch.Bullets, nil
 			pending.Set(cache)
 		}
 	})
@@ -210,7 +226,7 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 				reset := len(tracks) != n || pos < last || pos-last > lifeScroll || settings != previous
 				if incoming != data {
 					// Appending a future segment must not reshuffle visible lanes.
-					if b.isLive() && data != nil && data.raw != incoming.raw {
+					if (b.isLive() || incoming.extended) && data != nil && data.raw != incoming.raw {
 						// Expiring old chat rows must not move bullets already in flight.
 						next = sort.Search(len(items), func(i int) bool { return items[i].TimeSec > last })
 					} else {

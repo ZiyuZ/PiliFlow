@@ -2,12 +2,31 @@ package danmaku
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 )
+
+func TestChronologicalAppendMatchesFullMerge(t *testing.T) {
+	items := []bili.DanmakuItem{{TimeSec: 2, Text: "第一段"}, {TimeSec: 359, Text: "前方高能"}, {TimeSec: 361, Text: "前方高能!"}, {TimeSec: 365, Text: "前方高能"}, {TimeSec: 399, Text: "前方高能"}}
+	for _, o := range []Options{{}, {MergeEnabled: true, FuzzyMerge: true, EnlargeMerged: true}, {MergeEnabled: true, DensityLimit: 1}} {
+		first := Append(Batch{}, items[:2], o)
+		second := Append(first, items[2:4], o)
+		third := Append(second, items[4:], o)
+		if !slices.Equal(first.Bullets, Process(items[:2], o)) || !slices.Equal(second.Bullets, Process(items[:4], o)) || !slices.Equal(third.Bullets, Process(items, o)) {
+			t.Fatal("inconsistent boundary", o, third.Bullets)
+		}
+	}
+}
+
+func TestFullWidthAirdrop(t *testing.T) {
+	if got := extractTimestamps("空降 1：02 和 1：02：03"); !slices.Equal(got, []float64{62, 3723}) {
+		t.Fatal(got)
+	}
+}
 
 func TestCanonical(t *testing.T) {
 	cases := []struct {

@@ -106,7 +106,7 @@ func extractTimestamps(s string) []float64 {
 			i = j
 			continue
 		}
-		if j < len(rs) && rs[j] == ':' {
+		if j < len(rs) && (rs[j] == ':' || rs[j] == '：') {
 			k := j + 1
 			m := k
 			for m < len(rs) && isASCIIDigit(rs[m]) {
@@ -114,7 +114,7 @@ func extractTimestamps(s string) []float64 {
 			}
 			if m > k && m-k <= 2 {
 				second, _ := parseDigits(rs[k:m])
-				if m < len(rs) && rs[m] == ':' {
+				if m < len(rs) && (rs[m] == ':' || rs[m] == '：') {
 					// HH:MM:SS
 					k2 := m + 1
 					n := k2

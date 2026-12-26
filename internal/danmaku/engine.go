@@ -2,6 +2,7 @@ package danmaku
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -86,8 +87,22 @@ func modeCategory(mode int) int {
 // Process filters and clusters danmaku according to opts, returning bullets
 // sorted by TimeSec. It does not mutate items.
 func Process(items []bili.DanmakuItem, opts Options) []Bullet {
+	return Append(Batch{}, items, opts).Bullets
+}
+
+// Batch keeps only clusters still eligible for a cross-segment merge.
+// Treat the result and its slices as immutable.
+type Batch struct {
+	Bullets []Bullet
+	all     []Bullet
+	active  []*cluster
+}
+
+// Append processes a chronological extension with unchanged options. Rebuild
+// from an empty Batch when earlier items or filtering settings have changed.
+func Append(previous Batch, items []bili.DanmakuItem, opts Options) Batch {
 	if len(items) == 0 {
-		return nil
+		return previous
 	}
 	if opts.MergeWindowSec <= 0 {
 		opts.MergeWindowSec = 30
@@ -138,6 +153,15 @@ func Process(items []bili.DanmakuItem, opts Options) []Bullet {
 	head := 0
 	var all []*cluster
 	hash := make(map[clusterKey]*cluster)
+	for _, old := range previous.active {
+		c := *old
+		c.rawCounts = maps.Clone(old.rawCounts)
+		all = append(all, &c)
+		active = append(active, &c)
+		if c.canonical != "" {
+			hash[c.key] = &c
+		}
+	}
 
 	for _, item := range sorted {
 		mode := item.Mode
@@ -270,7 +294,11 @@ func Process(items []bili.DanmakuItem, opts Options) []Bullet {
 		}
 	}
 
-	bullets := make([]Bullet, 0, len(all))
+	// Creation order is chronological, including ties. Reuse finalized
+	// bullets without re-scoring or normalizing their source items.
+	n := len(previous.all) - len(previous.active)
+	bullets := make([]Bullet, n, n+len(all))
+	copy(bullets, previous.all[:n])
 	for _, c := range all {
 		raw := c.bestRaw
 		display := raw
@@ -299,20 +327,10 @@ func Process(items []bili.DanmakuItem, opts Options) []Bullet {
 		})
 	}
 
-	slices.SortStableFunc(bullets, func(a, b Bullet) int {
-		switch {
-		case a.TimeSec < b.TimeSec:
-			return -1
-		case a.TimeSec > b.TimeSec:
-			return 1
-		default:
-			return 0
-		}
-	})
-
+	result := Batch{all: bullets, active: active[head:]}
 	if opts.DensityLimit > 0 {
 		const onScreenSec = 6.0
-		kept := bullets[:0]
+		kept := make([]Bullet, 0, len(bullets))
 		var activeTimes []float64
 		for _, b := range bullets {
 			w := 0
@@ -332,5 +350,6 @@ func Process(items []bili.DanmakuItem, opts Options) []Bullet {
 		bullets = kept
 	}
 
-	return bullets
+	result.Bullets = bullets
+	return result
 }
