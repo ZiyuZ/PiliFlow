@@ -93,10 +93,38 @@ func (c *Client) ResolveVideoTarget(ctx context.Context, input string) (string, 
 	return resolveTarget(ctx, c.http.Transport, input)
 }
 
+// LinkTarget is a validated destination, never a URL to fetch directly.
+type LinkTarget struct {
+	BVID             string
+	AID, RoomID, MID int64
+}
+
+func ParseLink(input string) (LinkTarget, bool) {
+	return resolveLink(context.Background(), nil, input, false)
+}
+func (c *Client) ResolveLink(ctx context.Context, input string) (LinkTarget, bool) {
+	return resolveLink(ctx, c.http.Transport, input, true)
+}
 func resolveTarget(ctx context.Context, transport http.RoundTripper, input string) (string, int64, bool) {
+	t, ok := resolveLink(ctx, transport, input, true)
+	return t.BVID, t.AID, ok && (t.BVID != "" || t.AID != 0)
+}
+func videoTarget(id string) (LinkTarget, bool) {
+	bv, aid, ok := parseID(id)
+	return LinkTarget{BVID: bv, AID: aid}, ok
+}
+func pathID(s string) int64 {
+	first, _, _ := strings.Cut(s, "/")
+	n, err := strconv.ParseInt(first, 10, 64)
+	if err != nil || n <= 0 || strings.HasPrefix(first, "+") {
+		return 0
+	}
+	return n
+}
+func resolveLink(ctx context.Context, transport http.RoundTripper, input string, follow bool) (LinkTarget, bool) {
 	input = strings.TrimSpace(input)
 	if bv, aid, ok := parseID(input); ok {
-		return bv, aid, true
+		return LinkTarget{BVID: bv, AID: aid}, true
 	}
 	if !strings.Contains(input, "://") {
 		input = "https://" + strings.TrimPrefix(input, "//")
@@ -108,39 +136,45 @@ func resolveTarget(ctx context.Context, transport http.RoundTripper, input strin
 		}
 		p := strings.Trim(u.Path, "/")
 		switch strings.ToLower(u.Hostname()) {
+		case "space.bilibili.com":
+			mid := pathID(p)
+			return LinkTarget{MID: mid}, mid > 0
+		case "live.bilibili.com", "www.live.bilibili.com", "m.live.bilibili.com":
+			id, ok := ParseLiveTarget(u.String())
+			return LinkTarget{RoomID: id}, ok
 		case "bilibili.com", "www.bilibili.com", "m.bilibili.com":
 			if id, ok := strings.CutPrefix(p, "video/"); ok {
-				return parseID(id)
+				return videoTarget(id)
 			}
-			return "", 0, false
+			return LinkTarget{}, false
 		case "b23.tv", "bili2233.cn":
 			if id, ok := strings.CutPrefix(p, "video/"); ok {
-				return parseID(id)
+				return videoTarget(id)
 			}
 			if bv, aid, ok := parseID(p); ok {
-				return bv, aid, true
+				return LinkTarget{BVID: bv, AID: aid}, true
 			}
-			if !shortCode.MatchString(p) || hops == 3 {
-				return "", 0, false
+			if !follow || !shortCode.MatchString(p) || hops == 3 {
+				return LinkTarget{}, false
 			}
 			req, e := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+u.Hostname()+"/"+p, nil)
 			if e != nil {
-				return "", 0, false
+				return LinkTarget{}, false
 			}
 			req.Header.Set("User-Agent", userAgent)
 			client := http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 			res, e := client.Do(req)
 			if e != nil {
-				return "", 0, false
+				return LinkTarget{}, false
 			}
 			res.Body.Close()
 			if res.StatusCode < 300 || res.StatusCode >= 400 {
-				return "", 0, false
+				return LinkTarget{}, false
 			}
 			u, err = res.Location()
 		default:
-			return "", 0, false
+			return LinkTarget{}, false
 		}
 	}
-	return "", 0, false
+	return LinkTarget{}, false
 }

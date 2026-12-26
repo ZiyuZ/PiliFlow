@@ -295,7 +295,7 @@ func supportedLink(input string) bool {
 	return false
 }
 
-var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|av[0-9]+)$`)
+var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.|space\.|live\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|av[0-9]+)$`)
 
 func videoFileName(input string) bool {
 	switch strings.ToLower(filepath.Ext(input)) {
@@ -318,7 +318,7 @@ func localSearchPath(input string) bool {
 }
 
 func (a *App) search(id tabs.TabID, f *feed, q string) {
-	if a.openLiveTarget(q) {
+	if t, ok := bili.ParseLink(strings.Trim(strings.TrimSpace(q), "\"")); ok && a.openSpecial(t) {
 		if f != nil {
 			f.reset()
 		}
@@ -347,27 +347,25 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 		}
 		return
 	}
-	var target tabs.VideoSnapshot
+	var target bili.LinkTarget
+	client := a.bili
 	a.request(f, feedData{query: q}, func(ctx context.Context, d *feedData) error {
 		if isWebLink(input) && !supportedLink(input) {
 			return errUnsupportedLink
 		}
 		if isWebLink(input) || targetPrefix.MatchString(input) {
-			bvid, aid, ok := a.bili.ResolveVideoTarget(ctx, input)
-			if bvid == "" && aid > 0 && aid < 1<<51 {
-				bvid = bili.BVIDForAID(aid)
-			}
-			if !ok || bvid == "" {
+			dest, ok := client.ResolveLink(ctx, input)
+			if !ok {
 				return errResolveLink
 			}
-			target = tabs.VideoSnapshot{ID: bvid, BVID: bvid, AID: aid, Title: bvid, Author: "哔哩哔哩"}
+			target = dest
 			return nil
 		}
 		return a.searchPage(ctx, d)
 	}, func(_ *feedData) {
-		if target.ID != "" && a.tabs.ActiveID.Peek() == id {
+		if target != (bili.LinkTarget{}) && a.tabs.ActiveID.Peek() == id {
 			f.reset()
-			a.open(target, true)
+			a.openTarget(target)
 		}
 	})
 }

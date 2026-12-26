@@ -521,3 +521,25 @@ func TestUserVideosRiskParamsAndRetry(t *testing.T) {
 		}
 	})
 }
+
+func TestSpaceTarget(t *testing.T) {
+	for _, s := range []string{"space.bilibili.com/42", "https://space.bilibili.com/42/dynamic?a=1"} {
+		if d, ok := ParseLink(s); !ok || d.MID != 42 {
+			t.Fatal(s, d)
+		}
+	}
+	for _, s := range []string{"space.bilibili.com.evil/42", "https://space.bilibili.com/-42", "https://user@space.bilibili.com/42", "space.bilibili.com/0"} {
+		if _, ok := ParseLink(s); ok {
+			t.Fatal(s)
+		}
+	}
+	client := NewClientWithTransport(roundTrip(func(r *http.Request) *http.Response {
+		res := response("")
+		res.StatusCode = 302
+		res.Header.Set("Location", "https://space.bilibili.com/42/video")
+		return res
+	}))
+	if d, ok := client.ResolveLink(t.Context(), "b23.tv/short"); !ok || d.MID != 42 {
+		t.Fatal(d)
+	}
+}

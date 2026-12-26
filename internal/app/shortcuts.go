@@ -83,7 +83,7 @@ func (a *App) shortcutSettings() {
 }
 
 func globalShortcuts(p theme.Palette) {
-	shortcuts := [][2]string{{"Esc", "退出全屏/关闭抽屉"}, {"Ctrl+T", "新标签页"}, {"Ctrl+W", "关闭标签页"}, {"Ctrl+Shift+T", "恢复已关标签"}, {"Ctrl+1", "返回浏览页"}, {"Alt+←", "后退"}, {"Alt+→", "前进"}, {"Ctrl+R / F5", "刷新页面或重新加载视频"}}
+	shortcuts := [][2]string{{"Esc", "退出全屏/关闭抽屉"}, {"Ctrl+T", "新标签页"}, {"Ctrl+W", "关闭标签页"}, {"Ctrl+Shift+T", "恢复已关标签"}, {"Ctrl+K", "快捷搜索与跳转"}, {"Ctrl+Tab / Ctrl+Shift+Tab", "下一个 / 上一个标签页"}, {"Ctrl+1", "返回浏览页"}, {"Ctrl+2–8 / Ctrl+9", "指定位置 / 最后一个标签页"}, {"Ctrl+= / Ctrl+-", "放大 / 缩小界面"}, {"Ctrl+0", "重置界面缩放"}, {"Alt+←", "后退"}, {"Alt+→", "前进"}, {"Ctrl+R / F5", "刷新页面或重新加载视频"}}
 	for i := 0; i < len(shortcuts); i += 2 {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(12)).Children(func() {
 			for _, pair := range shortcuts[i:min(i+2, len(shortcuts))] {

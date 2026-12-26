@@ -20,6 +20,8 @@ import (
 )
 
 type App struct {
+	quick           *ui.Signal[bool]
+	linkGen         uint64
 	coldID          tabs.TabID
 	coldGeneration  uint64
 	startupNotices  []string
@@ -101,6 +103,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
 	a.finish = func(fn func()) { go fn() }
+	a.quick = ui.NewSignal(false)
 	a.initHistory()
 	a.dynamicComments = ui.NewSignal((*dynamicDiscussion)(nil))
 	a.savingImage = ui.NewSignal(false)
@@ -488,6 +491,7 @@ func (a *App) View() {
 	ui.Shortcut(0, ui.KeyF5, a.reloadActive)
 	ui.Shortcut(ui.Alt, ui.KeyLeft, a.goBack)
 	ui.Shortcut(ui.Alt, ui.KeyRight, a.goForward)
+	a.globalKeys(ctx)
 	ui.Shortcut(ui.Ctrl, ui.KeyT, a.newTab)
 	ui.Shortcut(ui.Ctrl, ui.KeyW, func() { a.closeTab(a.tabs.ActiveID.Peek()) })
 	ui.Shortcut(ui.Ctrl, ui.Key1, func() { a.jump(a.tabs.BrowseSec.Peek()) })
@@ -559,6 +563,7 @@ func (a *App) View() {
 			a.titlebar(p, hideTop)
 			a.accountDialog(p)
 			a.dynamicCommentsDialog(p)
+			a.quickDialog(p)
 			a.lightboxDialog(p)
 			a.mpvSetupDialog(p)
 		})

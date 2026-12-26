@@ -91,13 +91,14 @@ func (a *App) autocomplete() (func(), *ui.Signal[[]string], func(string)) {
 		}
 		ctx, end := context.WithCancel(a.session)
 		cancel = end
+		client := a.bili
 		go func() {
 			select {
 			case <-ctx.Done():
 				return
 			case <-time.After(220 * time.Millisecond):
 			}
-			rows, err := a.bili.FetchSearchSuggest(ctx, q)
+			rows, err := client.FetchSearchSuggest(ctx, q)
 			a.post(func() {
 				if ctx.Err() != nil {
 					return

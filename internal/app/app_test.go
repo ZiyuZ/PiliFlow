@@ -119,6 +119,51 @@ func TestBrowsePlaybackAndDrawer(t *testing.T) {
 	}
 }
 
+func TestQuickNavigation(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	v := ui.NewTester(a.View, 1220, 820)
+	defer v.Close()
+	step := func() { v.Advance(time.Second) }
+	step()
+	v.Key(ui.Ctrl, ui.KeyK)
+	step()
+	if !a.quick.Peek() {
+		t.Fatal("quick search closed")
+	}
+	v.Type("space.bilibili.com/42/video")
+	step()
+	v.Key(0, ui.KeyEnter)
+	step()
+	tab, ok := a.tabs.ActiveTab()
+	if !ok || tab.User == nil || tab.User.MID != 42 {
+		t.Fatal("space", tab, v.Texts())
+	}
+	v.Key(ui.Ctrl, ui.KeyTab)
+	step()
+	if a.tabs.ActiveID.Peek() != tabs.BrowseTabID {
+		t.Fatal("wrap")
+	}
+	v.Key(ui.Ctrl|ui.Shift, ui.KeyTab)
+	step()
+	if a.tabs.ActiveID.Peek() != tab.ID {
+		t.Fatal("reverse")
+	}
+	v.Key(ui.Ctrl, ui.KeyEqual)
+	step()
+	if a.cfg.Peek().Appearance.UIScale != 1.1 {
+		t.Fatal("zoom in")
+	}
+	v.Key(ui.Ctrl, ui.Key0)
+	step()
+	if a.cfg.Peek().Appearance.UIScale != 1 {
+		t.Fatal("reset")
+	}
+	if len(v.Untracked())+len(v.OwnedWrites()) != 0 {
+		t.Fatal(v.Untracked(), v.OwnedWrites())
+	}
+}
+
 func TestVideoEdgeRevealAndPlaybackShortcuts(t *testing.T) {
 	cfg := store.DefaultConfig()
 	cfg.Navigation.ClickOpensInBackground = false

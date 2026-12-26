@@ -56,6 +56,7 @@ func (a *App) togglePip() {
 func (a *App) pipView() {
 	p := ui.Untrack(theme.ResolveCinema)
 	ctx := ui.Current()
+	a.bindZoom(ctx)
 	over := ui.NewSignal(false)
 	root := ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Background(p.CinemaBg)).OnHover(over.Set)
 	size, scale, hidden := root.Size(), ctx.Scale(), ctx.WindowHidden()

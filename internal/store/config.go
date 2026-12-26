@@ -67,14 +67,15 @@ type FilterConfig struct {
 }
 
 type AppearanceConfig struct {
-	Theme            string `toml:"theme"`
-	ReduceMotion     bool   `toml:"reduce_motion"`
-	AccentColor      string `toml:"accent_color"`
-	LiteMode         bool   `toml:"lite_mode"`
-	CardSize         string `toml:"card_size"`
-	ContentWidth     string `toml:"content_width"`
-	DynamicLayout    string `toml:"dynamic_layout"`
-	DynamicCardStyle string `toml:"dynamic_card_style"`
+	UIScale          float64 `toml:"ui_scale"`
+	Theme            string  `toml:"theme"`
+	ReduceMotion     bool    `toml:"reduce_motion"`
+	AccentColor      string  `toml:"accent_color"`
+	LiteMode         bool    `toml:"lite_mode"`
+	CardSize         string  `toml:"card_size"`
+	ContentWidth     string  `toml:"content_width"`
+	DynamicLayout    string  `toml:"dynamic_layout"`
+	DynamicCardStyle string  `toml:"dynamic_card_style"`
 }
 type NavigationConfig struct {
 	ClickOpensInBackground  bool   `toml:"click_opens_in_background"`
@@ -314,7 +315,7 @@ func normalizeFilter(f FilterConfig) FilterConfig {
 
 func DefaultConfig() Config {
 	return Config{
-		Appearance: AppearanceConfig{Theme: "system", AccentColor: "pink", CardSize: "normal", ContentWidth: "standard", DynamicLayout: "auto", DynamicCardStyle: "flush"},
+		Appearance: AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", ContentWidth: "standard", DynamicLayout: "auto", DynamicCardStyle: "flush"},
 		Navigation: NavigationConfig{ClickOpensInBackground: true, OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit", ShowDynamicBadge: true, ShowWatchLaterBadge: false, ShowFavoritesBadge: false},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
 			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
@@ -357,6 +358,10 @@ func (ConfigStore) Load(path string) (Config, error) {
 	if !slices.Contains([]string{"pink", "blue", "green", "amber", "system"}, cfg.Appearance.AccentColor) {
 		cfg.Appearance.AccentColor = defaults.Appearance.AccentColor
 	}
+	if math.IsNaN(cfg.Appearance.UIScale) || cfg.Appearance.UIScale == 0 {
+		cfg.Appearance.UIScale = 1
+	}
+	cfg.Appearance.UIScale = min(1.5, max(.85, cfg.Appearance.UIScale))
 	if !slices.Contains([]string{"compact", "normal", "large"}, cfg.Appearance.CardSize) {
 		cfg.Appearance.CardSize = defaults.Appearance.CardSize
 	}

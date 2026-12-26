@@ -285,25 +285,11 @@ func (a *App) handleSecondInstance(args []string, wd string) {
 		if arg == "" || strings.HasPrefix(arg, "-") {
 			continue
 		}
-		if a.openLiveTarget(arg) {
+		if t, ok := bili.ParseLink(arg); ok && a.openSpecial(t) {
 			continue
 		}
 		if targetPrefix.MatchString(arg) && a.bili != nil {
-			client, ctx := a.bili, a.session
-			go func() {
-				bvid, aid, ok := client.ResolveVideoTarget(ctx, arg)
-				if bvid == "" && aid > 0 && aid < 1<<51 {
-					bvid = bili.BVIDForAID(aid)
-				}
-				if !ok || bvid == "" {
-					return
-				}
-				mygo.RunOnMain(func() {
-					if ctx.Err() == nil {
-						a.open(tabs.VideoSnapshot{ID: bvid, BVID: bvid, AID: aid, Title: bvid, Author: "哔哩哔哩"}, true)
-					}
-				})
-			}()
+			a.resolveInput(arg, false)
 			continue
 		}
 		if !videoLink.MatchString(arg) && !shortLink.MatchString(arg) {

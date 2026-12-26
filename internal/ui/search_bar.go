@@ -24,6 +24,10 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 			field := ui.TextInputBase(input).Search().AutoComplete(ui.AutoCompleteList).
 				Placeholder("搜索视频、UP 主，或粘贴 B 站链接、BV 号").OnSubmit(submit)
 			field.OnTextKey(func(k ui.TextKey) bool {
+				if k.Mods == ui.Ctrl && k.Key == ui.KeyK {
+					field.SetTextSelection(0, utf8.RuneCountInString(input.Peek()))
+					return true
+				}
 				list := suggestions.Peek()
 				if k.Mods != 0 || len(list) == 0 {
 					return false
@@ -45,10 +49,7 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 				return true
 			})
 			field.AutoFocus().Label("搜索视频或 UP 主").Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Overflow(s.Clip), s.FontSize(16), s.TextColor(p.Text), s.When(compact.Get, s.FontSize(15)))
-			ui.Shortcut(ui.Ctrl, ui.KeyK, func() {
-				field.Focus()
-				field.SetTextSelection(0, utf8.RuneCountInString(input.Peek()))
-			})
+
 			ui.Show(func() bool { return input.Get() == "" }, func() {
 				ui.Text("Ctrl K").Style(theme.Micro, s.TextColor(p.TextMuted), s.Padding(3, 7), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
 			})
