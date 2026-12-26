@@ -9,11 +9,11 @@ func TestNormalizeImageURL(t *testing.T) {
 		side int
 		want string
 	}{
-		{"//i0.hdslb.com/a.jpg", 96, root + "a.jpg@128w_128h_1c.jpg"},
-		{"http://i0.hdslb.com/a.jpeg", 160, root + "a.jpeg@128w_128h_1c.jpg"},
-		{"https://I0.HDSLB.COM/a.PNG", 480, "https://I0.HDSLB.COM/a.PNG@480w.jpg"},
-		{root + "a.webp", 640, root + "a.webp@640w.jpg"},
-		{root + "a.jpg", 1200, root + "a.jpg@800w.jpg"},
+		{"//i0.hdslb.com/a.jpg", 96, root + "a.jpg@128w_128h_1c.webp"},
+		{"http://i0.hdslb.com/a.jpeg", 160, root + "a.jpeg@128w_128h_1c.webp"},
+		{"https://I0.HDSLB.COM/a.PNG", 480, "https://I0.HDSLB.COM/a.PNG@480w.webp"},
+		{root + "a.webp", 640, root + "a.webp@640w.webp"},
+		{root + "a.jpg", 1200, root + "a.jpg@800w.webp"},
 		{root + "a.jpg", 0, root + "a.jpg"},
 		{"http://example.com/a.jpg", 640, "https://example.com/a.jpg"},
 		{"//example.com/a.jpg", 640, "https://example.com/a.jpg"},

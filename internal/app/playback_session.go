@@ -34,6 +34,8 @@ type playback struct {
 }
 
 type vodState struct {
+	ready <-chan struct{}
+	tags  *ui.Signal[[]string]
 	*commentState
 	interactionState
 	airdrops        *ui.Signal[[]danmaku.AirdropPoint]
@@ -109,6 +111,7 @@ func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) 
 		subCues:          ui.NewSignalFunc([]bili.SubtitleCue(nil), nil),
 		resumePromptSec:  ui.NewSignal(0.0),
 		detail:           ui.NewSignal((*bili.VideoDetail)(nil)),
+		tags:             ui.NewSignalFunc([]string(nil), nil),
 		related:          ui.NewSignal((*result[bili.VideoItem])(nil)),
 		relatedScroll:    ui.NewScrollState(),
 		authorVideos:     newFeed(),

@@ -78,13 +78,16 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				ui.Box().Style(s.Height(1), s.Background(p.Hairline))
 				ui.Text(desc).Style(theme.Body, s.LineHeight(1.55), s.TextColor(p.TextSecondary))
 			}
-			if len(d.Tags) > 0 {
-				ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
-					for _, tag := range d.Tags {
-						pill("#"+tag, p)
-					}
-				})
-			}
+			ui.Dynamic(func() {
+				tags := b.vod.tags.Get()
+				if len(tags) > 0 {
+					ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+						for _, tag := range tags {
+							pill("#"+tag, p)
+						}
+					})
+				}
+			})
 		case tabs.DrawerTabEpisodes:
 			a.chaptersBlock(b, p)
 			season := d.Season != nil && len(d.Season.Sections) > 0

@@ -240,7 +240,7 @@ func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku 
 		ui.ButtonBase().Label(label + "：" + related.Title).OnClick(func() { a.openRelated(related) }).Style(row).Children(func() {
 			cover.Caption = ""
 			ui.Box().Style(s.Width(104), s.Shrink(0), s.Overflow(s.Clip),
-				s.Radius(theme.RadiusSM)).Children(func() { w.CoverFlush(cover) })
+				s.Radius(theme.RadiusSM)).Children(func() { w.CompactCover(cover, 0) })
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(related.Title).Style(theme.CardTitle)
 				if related.Author != "" || cover.Date != "" {

@@ -84,17 +84,23 @@ func (c *Client) FetchVideoDetail(ctx context.Context, bvid string) (VideoDetail
 	if v.CID == 0 && len(v.Pages) > 0 {
 		v.CID = v.Pages[0].CID
 	}
+	return v, nil
+}
+
+func (c *Client) FetchVideoTags(ctx context.Context, bvid string) ([]string, error) {
 	var tags []struct {
 		Name string `json:"tag_name"`
 	}
-	if c.get(ctx, "/x/tag/archive/tags", q, &tags) == nil {
-		for _, t := range tags {
-			if t.Name != "" {
-				v.Tags = append(v.Tags, t.Name)
-			}
+	if err := c.get(ctx, "/x/tag/archive/tags", url.Values{"bvid": {bvid}}, &tags); err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, t := range tags {
+		if t.Name != "" {
+			names = append(names, t.Name)
 		}
 	}
-	return v, nil
+	return names, nil
 }
 
 func (c *Client) RelatedVideos(ctx context.Context, bvid string) ([]VideoItem, error) {

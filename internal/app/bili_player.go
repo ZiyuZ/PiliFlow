@@ -134,14 +134,44 @@ func (a *App) reloadActive() {
 }
 
 func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
+	a.beginVOD(id, v, nil)
+}
+
+type streamResult struct {
+	stream bili.PlayStream
+	err    error
+}
+type streamPrefetch struct {
+	cid    int64
+	qn     int
+	codec  string
+	done   chan streamResult
+	cancel context.CancelFunc
+}
+
+func (a *App) beginVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan struct{}) {
 	a.endPlayback()
 	a.ctrl.Stop()
 	ctx, cancel := context.WithCancel(a.session)
 	b := newPlayback(ctx, cancel, id)
+	b.vod.ready = ready
 	a.live.Set(b)
 	client, bvid := a.bili, onlineID(v)
+	var pre *streamPrefetch
+	if v.CID > 0 && v.PartIndex == 0 {
+		p := a.cfg.Peek().Player
+		request, stop := context.WithCancel(ctx)
+		pre = &streamPrefetch{v.CID, p.PreferredQuality, p.PreferredCodec, make(chan streamResult, 1), stop}
+		go func() {
+			s, err := client.FetchPlayStreamWithPrefs(request, bvid, v.CID, pre.qn, pre.codec)
+			pre.done <- streamResult{s, err}
+		}()
+	}
 	fetchPlayback(a, ctx, func(ctx context.Context) (bili.VideoDetail, error) { return client.FetchVideoDetail(ctx, bvid) }, func(d bili.VideoDetail, err error) {
 		if err != nil {
+			if pre != nil {
+				pre.cancel()
+			}
 			b.stream.Set(&streamInfo{err: err})
 			return
 		}
@@ -154,7 +184,12 @@ func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 				break
 			}
 		}
-		a.loadPart(b, part, v.PositionSec, 0)
+		a.loadPartWithPrefetch(b, part, v.PositionSec, 0, pre)
+		fetchPlayback(a, ctx, func(ctx context.Context) ([]string, error) { return client.FetchVideoTags(ctx, bvid) }, func(tags []string, err error) {
+			if err == nil && b.vod.detail.Peek() == &d && onlineID(a.video(id)) == bvid {
+				b.vod.tags.Set(tags)
+			}
+		})
 		b.vod.oid = d.AID
 		a.loadComments(b.vod.commentState, commentList{})
 	})
@@ -164,13 +199,17 @@ func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
 func seconds(n float64) time.Duration { return time.Duration(n * float64(time.Second)) }
 
 func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
+	a.loadPartWithPrefetch(b, part, pos, qn, nil)
+}
+
+func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, pre *streamPrefetch) {
 	if !b.isVOD() || b.ctx.Err() != nil || b.vod.detail.Peek() == nil {
 		return
 	}
 	d := b.vod.detail.Peek()
 	v := a.video(b.id)
 	cid, duration := d.CID, d.DurationSec
-	if v.CID != 0 {
+	if cid == 0 {
 		cid = v.CID
 	}
 	if len(d.Pages) > 0 {
@@ -257,9 +296,35 @@ func (a *App) loadPart(b *playback, part int, pos float64, qn int) {
 			applyResume()
 		}
 	})
+	ready := b.vod.ready
+	codec := prefs.PreferredCodec
 	fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayStream, error) {
-		return client.FetchPlayStreamWithPrefs(ctx, bvid, cid, qn, prefs.PreferredCodec)
+		var res streamResult
+		if pre != nil && pre.cid == cid && pre.qn == qn && pre.codec == codec {
+			defer pre.cancel()
+			select {
+			case res = <-pre.done:
+			case <-ctx.Done():
+				return bili.PlayStream{}, ctx.Err()
+			}
+		} else {
+			if pre != nil {
+				pre.cancel()
+			}
+			res.stream, res.err = client.FetchPlayStreamWithPrefs(ctx, bvid, cid, qn, codec)
+		}
+		if ready != nil {
+			select {
+			case <-ready:
+			case <-ctx.Done():
+				return bili.PlayStream{}, ctx.Err()
+			}
+		}
+		return res.stream, res.err
 	}, func(s bili.PlayStream, err error) {
+		if a.live.Peek() != b || a.video(b.id).CID != cid {
+			return
+		}
 		if err != nil {
 			b.stream.Set(&streamInfo{err: err})
 			if b.refreshed {

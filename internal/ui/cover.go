@@ -38,9 +38,9 @@ func normalizeImageURL(raw string, maxSide int) string {
 	switch strings.ToLower(path.Ext(u.Path)) {
 	case ".jpg", ".jpeg", ".png", ".webp":
 		if maxSide <= 160 {
-			return raw + "@128w_128h_1c.jpg"
+			return raw + "@128w_128h_1c.webp"
 		}
-		return raw + fmt.Sprintf("@%dw.jpg", min(maxSide, 800))
+		return raw + fmt.Sprintf("@%dw.webp", min(maxSide, 800))
 	}
 	return raw
 }
@@ -57,25 +57,27 @@ func RemoteImage(raw string, maxSide int) ui.Element {
 }
 
 func Cover(c Card) {
-	cover(c, s.AspectRatio(16.0/9), theme.RadiusMD)
+	cover(c, s.AspectRatio(16.0/9), theme.RadiusMD, 640)
 }
 
 func CoverFlush(c Card) {
-	cover(c, s.AspectRatio(16.0/9), 0)
+	cover(c, s.AspectRatio(16.0/9), 0, 640)
 }
+
+func CompactCover(c Card, radius float32) { cover(c, s.AspectRatio(16.0/9), radius, 320) }
 
 func GalleryArt(art int) {
-	cover(Card{Art: art}, s.Height(s.Fill), theme.RadiusMD)
+	cover(Card{Art: art}, s.Height(s.Fill), theme.RadiusMD, 640)
 }
 
-func cover(c Card, height s.Attr, radius float32) {
+func cover(c Card, height s.Attr, radius float32, width int) {
 	colors := prints[c.Art%len(prints)]
 	ink, spot := s.Hex(colors[2]), s.Hex(colors[3])
 	p := theme.OnDark
 	ui.Box().Style(s.Width(s.Fill), height, s.Radius(radius), s.Overflow(s.Clip),
 		ui.GradientFill(ui.LinearGradient{From: s.Hex(colors[0]), To: s.Hex(colors[1]), Angle: 155})).Children(func() {
 		if c.CoverURL != "" {
-			RemoteImage(c.CoverURL, 640).Label("视频封面")
+			RemoteImage(c.CoverURL, width).Label("视频封面")
 		} else {
 			ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.GroupHover(s.Scale(1.02)), ui.Animate(ui.Untrack(theme.TransitionCard))).Draw(func(b *ui.Painter, r ui.Rect) {
 				drawPrint(b, r, c.Art, ink, spot)

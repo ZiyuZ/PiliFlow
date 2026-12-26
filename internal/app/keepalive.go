@@ -142,6 +142,12 @@ func (a *App) prepareColdSlot(id tabs.TabID) bool {
 	a.coldID = id
 	a.coldGeneration++
 	gen, ctx, post := a.coldGeneration, a.lifetime, a.post
+	v := a.video(id)
+	var ready chan struct{}
+	if a.bili != nil && !v.IsLive && onlineID(v) != "" {
+		ready = make(chan struct{})
+		a.beginVOD(id, v, ready)
+	}
 	a.finish(func() {
 		backend, err := create()
 		// If the event loop exits before the callback runs, the worker
@@ -167,7 +173,11 @@ func (a *App) prepareColdSlot(id tabs.TabID) bool {
 			if !ok {
 				return
 			}
-			a.startMedia(id, a.video(id))
+			if ready != nil {
+				close(ready)
+			} else {
+				a.startMedia(id, a.video(id))
+			}
 		})
 		select {
 		case ok := <-accepted:

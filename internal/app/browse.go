@@ -379,7 +379,7 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.Vi
 				}
 				ui.Text(fmt.Sprintf("#%d", i+1)).Style(theme.Body, theme.Tabular, s.FontWeight(700), s.Background(bg), s.Radius(theme.RadiusSM), s.Padding(6, 0), s.TextAlign(s.Center), s.TextColor(color), s.Width(36), s.AlignSelf(s.Center))
 			}
-			ui.Column().Style(s.Width(136)).Children(func() { w.Cover(c) })
+			ui.Column().Style(s.Width(136)).Children(func() { w.CompactCover(c, theme.RadiusMD) })
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.AlignSelf(s.Center)).Children(func() {
 				ui.Text(v.Title).Style(theme.CardTitle, s.TextColor(p.Text))
 				meta := c.Duration

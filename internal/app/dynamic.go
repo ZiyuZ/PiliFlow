@@ -369,7 +369,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 			}
 			if reference {
 				videoLink(ui.Row()).Style(s.Gap(10), s.Align(s.Center), s.Background(p.Surface), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
-					ui.Box().Style(s.Width(s.Percent(40)), s.MaxWidth(160), s.Shrink(0)).Children(func() { w.CoverFlush(c) })
+					ui.Box().Style(s.Width(s.Percent(40)), s.MaxWidth(160), s.Shrink(0)).Children(func() { w.CompactCover(c, 0) })
 					ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Width(0), s.Gap(5), s.Padding(6, 8, 6, 0)).Children(videoDetails)
 				})
 			}
@@ -420,7 +420,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 				if stacked {
 					w.Cover(c)
 				} else {
-					ui.Box().Style(s.Width(176), s.Shrink(0)).Children(func() { w.Cover(c) })
+					ui.Box().Style(s.Width(176), s.Shrink(0)).Children(func() { w.CompactCover(c, theme.RadiusMD) })
 				}
 				ui.Column().Style(full, s.Gap(4)).Children(videoDetails)
 			})
