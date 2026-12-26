@@ -107,7 +107,7 @@ jobs:
           PRERELEASE: ${{ steps.meta.outputs.prerelease }}
         run: |
           set -euo pipefail
-          args=(--title "PiliFlow $TAG" --notes-from-tag)
+          args=(--title "$TAG" --notes-from-tag)
           if [[ "$PRERELEASE" == "true" ]]; then
             args+=(--prerelease)
           fi
