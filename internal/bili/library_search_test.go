@@ -10,6 +10,24 @@ import (
 	"testing"
 )
 
+func TestHistoryProgress(t *testing.T) {
+	var calls atomic.Int32
+	client := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/x/web-interface/history/cursor" {
+			t.Error(r.URL)
+		}
+		fmt.Fprint(w, `{"code":0,"data":{"cursor":{"max":12,"view_at":36},"list":[
+			{"history":{"bvid":"BV1","cid":7},"progress":30,"duration":60,"view_at":40},
+			{"history":{"bvid":"BV2"},"progress":-1,"duration":90,"view_at":36}]}}`)
+	})
+	list, maxID, at, err := client.History(t.Context(), 0, 0)
+	if err != nil || calls.Load() != 1 || maxID != 12 || at != 36 || len(list) != 2 ||
+		list[0].ProgressSec != 30 || list[0].CID != 7 || list[0].ViewedAt != 40 || list[1].ProgressSec != -1 {
+		t.Fatal(list, maxID, at, err)
+	}
+}
+
 func TestLibraryMutations(t *testing.T) {
 	ctx := t.Context()
 	var c *Client

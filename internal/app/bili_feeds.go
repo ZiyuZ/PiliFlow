@@ -235,6 +235,9 @@ func (a *App) liveGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 				if a.blockedIn(scope, v) {
 					continue
 				}
+				if sec == tabs.SectionHistory {
+					c.Progress = a.historyBar(v, watchedFraction(float64(item.ProgressSec), v.DurationSec), item.ViewedAt)
+				}
 				shown++
 				if compact {
 					a.videoRow(p, sec, i, v, c)

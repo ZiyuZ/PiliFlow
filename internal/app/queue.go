@@ -20,6 +20,9 @@ type queueController struct {
 	shuffleCurrent         string
 	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
 	history                []tabs.VideoSnapshot
+	historyUID             string
+	historyVersion         *ui.Signal[int]
+	latestProgress         *ui.Signal[tabs.VideoSnapshot]
 }
 
 func newQueueController() queueController {
@@ -30,23 +33,14 @@ func newQueueController() queueController {
 		queue:           ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
 		queueSource:     ui.NewSignal(""),
 		queueSort:       ui.NewSignal("default"),
+		historyVersion:  ui.NewSignal(0),
+		latestProgress:  ui.NewSignal(tabs.VideoSnapshot{}),
 	}
 }
 
 func (a *queueController) setWatchLater(v []tabs.VideoSnapshot) {
 	a.watchLater.Set(v)
 	a.watchLaterCount.Set(len(v))
-}
-
-func (a *queueController) recordVideo(v tabs.VideoSnapshot) {
-	history := slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })
-	a.history = append([]tabs.VideoSnapshot{v}, history[:min(99, len(history))]...)
-}
-
-func (a *queueController) updateHistory(v tabs.VideoSnapshot) {
-	if i := queueIndex(a.history, v.ID); i >= 0 {
-		a.history[i] = v
-	}
 }
 
 func (a *App) startDynamicQueue() {

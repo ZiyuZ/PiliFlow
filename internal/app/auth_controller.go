@@ -52,6 +52,7 @@ func (a *App) restoreSession() {
 			if a.bili.IsLoggedIn() {
 				a.loadAccount(false)
 			} else {
+				a.selectHistoryOwner("")
 				a.auth.Set(AuthSnapshot{Status: AuthGuest})
 			}
 		})
@@ -116,6 +117,7 @@ func (a *App) loadAccount(closeDialog bool) {
 }
 
 func (a *App) showAccount(v bili.Account) {
+	a.selectHistoryOwner(strconv.FormatInt(v.UID, 10))
 	a.auth.Set(AuthSnapshot{Status: AuthSignedIn, Account: accountInfo{UID: strconv.FormatInt(v.UID, 10), Name: v.Name, AvatarURL: v.AvatarURL, Level: v.Level, VIP: v.VIP, Coins: v.Coins, Following: v.Following, Followers: v.Followers}})
 	if b := a.live.Peek(); b != nil {
 		if b.isLive() {
@@ -220,7 +222,8 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.watchLaterCount.Set(-1)
 	a.favoritesCount.Set(-1)
 	a.folderRequest = nil
-	a.history = nil
+	a.replaceHistory(nil)
+	a.historyUID = ""
 	a.setQueue("", nil)
 	a.freshIdx = 0
 	a.category.Set(0)

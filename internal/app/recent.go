@@ -1,0 +1,137 @@
+package app
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+)
+
+const recentLimit = 100
+
+func (a *queueController) replaceHistory(list []tabs.VideoSnapshot) {
+	a.history = list
+	a.latestProgress.Set(tabs.VideoSnapshot{})
+	a.historyVersion.Set(a.historyVersion.Peek() + 1)
+}
+
+func (a *App) selectHistoryOwner(uid string) {
+	if a.historyUID != uid {
+		a.historyUID = uid
+		a.paused.Set(false)
+		a.replaceHistory(nil)
+	}
+}
+
+func (a *App) canRecordHistory() bool {
+	auth := a.auth.Peek()
+	return !auth.IsBooting() && auth.Account.UID == a.historyUID && !a.paused.Peek() && !a.cfg.Peek().Player.Incognito
+}
+
+func (a *queueController) recordVideo(v tabs.VideoSnapshot) {
+	// Keep the last checkpoint until the replacement stream actually plays.
+	if i := queueIndex(a.history, v.ID); i >= 0 && v.PositionSec == 0 {
+		v = a.history[i]
+	}
+	list := slices.DeleteFunc(a.history, func(old tabs.VideoSnapshot) bool { return old.ID == v.ID })
+	a.replaceHistory(append([]tabs.VideoSnapshot{v}, list[:min(recentLimit-1, len(list))]...))
+}
+
+func (a *App) updateHistory(v tabs.VideoSnapshot) {
+	if v.IsLive || !a.canRecordHistory() {
+		return
+	}
+	i := queueIndex(a.history, v.ID)
+	if i < 0 {
+		return // A deletion during playback must survive the next checkpoint.
+	}
+	if a.ctrl.Status.Peek() == player.Ended && v.DurationSec > 0 {
+		v.PositionSec = v.DurationSec
+	}
+	if v.PositionSec <= 0 {
+		return
+	}
+	old := a.history[i]
+	if v.CoverURL == "" {
+		v.CoverURL = old.CoverURL
+	}
+	v.ViewedAt = old.ViewedAt
+	if old == v && old.ViewedAt != 0 {
+		return
+	}
+	v.ViewedAt = time.Now().Unix()
+	a.history[i] = v
+	a.latestProgress.Set(v)
+}
+
+func (a *App) captureRecent(s *store.SessionSnapshot) {
+	s.RecentUID, s.HistoryPaused = a.historyUID, a.paused.Peek()
+	s.RecentVideos = make([]store.RecentVideo, 0, len(a.history))
+	for _, v := range a.history {
+		id := onlineID(v)
+		if id == "" || v.IsLive || v.PositionSec <= 0 || v.DurationSec <= 0 {
+			continue
+		}
+		cover, _, _ := strings.Cut(v.CoverURL, "?")
+		s.RecentVideos = append(s.RecentVideos, store.RecentVideo{
+			BVID: id, AID: v.AID, CID: v.CID, PartIndex: v.PartIndex, Title: v.Title,
+			Author: v.Author, AuthorMID: v.AuthorMID, CoverURL: cover,
+			DurationSec: v.DurationSec, PositionSec: min(v.PositionSec, v.DurationSec), ViewedAt: v.ViewedAt,
+		})
+	}
+}
+
+func (a *App) restoreRecent(s store.SessionSnapshot) {
+	a.historyUID = s.RecentUID
+	a.paused.Set(s.HistoryPaused)
+	for _, v := range s.RecentVideos {
+		if v.BVID == "" || v.DurationSec <= 0 || v.PositionSec <= 0 {
+			continue
+		}
+		a.history = append(a.history, tabs.VideoSnapshot{
+			ID: v.BVID, BVID: v.BVID, AID: v.AID, CID: v.CID, PartIndex: v.PartIndex, Title: v.Title,
+			Author: v.Author, AuthorMID: v.AuthorMID, CoverURL: v.CoverURL,
+			DurationSec: v.DurationSec, PositionSec: min(v.DurationSec, v.PositionSec), ViewedAt: v.ViewedAt,
+		})
+		if len(a.history) == recentLimit {
+			break
+		}
+	}
+}
+
+func watchedFraction(position, duration float64) float32 {
+	if duration <= 0 {
+		return 0
+	}
+	if position == -1 {
+		return 1 // Completed in the history feed.
+	}
+	return float32(max(0, min(1, position/duration)))
+}
+
+// Only the current cover needs to subscribe to playback checkpoints.
+func (a *App) historyBar(v tabs.VideoSnapshot, cloud float32, viewedAt int64) func() float32 {
+	return func() float32 {
+		_ = a.historyVersion.Get()
+		if a.cfg.Get().Player.Incognito || a.auth.Get().Account.UID != a.historyUID {
+			return cloud
+		}
+		i := queueIndex(a.history, v.ID)
+		if i < 0 {
+			return cloud
+		}
+		local := a.history[i]
+		if i == 0 {
+			if latest := a.latestProgress.Get(); latest.ID == v.ID {
+				local = latest
+			}
+		}
+		if local.ViewedAt < viewedAt || local.CID != v.CID || local.PositionSec <= 0 || local.DurationSec <= 0 {
+			return cloud
+		}
+		return watchedFraction(local.PositionSec, local.DurationSec)
+	}
+}

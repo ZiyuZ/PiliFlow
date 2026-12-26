@@ -107,7 +107,7 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 		}
 	}, func(ok bool) {
 		if ok && sec == tabs.SectionHistory {
-			a.history = without(a.history)
+			a.replaceHistory(without(a.history))
 		}
 		if current := f.state.Peek(); current != &next {
 			if sec == tabs.SectionFavorites && current != nil {
@@ -165,7 +165,7 @@ func (a *App) clearLibrary(sec tabs.BrowseSection, work func(context.Context) er
 			return
 		}
 		if sec == tabs.SectionHistory {
-			a.history = nil
+			a.replaceHistory(nil)
 		}
 		if sec == tabs.SectionWatchLater {
 			a.setWatchLater(nil)

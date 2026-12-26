@@ -81,9 +81,14 @@ func cover(c Card, height s.Attr, radius float32) {
 		if c.Caption != "" && c.CoverURL == "" {
 			ui.Text(c.Caption).Style(s.Position(s.Absolute), s.Left(16), s.Top(s.Percent(24)), s.TextColor(p.Text), s.FontSize(22), s.FontWeight(700), s.LetterSpacing(1))
 		}
-		if c.Progress > 0 {
-			ui.Box().Style(s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0), s.Height(4), s.Background(p.BadgeBg)).Children(func() {
-				ui.Box().Style(s.Height(s.Fill), s.Width(s.Percent(100*min(1, c.Progress))), s.Background(s.Palette.Accent))
+		if c.Progress != nil {
+			ui.DynamicOn(c.Progress, func(progress float32) {
+				if progress <= 0 {
+					return
+				}
+				ui.Box().Label("观看进度").Style(s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0), s.Height(4), s.Background(p.BadgeBg)).Children(func() {
+					ui.Box().Style(s.Height(s.Fill), s.Width(s.Percent(100*min(1, progress))), s.Background(s.Palette.Accent))
+				})
 			})
 		}
 		if c.Duration == "" {

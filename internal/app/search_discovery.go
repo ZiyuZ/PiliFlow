@@ -23,10 +23,8 @@ func (a *App) searchDiscovery(p theme.Palette, choose func(string)) {
 			if len(list) > 0 {
 				searchTrending(p, list, choose)
 			}
-			var items []tabs.VideoSnapshot
-			if !a.cfg.Get().Player.Incognito {
-				items = a.recentSearchVideos()
-			}
+			items := a.recentSearchVideos()
+			recent := len(items) > 0
 			title, icon := "最近观看", w.Clock
 			if len(items) == 0 {
 				title, icon = "推荐视频", w.Sparkles
@@ -47,11 +45,11 @@ func (a *App) searchDiscovery(p theme.Palette, choose func(string)) {
 					return s.Repeat(3, s.Fr(1))
 				})).Children(func() {
 					for _, v := range items {
-						c := card(v)
-						if v.PositionSec > 0 && v.DurationSec > 0 {
-							c.Progress = float32(v.PositionSec / v.DurationSec)
+						if recent {
+							a.recentVideoCard(p, v)
+						} else {
+							a.videoCard(p, v)
 						}
-						a.renderVideoCard(p, v, c)
 					}
 				})
 			})

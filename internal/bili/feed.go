@@ -239,6 +239,8 @@ func (c *Client) History(ctx context.Context, maxID, viewAt int64) ([]VideoItem,
 		List []struct {
 			Title, Cover string
 			Duration     int
+			Progress     int
+			ViewAt       int64  `json:"view_at"`
 			Author       string `json:"author_name"`
 			Mid          int64  `json:"author_mid"`
 			Face         string `json:"author_face"`
@@ -266,6 +268,8 @@ func (c *Client) History(ctx context.Context, maxID, viewAt int64) ([]VideoItem,
 			AuthorFace:  mediaURL(v.Face),
 			CoverURL:    mediaURL(v.Cover),
 			DurationSec: v.Duration,
+			ProgressSec: v.Progress,
+			ViewedAt:    v.ViewAt,
 		})
 	}
 	return items, d.Cursor.Max, d.Cursor.ViewAt, nil

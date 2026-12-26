@@ -234,7 +234,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 						}
 						if sec == tabs.SectionHistory {
 							for _, v := range a.history {
-								show(v)
+								a.recentVideoCard(p, v)
 							}
 							if len(a.history) > 0 {
 								return

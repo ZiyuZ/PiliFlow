@@ -15,7 +15,25 @@ type SessionSnapshot struct {
 	BrowseScroll    map[string]float32 `json:"browse_scroll"`
 	DynamicBaseline string             `json:"dynamic_baseline,omitempty"`
 	SearchHistory   []string           `json:"search_history,omitempty"`
+	RecentUID       string             `json:"recent_uid,omitempty"`
+	RecentVideos    []RecentVideo      `json:"recent_videos,omitempty"`
+	HistoryPaused   bool               `json:"history_paused,omitempty"`
 	SettingsPage    int                `json:"settings_page,omitempty"`
+}
+
+// RecentVideo stores only the details needed to render and reopen a VOD.
+type RecentVideo struct {
+	BVID        string  `json:"bvid"`
+	AID         int64   `json:"aid,omitempty"`
+	CID         int64   `json:"cid,omitempty"`
+	PartIndex   int     `json:"part_index,omitempty"`
+	Title       string  `json:"title"`
+	Author      string  `json:"author,omitempty"`
+	AuthorMID   int64   `json:"author_mid,omitempty"`
+	CoverURL    string  `json:"cover_url,omitempty"`
+	DurationSec float64 `json:"duration_sec"`
+	PositionSec float64 `json:"position_sec"`
+	ViewedAt    int64   `json:"viewed_at"`
 }
 
 // PushSearchHistory moves a trimmed query to the front of the history list.

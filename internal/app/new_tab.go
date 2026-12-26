@@ -65,6 +65,15 @@ func (a *App) renderVideoCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card) {
 	a.renderSectionCard(p, v, c, "")
 }
 
+func (a *App) recentVideoCard(p theme.Palette, v tabs.VideoSnapshot) {
+	c := card(v)
+	c.Progress = a.historyBar(v, 0, 0)
+	if v.PositionSec >= v.DurationSec && v.DurationSec > 0 {
+		v.PositionSec = 0
+	}
+	a.renderVideoCard(p, v, c)
+}
+
 func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card, sec tabs.BrowseSection) {
 	if v.AuthorMID > 0 {
 		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
@@ -227,6 +236,10 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 }
 
 func (a *App) recentSearchVideos() []tabs.VideoSnapshot {
+	_ = a.historyVersion.Get()
+	if a.auth.Get().Account.UID != a.historyUID || a.cfg.Get().Player.Incognito {
+		return nil
+	}
 	items := make([]tabs.VideoSnapshot, 0, 6)
 	for _, v := range a.history {
 		if v.LocalPath != "" && !dev.Enabled() {

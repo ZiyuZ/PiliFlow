@@ -110,7 +110,7 @@ func TestIncognitoPlaybackAndSession(t *testing.T) {
 			}
 			flush()
 			snap, err := store.LoadSession(path)
-			if err != nil || len(snap.Tabs) != 0 || len(snap.SearchHistory) != 0 || snap.ActiveID != string(tabs.BrowseTabID) {
+			if err != nil || len(snap.Tabs) != 0 || len(snap.SearchHistory) != 0 || len(snap.RecentVideos) != 0 || snap.ActiveID != string(tabs.BrowseTabID) {
 				t.Fatal(err, snap)
 			}
 		})

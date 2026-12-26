@@ -17,11 +17,11 @@ import (
 const RestoreSessionArg = "--restore-session"
 
 func ApplyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) {
-	applyStartupPage(mgr, sessionPath, startupPage)
+	applyStartupPage(mgr, ReadSession(sessionPath), startupPage)
 }
 
-// Read the baseline even when startup does not restore the previous tabs.
-func applyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) store.SessionSnapshot {
+// ReadSession runs before the UI event loop, even if tab restoration is off.
+func ReadSession(sessionPath string) store.SessionSnapshot {
 	var snap store.SessionSnapshot
 	if sessionPath != "" {
 		var err error
@@ -30,6 +30,10 @@ func applyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) store.
 			log.Print(err)
 		}
 	}
+	return snap
+}
+
+func applyStartupPage(mgr *tabs.Manager, snap store.SessionSnapshot, startupPage string) {
 	switch startupPage {
 	case "restore":
 		if len(snap.Tabs) > 0 || snap.BrowseSection != "" {
@@ -42,24 +46,29 @@ func applyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) store.
 	default:
 		mgr.JumpToBrowse(tabs.SectionHome)
 	}
-	return snap
 }
 
 // AttachSessionPersistence captures immutable snapshots on the UI thread.
 // Serialize disk writes so the shutdown snapshot always wins.
 func AttachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string) func() {
-	return attachSessionPersistence(mgr, sessionPath, startupPage, nil)
+	return attachSessionPersistence(mgr, sessionPath, startupPage, nil, ReadSession(sessionPath), nil)
 }
 
 func (a *App) AttachSessionPersistence(sessionPath, startupPage string) func() {
-	return attachSessionPersistence(a.tabs, sessionPath, startupPage, a)
+	return a.AttachLoadedSession(sessionPath, startupPage, ReadSession(sessionPath), nil)
 }
 
-func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string, a *App) func() {
+// AttachLoadedSession schedules the last disk write on exit. The caller must
+// wait for that work after the UI loop ends. A nil worker flushes inline.
+func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store.SessionSnapshot, onExit func(func())) func() {
+	return attachSessionPersistence(a.tabs, sessionPath, startupPage, a, initial, onExit)
+}
+
+func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string, a *App, initial store.SessionSnapshot, onExit func(func())) func() {
 	if a != nil && a.cfg.Peek().Player.Incognito && startupPage == "restore" {
 		startupPage = "home"
 	}
-	initial := applyStartupPage(mgr, sessionPath, startupPage)
+	applyStartupPage(mgr, initial, startupPage)
 	if a != nil {
 		a.initHistory()
 	}
@@ -70,6 +79,7 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		a.dynamicBaseline = initial.DynamicBaseline
 		if !a.cfg.Peek().Player.Incognito {
 			a.searchHistory.Set(initial.SearchHistory)
+			a.restoreRecent(initial)
 		}
 		if startupPage == "restore" {
 			if initial.SettingsPage >= 0 && initial.SettingsPage <= 8 {
@@ -87,13 +97,13 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 	snapshot := func() store.SessionSnapshot {
 		private := a != nil && a.cfg.Peek().Player.Incognito
 		snap := mgr.ExportSessionOptions(private)
-		snap.DynamicBaseline = initial.DynamicBaseline
-		snap.SearchHistory = initial.SearchHistory
-		if a != nil {
+		if a == nil {
+			snap.DynamicBaseline = initial.DynamicBaseline
+			snap.SearchHistory = initial.SearchHistory
+			snap.RecentUID, snap.RecentVideos, snap.HistoryPaused = initial.RecentUID, initial.RecentVideos, initial.HistoryPaused
+		} else {
 			snap.DynamicBaseline = a.dynamicBaseline
-			if private {
-				snap.SearchHistory = nil
-			} else {
+			if !private {
 				snap.SearchHistory = a.searchHistory.Peek()
 				a.captureSession(&snap)
 			}
@@ -128,7 +138,7 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 			}
 		})
 	}
-	saveNow := func() {
+	flush := func(worker func(func())) {
 		if closed {
 			return
 		}
@@ -137,18 +147,27 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 			timer.Stop()
 		}
 		snap := snapshot()
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		save(snap)
+		write := func() {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			save(snap)
+		}
+		if worker == nil {
+			write()
+		} else {
+			worker(write)
+		}
 	}
 	if a != nil {
 		a.scheduleSessionSave = schedule
-		a.flushSessionNow = saveNow
+		a.flushSessionNow = func() { flush(nil) }
 	}
 	ui.Effect(func() {
 		if a != nil {
 			_ = a.cfg.Get().Player.Incognito
 			_ = a.searchHistory.Get()
+			_ = a.historyVersion.Get()
+			_ = a.paused.Get()
 			_ = a.settingsPage.Get()
 			_ = a.ctrl.Status.Get()
 			for _, t := range mgr.Tabs.Get() {
@@ -167,7 +186,7 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		ui.Watch(func() int64 { return int64(a.ctrl.Position.Get() / (3 * time.Second)) }, func(_, _ int64) { schedule() })
 	}
 	return func() {
-		saveNow()
+		flush(onExit)
 		closed = true
 	}
 }
@@ -193,6 +212,13 @@ func (a *App) captureSession(snap *store.SessionSnapshot) {
 		switch a.ctrl.Status.Peek() {
 		case player.Playing, player.Paused, player.Ended, player.Buffering:
 			t.Video.PositionSec = a.ctrl.Position.Peek().Seconds()
+			v := a.video(tabs.TabID(t.ID))
+			v.PositionSec = t.Video.PositionSec
+			if d := a.ctrl.Duration.Peek(); d > 0 {
+				v.DurationSec = d.Seconds()
+			}
+			a.updateHistory(v)
 		}
 	}
+	a.captureRecent(snap)
 }

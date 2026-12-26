@@ -58,6 +58,8 @@ type VideoItem struct {
 	AuthorMID               int64
 	AuthorFace, CoverURL    string
 	DurationSec             int
+	ProgressSec             int
+	ViewedAt                int64
 	Views, Danmaku, PubDate int64
 	Desc, Reason            string
 }

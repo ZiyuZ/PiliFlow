@@ -128,7 +128,7 @@ func SettingsRow(title, desc string, control func()) {
 }
 
 type Card struct {
-	Progress                                      float32
+	Progress                                      func() float32
 	OnAuthor                                      func()
 	CoverURL                                      string
 	Title, Author, Views, Date, Duration, Caption string

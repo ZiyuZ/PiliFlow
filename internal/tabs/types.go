@@ -58,6 +58,7 @@ type VideoSnapshot struct {
 	Title, Author, CoverKey, LocalPath string
 	AuthorMID                          int64
 	DurationSec, PositionSec           float64
+	ViewedAt                           int64
 	PartIndex                          int
 	Quality                            string
 	DrawerOpen                         bool

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/app"
@@ -83,6 +84,8 @@ func main() {
 			}
 		}
 	}
+	initial := app.ReadSession(sessionPath)
+	var finalWrites sync.WaitGroup
 	mygo.App.WhenReady(func() {
 		mgr := tabs.NewManager()
 		quality := cfg.Player.RenderQuality
@@ -108,7 +111,7 @@ func main() {
 		if slices.Contains(os.Args[1:], app.RestoreSessionArg) {
 			startupPage = "restore"
 		}
-		flush := a.AttachSessionPersistence(sessionPath, startupPage)
+		flush := a.AttachLoadedSession(sessionPath, startupPage, initial, finalWrites.Go)
 		cleanupDev := dev.WatchTokens("", mygo.RunOnMain)
 		client := bili.NewClient()
 		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})
@@ -116,7 +119,9 @@ func main() {
 		a.SetOnClose(func() { cleanupDev(); flush() })
 		a.Run()
 	})
-	if err := mygo.App.Run(); err != nil {
+	err = mygo.App.Run()
+	finalWrites.Wait()
+	if err != nil {
 		log.Fatal(err)
 	}
 }

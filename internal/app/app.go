@@ -255,9 +255,6 @@ func (a *App) remember() {
 			if d := a.ctrl.Duration.Peek(); d > 0 {
 				v.DurationSec = d.Seconds()
 			}
-			if a.cfg.Peek().Player.Incognito {
-				return
-			}
 			a.updateHistory(*v)
 		})
 	}
@@ -345,7 +342,7 @@ func (a *App) activate(id tabs.TabID) {
 		a.parkPlayback()
 	}
 	a.chapterLoop.Set(-1)
-	if !v.IsLive && !a.paused.Peek() && !a.cfg.Peek().Player.Incognito {
+	if !v.IsLive && a.canRecordHistory() {
 		a.recordVideo(v)
 	}
 	if _, ok := a.playIntent[id]; !ok {
