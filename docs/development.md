@@ -14,6 +14,16 @@ go tool mygo dev
 
 开发构建（未带 `-tags release`）会启用侧栏中的「组件预览」页面（`internal/dev/preview.go`）及搜索栏的本地视频选择入口。
 
+## 播放引擎
+
+[引擎构建流程](../.github/workflows/build-libmpv.yml) 固定 mpv、FFmpeg 和 libplacebo 的正式版标签。FFmpeg 只构建所需的静态库，并链接进 `libmpv-2.dll`。安装器在缺少引擎时自动下载和校验压缩包，用户无需安装 `ffmpeg.exe` 或配置 PATH。
+
+升级时检查裁剪选项、关键编解码器和 DLL 导入导出表。引擎发布前在 Windows 测试新压缩包，应用发布前用安装器同源的线上引擎测试。两条流程都会验证视频出帧、独立音轨和播放器冷启动逻辑，失败时停止发布。
+
+构建将函数和数据拆到独立节，链接 DLL 时用 `--gc-sections` 删除未引用的节，保留原有优化级别、软硬解码和着色器优化。对比裁剪前后的 `config_components.h`、导出函数和实际播放结果，避免只看文件大小。
+
+引擎工作流留空 `release_tag` 时只构建和测试。发布使用独立标签，例如 `libmpv-slim-0.42.0-r1`，同一上游版本再次构建时递增修订号。保留旧版客户端使用的 `libmpv-slim` 资源。新包发布并核对校验和后，再将 `internal/installer/mpv_fetch.go` 的默认压缩包和校验文件地址一起切到新标签。现有安装默认复用本地 DLL。
+
 ## 静态检查与测试
 
 与 GitHub Actions CI（[ci.yml](../.github/workflows/ci.yml)）保持一致：

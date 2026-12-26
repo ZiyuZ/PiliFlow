@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Prerelease tag to publish slim libmpv archive (leave empty to only upload workflow artifact)"
+        description: "New engine tag (e.g. libmpv-slim-0.42.0-r1). Leave empty to build and test only."
         required: false
-        default: "libmpv-slim"
+        default: ""
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-libmpv
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -28,7 +28,7 @@ jobs:
       WORK: /tmp/libmpv-build
       PREFIX: /tmp/libmpv-prefix
       TARGET: x86_64-w64-mingw32
-      FFMPEG_REF: n7.1.1
+      FFMPEG_REF: n9.1
       DAV1D_REF: 1.5.1
       ZLIB_REF: v1.3.1
       FREETYPE_REF: VER-2-13-3
@@ -37,16 +37,22 @@ jobs:
       LIBASS_REF: 0.17.3
       SHADERC_REF: v2025.1
       SPIRV_CROSS_REF: vulkan-sdk-1.4.304.1
-      LIBPLACEBO_REF: master
-      MPV_REF: master
+      LIBPLACEBO_REF: v7.387.0
+      MPV_REF: v0.42.0
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Install host build tools
+        env:
+          TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
+          if [[ -n "$TAG" && ! "$TAG" =~ ^"libmpv-slim-${MPV_REF#v}-r"[1-9][0-9]*$ ]]; then
+            echo "::error::Expected libmpv-slim-${MPV_REF#v}-rN with a positive revision"
+            exit 1
+          fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build meson pkg-config nasm yasm gperf \
@@ -57,10 +63,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$WORK" "$PREFIX/lib/pkgconfig"
-          url=$(curl -fsSL https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest \
-            | python3 -c "import json,sys; d=json.load(sys.stdin); print(next(a['browser_download_url'] for a in d['assets'] if a['name'].endswith('ucrt-ubuntu-22.04-x86_64.tar.xz')))")
+          url=https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
           echo "Downloading toolchain: $url"
           curl -fsSL "$url" -o "$WORK/llvm-mingw.tar.xz"
+          echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  $WORK/llvm-mingw.tar.xz" | sha256sum --check -
           mkdir -p /tmp/llvm-mingw
           tar -xf "$WORK/llvm-mingw.tar.xz" -C /tmp/llvm-mingw --strip-components=1
           rm -f "$WORK/llvm-mingw.tar.xz"
@@ -70,6 +76,8 @@ jobs:
       - name: Generate cross-compilation configs
         run: |
           set -euo pipefail
+          # Give the DLL linker per-function and per-data sections so it can
+          # remove unused code without changing the codec list or optimization level.
           cat > "$WORK/meson-cross.txt" <<EOF
           [binaries]
           c = '${TARGET}-clang'
@@ -81,8 +89,8 @@ jobs:
           dlltool = '${TARGET}-dlltool'
 
           [built-in options]
-          c_args = ['-O2', '-I${PREFIX}/include']
-          cpp_args = ['-O2', '-I${PREFIX}/include']
+          c_args = ['-O2', '-ffunction-sections', '-fdata-sections', '-I${PREFIX}/include']
+          cpp_args = ['-O2', '-ffunction-sections', '-fdata-sections', '-I${PREFIX}/include']
           c_link_args = ['-L${PREFIX}/lib']
           cpp_link_args = ['-L${PREFIX}/lib']
 
@@ -110,8 +118,8 @@ jobs:
           set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
           set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
           set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
-          set(CMAKE_C_FLAGS_INIT "-O2")
-          set(CMAKE_CXX_FLAGS_INIT "-O2")
+          set(CMAKE_C_FLAGS_INIT "-O2 -ffunction-sections -fdata-sections")
+          set(CMAKE_CXX_FLAGS_INIT "-O2 -ffunction-sections -fdata-sections")
           EOF
 
       - name: Build zlib
@@ -161,7 +169,7 @@ jobs:
           set -euo pipefail
           export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
 
-          git clone --depth 1 --branch "$FREETYPE_REF" https://gitlab.freedesktop.org/freetype/freetype.git "$WORK/freetype"
+          git clone --depth 1 --branch "$FREETYPE_REF" https://github.com/freetype/freetype.git "$WORK/freetype"
           meson setup "$WORK/freetype/build" "$WORK/freetype" \
             --cross-file="$WORK/meson-cross.txt" \
             --prefix="$PREFIX" \
@@ -265,7 +273,7 @@ jobs:
           set -euo pipefail
           export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
           # libplacebo's vulkan/stubs.c includes <vulkan/vulkan.h> even when vulkan=disabled (header-only, zero runtime code).
-          git clone --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git "$WORK/vulkan-headers"
+          git clone --depth 1 --branch "$SPIRV_CROSS_REF" https://github.com/KhronosGroup/Vulkan-Headers.git "$WORK/vulkan-headers"
           cp -r "$WORK/vulkan-headers/include/vulkan" "$WORK/vulkan-headers/include/vk_video" "$PREFIX/include/"
           git clone --depth 1 --branch "$LIBPLACEBO_REF" https://github.com/haasn/libplacebo.git "$WORK/libplacebo"
           git -C "$WORK/libplacebo" submodule update --init --depth 1 3rdparty/fast_float
@@ -315,12 +323,12 @@ jobs:
             --strip=llvm-strip \
             --pkg-config=pkg-config \
             --pkg-config-flags="--static" \
-            --extra-cflags="-O2 -I${PREFIX}/include" \
+            --extra-cflags="-O2 -ffunction-sections -fdata-sections -I${PREFIX}/include" \
             --extra-ldflags="-L${PREFIX}/lib" \
             --enable-static --disable-shared \
             --disable-gpl --disable-nonfree \
             --disable-programs --disable-doc --disable-debug \
-            --disable-avdevice --disable-postproc \
+            --disable-avdevice \
             --disable-everything \
             --disable-vulkan --disable-d3d12va \
             --enable-network \
@@ -384,8 +392,8 @@ jobs:
             -Dmanpage-build=disabled \
             -Dhtml-build=disabled \
             -Dpdf-build=disabled \
-            -Dc_args="-O2 -I${PREFIX}/include -Wno-error=int-conversion" \
-            -Dc_link_args="-L${PREFIX}/lib -static-libgcc -static-libstdc++ -Wl,-Bstatic -lc++ -lunwind -lpthread -Wl,-Bdynamic"
+            -Dc_args="-O2 -ffunction-sections -fdata-sections -I${PREFIX}/include -Wno-error=int-conversion" \
+            -Dc_link_args="-L${PREFIX}/lib -Wl,--gc-sections -static-libgcc -static-libstdc++ -Wl,-Bstatic -lc++ -lunwind -lpthread -Wl,-Bdynamic"
           ninja -C "$WORK/mpv/build"
 
       - name: Verify standalone DLL imports & exports, package archive
@@ -395,6 +403,10 @@ jobs:
           test -f "$dll"
           llvm-strip --strip-unneeded "$dll"
           ls -lh "$dll"
+
+          for feature in H264_DECODER HEVC_DECODER LIBDAV1D_DECODER AAC_DECODER MOV_DEMUXER FLV_DEMUXER HLS_DEMUXER HTTPS_PROTOCOL PNG_ENCODER; do
+            grep -qx "#define CONFIG_${feature} 1" "$WORK/ffmpeg/build/config_components.h" || { echo "::error::Missing FFmpeg feature $feature"; exit 1; }
+          done
 
           echo "=== DLL Imports ==="
           imports=$(llvm-objdump -p "$dll" | awk '/DLL Name:/ {print tolower($3)}' | sort -u)
@@ -410,7 +422,7 @@ jobs:
           echo "=== Key Exports Check ==="
           exports=$(llvm-objdump -p "$dll")
           for sym in mpv_create mpv_initialize mpv_render_context_create mpv_render_context_render mpv_command_async; do
-            echo "$exports" | grep -q "$sym" || { echo "::error::Missing export $sym"; exit 1; }
+            grep -qw "$sym" <<< "$exports" || { echo "::error::Missing export $sym"; exit 1; }
           done
 
           dist="$GITHUB_WORKSPACE/dist-libmpv"
@@ -424,12 +436,13 @@ jobs:
           GNU Lesser General Public License, version 2.1 or (at your option) any
           later version (LGPL-2.1-or-later).
 
-          mpv commit:     ${MPV_COMMIT} (https://github.com/mpv-player/mpv)
+          mpv ref:        ${MPV_REF} / ${MPV_COMMIT} (https://github.com/mpv-player/mpv)
           FFmpeg ref:     ${FFMPEG_REF} / ${FFMPEG_COMMIT} (https://github.com/FFmpeg/FFmpeg)
-          Build recipe:   https://github.com/${GITHUB_REPOSITORY}/blob/main/.github/workflows/build-libmpv.yml
+          libplacebo:     ${LIBPLACEBO_REF} (https://github.com/haasn/libplacebo)
+          Build recipe:   https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/.github/workflows/build-libmpv.yml
           License:        LGPL-2.1-or-later (https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)
           EOF
-          cp "$WORK/mpv/LICENSE.LGPL" "$dist/stage/LICENSE.LGPL" 2>/dev/null || true
+          cp "$WORK/mpv/LICENSE.LGPL" "$dist/stage/LICENSE.LGPL"
 
           (cd "$dist/stage" && zip -9 "$dist/libmpv-slim-lgpl-windows-amd64.zip" *)
           (cd "$dist" && sha256sum libmpv-slim-lgpl-windows-amd64.zip > SHA256SUMS)
@@ -444,22 +457,56 @@ jobs:
             dist-libmpv/libmpv-slim-lgpl-windows-amd64.zip
             dist-libmpv/SHA256SUMS
 
+  playback:
+    name: Test packaged engine on Windows
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          name: libmpv-slim-windows-amd64
+          path: dist-libmpv
+      - name: Verify and extract archive
+        shell: pwsh
+        run: |
+          $archive = 'dist-libmpv/libmpv-slim-lgpl-windows-amd64.zip'
+          $expected = ((Get-Content -Raw dist-libmpv/SHA256SUMS) -split '\s+')[0]
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Engine checksum mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath .local/bin
+      - name: Verify Windows playback
+        run: |
+          set -euo pipefail
+          test -s .local/bin/libmpv-2.dll
+          go test -tags=release -count=1 -v ./internal/player/mpv -run '^TestWindows(Playback|SeparateAudioStartup)$'
+          go test -tags=release -count=1 ./internal/app -run '^Test(ColdSlotDiscardAfterTabChange|OnlineColdSlotReady)$'
+
+  publish:
+    needs: playback
+    if: ${{ inputs.release_tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: libmpv-slim-windows-amd64
+          path: dist-libmpv
       - name: Publish prerelease asset
-        if: ${{ inputs.release_tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          notes="Slim LGPL-2.1+ libmpv-2.dll for Windows x64 (mpv \`${MPV_COMMIT}\`, FFmpeg \`${FFMPEG_REF}\` / \`${FFMPEG_COMMIT}\`). Built with D3D11 + D3D11VA + software BGRA + WASAPI + schannel + dav1d."
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist-libmpv/libmpv-slim-lgpl-windows-amd64.zip dist-libmpv/SHA256SUMS \
-              --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$TAG" --notes "$notes" --prerelease --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" dist-libmpv/libmpv-slim-lgpl-windows-amd64.zip dist-libmpv/SHA256SUMS \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "Slim LGPL libmpv (Windows x64)" \
-              --notes "$notes" \
-              --prerelease
-          fi
+          refs=$(unzip -p dist-libmpv/libmpv-slim-lgpl-windows-amd64.zip libmpv.LICENSE | grep -E '^(mpv ref|FFmpeg ref|libplacebo):')
+          notes="Slim LGPL-2.1+ libmpv-2.dll for Windows x64 with D3D11 + D3D11VA + software BGRA + WASAPI + schannel + dav1d.
+
+          $refs"
+          gh release create "$TAG" dist-libmpv/libmpv-slim-lgpl-windows-amd64.zip dist-libmpv/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Slim LGPL libmpv ${TAG#libmpv-slim-} (Windows x64)" \
+            --notes "$notes" \
+            --prerelease
