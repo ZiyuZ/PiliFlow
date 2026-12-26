@@ -32,6 +32,11 @@ func SegmentedControl(p theme.Palette, labels []string, selected func() int, cho
 			sig.Set(v)
 		}
 	})
+	return SegmentedChoice(p, labels, sig, choose, width)
+}
+
+// SegmentedChoice binds directly to a selection, including one local to a results page.
+func SegmentedChoice(p theme.Palette, labels []string, sig *ui.Signal[int], choose func(int), width float32) *ui.ChoiceElement {
 	seg := SegmentedAuto(p, sig, labels)
 	seg.FillEqually().Style(s.Width(s.Length(width)))
 	seg.OnChange(func() { choose(sig.Peek()) })

@@ -106,6 +106,7 @@ func TestHeartbeatGatesAndDuplicate(t *testing.T) {
 	a.SetBili(bili.NewClient(), func(func()) {})
 	defer a.stopSession()
 	a.ctrl.Position.Set(15 * time.Second)
+	a.startedTab = b.id
 	a.heartbeat(b, true)
 	if a.lastHeartbeat != nil {
 		t.Fatal("guest reported history")
@@ -126,6 +127,12 @@ func TestHeartbeatGatesAndDuplicate(t *testing.T) {
 		t.Fatal("paused history was reported")
 	}
 	a.paused.Set(false)
+	a.startedTab = ""
+	a.heartbeat(b, true)
+	if a.lastHeartbeat != nil {
+		t.Fatal("unplayed tab reported history")
+	}
+	a.startedTab = b.id
 	b.vod.lastCID, b.vod.lastSec = 9, 15
 	a.heartbeat(b, true)
 	if a.lastHeartbeat != nil {
