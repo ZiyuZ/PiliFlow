@@ -15,6 +15,36 @@ type GridLayout struct {
 	Scroll         *ui.ScrollState
 	Header, Footer func()
 	Estimate       float32
+	// Content limits the inner rows only. The list owns the full scroll viewport.
+	Content s.Attr
+}
+
+// TrackFeed shades only the scrolled edge. Drawing on the viewport leaves
+// scrollbars, header controls and the first visible card's hit area intact.
+func TrackFeed(view ui.Element, scroll *ui.ScrollState) ui.Element {
+	var strength float32
+	ui.Effect(func() {
+		next := min(1, max(0, scroll.Y()/16))
+		if next != strength {
+			strength = next
+			view.Repaint()
+		}
+	})
+	return view.TrackScroll(scroll).DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if strength == 0 {
+			return
+		}
+		alpha := float32(.085)
+		if p.Theme().Dark {
+			alpha = .25
+		}
+		edge := r
+		edge.H = min(r.H, 9)
+		shadow := s.RGBA(8, 14, 28, alpha*strength)
+		p.FillGradient(edge, ui.LinearGradient{Angle: 180, From: shadow, To: shadow.Alpha(0)}, 0)
+		edge.H = 1
+		p.Fill(edge, p.Theme().Border.Alpha(.07*strength), 0)
+	})
 }
 
 func VirtualGrid[T comparable, K comparable](layout GridLayout, columns func() int, items func() []T, key func(T) K, render func(T)) {
@@ -34,7 +64,7 @@ func VirtualGrid[T comparable, K comparable](layout GridLayout, columns func() i
 		}
 		return lines
 	}, slices.Equal[[]line])
-	list := ui.List(rows, func(r line) int { return r.start }, func(r line, _ ui.ListRow) {
+	renderLine := func(r line) {
 		switch r.start {
 		case -1:
 			layout.Header()
@@ -51,8 +81,11 @@ func VirtualGrid[T comparable, K comparable](layout GridLayout, columns func() i
 				}, key, render)
 			})
 		}
-	}).EstimatedRowHeight(max(80, layout.Estimate)).RowStyle(s.Of(s.Padding(0), s.Width(s.Fill))).Style(s.Width(s.Fill), s.Grow(1), s.Height(0), s.MinHeight(128), s.Padding(0, 0, 24), s.Gap(theme.CardGap))
+	}
+	list := ui.List(rows, func(r line) int { return r.start }, func(r line, _ ui.ListRow) {
+		ui.Column().Style(s.Width(s.Fill), layout.Content).Children(func() { renderLine(r) })
+	}).EstimatedRowHeight(max(80, layout.Estimate)).RowStyle(s.Of(s.Padding(0), s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Center))).Style(s.Width(s.Fill), s.Grow(1), s.Height(0), s.MinHeight(128), s.Padding(0, 0, 24), s.Gap(theme.CardGap))
 	if layout.Scroll != nil {
-		list.TrackScroll(layout.Scroll)
+		TrackFeed(list.Element, layout.Scroll)
 	}
 }

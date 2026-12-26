@@ -58,11 +58,7 @@ func (a *App) tabMenu(id tabs.TabID) func(*ui.Menu) {
 		m.Item("关闭右侧标签页").Danger().Disabled(i == len(list)-1).OnClick(func() { a.closeRightTabs(id) })
 		other := slices.ContainsFunc(list, func(t tabs.Tab) bool { return t.ID != id && t.ID != tabs.BrowseTabID })
 		m.Item("关闭其他标签页").Danger().Disabled(!other).OnClick(func() { a.closeOtherTabs(id) })
-		m.Item("重新打开关闭的标签页").Shortcut(ui.Ctrl|ui.Shift, ui.KeyT).Disabled(a.tabs.ClosedCount.Get() == 0).OnClick(func() {
-			if reopened, ok := a.tabs.ReopenClosed(); ok {
-				a.activate(reopened)
-			}
-		})
+		m.Item("重新打开关闭的标签页").Shortcut(ui.Ctrl|ui.Shift, ui.KeyT).Disabled(a.tabs.ClosedCount.Get() == 0).OnClick(a.reopenClosed)
 	}
 }
 
@@ -106,10 +102,8 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
 	}
 }
 
-func (a *App) videoCardMenu(v tabs.VideoSnapshot) func(*ui.Menu) {
-	return a.sectionMenu(v, "")
-}
-func (a *App) sectionMenu(v tabs.VideoSnapshot, sec tabs.BrowseSection) func(*ui.Menu) {
+func (c *cardAction) menu(sec tabs.BrowseSection) func(*ui.Menu) {
+	a, v := c.app, c.video
 	return func(m *ui.Menu) {
 		styleMenu(m)
 		label := map[tabs.BrowseSection]string{tabs.SectionWatchLater: "移出稍后再看", tabs.SectionHistory: "删除此条历史", tabs.SectionFavorites: "移出此收藏夹"}[sec]
@@ -125,8 +119,8 @@ func (a *App) sectionMenu(v tabs.VideoSnapshot, sec tabs.BrowseSection) func(*ui
 			m.Item("屏蔽该视频（BV）").OnClick(func() { a.blockVideo(v.BVID) })
 		}
 		m.Item("不感兴趣").OnClick(func() { a.dismissVideo(v) })
-		m.Item("立即观看").OnClick(func() { a.open(v, true) })
-		m.Item("后台新开标签页").OnClick(func() { a.open(v, false) })
+		m.Item("立即观看").OnClick(func() { c.open(true) })
+		m.Item("后台新开标签页").OnClick(func() { c.open(false) })
 		a.nextMenuItem(m, v)
 		if sec != tabs.SectionWatchLater && a.auth.Peek().CanWatchLater() {
 			saved := queueIndex(a.watchLater.Get(), v.ID) >= 0
@@ -213,24 +207,6 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 		} else if onlineID(v) != "" {
 			m.Item("重新加载视频").Shortcut(ui.Ctrl, ui.KeyR).OnClick(a.reloadActive)
 		}
-		m.Item("仅音频").Shortcut(0, a.key("audio_mode")).OnClick(a.toggleAudio)
-		m.Item("画中画").Shortcut(0, a.key("pip")).OnClick(a.togglePip)
-		m.Item("截图").Shortcut(0, a.key("screenshot")).OnClick(a.screenshot)
-		if !v.IsLive {
-			m.Submenu("播放模式", func(m *ui.Menu) {
-				styleMenu(m)
-				for i, v := range loopModes {
-					m.Item(loopNames[i]).Radio(a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
-				}
-			})
-		}
-		m.Submenu("画面比例", func(m *ui.Menu) {
-			styleMenu(m)
-			for i, v := range aspectModes {
-				m.Item(aspectNames[i]).Radio(a.cfg.Get().Player.AspectMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.AspectMode = v }) })
-			}
-		})
-		m.Submenu("定时关闭", a.sleepMenu)
 		if !v.IsLive {
 			m.Submenu("播放倍速", func(m *ui.Menu) {
 				cur := a.ctrl.Rate.Get()
@@ -238,7 +214,36 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 					m.Item(rateLabel(r)).Radio(math.Abs(cur-r) < 0.01).OnClick(func() { a.chooseRate(r) })
 				}
 			})
+			m.Submenu("播放模式", func(m *ui.Menu) {
+				styleMenu(m)
+				for i, v := range loopModes {
+					m.Item(loopNames[i]).Radio(a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
+				}
+			})
 		}
+		m.Submenu("定时关闭", a.sleepMenu)
+		m.Separator()
+		m.Item("仅音频").Shortcut(0, a.key("audio_mode")).OnClick(a.toggleAudio)
+		m.Item("画中画").Shortcut(0, a.key("pip")).OnClick(a.togglePip)
+		m.Submenu("画面比例", func(m *ui.Menu) {
+			styleMenu(m)
+			for i, v := range aspectModes {
+				m.Item(aspectNames[i]).Radio(a.cfg.Get().Player.AspectMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.AspectMode = v }) })
+			}
+		})
+		if v.IsLive || isOnlineVideo(v) {
+			m.Submenu("弹幕文字效果", func(m *ui.Menu) {
+				styleMenu(m)
+				for i, effect := range danmakuEffects {
+					m.Item(danmakuEffectNames[i]).Radio(a.cfg.Get().Player.DanmakuEffect == effect).OnClick(func() {
+						a.change(func(c *store.Config) { c.Player.DanmakuEffect = effect })
+					})
+				}
+			})
+		}
+		m.Item(full).Shortcut(0, a.key("fullscreen")).OnClick(a.fullscreen)
+		m.Separator()
+		m.Item(drawer).Shortcut(0, a.key("drawer")).OnClick(toggle)
 		m.Submenu("抽屉显示方式", func(m *ui.Menu) {
 			cur := a.cfg.Get().Player.DrawerMode
 			for i, mode := range modes {
@@ -247,10 +252,15 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*ui.Menu) {
 				})
 			}
 		})
-		m.Item(drawer).Shortcut(0, a.key("drawer")).OnClick(toggle)
 		m.Item(info).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
-		m.Item(full).Shortcut(0, a.key("fullscreen")).OnClick(a.fullscreen)
 		m.Separator()
+		m.Item("截图").Shortcut(0, a.key("screenshot")).OnClick(a.screenshot)
 		copyVideoItem(m, v)
+		m.Separator()
+		m.Item("关闭当前标签页").Danger().Shortcut(ui.Ctrl, ui.KeyW).OnClick(func() {
+			if a.tabs.ActiveID.Peek() == id {
+				a.closeTab(id)
+			}
+		})
 	}
 }

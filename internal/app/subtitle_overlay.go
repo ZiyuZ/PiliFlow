@@ -187,17 +187,20 @@ func (a *App) subtitleOverlay(id tabs.TabID, p theme.Palette, hidden func() bool
 				passive := func(float32, float32, ui.Rect) bool { return false }
 				box := ui.Box().HitTest(passive)
 				size := box.Size()
-				ui.Watch(func() float32 {
-					bottom := 112
+				aboveBar := a.aboveControls(id, 112)
+				bottom := func() float32 {
 					if hidden() {
-						bottom = cfg.SubtitleBottomPx
+						return float32(cfg.SubtitleBottomPx)
 					}
-					return float32(bottom) + size.Get().Height + 8
+					return aboveBar()
+				}
+				ui.Watch(func() float32 {
+					return bottom() + size.Get().Height + 8
 				}, func(v, _ float32) { b.vod.subtitleInset.Set(v) })
 				ui.OnCleanup(func() { b.vod.subtitleInset.Set(0) })
-				box.Style(s.Position(s.Absolute), s.Bottom(112), s.Left(0), s.Right(0), s.Align(s.Center), s.Justify(s.Center),
+				box.Style(s.Position(s.Absolute), s.Bottom(bottom), s.Left(0), s.Right(0), s.Align(s.Center), s.Justify(s.Center),
 					s.When(func() bool { return a.video(id).DrawerOpen }, s.Right(drawerWidth())),
-					s.When(hidden, s.Bottom(cfg.SubtitleBottomPx)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
+					ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
 					ui.DynamicOn(func() string { pos := a.ctrl.Position.Get().Seconds(); return bilingualLine(lookup(pos), second(pos)) }, func(line string) {
 						if line == "" {
 							return
@@ -220,7 +223,7 @@ func (a *App) resumePrompt(id tabs.TabID, p theme.Palette) {
 				return
 			}
 			dismiss := func() { b.vod.resumePromptSec.Set(0) }
-			ui.Row().OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(22), s.Bottom(124), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).Children(func() {
+			ui.Row().OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(22), s.Bottom(a.aboveControls(id, 124)), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).Children(func() {
 				ui.Button("从 " + stamp(seconds(sec)) + " 续播").OnClick(func() { a.seek(seconds(sec)); dismiss() })
 				w.IconButton(w.X, "忽略续播", dismiss, s.Size(26))
 			})

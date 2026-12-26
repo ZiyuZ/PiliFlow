@@ -8,17 +8,33 @@ import (
 	"strings"
 )
 
+type DynamicMark struct {
+	Scope        string `json:"scope"`
+	ID           string `json:"id"`
+	DividerID    string `json:"divider_id,omitempty"`
+	DividerUntil int64  `json:"divider_until,omitempty"`
+}
+
 type SessionSnapshot struct {
-	Tabs            []SessionTab       `json:"tabs"`
-	ActiveID        string             `json:"active_id"`
-	BrowseSection   string             `json:"browse_section"`
-	BrowseScroll    map[string]float32 `json:"browse_scroll"`
-	DynamicBaseline string             `json:"dynamic_baseline,omitempty"`
-	SearchHistory   []string           `json:"search_history,omitempty"`
-	RecentUID       string             `json:"recent_uid,omitempty"`
-	RecentVideos    []RecentVideo      `json:"recent_videos,omitempty"`
-	HistoryPaused   bool               `json:"history_paused,omitempty"`
-	SettingsPage    int                `json:"settings_page,omitempty"`
+	DynamicMarks    []DynamicMark            `json:"dynamic_marks,omitempty"`
+	Tabs            []SessionTab             `json:"tabs"`
+	ActiveID        string                   `json:"active_id"`
+	BrowseSection   string                   `json:"browse_section"`
+	BrowseScroll    map[string]float32       `json:"browse_scroll"`
+	DynamicBaseline string                   `json:"dynamic_baseline,omitempty"`
+	SearchHistory   []string                 `json:"search_history,omitempty"`
+	RecentUID       string                   `json:"recent_uid,omitempty"`
+	RecentVideos    []RecentVideo            `json:"recent_videos,omitempty"`
+	OpenedVideos    map[string][]OpenedVideo `json:"opened_videos,omitempty"`
+	HistoryPaused   bool                     `json:"history_paused,omitempty"`
+	SettingsPage    int                      `json:"settings_page,omitempty"`
+}
+
+// OpenedVideo contains no stream URLs, credentials or local file names.
+type OpenedVideo struct {
+	RecentVideo
+	OpenedAt int64 `json:"opened_at"`
+	Watched  bool  `json:"watched,omitempty"`
 }
 
 // RecentVideo stores only the details needed to render and reopen a VOD.

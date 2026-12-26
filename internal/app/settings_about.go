@@ -231,9 +231,13 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 						})
 					}
 					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-						if info.IsDev {
+						if info.IsDev || r.AssetID <= 0 {
 							ui.PrimaryButton("打开下载页面").OnClick(open(url))
-							ui.Text("开发构建不支持原地替换").Style(theme.Caption, s.TextColor(p.TextMuted))
+							if info.IsDev {
+								ui.Text("开发构建不支持原地替换").Style(theme.Caption, s.TextColor(p.TextMuted))
+							} else {
+								ui.Text("此版本请从发行页下载安装").Style(theme.Caption, s.TextColor(p.TextMuted))
+							}
 						} else {
 							ui.PrimaryButton("下载并更新").OnClick(a.startUpdateDownload)
 							ui.Button("浏览器查看").OnClick(open(url))
@@ -265,7 +269,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 					ui.Text("正在保存会话并更新…").Style(theme.Body, s.TextColor(p.Text))
 				case "ready":
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						ui.Text("v"+r.Version+" 已下载并校验完成").Style(theme.Body, s.TextColor(p.Text))
+						ui.Text("v"+r.Version+" 已准备就绪").Style(theme.Body, s.TextColor(p.Text))
 						ui.Spacer()
 						ui.PrimaryButton("立即重启并更新").OnClick(a.applyUpdateAndRelaunch)
 					})

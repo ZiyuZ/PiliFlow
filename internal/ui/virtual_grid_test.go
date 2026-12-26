@@ -9,6 +9,31 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestFeedEdgeFollowsScroll(t *testing.T) {
+	scroll := ui.NewScrollState()
+	v := ui.NewTester(func() {
+		TrackFeed(ui.ScrollView(), scroll).Style(s.Size(s.Fill), s.Background(s.Hex("#ffffff"))).Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(900), s.NoShrink(true))
+		})
+	}, 320, 180)
+	defer v.Close()
+	sample := func(y float32) (uint32, uint32) {
+		scroll.ScrollTo(0, y)
+		v.Advance(time.Second)
+		img := v.Image()
+		edge, _, _, _ := img.At(100, 2).RGBA()
+		body, _, _, _ := img.At(100, 16).RGBA()
+		return edge, body
+	}
+	start, body := sample(0)
+	mid, _ := sample(8)
+	full, below := sample(60)
+	back, _ := sample(0)
+	if start != body || !(start > mid && mid > full) || below != body || back != start {
+		t.Fatalf("feed edge at top, partial, full, reset: %d %d %d %d, body: %d -> %d", start, mid, full, back, body, below)
+	}
+}
+
 func TestVirtualGridWindow(t *testing.T) {
 	scroll := ui.NewScrollState()
 	items := ui.NewSignalFunc([]int(nil), nil)

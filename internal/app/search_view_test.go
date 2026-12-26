@@ -100,7 +100,8 @@ func TestSearchHistoryDiscoveryAndPrivacy(t *testing.T) {
 	if len(a.searchHistory.Peek()) != 6 {
 		t.Fatal(a.searchHistory.Peek())
 	}
-	click("无痕模式")
+	a.change(func(c *store.Config) { c.Player.Incognito = true })
+	step()
 	for _, label := range []string{"搜索历史", "最近观看", "上次看到这里"} {
 		if _, ok := v.Find(label); ok {
 			t.Fatal(label, v.Texts())

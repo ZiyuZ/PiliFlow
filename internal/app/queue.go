@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo/ui"
 )
@@ -22,6 +23,11 @@ type queueController struct {
 	history                []tabs.VideoSnapshot
 	historyUID             string
 	historyVersion         *ui.Signal[int]
+	startedTab             tabs.TabID
+	opened                 *ui.Signal[map[string][]store.OpenedVideo]
+	historyKind            *ui.Signal[int]
+	openedQuery            *ui.Signal[string]
+	onlyUnwatched          *ui.Signal[bool]
 	latestProgress         *ui.Signal[tabs.VideoSnapshot]
 }
 
@@ -34,6 +40,10 @@ func newQueueController() queueController {
 		queueSource:     ui.NewSignal(""),
 		queueSort:       ui.NewSignal("default"),
 		historyVersion:  ui.NewSignal(0),
+		opened:          ui.NewSignalFunc(map[string][]store.OpenedVideo{}, nil),
+		historyKind:     ui.NewSignal(0),
+		openedQuery:     ui.NewSignal(""),
+		onlyUnwatched:   ui.NewSignal(false),
 		latestProgress:  ui.NewSignal(tabs.VideoSnapshot{}),
 	}
 }
@@ -76,7 +86,7 @@ func (a *queueController) setQueue(source string, videos []tabs.VideoSnapshot) {
 }
 
 func (a *App) playQueued(v tabs.VideoSnapshot, open bool) {
-	id := a.tabs.OpenVideo(v, false)
+	id := a.openVideoTab(v)
 	a.tabs.UpdateVideo(id, func(t *tabs.VideoSnapshot) {
 		t.DrawerTab = tabs.DrawerTabQueue
 		t.DrawerOpen = open
@@ -289,7 +299,7 @@ func (a *App) playNext(id tabs.TabID, n nextVideo) {
 	} else if queueIndex(a.queue.Peek(), n.video.ID) >= 0 {
 		a.playQueued(n.video, a.video(id).DrawerOpen)
 	} else {
-		a.playTab(a.tabs.OpenVideo(n.video, false), false)
+		a.playTab(a.openVideoTab(n.video), false)
 	}
 	if a.cfg.Peek().Navigation.AutoCloseQueuedTab && a.tabs.PlayingID.Peek() != id && a.tabs.PlayingID.Peek() == a.tabs.ActiveID.Peek() {
 		if old, ok := a.tabs.TabByID(id); ok && old.Kind == tabs.KindVideo {

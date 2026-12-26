@@ -90,6 +90,9 @@ func cover(c Card, height s.Attr, radius float32, width int, overlay ...func()) 
 			overlay[0]()
 			return
 		}
+		if c.OpenFeedback != nil {
+			defer ui.DynamicOn(c.OpenFeedback, coverFeedback)
+		}
 		if c.Caption != "" && c.CoverURL == "" {
 			ui.Text(c.Caption).Style(s.Position(s.Absolute), s.Left(16), s.Top(s.Percent(24)), s.TextColor(p.Text), s.FontSize(22), s.FontWeight(700), s.LetterSpacing(1))
 		}
@@ -120,6 +123,32 @@ func cover(c Card, height s.Attr, radius float32, width int, overlay ...func()) 
 			ui.Animate(ui.Untrack(theme.TransitionOverlay))).Children(func() {
 			ui.Icon(Play).Style(s.Size(15),
 				s.TextColor(p.Text))
+		})
+	})
+}
+
+func coverFeedback(label string) {
+	if label == "" {
+		return
+	}
+	layer := ui.Box().IgnoreInput(true).Label(label)
+	size := layer.Size()
+	layer.Style(s.Position(s.Absolute), s.Insets(0), s.ZIndex(2),
+		s.Align(s.Center), s.Justify(s.Center), s.Background(s.RGBA(9, 13, 21, .63)),
+		s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
+		ui.Animate(ui.Untrack(theme.TransitionCoverFeedback))).Children(func() {
+		ui.DynamicOn(func() bool { return size.Get().Width < 172 }, func(compact bool) {
+			icon, font, gap := 30, 15, 8
+			if compact {
+				icon, font, gap = 19, 12, 3
+			}
+			ui.Column().Style(s.Align(s.Center), s.Gap(gap), s.TextColor(theme.OnDark.Text),
+				s.Enter(s.Scale(.92), s.Y(3)), ui.Animate(ui.Untrack(theme.TransitionTabCue))).Children(func() {
+				ui.Box().Style(center, s.Size(icon), s.Radius(theme.RadiusPill), s.Background(theme.OnDark.Text)).Children(func() {
+					ui.Icon(Check).Style(s.Size(icon-6), s.TextColor(s.Hex("#172030")))
+				})
+				ui.Text(label).Style(s.FontSize(font), s.FontWeight(600), s.MaxLines(1), s.TextAlign(s.Center))
+			})
 		})
 	})
 }

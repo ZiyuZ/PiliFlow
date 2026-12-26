@@ -3,14 +3,15 @@ package app
 import (
 	"context"
 	"fmt"
-	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"strconv"
+	"strings"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"strconv"
-	"strings"
 )
 
 type dynamicSource struct {
@@ -51,7 +52,7 @@ func (a *App) dynamicLikeButton(d bili.DynamicPost, p theme.Palette) {
 		if v.on {
 			label = "取消点赞"
 		}
-		w.ActionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(v.count)).Label(label+"  "+countLabel(v.count)).Tooltip(label).Disabled(v.busy).Style(s.Width(s.Fill), s.Height(28), s.Justify(s.Center), s.TextColor(p.TextMuted), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.When(v.on, s.TextColor(p.AccentText), s.Background(p.AccentSoft)), s.Hover(s.TextColor(p.Accent))).OnClick(func() { a.toggleDynamicLike(d.ID, sig) })
+		dynamicMetric(ui.ButtonBase(), w.ThumbsUp, label, countLabel(v.count), p).Disabled(v.busy).Style(s.Cursor(s.CursorPointer), s.When(v.on, s.TextColor(p.AccentText), s.Background(p.AccentSoft)), s.Hover(s.TextColor(p.Accent))).OnClick(func() { a.toggleDynamicLike(d.ID, sig) })
 	})
 }
 func (a *App) toggleDynamicLike(id string, sig *ui.Signal[likeState]) {
@@ -96,10 +97,10 @@ func (a *App) loadFollowGroups() {
 		a.social.groups.Set(&result[bili.FollowGroup]{groups, err})
 	})
 }
-func (a *App) groupStrip(p theme.Palette, current *ui.Signal[dynamicSource], choose func(dynamicSource)) {
-	w.HorizontalStrip(ui.NewScrollState()).Style(s.Grow(1), s.Gap(6)).Children(func() {
+func (a *App) groupStrip(p theme.Palette, strip *ui.ScrollState, current *ui.Signal[dynamicSource], choose func(dynamicSource)) {
+	w.FilterStrip(strip, "关注分组", func() {
 		option := func(v dynamicSource, label string) {
-			ui.Button(label).Style(s.NoShrink(true), s.Radius(theme.RadiusPill), s.When(func() bool { return current.Get() == v }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { choose(v) })
+			w.FilterOption(p, label, func() bool { return current.Get() == v }, func() { choose(v) })
 		}
 		option(dynamicSource{}, "全部关注")
 		ui.DynamicOn(a.social.groups.Get, func(r *result[bili.FollowGroup]) {
@@ -123,7 +124,7 @@ func (a *App) groupStrip(p theme.Palette, current *ui.Signal[dynamicSource], cho
 				option(dynamicSource{-10, "特别关注", true}, "特别关注")
 			}
 		})
-	})
+	}).Style(s.Width(0), s.Grow(1))
 }
 func (a *App) followFilters(p theme.Palette) {
 	open := ui.NewSignal(false)
@@ -132,8 +133,8 @@ func (a *App) followFilters(p theme.Palette) {
 			a.loadFollowGroups()
 		}
 	}))
-	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(0, theme.PagePadX), s.Align(s.Center)).Children(func() {
-		a.groupStrip(p, a.social.source, a.selectSource)
+	ui.Row().Style(a.feedContent(), s.Gap(8), s.Align(s.Center)).Children(func() {
+		a.groupStrip(p, a.filterScroll(tabs.SectionDynamic), a.social.source, a.selectSource)
 		ui.DynamicOn(a.social.source.Get, func(src dynamicSource) {
 			if src.id > 0 && !src.group {
 				w.RemovableChip(p, src.name, "取消 UP 主筛选", nil, func() { a.selectSource(dynamicSource{}) })
@@ -218,7 +219,7 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 		ui.Button("搜索").OnClick(search)
 	})
 	ui.Row().Style(s.Width(s.Fill)).Children(func() {
-		a.groupStrip(p, filter, func(src dynamicSource) { filter.Set(src); query = ""; input.Set(""); load(false) })
+		a.groupStrip(p, ui.NewScrollState(), filter, func(src dynamicSource) { filter.Set(src); query = ""; input.Set(""); load(false) })
 	})
 	ui.OnCleanup(ui.Current().After(0, func() { load(false) }))
 	rows := ui.NewMemoFunc(func() []bili.Following { return state.Get().rows }, nil)

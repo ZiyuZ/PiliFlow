@@ -247,11 +247,11 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 		})
 	})
 	if len(season.Sections) > 1 {
-		w.HorizontalStrip(ui.NewScrollState()).Style(s.Gap(6)).Children(func() {
+		w.FilterStrip(ui.NewScrollState(), "合集分区", func() {
 			for i, sec := range season.Sections {
-				ui.Button(sec.Title).Style(s.Shrink(0), s.When(func() bool { return active.Get() == i }, s.TextColor(p.Accent))).OnClick(func() { active.Set(i) })
+				w.FilterOption(p, sec.Title, func() bool { return active.Get() == i }, func() { active.Set(i) })
 			}
-		})
+		}).Style(s.Width(s.Fill))
 	}
 	ui.DynamicOn(active.Get, func(index int) {
 		for _, ep := range season.Sections[index].Episodes {

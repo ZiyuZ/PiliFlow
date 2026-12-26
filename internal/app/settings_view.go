@@ -109,8 +109,14 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					w.SettingsRow("界面缩放", "调整整个应用的显示比例", func() {
 						w.SegmentedControl(p, []string{"85%", "90%", "100%", "110%", "125%", "150%"}, func() int { return scaleIndex(a.cfg.Get().Appearance.UIScale) }, func(i int) { a.setScale(scales[i]) }, 330)
 					})
-					choice("视频卡片大小", "调整首页、分区、搜索与收藏等列表的封面密度", []string{"紧凑", "标准", "大封面"}, []string{"compact", "normal", "large"}, func(c *store.Config) *string { return &c.Appearance.CardSize })
-					choice("宽屏内容宽度", "窗口最大化或超宽屏时控制左右留白", []string{"铺满", "适中", "居中"}, []string{"full", "standard", "narrow"}, func(c *store.Config) *string { return &c.Appearance.ContentWidth })
+					choice("内容宽度", "控制信息流左右留白，内容始终居中", []string{"铺满", "标准", "窄版", "自定义"}, []string{"full", "standard", "narrow", "custom"}, func(c *store.Config) *string { return &c.Appearance.ContentWidth })
+					ui.Show(func() bool { return a.cfg.Get().Appearance.ContentWidth == "custom" }, func() {
+						intSlider(a, p, "内容最大宽度", "窗口较窄时自动缩小", w.SliderInputOptions{Min: store.MinContentWidth, Max: store.MaxContentWidth, Step: 20, Unit: "px"}, func(c *store.Config) *int { return &c.Appearance.ContentWidthPx })
+					})
+					choice("视频封面大小", "调整首页、分区、搜索与收藏等列表的封面密度", []string{"紧凑", "标准", "大封面", "自定义"}, []string{"compact", "normal", "large", "custom"}, func(c *store.Config) *string { return &c.Appearance.CardSize })
+					ui.Show(func() bool { return a.cfg.Get().Appearance.CardSize == "custom" }, func() {
+						intSlider(a, p, "封面目标宽度", "按可用宽度自动排成整列，实际宽度略有浮动", w.SliderInputOptions{Min: store.MinCardWidth, Max: store.MaxCardWidth, Step: 10, Unit: "px"}, func(c *store.Config) *int { return &c.Appearance.CardWidthPx })
+					})
 					choice("动态布局", "控制动态页面的分栏方式", []string{"自动瀑布流", "双列", "单列"}, []string{"auto", "two", "single"}, func(c *store.Config) *string { return &c.Appearance.DynamicLayout })
 					choice("动态卡片样式", "三段通栏让视频封面顶到卡片左右边缘", []string{"三段通栏", "内嵌卡片"}, []string{"flush", "inset"}, func(c *store.Config) *string { return &c.Appearance.DynamicCardStyle })
 				})
@@ -157,6 +163,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					behavior("浏览页点击视频", true, func(c *store.Config) *bool { return &c.Navigation.ClickOpensInBackground })
 					behavior("点击 UP 主空间", false, func(c *store.Config) *bool { return &c.Navigation.OpenUserInBackground })
 					behavior("点击推荐 / 合集视频", false, func(c *store.Config) *bool { return &c.Navigation.OpenRelatedInBackground })
+					choice("后台打开反馈", "视频封面上显示打开结果，无封面时在点击处提示", []string{"自动", "带文字", "仅标签栏"}, []string{"auto", "text", "tabs"}, func(c *store.Config) *string { return &c.Navigation.BackgroundFeedback })
 				})
 				group("标签页与窗口", func() {
 					choice("新标签插入位置", "", []string{"标签栏末尾", "当前标签右侧"}, []string{"end", "right"}, func(c *store.Config) *string { return &c.Navigation.NewTabPosition })
@@ -251,8 +258,8 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					floatSlider(a, p, "弹幕不透明度", "调整弹幕文字的可见度", w.SliderInputOptions{Min: 10, Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuOpacity })
 					intSlider(a, p, "字号", "弹幕文字大小", w.SliderInputOptions{Min: 12, Max: 48, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.DanmakuFontSize })
 					toggle("粗体", "加粗弹幕文字", func(c *store.Config) *bool { return &c.Player.DanmakuBold })
-					choice("文字描边", "浅色画面推荐使用描边", []string{"描边", "阴影", "无"}, []string{"stroke", "shadow", "none"}, func(c *store.Config) *string { return &c.Player.DanmakuOutline })
-					floatSlider(a, p, "滚动速度", "数值越大弹幕越快（1.0× 为默认速度）", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
+					choice("文字效果", "增强同时使用细描边和柔影，可右键播放画面切换对比", danmakuEffectNames, danmakuEffects, func(c *store.Config) *string { return &c.Player.DanmakuEffect })
+					floatSlider(a, p, "滚动速度", "窗口和全屏保持相同速度，长短弹幕同速滚动", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
 					floatSlider(a, p, "显示区域", "占视频画面高度的比例", w.SliderInputOptions{Min: 10, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuArea })
 					w.SettingsRow("同屏密度上限", "0 表示不限，开启后最少 10 条", func() {
 						w.SliderInput(p, w.SliderInputOptions{Label: "同屏密度上限", Min: 0, Max: 100, Step: 5, Unit: "条", ZeroLabel: "不限", Value: func() float64 { return float64(a.cfg.Get().Player.DanmakuDensity) }, OnChange: func(v float64) {

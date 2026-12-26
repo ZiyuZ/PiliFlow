@@ -244,9 +244,10 @@ func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *
 func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku int64, label string, p theme.Palette) {
 	row := s.Of(s.Padding(8, 6), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	over := ui.NewSignal(false)
-	item := ui.Box().OnHover(over.Set).PopoverMenu(a.videoCardMenu(related))
+	action := a.bindCard(&cover, related)
+	item := ui.Box().OnHover(over.Set).PopoverMenu(action.menu(""))
 	item.Children(func() {
-		ui.ButtonBase().Label(label + "：" + related.Title).OnClick(func() { a.openRelated(related) }).Style(row).Children(func() {
+		ui.ButtonBase().Label(label + "：" + related.Title).OnClick(func() { action.open(!a.cfg.Peek().Navigation.OpenRelatedInBackground) }).Style(row).Children(func() {
 			cover.Title, cover.Author, cover.Caption = related.Title, related.Author, ""
 			o := w.CompactRowOptions{Drawer: true}
 			if danmaku > 0 {
@@ -254,13 +255,13 @@ func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku 
 			}
 			w.CompactVideoRow(p, cover, o)
 		})
-		ui.Show(func() bool { return over.Get() || item.FocusWithin() }, func() {
+		ui.Show(func() bool { return cover.OpenFeedback() == "" && (over.Get() || item.FocusWithin()) }, func() {
 			ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.OpenRelatedInBackground }, func(bg bool) {
 				label := "后台新开"
 				if bg {
 					label = "立即观看"
 				}
-				ui.ButtonBase().Label(label).OnClick(func() { a.open(related, bg) }).Style(s.Position(s.Absolute), s.Left(12), s.Top(12), s.Padding(4, 8), s.Background(p.BadgeBg), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() { ui.Text(label).Style(theme.Micro) })
+				ui.ButtonBase().Label(label).OnClick(func() { action.open(bg) }).Style(s.Position(s.Absolute), s.Left(12), s.Top(12), s.Padding(4, 8), s.Background(p.BadgeBg), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() { ui.Text(label).Style(theme.Micro) })
 			})
 		})
 	})

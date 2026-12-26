@@ -6,8 +6,6 @@ package updater
 import (
 	"archive/zip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,15 +31,8 @@ const (
 	progressInterval = 100 * time.Millisecond
 )
 
-var (
-	// ErrNotWritable means the directory holding the current executable
-	// cannot be written to by this process.
-	ErrNotWritable = errors.New("当前安装目录不可写，请使用安装包或以管理员权限更新")
-
-	// ErrChecksumMismatch means the downloaded archive does not match the
-	// SHA-256 published in SHA256SUMS.
-	ErrChecksumMismatch = errors.New("安装包校验失败（SHA-256 不匹配）")
-)
+// ErrNotWritable means the directory holding the current executable is read-only.
+var ErrNotWritable = errors.New("当前安装目录不可写，请使用安装包或以管理员权限更新")
 
 // ReleaseInfo is a GitHub release with the selected Windows portable asset.
 type ReleaseInfo struct {
@@ -53,10 +44,9 @@ type ReleaseInfo struct {
 	PublishedAt time.Time
 	Prerelease  bool
 
-	AssetName   string
-	AssetURL    string
-	AssetSize   int64
-	ChecksumURL string
+	AssetName string
+	AssetID   int64
+	AssetSize int64
 }
 
 // Progress is a download progress snapshot.
@@ -96,7 +86,12 @@ func newHTTPClient() *http.Client {
 	transport.TLSHandshakeTimeout = 15 * time.Second
 	transport.ResponseHeaderTimeout = 30 * time.Second
 	transport.ExpectContinueTimeout = time.Second
-	return &http.Client{Transport: transport}
+	return &http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" || len(via) >= 10 {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
 }
 
 func (c *Client) apiBase() string {
@@ -135,9 +130,9 @@ func (c *Client) goarch() string {
 }
 
 type apiAsset struct {
-	Name               string `json:"name"`
-	BrowserDownloadURL string `json:"browser_download_url"`
-	Size               int64  `json:"size"`
+	Name string `json:"name"`
+	ID   int64  `json:"id"`
+	Size int64  `json:"size"`
 }
 
 type apiRelease struct {
@@ -263,53 +258,43 @@ func (c *Client) toReleaseInfo(r apiRelease) ReleaseInfo {
 	for _, suffix := range []string{"-update.zip", "-portable.zip"} {
 		for _, a := range r.Assets {
 			lower := strings.ToLower(a.Name)
-			if strings.Contains(lower, archToken) && strings.HasSuffix(lower, suffix) {
+			if a.ID > 0 && strings.HasSuffix(lower, "-"+archToken+suffix) {
 				info.AssetName = a.Name
-				info.AssetURL = a.BrowserDownloadURL
+				info.AssetID = a.ID
 				info.AssetSize = a.Size
-				break
+				return info
 			}
-		}
-		if info.AssetURL != "" {
-			break
-		}
-	}
-	for _, a := range r.Assets {
-		if strings.Contains(strings.ToLower(a.Name), "sha256sums") {
-			info.ChecksumURL = a.BrowserDownloadURL
-			break
 		}
 	}
 	return info
 }
 
-// DownloadAndStage downloads the release asset, verifies its SHA-256 against
-// SHA256SUMS, and extracts the main executable to
-// targetExePath+".new". The returned path is ready for ApplyInPlace.
+// DownloadAndStage retrieves the selected asset by repository and immutable
+// asset ID, then stages the executable alongside the running application.
 func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetExePath string, onProgress func(Progress)) (stagedExePath string, err error) {
 	if strings.TrimSpace(targetExePath) == "" {
 		return "", errors.New("目标程序路径为空")
 	}
-	if strings.TrimSpace(info.AssetURL) == "" {
-		return "", errors.New("缺少安装包下载地址")
+	if info.AssetID <= 0 {
+		return "", errors.New("缺少适用的更新包")
 	}
 
 	if err := probeWritableDir(filepath.Dir(targetExePath)); err != nil {
 		return "", ErrNotWritable
 	}
 
-	if strings.TrimSpace(info.ChecksumURL) == "" {
-		return "", errors.New("更新包缺少 SHA-256 校验地址")
-	}
 	const maxArchive = 512 << 20
 	if info.AssetSize > maxArchive {
 		return "", errors.New("更新包超过 512 MiB")
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.AssetURL, nil)
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/releases/assets/%d", c.apiBase(),
+		url.PathEscape(c.owner()), url.PathEscape(c.repo()), info.AssetID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return "", fmt.Errorf("下载更新失败: %w", err)
 	}
+	req.Header.Set("Accept", "application/octet-stream")
 	req.Header.Set("User-Agent", downloadUserAgent(info))
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
@@ -324,14 +309,8 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 	if err != nil {
 		return "", fmt.Errorf("创建临时文件失败: %w", err)
 	}
-	tmpPath := tmp.Name()
-	tmpClosed := false
-	defer func() {
-		if !tmpClosed {
-			_ = tmp.Close()
-		}
-		_ = os.Remove(tmpPath)
-	}()
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
 
 	total := resp.ContentLength
 	if total > maxArchive {
@@ -340,7 +319,6 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 	if total <= 0 {
 		total = info.AssetSize
 	}
-	hasher := sha256.New()
 	buf := make([]byte, 32*1024)
 	var downloaded int64
 	var lastReport time.Time
@@ -365,7 +343,6 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 			if _, writeErr := tmp.Write(chunk); writeErr != nil {
 				return "", fmt.Errorf("写入临时文件失败: %w", writeErr)
 			}
-			_, _ = hasher.Write(chunk)
 			downloaded += int64(n)
 			report(false)
 		}
@@ -378,31 +355,16 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 	}
 	report(true)
 
-	if err := tmp.Sync(); err != nil {
-		return "", fmt.Errorf("刷新临时文件失败: %w", err)
+	if info.AssetSize > 0 && downloaded != info.AssetSize {
+		return "", fmt.Errorf("更新包长度不符: %w", io.ErrUnexpectedEOF)
 	}
-	if err := tmp.Close(); err != nil {
-		tmpClosed = true
-		return "", fmt.Errorf("关闭临时文件失败: %w", err)
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
-	tmpClosed = true
-
-	gotSum := hex.EncodeToString(hasher.Sum(nil))
-	{
-		wantSum, err := c.fetchChecksum(ctx, info.ChecksumURL, info.AssetName)
-		if err != nil {
-			return "", err
-		}
-		if !strings.EqualFold(strings.TrimSpace(wantSum), gotSum) {
-			return "", ErrChecksumMismatch
-		}
-	}
-
-	zr, err := zip.OpenReader(tmpPath)
+	zr, err := zip.NewReader(tmp, downloaded)
 	if err != nil {
 		return "", fmt.Errorf("打开更新包失败: %w", err)
 	}
-	defer zr.Close()
 
 	entry, err := findMainExe(zr.File, filepath.Base(targetExePath))
 	if err != nil {
@@ -437,85 +399,16 @@ func probeWritableDir(dir string) error {
 	return nil
 }
 
-func (c *Client) fetchChecksum(ctx context.Context, checksumURL, assetName string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, checksumURL, nil)
-	if err != nil {
-		return "", fmt.Errorf("下载校验文件失败: %w", err)
-	}
-	req.Header.Set("User-Agent", "PiliFlow/updater")
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return "", fmt.Errorf("下载校验文件失败: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("下载校验文件失败: HTTP %d", resp.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return "", fmt.Errorf("读取校验文件失败: %w", err)
-	}
-	return parseChecksum(data, assetName)
-}
-
-// parseChecksum finds the SHA-256 for assetName in SHA256SUMS content.
-func parseChecksum(data []byte, assetName string) (string, error) {
-	target := strings.ToLower(strings.TrimSpace(assetName))
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		sum := strings.TrimSpace(fields[0])
-		name := strings.TrimPrefix(strings.TrimSpace(fields[1]), "*")
-		base := path.Base(strings.ReplaceAll(name, "\\", "/"))
-		if strings.EqualFold(name, assetName) || (target != "" && strings.EqualFold(base, target)) {
-			return sum, nil
-		}
-	}
-	return "", fmt.Errorf("校验文件中未找到 %s 的 SHA-256", assetName)
-}
-
-// findMainExe picks the portable executable from the archive. Setup
-// executables are skipped and the entry matching targetBase is preferred.
+// Never substitute an unrelated helper or installer for the application.
 func findMainExe(files []*zip.File, targetBase string) (*zip.File, error) {
-	targetBase = strings.ToLower(targetBase)
-	var fallback *zip.File
-	fallbackDepth := 0
 	for _, f := range files {
-		if f.FileInfo().IsDir() {
-			continue
-		}
 		name := strings.ReplaceAll(f.Name, "\\", "/")
-		lowerName := strings.ToLower(name)
-		base := path.Base(name)
-		lowerBase := strings.ToLower(base)
-		if strings.HasPrefix(lowerName, "__macosx/") || strings.HasPrefix(lowerBase, "._") {
-			continue
-		}
-		if !strings.HasSuffix(lowerBase, ".exe") {
-			continue
-		}
-		if strings.Contains(lowerName, "setup") {
-			continue
-		}
-		if targetBase != "" && lowerBase == targetBase {
+		if f.FileInfo().Mode().IsRegular() && !strings.HasPrefix(strings.ToLower(name), "__macosx/") &&
+			(strings.EqualFold(path.Base(name), "PiliFlow.exe") || strings.EqualFold(path.Base(name), targetBase)) {
 			return f, nil
 		}
-		depth := strings.Count(name, "/")
-		if fallback == nil || depth < fallbackDepth {
-			fallback = f
-			fallbackDepth = depth
-		}
 	}
-	if fallback == nil {
-		return nil, errors.New("更新包中未找到可执行文件")
-	}
-	return fallback, nil
+	return nil, errors.New("更新包中未找到主程序")
 }
 
 // extractEntry writes a zip entry to dest, syncs it, and sets 0755 mode.

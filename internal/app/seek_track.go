@@ -22,6 +22,8 @@ type seekTrack struct {
 	undoAdvance   func()
 }
 
+const seekHeight = 20
+
 func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 	c := a.ctrl
 	progress := ui.NewSignal(0.0)
@@ -53,15 +55,18 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 		progress.Set(float64(v.position) / float64(v.duration))
 	})
 	hoverText, hoverFrac, hovering := ui.NewSignal(""), ui.NewSignal(float32(0)), ui.NewSignal(false)
-	ui.Row().Style(s.Gap(10)).Children(func() {
-		ui.Text(func() string { return stamp(second.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.MinWidth(42))
+	withHeat := ui.NewMemo(func() bool { return hasHeat(a.timeline.heat.Get(), c.Duration.Get()) })
+	height := s.Of(s.Height(seekHeight), s.When(withHeat.Get, s.Height(seekHeight+heatExtraHeight)))
+	timestamp := s.Of(theme.Micro, theme.Tabular, s.MinWidth(42), s.When(withHeat.Get, s.MarginTop(heatExtraHeight)))
+	ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text(func() string { return stamp(second.Get()) }).Style(timestamp, s.TextColor(p.Text))
 		ui.Box().OnHover(func(in bool) {
 			if !in {
 				hoverText.Set("")
 				hovering.Set(false)
 			}
-		}).Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(20)).Children(func() {
-			bar := track(progress, p, a, hidden).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() {
+		}).Style(s.Width(0), s.Grow(1), s.MinWidth(0), height).Children(func() {
+			bar := track(progress, p, a, hidden).Label("播放进度").Style(s.Width(s.Fill), height).OnChange(func() {
 				a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek())))
 			})
 			bar.OnPointer(func(e ui.PointerEvent) {
@@ -82,7 +87,7 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 			ui.Show(hovering.Get, func() {
 				pill := ui.Column().Label("进度预览")
 				size := pill.Size()
-				pill.Style(s.Position(s.Absolute), s.Bottom(26), s.MaxWidth(s.Fill), s.Left(func() float32 {
+				pill.Style(s.Position(s.Absolute), s.Bottom(func() float32 { return barSize.Get().Height + 6 }), s.MaxWidth(s.Fill), s.Left(func() float32 {
 					width, w := barSize.Get().Width, size.Get().Width
 					return max(0, min(width-w, width*hoverFrac.Get()-w/2))
 				}), s.Background(s.RGBA(20, 22, 29, .97)), s.Align(s.Center), s.Gap(5), s.Radius(theme.RadiusMD), s.Padding(6, 9), s.BorderWidth(1), s.BorderColor(p.OverlayBorder)).Children(func() {
@@ -91,7 +96,7 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 				})
 			})
 		})
-		ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.MinWidth(42))
+		ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(timestamp, s.TextColor(p.TextMuted))
 	})
 }
 func chapterHoverLabel(sec, durationSec float64, chapters []bili.VideoChapter, drops []danmaku.AirdropPoint) string {
@@ -120,6 +125,7 @@ func bufferedEnd(progress, cached, duration float64) float64 {
 // Keep the full hit area while only painting a fine line and thumb.
 func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func() bool) ui.Element {
 	over := ui.NewSignal(false)
+	var heatPath ui.Path
 	el := ui.SliderBase(value, 0, 1).OnHover(over.Set).Style(s.Height(22), s.Cursor(s.CursorPointer))
 	el.Draw(func(b *ui.Painter, r ui.Rect) {
 		h, thumb := float32(3), float32(4)
@@ -127,6 +133,9 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 			h, thumb = 5, 6
 		}
 		mid := r.Y + r.H/2
+		if a != nil {
+			mid = r.Y + r.H - seekHeight/2
+		}
 		fill := r.W * float32(value.Peek())
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: r.W, H: h}, p.Text.Alpha(.24), h/2)
 		if a != nil {
@@ -138,8 +147,9 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 		}
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: fill, H: h}, p.Accent, h/2)
 		if a != nil {
-			if d := a.ctrl.Duration.Peek().Seconds(); d > 0 {
-				paintHeat(b, r, mid, p, a.timeline.heat.Peek(), d)
+			if duration := a.ctrl.Duration.Peek(); duration > 0 {
+				d := duration.Seconds()
+				paintHeat(b, &heatPath, r, mid, p, a.timeline.heat.Peek(), duration)
 				for _, pt := range a.timelineDrops() {
 					if pt.TriggerSec >= 0 && pt.TriggerSec < d {
 						b.Fill(ui.Rect{X: r.X + r.W*float32(pt.TriggerSec/d) - 1.5, Y: mid - 4, W: 3, H: 8}, s.RGBA(255, 185, 64, .9), 1)

@@ -31,12 +31,13 @@ func (a *App) openUser(mid int64, name, face string) {
 	}
 	origin := a.tabs.ActiveID.Peek()
 	bg := a.cfg.Peek().Navigation.OpenUserInBackground
+	before := len(a.tabs.Tabs.Peek())
 	id := a.tabs.OpenUser(tabs.UserSnapshot{MID: mid, Name: name, Face: face, Sort: "pubdate"}, !bg)
 	if id != origin {
 		a.tabOrigin[id] = origin
 	}
 	if bg {
-		a.toast("已在后台打开 UP 主空间")
+		a.noteBackground(id, before, "")
 		return
 	}
 	a.activate(id)
@@ -138,10 +139,10 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 	}))
 	more := func() { a.loadUserVideos(u, true) }
 	watchScrollBottom(u.scroll, u.videos, more)
-	page := ui.Column().Style(s.Size(s.Fill), s.Padding(theme.PagePadY, theme.PagePadX))
+	page := ui.Column().Style(s.Size(s.Fill), s.Padding(theme.PagePadY, 0), s.Gap(18))
 	size := page.Size()
 	page.Children(func() {
-		ui.Column().Style(s.Size(s.Fill), a.centeredContent(), s.Gap(18)).Children(func() {
+		ui.Column().Style(a.feedContent(), s.Gap(18)).Children(func() {
 			ui.Dynamic(func() {
 				if message := u.cardError.Get(); message != "" {
 					w.StateCard(p, w.User, "空间信息加载失败", message, "重试", func() { a.loadUserCard(u) })
@@ -156,28 +157,32 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 					w.AuthorHeaderCard(p, c.Face, c.Name, c.Sign, fmt.Sprintf("粉丝 %s  ·  关注 %s  ·  投稿 %s", countLabel(c.Follower), countLabel(c.Following), countLabel(c.ArchiveCount)), false, func() { a.followButton(u.mid, u.followed); a.blockSpace(p, u) })
 				})
 			})
-			w.SegmentedControl(p, []string{"最新发布", "最多播放", "最多收藏"}, func() int { return slices.Index(orders, u.order.Get()) }, func(i int) {
-				if u.order.Peek() == orders[i] {
-					return
-				}
-				u.order.Set(orders[i])
-				a.tabs.UpdateUser(id, func(t *tabs.UserSnapshot) { t.Sort = orders[i] })
-				u.scroll.ScrollTo(0, 0)
-				a.loadUserVideos(u, false)
-			}, 294)
-			ui.DynamicOn(func() string {
-				if d := u.videos.state.Get(); d != nil && len(d.items) == 0 {
-					return d.errText
-				}
-				return ""
-			}, func(_ string) {
-				d := u.videos.state.Peek()
-				if d != nil && d.errText != "" && len(d.items) == 0 {
-					w.StateCard(p, w.User, "投稿加载失败", d.errText, "重试", func() { a.loadUserVideos(u, false) })
-					return
-				}
-				a.feedGrid(p, "", "", u.videos.state.Get, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadUserVideos(u, false) }, feedLayout(p, u.scroll, u.videos, more))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				w.SegmentedControl(p, []string{"最新发布", "最多播放", "最多收藏"}, func() int { return slices.Index(orders, u.order.Get()) }, func(i int) {
+					if u.order.Peek() == orders[i] {
+						return
+					}
+					u.order.Set(orders[i])
+					a.tabs.UpdateUser(id, func(t *tabs.UserSnapshot) { t.Sort = orders[i] })
+					u.scroll.ScrollTo(0, 0)
+					a.loadUserVideos(u, false)
+				}, 294)
+				ui.Spacer()
+				a.topButton(p, u.scroll)
 			})
+		})
+		ui.DynamicOn(func() string {
+			if d := u.videos.state.Get(); d != nil && len(d.items) == 0 {
+				return d.errText
+			}
+			return ""
+		}, func(_ string) {
+			d := u.videos.state.Peek()
+			if d != nil && d.errText != "" && len(d.items) == 0 {
+				w.StateCard(p, w.User, "投稿加载失败", d.errText, "重试", func() { a.loadUserVideos(u, false) })
+				return
+			}
+			a.feedGrid(p, "", "", u.videos.state.Get, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadUserVideos(u, false) }, a.feedLayout(p, u.scroll, u.videos, more))
 		})
 	})
 }

@@ -247,7 +247,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		return
 	}
 	if d != nil && d.regionSearch != "" {
-		ui.Text("分区接口暂不可用，以下为「"+d.regionSearch+"」的搜索结果").Style(theme.Caption, s.TextColor(p.TextMuted), s.Margin(0, 0, 12))
+		ui.Text("分区接口暂不可用，以下为「"+d.regionSearch+"」的搜索结果").Style(layout.Content, theme.Caption, s.TextColor(p.TextMuted), s.Margin(0, 0, 12))
 	}
 	compact := sec == tabs.SectionHot || sec == tabs.SectionWatchLater
 	cols := func() int {
@@ -260,7 +260,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		layout.Estimate = 110
 	}
 	if d == nil || d.loading {
-		ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList { return s.Repeat(cols(), s.Fr(1)) })).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), layout.Content, s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList { return s.Repeat(cols(), s.Fr(1)) })).Children(func() {
 			if compact {
 				n := 8
 				if sec == tabs.SectionWatchLater {
@@ -367,7 +367,8 @@ func watchScrollBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
 			f.autoFillPages = 0
 		}
 		d := f.state.Peek()
-		if pos[0] > 40 && pos[1] > 0 && pos[0] >= pos[1]-280 && canAppend(d) && d.errText == "" {
+		// Moving away from the footer (including a smooth jump to the top) cannot request another page.
+		if pos[0] >= prev[0] && pos[0] > 40 && pos[1] > 0 && pos[0] >= pos[1]-280 && canAppend(d) && d.errText == "" {
 			trigger()
 		}
 	})

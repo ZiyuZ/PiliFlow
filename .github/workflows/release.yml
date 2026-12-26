@@ -98,7 +98,6 @@ jobs:
           cp build/windows-amd64/PiliFlow.exe LICENSE "$stage/"
           cp build/windows-amd64/PiliFlow.exe "$dist/piliflow-${version}-windows-amd64-setup.exe"
           (cd "$stage" && zip -9 "$dist/piliflow-${version}-windows-amd64-portable.zip" PiliFlow.exe LICENSE)
-          (cd "$dist" && sha256sum *-setup.exe *-portable.zip > SHA256SUMS)
           ls -la "$dist"
 
       - name: Publish GitHub Release
@@ -113,9 +112,9 @@ jobs:
             args+=(--prerelease)
           fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.exe dist/*.zip dist/SHA256SUMS \
+            gh release upload "$TAG" dist/*.exe dist/*.zip \
               --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" dist/*.exe dist/*.zip dist/SHA256SUMS \
+            gh release create "$TAG" dist/*.exe dist/*.zip \
               --repo "$GITHUB_REPOSITORY" --verify-tag "${args[@]}"
           fi

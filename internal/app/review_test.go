@@ -181,14 +181,14 @@ func TestReviewCategoryOverflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.Advance(time.Second)
-	if a.catStrip.X() <= 0 {
+	if a.filterScroll(tabs.SectionHome).X() <= 0 {
 		t.Fatal("categories did not move")
 	}
 	if err := v.Click("向左查看分区"); err != nil {
 		t.Fatal(err)
 	}
 	v.Advance(time.Second)
-	if a.catStrip.X() > 1 {
+	if a.filterScroll(tabs.SectionHome).X() > 1 {
 		t.Fatal("first category not reachable")
 	}
 	v.Resize(2200, 600)

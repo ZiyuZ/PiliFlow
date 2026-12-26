@@ -12,6 +12,42 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestDynamicReadingAndFooter(t *testing.T) {
+	for _, style := range []string{"flush", "inset"} {
+		a := &App{feedController: newFeedController()}
+		var opened bili.LinkTarget
+		view := dynamicCard{style: style, like: a.dynamicLikeButton, openTarget: func(dst bili.LinkTarget) { opened = dst }}
+		d := &bili.DynamicPost{ID: "312", Author: "作者", Type: "article", CommentOID: 312, Likes: 813, QuoteTitle: "日落前的半小时", Reading: bili.LinkTarget{ArticleID: 71}}
+		item := post{live: d, quote: d.QuoteTitle, body: "文章摘要", shares: "12", replies: "57"}
+		v := ui.NewTester(func() { ui.Column().Children(func() { view.render(item, theme.Light, true) }) }, 430, 520)
+		defer v.Close()
+		if err := v.Click("阅读原文"); err != nil || opened != d.Reading {
+			t.Fatal(err, opened)
+		}
+		for _, width := range []float32{360, 430, 760} {
+			v.Resize(width, 520)
+			for _, liked := range []bool{false, true} {
+				a.social.likes[d.ID].Set(likeState{on: liked, count: 813})
+				v.Frame()
+				var first ui.Rect
+				label := "点赞  813"
+				if liked {
+					label = "取消点赞  813"
+				}
+				for i, name := range []string{"转发  12", "评论  57", label} {
+					r, ok := v.Find(name)
+					if i == 0 {
+						first = r
+					}
+					if !ok || r.W < width/4 || r.W != first.W || r.X+r.W > width || r.X != first.X+float32(i)*first.W {
+						t.Fatalf("%s width %g: %s %v (first %v)", style, width, name, r, first)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestWaterfallDistribution(t *testing.T) {
 	for width, want := range map[float32]int{0: 1, 839: 1, 840: 2, 1259: 2, 1260: 3, 2400: 3} {
 		if got := waterfallColumns(width); got != want {

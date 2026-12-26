@@ -119,8 +119,8 @@ func (a *App) startUpdateDownload() {
 		a.toast("开发模式暂不支持原地替换，请通过正式发行版体验自动更新")
 		return
 	}
-	if st.release.AssetURL == "" || st.release.ChecksumURL == "" {
-		u.state.Set(updateState{status: "error", release: st.release, errText: "缺少适用的安装包或 SHA-256 校验文件，请前往发行页查看"})
+	if st.release.AssetID <= 0 {
+		u.state.Set(updateState{status: "error", release: st.release, errText: "请前往发行页下载适用的安装包"})
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -166,13 +166,11 @@ func (a *App) startUpdateDownload() {
 }
 
 func (u *updateController) downloadError(info *updater.ReleaseInfo, err error) {
-	st := updateState{status: "error", release: info, errText: "下载或校验失败，请重试或前往发行页下载"}
+	st := updateState{status: "error", release: info, errText: "下载或解压失败，请重试或前往发行页下载"}
 	switch {
 	case errors.Is(err, updater.ErrNotWritable):
 		st.notWritable = true
 		st.errText = "当前安装目录不可写，请手动下载更新"
-	case errors.Is(err, updater.ErrChecksumMismatch):
-		st.errText = updater.ErrChecksumMismatch.Error()
 	}
 	u.state.Set(st)
 }

@@ -88,6 +88,8 @@ func (a *App) globalKeys(ctx *ui.Context) {
 }
 func (a *App) openSpecial(t bili.LinkTarget) bool {
 	switch {
+	case t.ReadingURL() != "":
+		a.article.Set(t)
 	case t.EpisodeID > 0 || t.SeasonID > 0:
 		a.open(seasonSnapshot(t.SeasonID, t.EpisodeID, ""), true)
 	case t.MID > 0:

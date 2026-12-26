@@ -79,6 +79,10 @@ func (a *App) reloadActive() {
 			a.loadMessages(false)
 			return
 		}
+		if sec == tabs.SectionDynamic {
+			a.refreshDynamic()
+			return
+		}
 		f := a.feeds[sec]
 		if f == nil {
 			return
@@ -88,6 +92,10 @@ func (a *App) reloadActive() {
 		}
 		d := f.state.Peek()
 		switch sec {
+		case tabs.SectionHistory:
+			if a.historyKind.Peek() == 1 {
+				return
+			}
 		case tabs.SectionLive:
 			area := 0
 			if d != nil {
@@ -123,14 +131,21 @@ func (a *App) reloadActive() {
 	if !v.IsLive {
 		a.toast("正在重新加载视频…")
 	}
+	if b := a.live.Peek(); b != nil && b.id == id && b.stream.Peek() != nil && errors.Is(b.stream.Peek().err, player.ErrEngineUnavailable) {
+		a.activate(id)
+		return
+	}
 	position := a.ctrl.Position.Peek().Seconds()
 	a.rememberEnd(id)
-	a.dropWarm(id)
 	if a.tabs.PlayingID.Peek() != id {
+		a.dropWarm(id)
 		a.activate(id)
 		return
 	}
 	a.ctrl.ActivateSlot(string(id))
+	if a.prepareColdSlot(id) {
+		return
+	}
 	if v.IsLive {
 		a.startLivePlayback(id, v)
 		return
@@ -260,12 +275,14 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	b.qn = qn
 	b.stream.Set(nil)
 	a.ctrl.Stop()
+	a.startedTab = ""
 	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) {
 		t.AuthorMID = d.AuthorMID
 		t.BVID, t.AID, t.CID, t.PartIndex = bvid, d.AID, cid, part
 		t.Title, t.Author, t.CoverURL = d.Title, d.Author, d.CoverURL
 		t.PositionSec, t.DurationSec = pos, float64(duration)
 	})
+	a.refreshOpened(a.video(b.id), v.ID, false)
 	client := a.bili
 	prefs := a.cfg.Peek().Player
 	if qn == 0 {
@@ -658,7 +675,7 @@ func (a *App) heartbeat(b *playback, flush bool) {
 			a.scheduleSessionSave()
 		}
 	}
-	if !a.auth.Peek().IsSignedIn() || a.paused.Peek() || !a.cfg.Peek().Player.ReportHistory || d == nil || d.AID <= 0 || b.vod.dmCID <= 0 {
+	if a.startedTab != b.id || !a.auth.Peek().IsSignedIn() || a.paused.Peek() || !a.cfg.Peek().Player.ReportHistory || d == nil || d.AID <= 0 || b.vod.dmCID <= 0 {
 		return
 	}
 	sec := int64(pos / time.Second)
@@ -698,6 +715,9 @@ func (a *App) heartbeat(b *playback, flush bool) {
 // loads here instead of waiting for another Error transition.
 func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)) {
 	if b == nil || b.recovering || b.ctx.Err() != nil || b.stream.Peek() == nil || a.ctrl.Status.Peek() != player.Error {
+		return
+	}
+	if errors.Is(b.stream.Peek().err, player.ErrEngineUnavailable) {
 		return
 	}
 	b.recovering = true

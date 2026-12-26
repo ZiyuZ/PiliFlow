@@ -2,6 +2,7 @@ package player
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -11,13 +12,13 @@ import (
 
 // HybridBackend routes real media (non-empty PathOrURL) to a lazily created
 // real backend (such as libmpv) while keeping MockBackend for simulated
-// catalog cards that have no underlying file or stream. If the real backend
-// fails to initialize, it falls back cleanly to MockBackend.
+// catalog cards that have no underlying file or stream.
 type HybridBackend struct {
-	mock        Backend
-	realFactory func() (Backend, error)
-	real        Backend
-	realTried   bool
+	mock                  Backend
+	realFactory           func() (Backend, error)
+	real                  Backend
+	initErr               error
+	nativeOnly, simulated bool
 
 	active        Backend
 	audioOnly     bool
@@ -26,6 +27,15 @@ type HybridBackend struct {
 	hwdec         string
 	renderQuality string
 	eng           *hybridEngine
+}
+
+var ErrEngineUnavailable = errors.New("播放引擎初始化失败")
+
+// NewNativeBackend rejects missing sources and never plays simulated media.
+func NewNativeBackend(factory func() (Backend, error)) *HybridBackend {
+	h := NewHybridBackend(nil, factory)
+	h.nativeOnly = true
+	return h
 }
 
 // NewHybridBackend creates a backend that delegates mock sources to mock and
@@ -53,19 +63,23 @@ func (h *HybridBackend) ensureReal() Backend {
 	if h.real != nil {
 		return h.real
 	}
-	if h.realTried || h.realFactory == nil {
+	if h.initErr != nil || h.realFactory == nil {
 		return nil
 	}
-	h.realTried = true
 	b, err := h.realFactory()
 	return h.installReal(b, err)
 }
 
 func (h *HybridBackend) installReal(b Backend, err error) Backend {
-	if err != nil {
-		log.Printf("player: real backend unavailable, falling back to mock: %v", err)
+	if err != nil || b == nil {
+		h.initErr = ErrEngineUnavailable
+		if err != nil {
+			h.initErr = fmt.Errorf("%w · %v", ErrEngineUnavailable, err)
+		}
+		log.Printf("player: %v", h.initErr)
 		return nil
 	}
+	h.initErr = nil
 	h.real = b
 	if h.hwdec != "" {
 		if setter, ok := b.(hwdecSetter); ok {
@@ -95,10 +109,17 @@ func (h *HybridBackend) installReal(b Backend, err error) Backend {
 func (h *HybridBackend) Load(src MediaSource) error {
 	target := h.mock
 	if src.PathOrURL != "" {
-		if r := h.ensureReal(); r != nil {
-			target = r
+		target = h.ensureReal()
+		if target == nil {
+			if h.initErr != nil {
+				return h.initErr
+			}
+			return ErrEngineUnavailable
 		}
+	} else if h.nativeOnly {
+		return errors.New("缺少可播放的视频地址")
 	}
+	h.simulated = src.PathOrURL == ""
 	if h.active != target {
 		h.active.Engine().SetWake(nil)
 		if obs, ok := h.active.Engine().(frameObserver); ok {
@@ -116,6 +137,7 @@ func (h *HybridBackend) Load(src MediaSource) error {
 
 func (h *HybridBackend) Stop() {
 	h.active.Stop()
+	h.simulated = false
 	h.eng.fireWake()
 }
 
@@ -173,6 +195,9 @@ func (h *HybridBackend) SetVideoHidden(hidden bool) {
 }
 
 func (h *HybridBackend) Diagnostics() Diagnostics {
+	if h.active == h.mock && !h.simulated {
+		return Diagnostics{}
+	}
 	return h.active.Diagnostics()
 }
 

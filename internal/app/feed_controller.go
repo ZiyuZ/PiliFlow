@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo/ui"
 )
@@ -25,6 +26,8 @@ type feedController struct {
 	liveFollowedStrip      *ui.ScrollState
 	dynamicUnread          *ui.Signal[int]
 	dynamicBaseline        string
+	dynamicMarks           []store.DynamicMark
+	activeReading          *dynamicReading
 	dismissedBVIDs         map[string]bool
 	followSeq              uint64
 	followVersion          map[int64]uint64

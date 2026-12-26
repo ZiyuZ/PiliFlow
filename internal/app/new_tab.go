@@ -79,13 +79,8 @@ func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card,
 	if v.AuthorMID > 0 {
 		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
 	}
-	w.VideoCard(p, c, func(bg bool) {
-		if bg {
-			a.open(v, false)
-		} else {
-			a.openPreferred(v)
-		}
-	}).PopoverMenu(a.sectionMenu(v, sec))
+	action := a.bindCard(&c, v)
+	w.VideoCard(p, c, action.click).PopoverMenu(action.menu(sec))
 }
 
 // A search lives for the lifetime of its tab. Suggestions belong to the
@@ -203,12 +198,20 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			} else {
 				body = ui.ScrollView().TrackScroll(scroll)
 			}
-			body.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(0, theme.PagePadX, 12)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.When(active, s.Height(s.Fill)), a.centeredContent()).Children(func() {
+			body.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.PaddingBottom(12)).Children(func() {
+				content := a.feedContent()
+				if active {
+					content = s.Size(s.Fill)
+				}
+				ui.Column().Style(content).Children(func() {
 					ui.Dynamic(func() {
 						list := suggestions.Get()
 						if len(list) != 0 {
-							w.SearchSuggestions(p, list, selected, choose)
+							if active {
+								ui.Column().Style(a.feedContent()).Children(func() { w.SearchSuggestions(p, list, selected, choose) })
+							} else {
+								w.SearchSuggestions(p, list, selected, choose)
+							}
 						}
 					})
 					if results == nil {
@@ -244,7 +247,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 						} else if d.loading {
 							ui.Text("正在解析链接…").Style(theme.Body, s.TextColor(p.TextMuted), s.AlignSelf(s.Center), s.MarginTop(24))
 						} else {
-							a.feedGrid(p, filter.ScopeSearch, "", results.state.Get, width, submit, feedLayout(p, scroll, results, more))
+							a.feedGrid(p, filter.ScopeSearch, "", results.state.Get, width, submit, a.feedLayout(p, scroll, results, more))
 						}
 					})
 				})
@@ -295,7 +298,7 @@ func supportedLink(input string) bool {
 	return false
 }
 
-var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.|space\.|live\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|(?:av|ep|ss)[0-9]+)$`)
+var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.|space\.|live\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|(?:av|ep|ss|cv)[0-9]+)$`)
 
 func videoFileName(input string) bool {
 	switch strings.ToLower(filepath.Ext(input)) {

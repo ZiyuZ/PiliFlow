@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"net/http"
 	"path/filepath"
 	"sync/atomic"
@@ -35,6 +36,67 @@ type audioSpy struct {
 func (s audioSpy) SetAudioOnly(on bool) {
 	*s.enabled = on
 	s.Backend.SetAudioOnly(on)
+}
+
+type coldTestBackend struct{ *player.MockBackend }
+
+func (b coldTestBackend) Diagnostics() player.Diagnostics {
+	d := b.MockBackend.Diagnostics()
+	d.BackendName, d.RenderPath = "test-engine", "test-render"
+	return d
+}
+
+func TestOnlineColdSlotReady(t *testing.T) {
+	t.Run("first load", func(t *testing.T) { testOnlineColdSlotReady(t, false) })
+	t.Run("retry unavailable engine", func(t *testing.T) { testOnlineColdSlotReady(t, true) })
+}
+func testOnlineColdSlotReady(t *testing.T, failFirst bool) {
+	var calls atomic.Int32
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), func() player.Backend {
+		return player.NewPoolBackend(2, func() player.Backend {
+			return player.NewNativeBackend(func() (player.Backend, error) {
+				if calls.Add(1) == 1 && failFirst {
+					return nil, errors.New("test engine unavailable")
+				}
+				return coldTestBackend{player.NewMockBackend()}, nil
+			})
+		})
+	})
+	defer a.ctrl.Close()
+	defer a.endLifetime()
+	dispatch := make(chan func(), 128)
+	client := bili.NewClientWithTransport(new(keepAliveTransport))
+	client.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
+	a.SetBili(client, func(fn func()) { dispatch <- fn })
+	defer a.stopSession()
+	a.open(tabs.VideoSnapshot{ID: "BV1", BVID: "BV1"}, true)
+	wait := func() *playback {
+		t.Helper()
+		b := a.live.Peek()
+		deadline := time.After(3 * time.Second)
+		for b.stream.Peek() == nil {
+			select {
+			case f := <-dispatch:
+				f()
+			case <-deadline:
+				t.Fatalf("stalled waiting for cold engine: pending=%v, calls=%d, diagnostics=%+v", a.coldID, calls.Load(), a.ctrl.Diag.Peek())
+			}
+		}
+		return b
+	}
+	b := wait()
+	want := int32(1)
+	if failFirst {
+		if !errors.Is(b.stream.Peek().err, player.ErrEngineUnavailable) || a.ctrl.Diag.Peek().BackendName != "" {
+			t.Fatal(b.stream.Peek(), a.ctrl.Diag.Peek())
+		}
+		a.reloadActive()
+		b = wait()
+		want++
+	}
+	if b.stream.Peek().err != nil || calls.Load() != want || a.ctrl.Diag.Peek().RenderPath != "test-render" || !a.ctrl.HasWarmSlot(string(b.id)) {
+		t.Fatal(b.stream.Peek(), calls.Load(), a.ctrl.Diag.Peek())
+	}
 }
 
 func TestColdSlotDiscardAfterTabChange(t *testing.T) {

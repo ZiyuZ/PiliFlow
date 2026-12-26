@@ -182,15 +182,81 @@ type bullet struct {
 	width, ascent float32
 	start, end    float64
 	mode          int
-	color         uint32
+	ink           bulletInk
+}
+
+var (
+	danmakuEffectNames = []string{"增强", "描边", "柔影", "无"}
+	danmakuEffects     = []string{"enhanced", "outline", "soft", "none"}
+)
+
+type bulletInk struct {
+	fill, edge   s.Color
+	stroke, blur float32
+}
+
+// Compute contrast once when shaping a run. At relative luminance ~0.179
+// white and black have equal contrast against the foreground color.
+func newBulletInk(rgb uint32, size float32) bulletInk {
+	fill := s.RGB(uint8(rgb>>16), uint8(rgb>>8), uint8(rgb))
+	linear := func(channel uint8) float64 {
+		c := float64(channel) / 255
+		if c <= .04045 {
+			return c / 12.92
+		}
+		return math.Pow((c+.055)/1.055, 2.4)
+	}
+	luminance := .2126*linear(fill.R) + .7152*linear(fill.G) + .0722*linear(fill.B)
+	edge := s.RGB(0, 0, 0)
+	if luminance < .179 {
+		edge = s.RGB(255, 255, 255)
+	}
+	// GlyphStroke straddles the contour. The final fill covers its inner half.
+	return bulletInk{fill: fill, edge: edge,
+		stroke: max(1.5, min(4, size*.10)),
+		blur:   max(2, min(7, size*.16)),
+	}
+}
+
+const fixedBulletSeconds = 4
+
+// Logical pixels per second of media time. Neither the viewport nor the
+// shaped text width participates in the speed calculation.
+func danmakuSpeed(scale float64) float64 {
+	if scale <= 0 {
+		scale = 1
+	}
+	return 96 * min(2.5, max(.5, scale))
+}
+
+func (t *bullet) enter(viewWidth float32, speed float64) {
+	t.end = t.start + fixedBulletSeconds
+	if t.mode <= 3 {
+		t.end = t.start + (float64(viewWidth)+float64(t.width))/speed
+	}
+}
+
+// Anchor rolling text by the time its trailing edge reaches the left edge.
+// Expanding the player then leaves already visible text exactly where it was.
+func (t bullet) scrollX(pos, speed float64) float32 {
+	return float32((t.end-pos)*speed - float64(t.width))
+}
+
+func (t *bullet) reframe(pos, oldSpeed, speed float64, viewWidth float32) {
+	if t.mode > 3 || t.end <= pos {
+		return
+	}
+	// A narrower player may put the entire message beyond its right edge.
+	// Let it enter there immediately instead of scrolling through hidden space.
+	remaining := min((t.end-pos)*oldSpeed, float64(viewWidth)+float64(t.width))
+	t.end = pos + remaining/speed
 }
 
 // Only changes affecting lane assignment or text metrics invalidate shaped text.
 type laneSettings struct {
-	size     int
-	bold     bool
-	density  int
-	lifetime float64
+	size    int
+	bold    bool
+	density int
 }
 
 type danmakuClock struct {
@@ -241,6 +307,8 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 			var tracks []bullet
 			var next int
 			var last float64
+			var lastSpeed float64
+			var lastWidth float32
 			var data, incoming *bulletCache
 			var previous laneSettings
 			el := ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(0), s.When(docked, s.Right(drawerWidth())), s.Overflow(s.Clip))
@@ -276,7 +344,7 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 				wakeAt = math.Inf(1)
 				cfg := a.cfg.Peek().Player
 
-				if incoming == nil || len(incoming.items) == 0 || !cfg.DanmakuEnabled || c.AudioOnly.Peek() {
+				if r.W <= 0 || r.H <= 0 || incoming == nil || len(incoming.items) == 0 || !cfg.DanmakuEnabled || c.AudioOnly.Peek() {
 					return
 				}
 				playing := c.Status.Peek() == player.Playing
@@ -285,14 +353,15 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 					pos = time.Since(b.live.startedAt).Seconds()
 				}
 				items := incoming.items
-				lifeScroll := danmakuTraversal(cfg.DanmakuSpeedScale)
+				speed := danmakuSpeed(cfg.DanmakuSpeedScale)
 				height := float32(cfg.DanmakuFontSize + 10)
 				if cfg.DanmakuMerge && cfg.DanmakuEnlargeMerged {
 					height = max(height, 1.38*float32(cfg.DanmakuFontSize)+4)
 				}
 				n := bulletLanes(r.H, height, float32(cfg.DanmakuArea), inset, b.isVOD() && cfg.DanmakuAvoidSubs)
-				settings := laneSettings{cfg.DanmakuFontSize, cfg.DanmakuBold, cfg.DanmakuDensity, lifeScroll}
-				reset := len(tracks) != n || pos < last || pos-last > lifeScroll || settings != previous
+				settings := laneSettings{cfg.DanmakuFontSize, cfg.DanmakuBold, cfg.DanmakuDensity}
+				lookback := max(fixedBulletSeconds, float64(r.W+incoming.batch.MaxScrollEm*float32(cfg.DanmakuFontSize))/speed)
+				reset := pos < last || pos-last > lookback || settings != previous
 				if incoming != data {
 					// Appending a future segment must not reshuffle visible lanes.
 					if (b.isLive() || incoming.extended) && data != nil && data.raw != incoming.raw {
@@ -306,25 +375,36 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 				if reset {
 					previous = settings
 					tracks = make([]bullet, n)
-					next = sort.Search(len(items), func(i int) bool { return items[i].TimeSec >= pos-max(4, lifeScroll) })
+					next = sort.Search(len(items), func(i int) bool { return items[i].TimeSec >= pos-lookback })
+				} else {
+					if len(tracks) != n {
+						resized := make([]bullet, n)
+						copy(resized, tracks)
+						tracks = resized
+					}
+					if speed != lastSpeed || r.W < lastWidth {
+						for i := range tracks {
+							tracks[i].reframe(pos, lastSpeed, speed, r.W)
+						}
+					}
 				}
-				last = pos
-				// Keep a lane reserved for the entire traversal. Drop excess bullets
-				// rather than letting a longer, faster one catch up to a shorter one.
+				last, lastSpeed, lastWidth = pos, speed, r.W
+				// Keep a lane reserved until the last glyph leaves the viewport.
 				for next < len(items) && items[next].TimeSec <= pos {
 					item := items[next]
 					next++
 					if item.Mode < 1 || item.Mode > 5 {
 						continue
 					}
-					if !admitBullet(tracks, item, cfg.DanmakuDensity) {
+					// After seeking, skip expired short messages before shaping glyphs.
+					if item.Mode >= 4 {
+						if item.TimeSec+fixedBulletSeconds <= pos {
+							continue
+						}
+					} else if (pos-item.TimeSec)*speed > float64(r.W+item.ScrollEm*float32(cfg.DanmakuFontSize)) {
 						continue
 					}
-					life := lifeScroll
-					if item.Mode >= 4 {
-						life = 4
-					}
-					if item.TimeSec+life <= pos {
+					if !admitBullet(tracks, item, cfg.DanmakuDensity) {
 						continue
 					}
 					for j := range tracks {
@@ -349,7 +429,14 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 							break
 						}
 						tail := glyphs[len(glyphs)-1]
-						tracks[lane] = bullet{glyphs, tail.X + tail.Advance, font.Metrics().Ascent, item.TimeSec, item.TimeSec + life, item.Mode, item.Color}
+						t := bullet{
+							glyphs: glyphs, width: tail.X + tail.Advance, ascent: font.Metrics().Ascent,
+							start: item.TimeSec, mode: item.Mode, ink: newBulletInk(item.Color, fontSize),
+						}
+						t.enter(r.W, speed)
+						if t.end > pos {
+							tracks[lane] = t
+						}
 						break
 					}
 				}
@@ -367,12 +454,12 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 					width := t.width
 					x := (r.W - width) / 2
 					if t.mode <= 3 {
-						x = r.W - (r.W+width)*float32((pos-t.start)/lifeScroll)
+						x = t.scrollX(pos, speed)
 						animating = playing
 					}
 					x += r.X
 					y := r.Y + float32(i)*height + 3
-					drawBullet(p, t, align(x), align(y+t.ascent), alpha, cfg.DanmakuOutline)
+					drawBullet(p, t, align(x), align(y+t.ascent), alpha, cfg.DanmakuEffect)
 				}
 				if animating {
 					p.AnimationFrame()
@@ -382,25 +469,18 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 	})
 }
 
-func drawBullet(p *ui.Painter, t bullet, x, y, alpha float32, outline string) {
-	r, g, b := uint8(t.color>>16), uint8(t.color>>8), uint8(t.color)
-	edge := s.RGBA(0, 0, 0, alpha)
-	if 299*int(r)+587*int(g)+114*int(b) < 90000 {
-		edge = s.RGBA(255, 255, 255, alpha)
+func drawBullet(p *ui.Painter, t bullet, x, y, alpha float32, effect string) {
+	ink := t.ink
+	fill := ink.fill.Alpha(alpha)
+	if effect == "enhanced" || effect == "soft" {
+		strength := float32(.58)
+		if effect == "soft" {
+			strength = .90
+		}
+		p.GlyphShadow(t.glyphs, x, y, fill, 0, 0, ink.blur, ink.edge.Alpha(alpha*strength))
 	}
-	fill := s.RGBA(r, g, b, alpha)
-	switch outline {
-	case "stroke":
-		p.GlyphStroke(t.glyphs, x, y, fill, 1.6, edge)
-	case "shadow":
-		p.Glyphs(t.glyphs, x+1, y+1, edge)
+	if effect == "enhanced" || effect == "outline" {
+		p.GlyphStroke(t.glyphs, x, y, fill, ink.stroke, ink.edge.Alpha(alpha))
 	}
 	p.Glyphs(t.glyphs, x, y, fill)
-}
-
-func danmakuTraversal(scale float64) float64 {
-	if scale <= 0 {
-		scale = 1
-	}
-	return 17.0 / max(.5, min(2.5, scale))
 }

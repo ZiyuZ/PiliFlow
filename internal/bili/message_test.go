@@ -1,9 +1,29 @@
 package bili
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 )
+
+func TestMessageContentAndReadingLink(t *testing.T) {
+	var row messageRow
+	err := json.Unmarshal([]byte(`{"counts":11,"users":[{"mid":1,"nickname":"甲"},{"mid":2,"nickname":"乙"}],"item":{"business":"弹幕","title":"这段真好看","uri":"//www.bilibili.com/video/av201"}}`), &row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := row.message(ReceivedLikes)
+	if m.Kind != ReceivedLikes || m.Author != "甲" || m.SecondAuthor != "乙" || m.Count != 11 || m.MID != 1 || m.Business != "弹幕" || m.Body != "这段真好看" || m.Context != "" || m.Target.AID != 201 {
+		t.Fatal(m)
+	}
+	row.Item.URI = "bilibili://article/741"
+	row.Item.Source = "回复内容"
+	row.Item.Target = "引用原文"
+	m = row.message(Replies)
+	if m.Context != "引用原文" || m.Body != "回复内容" || m.Target.ArticleID != 741 {
+		t.Fatal(m)
+	}
+}
 
 func TestNotificationAPI(t *testing.T) {
 	c := NewClientWithTransport(roundTrip(func(r *http.Request) *http.Response {

@@ -2,7 +2,6 @@ package app
 
 import (
 	"cmp"
-
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +20,8 @@ import (
 func (a *App) cardBaseWidth() float32 {
 	if a.cfg != nil {
 		switch a.cfg.Get().Appearance.CardSize {
+		case "custom":
+			return float32(a.cfg.Get().Appearance.CardWidthPx)
 		case "compact":
 			return 246
 		case "large":
@@ -33,6 +34,8 @@ func (a *App) cardBaseWidth() float32 {
 func (a *App) contentMaxWidth() float32 {
 	if a.cfg != nil {
 		switch a.cfg.Get().Appearance.ContentWidth {
+		case "custom":
+			return float32(a.cfg.Get().Appearance.ContentWidthPx)
 		case "full":
 			return 0
 		case "narrow":
@@ -49,17 +52,24 @@ func (a *App) effectiveContentWidth(avail float32) float32 {
 	return avail
 }
 
-func (a *App) centeredContent() s.Attr {
-	return s.Of(s.AlignSelf(s.Center), s.MaxWidth(func() s.Length {
+// The width setting describes the usable content, excluding both gutters.
+// Keep this on the inner column or toolbar, never on the scroll viewport.
+func (a *App) feedContent() s.Attr {
+	return s.Of(s.Width(s.Fill), s.AlignSelf(s.Center), s.Padding(0, theme.PagePadX), s.MaxWidth(func() s.Length {
 		if w := a.contentMaxWidth(); w > 0 {
-			return s.Px(w)
+			return s.Px(w + 2*theme.PagePadX)
 		}
 		return s.Auto
 	}))
 }
 
 func (a *App) cardColumns(width float32) int {
-	return max(2, int((a.effectiveContentWidth(width)+theme.CardGap)/a.cardBaseWidth()))
+	available := a.effectiveContentWidth(width) + theme.CardGap
+	if a.cfg != nil && a.cfg.Get().Appearance.CardSize == "custom" {
+		// Use whole columns, including each gap only once.
+		return max(1, int(available/(a.cardBaseWidth()+theme.CardGap)+.5))
+	}
+	return max(2, int(available/a.cardBaseWidth()))
 }
 
 func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
@@ -88,7 +98,7 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 				})
 				return
 			}
-			if !auth.canBrowse(sec) {
+			if sec != tabs.SectionHistory && !auth.canBrowse(sec) {
 				a.authGate(p, sec)
 				return
 			}
@@ -100,7 +110,7 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 }
 
 func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.ScrollState) {
-	if saved := a.tabs.BrowseScroll[sec]; saved > 0 {
+	if saved := a.tabs.BrowseScroll[sec]; saved > 0 && (sec != tabs.SectionDynamic || a.bili == nil) {
 		ctx := ui.Current()
 		ui.Effect(func() {
 			if scroll.MaxY() > 0 && saved > 0 {
@@ -114,6 +124,24 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				}))
 			}
 		})
+	}
+	if sec == tabs.SectionHistory {
+		ui.DynamicOn(a.historyKind.Get, func(kind int) {
+			if kind == 1 {
+				a.openedPage(p, scroll)
+			} else if a.bili != nil && !a.auth.Peek().canBrowse(sec) {
+				ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18)).Children(func() {
+					ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
+						ui.Text(sections[sec].title).Style(theme.PageTitle, s.AlignSelf(s.Baseline), s.TextColor(p.Text))
+						a.historyTabs(p, scroll)
+					})
+					a.authGate(p, sec)
+				})
+			} else {
+				a.browseBody(p, sec, scroll)
+			}
+		})
+		return
 	}
 	if sec == tabs.SectionFavorites && a.bili != nil {
 		ui.DynamicOn(a.libraryKind.Get, func(kind int) {
@@ -157,18 +185,29 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18))
 	size := page.Size()
 	page.Children(func() {
-		ui.Row().Style(a.centeredContent(), s.Width(s.Fill), s.Align(s.Center), s.Padding(0, theme.PagePadX), s.Gap(14)).Children(func() {
-			ui.Text(sections[sec].title).Style(theme.PageTitle, s.TextColor(p.Text))
+		narrowLater := func() bool { return sec == tabs.SectionWatchLater && size.Get().Width < 800 }
+		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14), s.Wrap(narrowLater), s.When(narrowLater, s.Gap(8))).Children(func() {
+			title := ui.Text(sections[sec].title).Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text))
+			if sec == tabs.SectionHome || sec == tabs.SectionHistory || (sec == tabs.SectionFavorites && a.bili != nil) {
+				title.Style(s.AlignSelf(s.Baseline))
+			}
+			if sec == tabs.SectionHistory {
+				a.historyTabs(p, scroll)
+			}
 			if sec == tabs.SectionHome {
 				a.categoryStrip(p, scroll)
+				a.topButton(p, scroll)
 				if a.bili != nil {
 					w.ActionButton(ui.Button(""), w.RefreshCw, "换一换").OnClick(func() { a.freshIdx++; scroll.ScrollTo(0, 0); a.reload(sec) })
 				}
 				w.ActionButton(ui.Button(""), w.ListVideo, "批量打开").Label("批量后台打开 15 个视频").Tooltip("后台打开前 15 个视频").OnClick(func() {
+					before := len(a.tabs.Tabs.Peek())
+					var last tabs.TabID
+					defer func() { a.noteBackground(last, before, "") }()
 					opened := 0
 					openVisible := func(v tabs.VideoSnapshot) {
 						if !a.blocked(v) {
-							a.open(v, false)
+							last = a.openVideoTab(v)
 							opened++
 						}
 					}
@@ -192,23 +231,27 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 				})
 			} else if sec == tabs.SectionWatchLater {
 				ui.Spacer()
+				a.topButton(p, scroll)
 				ui.Select(a.watchOrder, []string{"默认顺序", "时长升序", "时长降序"}).Label("稍后再看排序").Style(s.Width(116))
-				if a.bili != nil {
-					a.laterActions(p)
-				}
-				w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
-				w.ActionButton(ui.PrimaryButton(""), w.Play, "全部连播").OnClick(func() {
-					videos := sortedLater(a.watchLater.Peek(), a.watchOrder.Peek())
-					if len(videos) > 0 {
-						a.setQueue("稍后再看", videos)
-						a.playQueued(videos[0], true)
+				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.When(narrowLater, s.Width(s.Fill))).Children(func() {
+					if a.bili != nil {
+						a.laterActions(p)
 					}
+					w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
+					w.ActionButton(ui.PrimaryButton(""), w.Play, "全部连播").OnClick(func() {
+						videos := sortedLater(a.watchLater.Peek(), a.watchOrder.Peek())
+						if len(videos) > 0 {
+							a.setQueue("稍后再看", videos)
+							a.playQueued(videos[0], true)
+						}
+					})
 				})
 			} else if sec == tabs.SectionHistory && a.bili != nil {
-				a.historyActions(p)
+				a.historyActions(p, scroll)
 			} else if sec == tabs.SectionHot {
+				ui.Spacer()
+				a.topButton(p, scroll)
 				if a.bili != nil {
-					ui.Spacer()
 					w.ActionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { scroll.ScrollTo(0, 0); a.reload(sec) })
 					return
 				}
@@ -219,17 +262,29 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 						a.libraryTabs(p, scroll)
 					}
 					ui.Spacer()
-					w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
+					a.topButton(p, scroll)
+					play := func() { a.audioQueue(sec) }
+					ui.DynamicOn(func() bool { return size.Get().Width < 640 }, func(compact bool) {
+						if compact {
+							w.IconButton(w.Headphones, "仅音频连播", play)
+							return
+						}
+						w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(play)
+					})
 					return
 				}
-				ui.Text(map[tabs.BrowseSection]string{tabs.SectionFavorites: "我的收藏", tabs.SectionHistory: "最近观看", tabs.SectionDevPreview: "控件与动效"}[sec]).Style(theme.Caption)
+				ui.Text(map[tabs.BrowseSection]string{tabs.SectionHistory: "最近观看", tabs.SectionDevPreview: "控件与动效"}[sec]).Style(theme.Caption)
+				if sec == tabs.SectionHistory {
+					ui.Spacer()
+					a.topButton(p, scroll)
+				}
 			}
 		})
 		if a.bili != nil && sec == tabs.SectionHistory {
-			ui.Row().Style(a.centeredContent(), s.Width(s.Fill), s.Padding(0, theme.PagePadX), s.Gap(6), s.Align(s.Center)).Children(func() { a.historySearch(scroll) })
+			ui.Row().Style(a.feedContent(), s.Gap(6), s.Align(s.Center)).Children(func() { a.historySearch(scroll) })
 		}
 		if a.bili != nil && sec == tabs.SectionFavorites {
-			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() { a.folderActions(p, scroll) })
+			ui.Column().Style(a.feedContent()).Children(func() { a.folderActions(p, scroll) })
 		}
 		if f := a.feeds[sec]; f != nil {
 			a.gridViewport(func() {
@@ -237,12 +292,12 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 					if d := f.state.Peek(); d != nil {
 						a.loadFeed(sec, d.folderID, false)
 					}
-				}, feedLayout(p, scroll, f, func() { a.loadFeed(sec, 0, true) }))
+				}, a.feedLayout(p, scroll, f, func() { a.loadFeed(sec, 0, true) }))
 			})
 			return
 		}
-		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() {
+		w.TrackFeed(ui.ScrollView(), scroll).Style(s.Size(s.Fill), s.Padding(6, 0, 24)).Children(func() {
+			ui.Column().Style(a.feedContent()).Children(func() {
 				if sec == tabs.SectionWatchLater || sec == tabs.SectionHot {
 					a.videoList(p, sec, func() float32 { return size.Get().Width - 2*theme.PagePadX })
 					return
@@ -286,41 +341,29 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 	})
 }
 
+func (a *App) filterScroll(sec tabs.BrowseSection) *ui.ScrollState {
+	if a.filterStrips[sec] == nil {
+		a.filterStrips[sec] = ui.NewScrollState()
+	}
+	return a.filterStrips[sec]
+}
+
 func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
-	w.HorizontalStrip(a.catStrip).Style(s.Grow(1), s.Gap(6)).Children(func() {
+	w.FilterStrip(a.filterScroll(tabs.SectionHome), "分区", func() {
 		for i, label := range categories {
 			if a.bili != nil && i != 0 && bili.RegionIDs[label] == 0 {
 				continue
 			}
-			ui.ButtonBase().Label(label).OnClick(func() {
+			w.FilterOption(p, label, func() bool { return a.category.Get() == i }, func() {
 				a.category.Set(i)
 				scroll.ScrollTo(0, 0)
 				if a.bili != nil {
 					a.freshIdx = 0
 					a.reload(tabs.SectionHome)
 				}
-			}).Style(s.NoShrink(true), s.Padding(6, 10), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(func() bool { return a.category.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() { ui.Text(label).Style(s.FontSize(13), s.FontWeight(500)) })
+			})
 		}
-	})
-	strip := a.catStrip
-	ui.Show(func() bool { return strip.MaxX() > 0 }, func() {
-		move := func(step float32) {
-			x := strip.X()
-			if target, _, ok := strip.Target(); ok {
-				x = target
-			}
-			x = min(strip.MaxX(), max(0, x+step))
-			if theme.ReduceMotion.Peek() {
-				strip.ScrollTo(x, 0)
-			} else {
-				strip.ScrollTo(x, 0, theme.AnimTab)
-			}
-		}
-		ui.Row().Style(s.NoShrink(true)).Children(func() {
-			w.IconButton(w.ChevronLeft, "向左查看分区", func() { move(-180) }, s.Size(26), s.When(func() bool { return strip.X() <= 0 }, s.Opacity(.35)))
-			w.IconButton(w.ChevronRight, "向右查看分区", func() { move(180) }, s.Size(26), s.When(func() bool { return strip.X() >= strip.MaxX() }, s.Opacity(.35)))
-		})
-	})
+	}).Style(s.Width(0), s.Grow(1), s.AlignSelf(s.Baseline))
 }
 
 func (a *App) authGate(p theme.Palette, sec tabs.BrowseSection) {
@@ -341,10 +384,6 @@ func (a *App) authGate(p theme.Palette, sec tabs.BrowseSection) {
 		}
 		w.StateCard(p, icon, title, subtitle, "立即登录", func() { a.loginOpen.Set(true) }, w.LogIn)
 	})
-}
-
-func (a *App) openPreferred(v tabs.VideoSnapshot) {
-	a.open(v, !a.cfg.Peek().Navigation.ClickOpensInBackground)
 }
 
 func rankedFilms() []film {
@@ -391,9 +430,10 @@ func (a *App) videoRows(p theme.Palette, sec tabs.BrowseSection, videos []tabs.V
 }
 
 func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.VideoSnapshot, c w.Card) {
-	ui.ButtonBase().Group().Label(v.Title).PopoverMenu(a.sectionMenu(v, sec)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
+	action := a.bindCard(&c, v)
+	ui.ButtonBase().Group().Label(v.Title).PopoverMenu(action.menu(sec)).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerRelease && e.Button == 2 {
-			a.open(v, false)
+			action.click(true)
 		}
 	}).Style(s.Width(s.Fill), s.Padding(12), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionHover))).Children(func() {
 		c.Title, c.Author = v.Title, v.Author
@@ -416,10 +456,14 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.Vi
 }
 
 func (a *App) gridViewport(content func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(6, theme.PagePadX, 0)).Children(func() {
-		ui.Column().Style(s.Size(s.Fill), a.centeredContent()).Children(content)
-	})
+	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.PaddingTop(6)).Children(content)
 }
+func (a *App) feedLayout(p theme.Palette, scroll *ui.ScrollState, f *feed, more func()) w.GridLayout {
+	layout := feedLayout(p, scroll, f, more)
+	layout.Content = a.feedContent()
+	return layout
+}
+
 func feedLayout(p theme.Palette, scroll *ui.ScrollState, f *feed, more func()) w.GridLayout {
 	return w.GridLayout{Scroll: scroll, Estimate: 246, Footer: func() { ui.DynamicOn(f.state.Get, func(d *feedData) { pageFooter(p, d, more) }) }}
 }

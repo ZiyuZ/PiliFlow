@@ -4,18 +4,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -56,11 +52,6 @@ func makeZip(t *testing.T, files map[string][]byte) []byte {
 	return buf.Bytes()
 }
 
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
 func TestCheckLatest(t *testing.T) {
 	var (
 		mu          sync.Mutex
@@ -88,10 +79,9 @@ func TestCheckLatest(t *testing.T) {
 			"prerelease":   false,
 			"draft":        false,
 			"assets": []map[string]any{
-				{"name": "piliflow-0.2.0-windows-amd64-setup.exe", "browser_download_url": "https://example.test/setup.exe", "size": 100},
-				{"name": "piliflow-0.2.0-linux-amd64-portable.zip", "browser_download_url": "https://example.test/linux.zip", "size": 200},
-				{"name": "piliflow-0.2.0-windows-amd64-portable.zip", "browser_download_url": "https://example.test/windows.zip", "size": 300},
-				{"name": "SHA256SUMS", "browser_download_url": "https://example.test/SHA256SUMS", "size": 400},
+				{"name": "piliflow-0.2.0-windows-amd64-setup.exe", "id": 100, "size": 100},
+				{"name": "piliflow-0.2.0-linux-amd64-portable.zip", "id": 200, "size": 200},
+				{"name": "piliflow-0.2.0-windows-amd64-portable.zip", "id": 300, "size": 300},
 			},
 		})
 	}))
@@ -114,11 +104,8 @@ func TestCheckLatest(t *testing.T) {
 	if !info.PublishedAt.Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) {
 		t.Fatalf("unexpected publish time: %v", info.PublishedAt)
 	}
-	if info.AssetName != "piliflow-0.2.0-windows-amd64-portable.zip" || info.AssetURL != "https://example.test/windows.zip" || info.AssetSize != 300 {
+	if info.AssetName != "piliflow-0.2.0-windows-amd64-portable.zip" || info.AssetID != 300 || info.AssetSize != 300 {
 		t.Fatalf("wrong asset selected: %+v", info)
-	}
-	if info.ChecksumURL != "https://example.test/SHA256SUMS" {
-		t.Fatalf("checksum url not selected: %+v", info)
 	}
 	if gotAccept != "application/vnd.github+json" || gotUA != "PiliFlow/0.1.0" {
 		t.Fatalf("headers: Accept=%q User-Agent=%q", gotAccept, gotUA)
@@ -140,9 +127,8 @@ func TestCheckPrefersUpdateZip(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": "v0.3.0",
 			"assets": []map[string]any{
-				{"name": "piliflow-0.3.0-windows-amd64-portable.zip", "browser_download_url": "https://example.test/portable.zip", "size": 45_000_000},
-				{"name": "piliflow-0.3.0-windows-amd64-update.zip", "browser_download_url": "https://example.test/update.zip", "size": 7_000_000},
-				{"name": "SHA256SUMS", "browser_download_url": "https://example.test/SHA256SUMS", "size": 256},
+				{"name": "piliflow-0.3.0-windows-amd64-portable.zip", "id": 45000000, "size": 45_000_000},
+				{"name": "piliflow-0.3.0-windows-amd64-update.zip", "id": 7000000, "size": 7_000_000},
 			},
 		})
 	}))
@@ -268,9 +254,8 @@ func TestCheckAssetSelectionCaseInsensitiveAndArch(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": "v0.3.0",
 			"assets": []map[string]any{
-				{"name": "piliflow-0.3.0-windows-arm64-portable.zip", "browser_download_url": "https://example.test/arm64.zip", "size": 1},
-				{"name": "PiliFlow-0.3.0-Windows-AMD64-Portable.ZIP", "browser_download_url": "https://example.test/amd64.zip", "size": 2},
-				{"name": "SHA256SUMS.txt", "browser_download_url": "https://example.test/sums", "size": 3},
+				{"name": "piliflow-0.3.0-windows-arm64-portable.zip", "id": 1, "size": 1},
+				{"name": "PiliFlow-0.3.0-Windows-AMD64-Portable.ZIP", "id": 2, "size": 2},
 			},
 		})
 	}))
@@ -280,11 +265,8 @@ func TestCheckAssetSelectionCaseInsensitiveAndArch(t *testing.T) {
 	if err != nil || info == nil || !newer {
 		t.Fatalf("check: info=%+v newer=%v err=%v", info, newer, err)
 	}
-	if info.AssetName != "PiliFlow-0.3.0-Windows-AMD64-Portable.ZIP" || info.AssetURL != "https://example.test/amd64.zip" {
+	if info.AssetName != "PiliFlow-0.3.0-Windows-AMD64-Portable.ZIP" || info.AssetID != 2 {
 		t.Fatalf("wrong arch asset: %+v", info)
-	}
-	if info.ChecksumURL != "https://example.test/sums" {
-		t.Fatalf("checksum url: %+v", info)
 	}
 
 	client.GOARCH = "arm64"
@@ -302,18 +284,14 @@ func TestDownloadAndStageSuccess(t *testing.T) {
 		"PiliFlow.exe":       exeContent,
 	})
 	assetName := "piliflow-0.2.0-windows-amd64-portable.zip"
-	sums := fmt.Sprintf("%s  other.zip\n%s  %s\n", strings.Repeat("a", 64), sha256Hex(zipBytes), assetName)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/asset.zip":
-			w.Header().Set("Content-Length", strconv.Itoa(len(zipBytes)))
-			_, _ = w.Write(zipBytes)
-		case "/SHA256SUMS":
-			_, _ = io.WriteString(w, sums)
-		default:
+		if r.URL.Path != "/repos/ZiyuZ/PiliFlow/releases/assets/42" || r.Header.Get("Accept") != "application/octet-stream" {
 			http.NotFound(w, r)
+			return
 		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(zipBytes)))
+		_, _ = w.Write(zipBytes)
 	}))
 	defer srv.Close()
 
@@ -327,13 +305,12 @@ func TestDownloadAndStageSuccess(t *testing.T) {
 		progressCalls []Progress
 		lastDownload  int64
 	)
-	client := &Client{HTTP: srv.Client()}
+	client := &Client{HTTP: srv.Client(), APIBase: srv.URL}
 	info := ReleaseInfo{
-		Version:     "0.2.0",
-		AssetName:   assetName,
-		AssetURL:    srv.URL + "/asset.zip",
-		AssetSize:   int64(len(zipBytes)),
-		ChecksumURL: srv.URL + "/SHA256SUMS",
+		Version:   "0.2.0",
+		AssetName: assetName,
+		AssetID:   42,
+		AssetSize: int64(len(zipBytes)),
 	}
 	staged, err := client.DownloadAndStage(context.Background(), info, target, func(p Progress) {
 		if p.Downloaded < lastDownload {
@@ -368,57 +345,18 @@ func TestDownloadAndStageSuccess(t *testing.T) {
 	}
 }
 
-func TestDownloadAndStageChecksumMismatch(t *testing.T) {
-	zipBytes := makeZip(t, map[string][]byte{"PiliFlow.exe": []byte("binary")})
-	assetName := "piliflow-0.2.0-windows-amd64-portable.zip"
-	badSum := sha256Hex(zipBytes)
-	if badSum[0] == '0' {
-		badSum = "1" + badSum[1:]
-	} else {
-		badSum = "0" + badSum[1:]
-	}
-	sums := fmt.Sprintf("%s  %s\n", badSum, assetName)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/asset.zip":
-			_, _ = w.Write(zipBytes)
-		case "/SHA256SUMS":
-			_, _ = io.WriteString(w, sums)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-
-	target := filepath.Join(t.TempDir(), "PiliFlow.exe")
-	if err := os.WriteFile(target, []byte("old"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	client := &Client{HTTP: srv.Client()}
-	_, err := client.DownloadAndStage(context.Background(), ReleaseInfo{
-		Version:     "0.2.0",
-		AssetName:   assetName,
-		AssetURL:    srv.URL + "/asset.zip",
-		ChecksumURL: srv.URL + "/SHA256SUMS",
-	}, target, nil)
-	if !errors.Is(err, ErrChecksumMismatch) {
-		t.Fatalf("err = %v, want ErrChecksumMismatch", err)
-	}
-	if !strings.Contains(err.Error(), "SHA-256") {
-		t.Fatalf("error should mention SHA-256: %v", err)
-	}
-	if _, statErr := os.Stat(target + ".new"); !errors.Is(statErr, os.ErrNotExist) {
-		t.Fatalf("staged file should not exist after checksum failure: %v", statErr)
-	}
-	if got, _ := os.ReadFile(target); string(got) != "old" {
-		t.Fatalf("target changed after failed verification: %q", got)
+func TestUnsupportedReleaseStillDiscoverable(t *testing.T) {
+	info := NewClient().toReleaseInfo(apiRelease{TagName: "v2.0.0", Assets: []apiAsset{
+		{Name: "piliflow-2.0.0-windows-amd64-setup.exe", ID: 2},
+	}})
+	if info.Version != "2.0.0" || info.AssetID != 0 {
+		t.Fatal(info)
 	}
 }
 
 func TestDownloadAndStageValidationAndNotWritable(t *testing.T) {
 	client := &Client{HTTP: http.DefaultClient}
-	if _, err := client.DownloadAndStage(context.Background(), ReleaseInfo{AssetURL: "http://example.test/x.zip"}, "", nil); err == nil {
+	if _, err := client.DownloadAndStage(context.Background(), ReleaseInfo{AssetID: 1}, "", nil); err == nil {
 		t.Fatal("expected error for empty target path")
 	}
 	if _, err := client.DownloadAndStage(context.Background(), ReleaseInfo{}, filepath.Join(t.TempDir(), "app.exe"), nil); err == nil {
@@ -431,7 +369,7 @@ func TestDownloadAndStageValidationAndNotWritable(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(blocker, "PiliFlow.exe")
-	_, err := client.DownloadAndStage(context.Background(), ReleaseInfo{AssetURL: "http://example.test/x.zip"}, target, nil)
+	_, err := client.DownloadAndStage(context.Background(), ReleaseInfo{AssetID: 1}, target, nil)
 	if !errors.Is(err, ErrNotWritable) {
 		t.Fatalf("err = %v, want ErrNotWritable", err)
 	}
@@ -440,53 +378,36 @@ func TestDownloadAndStageValidationAndNotWritable(t *testing.T) {
 	}
 }
 
-func TestDownloadAndStageMissingChecksumEntryAndBadZip(t *testing.T) {
-	zipBytes := makeZip(t, map[string][]byte{"PiliFlow.exe": []byte("binary")})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/asset.zip":
-			_, _ = w.Write(zipBytes)
-		case "/bad-sum":
-			fmt.Fprintf(w, "%x  bad.zip\n", sha256.Sum256([]byte("not a zip")))
-		case "/bad.zip":
-			_, _ = w.Write([]byte("not a zip"))
-		case "/SHA256SUMS":
-			_, _ = io.WriteString(w, strings.Repeat("b", 64)+"  something-else.zip\n")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-
-	target := filepath.Join(t.TempDir(), "PiliFlow.exe")
-	if err := os.WriteFile(target, []byte("old"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	client := &Client{HTTP: srv.Client()}
-	_, err := client.DownloadAndStage(context.Background(), ReleaseInfo{
-		AssetName:   "piliflow-0.2.0-windows-amd64-portable.zip",
-		AssetURL:    srv.URL + "/asset.zip",
-		ChecksumURL: srv.URL + "/SHA256SUMS",
-	}, target, nil)
-	if err == nil || errors.Is(err, ErrChecksumMismatch) {
-		t.Fatalf("expected missing checksum entry error, got %v", err)
-	}
-	if _, statErr := os.Stat(target + ".new"); !errors.Is(statErr, os.ErrNotExist) {
-		t.Fatalf(".new leaked: %v", statErr)
-	}
-
-	// A valid archive must also be rejected without a checksum.
-	if _, err := client.DownloadAndStage(t.Context(), ReleaseInfo{AssetURL: srv.URL + "/asset.zip"}, target, nil); err == nil {
-		t.Fatal("missing checksum accepted")
-	}
-	_, err = client.DownloadAndStage(context.Background(), ReleaseInfo{
-		AssetURL: srv.URL + "/bad.zip", AssetName: "bad.zip", ChecksumURL: srv.URL + "/bad-sum",
-	}, target, nil)
-	if err == nil {
-		t.Fatal("expected bad zip error")
-	}
-	if _, statErr := os.Stat(target + ".new"); !errors.Is(statErr, os.ErrNotExist) {
-		t.Fatalf(".new leaked after bad zip: %v", statErr)
+func TestBadArchiveLeavesOriginal(t *testing.T) {
+	good := makeZip(t, map[string][]byte{"PiliFlow.exe": []byte("new version")})
+	other := makeZip(t, map[string][]byte{"helper.exe": []byte("helper")})
+	for _, tc := range []struct {
+		name string
+		data []byte
+		size int64
+	}{
+		{"incomplete", good, int64(len(good) + 1)},
+		{"invalid", []byte("invalid archive"), 0},
+		{"no app", other, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(tc.data) }))
+			defer srv.Close()
+			c := &Client{APIBase: srv.URL, HTTP: srv.Client()}
+			target := filepath.Join(t.TempDir(), "PiliFlow.exe")
+			if err := os.WriteFile(target, []byte("original"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.DownloadAndStage(t.Context(), ReleaseInfo{AssetID: 1, AssetSize: tc.size}, target, nil); err == nil {
+				t.Fatal("invalid package accepted")
+			}
+			if _, err := os.Stat(target + ".new"); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("unexpected staging file")
+			}
+			if data, err := os.ReadFile(target); err != nil || string(data) != "original" {
+				t.Fatal("unexpected replacement")
+			}
+		})
 	}
 }
 
@@ -511,25 +432,6 @@ func TestExtractFailurePreservesStage(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(dest); string(got) != "old" {
 		t.Fatal("lost staged file")
-	}
-}
-
-func TestParseChecksum(t *testing.T) {
-	data := []byte(strings.Join([]string{
-		"# comment",
-		"",
-		strings.Repeat("A", 64) + "  *dist/PiliFlow-Windows-AMD64-Portable.ZIP",
-		strings.Repeat("B", 64) + "  other.zip",
-	}, "\r\n"))
-	got, err := parseChecksum(data, "PiliFlow-Windows-AMD64-Portable.ZIP")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != strings.Repeat("A", 64) {
-		t.Fatalf("checksum = %q", got)
-	}
-	if _, err := parseChecksum(data, "missing.zip"); err == nil {
-		t.Fatal("expected error for missing entry")
 	}
 }
 

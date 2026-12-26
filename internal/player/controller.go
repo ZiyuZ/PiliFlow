@@ -374,14 +374,13 @@ func (c *Controller) ColdSlot() (func() (Backend, error), func(Backend, error) b
 	}
 	slot, key := p.active, p.active.key
 	h, ok := slot.backend.(*HybridBackend)
-	if !ok || h.realTried || h.realFactory == nil {
+	if !ok || h.real != nil || h.realFactory == nil {
 		return nil, nil
 	}
 	return h.realFactory, func(backend Backend, err error) bool {
-		if c.closed || p.active != slot || slot.key != key || h.realTried {
+		if c.closed || p.active != slot || slot.key != key || h.real != nil {
 			return false
 		}
-		h.realTried = true
 		h.installReal(backend, err)
 		return true
 	}

@@ -139,10 +139,13 @@ type dynamicRow struct {
 				}
 				Draw    struct{ Items []struct{ Src string } }
 				Article struct {
+					ID          flexInt64
+					JumpURL     string `json:"jump_url"`
 					Title, Desc string
 					Covers      []string
 				}
 				Opus struct {
+					JumpURL string        `json:"jump_url"`
 					Title   string        `json:"title"`
 					Summary richTextBlock `json:"summary"`
 					Pics    []struct{ URL string }
@@ -164,6 +167,16 @@ func displayCount(s string) int64 {
 	}
 	n, _ := strconv.ParseFloat(strings.TrimRight(s, "万亿"), 64)
 	return int64(n * factor)
+}
+
+func readingLink(raw string) LinkTarget {
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+		raw = site + raw
+	}
+	if dest, ok := ParseLink(raw); ok && dest.ReadingURL() != "" {
+		return dest
+	}
+	return LinkTarget{}
 }
 
 func (r dynamicRow) post() DynamicPost {
@@ -212,7 +225,7 @@ func (r dynamicRow) post() DynamicPost {
 		if r.Orig != nil {
 			orig := r.Orig.post()
 			p.QuoteSource, p.QuoteText, p.QuoteTitle = orig.Author, orig.Text, orig.QuoteTitle
-			p.Video, p.Images = orig.Video, orig.Images
+			p.Video, p.Images, p.Reading = orig.Video, orig.Images, orig.Reading
 			if orig.Video != nil {
 				p.QuoteTitle = orig.Video.Title
 			}
@@ -243,14 +256,35 @@ func (r dynamicRow) post() DynamicPost {
 			// The publisher of a link is not necessarily the uploader.
 			p.Video.Author, p.Video.AuthorMID, p.Video.AuthorFace, p.Video.PubDate = "", 0, "", 0
 		}
-	case r.Type == "DYNAMIC_TYPE_ARTICLE" || m.Article.Title != "":
+	case isArticle:
 		p.Type = "article"
+		p.Reading = readingLink(m.Article.JumpURL)
+		if p.Reading == (LinkTarget{}) {
+			p.Reading = readingLink(m.Opus.JumpURL)
+		}
+		if p.Reading == (LinkTarget{}) {
+			if m.Article.ID > 0 {
+				p.Reading.ArticleID = int64(m.Article.ID)
+			} else if r.Basic.CommentType == 12 && r.Basic.CommentIDStr > 0 {
+				p.Reading.ArticleID = int64(r.Basic.CommentIDStr)
+			} else if id, err := strconv.ParseInt(r.ID, 10, 64); err == nil && id > 0 {
+				p.Reading.OpusID = id
+			}
+		}
 		p.QuoteTitle = first(m.Article.Title, m.Opus.Title)
 		for _, v := range m.Article.Covers {
 			p.Images = append(p.Images, mediaURL(v))
 		}
 	case len(p.Images) > 0 || r.Type == "DYNAMIC_TYPE_DRAW":
 		p.Type = "draw"
+	}
+	// Some long-form Opus posts arrive as ordinary image or text dynamics.
+	if (p.Type == "draw" || p.Type == "text") && m.Opus.Title != "" && m.Opus.JumpURL != "" {
+		p.Reading = readingLink(m.Opus.JumpURL)
+		if p.Reading != (LinkTarget{}) {
+			p.QuoteTitle = strings.TrimSpace(m.Opus.Title)
+			p.Text = first(descText, opusText)
+		}
 	}
 	if link := d.Additional.UGC; link != nil && p.Video == nil {
 		p.Video = link.video()

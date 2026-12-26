@@ -1,10 +1,30 @@
 package app
 
 import (
-	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"net/http"
 	"testing"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 )
+
+func TestNotificationTitles(t *testing.T) {
+	for _, tc := range []struct {
+		m    bili.Message
+		want string
+	}{
+		{bili.Message{Kind: bili.ReceivedLikes, Author: "甲", SecondAuthor: "乙", Count: 11, Business: "弹幕"}, "甲、乙 等 11 人 赞了你的弹幕"},
+		{bili.Message{Kind: bili.ReceivedLikes, Author: "甲", SecondAuthor: "乙", Count: 2, Business: "评论"}, "甲、乙 赞了你的评论"},
+		{bili.Message{Kind: bili.ReceivedLikes, Author: "甲", Count: 11, Business: "评论"}, "甲 等 11 人 赞了你的评论"},
+		{bili.Message{Kind: bili.ReceivedLikes, Author: "甲", Business: "评论"}, "甲 赞了你的评论"},
+		{bili.Message{Kind: bili.Replies, Author: "甲", Count: 4, Business: "评论"}, "甲 回复了你的评论"},
+		{bili.Message{Kind: bili.Mentions, Author: "甲", Business: "动态"}, "甲 在动态中提到了你"},
+		{bili.Message{Kind: bili.SystemNotices, Author: "系统维护"}, "系统维护"},
+	} {
+		if got := notificationTitle(tc.m); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
 
 type inboxTransport struct{}
 

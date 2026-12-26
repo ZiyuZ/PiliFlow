@@ -142,13 +142,12 @@ func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
 	ui.OnCleanup(in.stop)
 	ui.OnCleanup(ui.Current().After(0, func() { a.loadMessages(false) }))
 	refresh := func() { scroll.ScrollTo(0, 0); a.loadMessages(false) }
-	ui.Column().Style(s.Size(s.Fill), s.Padding(theme.PagePadY, theme.PagePadX), s.Gap(16)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), a.centeredContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
-			ui.Text("消息").Style(theme.PageTitle)
-			w.HorizontalStrip(ui.NewScrollState()).Style(s.Grow(1), s.Gap(6)).Children(func() {
+	ui.Column().Style(s.Size(s.Fill), s.Padding(theme.PagePadY, 0), s.Gap(16)).Children(func() {
+		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
+			ui.Text("消息").Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text), s.AlignSelf(s.Baseline))
+			w.FilterStrip(a.filterScroll(tabs.SectionMessages), "消息分类", func() {
 				for i, name := range []string{"回复我的", "@我的", "收到的赞", "系统通知"} {
-					ui.ButtonBase().Label(name).Style(s.NoShrink(true), s.Padding(9, 13), s.Radius(theme.RadiusSM), s.Gap(5), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.SurfaceHover)), s.When(func() bool { return in.kind.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { in.kind.Set(i); refresh() }).Children(func() {
-						ui.Text(name).Style(theme.Body)
+					w.FilterOption(p, name, func() bool { return in.kind.Get() == i }, func() { in.kind.Set(i); refresh() }, func() {
 						ui.DynamicOn(func() int { return in.unread.Get()[i] }, func(n int) {
 							if n > 0 {
 								w.Badge(p, fmt.Sprint(n))
@@ -156,18 +155,21 @@ func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
 						})
 					})
 				}
-			})
+			}).Style(s.Width(0), s.Grow(1), s.AlignSelf(s.Baseline))
+			a.topButton(p, scroll)
 			w.IconButton(w.RefreshCw, "刷新消息", refresh)
 		})
-		ui.Column().Style(a.centeredContent(), s.Width(s.Fill), s.Height(0), s.Grow(1)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1)).Children(func() {
 			ui.DynamicOn(func() bool { return in.page.Get() != nil && len(in.page.Get().Items) > 0 }, func(has bool) {
 				if !has {
 					ui.Dynamic(func() {
 						switch {
 						case in.loading.Get():
-							for range 4 {
-								w.CompactRowSkeleton(p)
-							}
+							ui.Column().Style(a.feedContent()).Children(func() {
+								for range 4 {
+									w.CompactRowSkeleton(p)
+								}
+							})
 						case in.problem.Get() != "":
 							w.StateCard(p, w.Bell, "消息加载失败", in.problem.Get(), "重试", refresh)
 						case in.page.Get() != nil && in.page.Get().More:
@@ -178,7 +180,7 @@ func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
 					})
 					return
 				}
-				layout := w.GridLayout{Scroll: scroll, Estimate: 120, Footer: func() {
+				layout := w.GridLayout{Scroll: scroll, Content: a.feedContent(), Estimate: 120, Footer: func() {
 					ui.Dynamic(func() {
 						if page := in.page.Get(); page != nil && page.More {
 							w.PageFooter(p, in.loading.Get(), in.problem.Get() != "", func() { a.loadMessages(true) })
@@ -195,15 +197,50 @@ func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
 		})
 	})
 }
+func notificationTitle(m bili.Message) string {
+	if m.Kind == bili.SystemNotices {
+		return m.Author
+	}
+	name := m.Author
+	if name == "" {
+		name = "用户"
+	}
+	switch m.Kind {
+	case bili.ReceivedLikes:
+		shown := 1
+		if m.SecondAuthor != "" {
+			name += "、" + m.SecondAuthor
+			shown++
+		}
+		if m.Count > shown {
+			name += fmt.Sprintf(" 等 %d 人", m.Count)
+		}
+		if m.Business != "" {
+			return name + " 赞了你的" + m.Business
+		}
+		return name + " 给你点了赞"
+	case bili.Mentions:
+		if m.Business != "" {
+			return name + " 在" + m.Business + "中提到了你"
+		}
+		return name + " 提到了你"
+	default:
+		if m.Business == "" {
+			return name + " 回复了你"
+		}
+		if m.Business == "评论" || m.Business == "回复" {
+			return name + " 回复了你的" + m.Business
+		}
+		return name + " 评论了你的" + m.Business
+	}
+}
+
 func (a *App) notification(p theme.Palette, m bili.Message) {
 	when := m.Date
 	if m.Time > 0 {
 		when = time.Unix(m.Time, 0).Format("2006-01-02 15:04")
 	}
-	author := m.Author
-	if m.Count > 1 {
-		author += fmt.Sprintf(" 等 %d 人", m.Count)
-	}
+	title := notificationTitle(m)
 	ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Padding(16), s.Background(p.Surface), s.Radius(theme.RadiusMD), theme.CardShadow).Children(func() {
 		avatar := ui.Box()
 		if m.MID > 0 {
@@ -221,14 +258,18 @@ func (a *App) notification(p theme.Palette, m bili.Message) {
 				a.openTarget(dest)
 				if dest.AID != 0 || dest.BVID != "" {
 					id := a.tabs.ActiveID.Peek()
-					a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabComments })
+					tab := tabs.DrawerTabComments
+					if m.Business == "弹幕" {
+						tab = tabs.DrawerTabDanmaku
+					}
+					a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tab })
 				}
 			})
 		}
 		body.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-				ui.Text(author).Style(theme.CardTitle, s.Grow(1), s.MinWidth(0), s.MaxLines(1))
-				ui.Text(when).Style(theme.Caption, s.TextColor(p.TextMuted))
+				ui.Text(title).Tooltip(title).Style(theme.CardTitle, s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ui.Text(when).Style(theme.Caption, s.NoShrink(true), s.TextColor(p.TextMuted))
 			})
 			if m.Body != "" {
 				ui.Text(m.Body).Style(theme.Body, s.Width(s.Fill), s.LineHeight(1.45))

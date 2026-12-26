@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
@@ -25,6 +26,9 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 				}
 				return "正在获取视频…"
 			}
+			if errors.Is(st.err, player.ErrEngineUnavailable) {
+				return "播放引擎初始化失败"
+			}
 			if b.isLive() && (st.err != nil || a.ctrl.Status.Get() == player.Error || a.ctrl.Status.Get() == player.Ended) {
 				if b.live.room.Get().LiveStatus == 0 || b.live.room.Get().LiveStatus == 2 {
 					return "主播暂未开播"
@@ -43,7 +47,9 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 				return
 			}
 			ui.Column().Style(s.Position(s.Absolute), s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				if msg == "主播暂未开播" || msg == "直播连接中断" {
+				if msg == "播放引擎初始化失败" {
+					w.StateCard(p, w.Play, msg, "请检查设置中的 libmpv 播放引擎，或重新初始化。", "重试", func() { a.activate(id) })
+				} else if msg == "主播暂未开播" || msg == "直播连接中断" {
 					w.StateCard(p, w.Radio, msg, "稍后可重新连接直播间。", "刷新直播流", func() { a.startLivePlayback(id, a.video(id)) })
 				} else if msg == "无法播放视频" {
 					description := "请检查网络连接和账号的播放权限。"

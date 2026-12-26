@@ -66,6 +66,13 @@ type FilterConfig struct {
 	DynamicBlockAuthors  []BlockedAuthor `toml:"dynamic_block_authors"`
 }
 
+const (
+	MinContentWidth = 800
+	MaxContentWidth = 3840
+	MinCardWidth    = 180
+	MaxCardWidth    = 480
+)
+
 type AppearanceConfig struct {
 	UIScale          float64 `toml:"ui_scale"`
 	Theme            string  `toml:"theme"`
@@ -73,12 +80,15 @@ type AppearanceConfig struct {
 	AccentColor      string  `toml:"accent_color"`
 	LiteMode         bool    `toml:"lite_mode"`
 	CardSize         string  `toml:"card_size"`
+	CardWidthPx      int     `toml:"card_width_px"`
 	ContentWidth     string  `toml:"content_width"`
+	ContentWidthPx   int     `toml:"content_width_px"`
 	DynamicLayout    string  `toml:"dynamic_layout"`
 	DynamicCardStyle string  `toml:"dynamic_card_style"`
 }
 type NavigationConfig struct {
 	ClickOpensInBackground  bool   `toml:"click_opens_in_background"`
+	BackgroundFeedback      string `toml:"background_feedback"`
 	OpenUserInBackground    bool   `toml:"open_user_in_background"`
 	OpenRelatedInBackground bool   `toml:"open_related_in_background"`
 	AutoHideTitleBarInVideo bool   `toml:"auto_hide_title_bar_in_video"`
@@ -99,7 +109,7 @@ type PlayerConfig struct {
 	DanmakuSpeed          string    `toml:"danmaku_speed"`
 	DanmakuSpeedScale     float64   `toml:"danmaku_speed_scale"`
 	DanmakuArea           float64   `toml:"danmaku_area"`
-	DanmakuOutline        string    `toml:"danmaku_outline"`
+	DanmakuEffect         string    `toml:"danmaku_outline"`
 	DanmakuBold           bool      `toml:"danmaku_bold"`
 	DanmakuBlockTop       bool      `toml:"danmaku_block_top"`
 	DanmakuBlockBottom    bool      `toml:"danmaku_block_bottom"`
@@ -321,10 +331,10 @@ func normalizeFilter(f FilterConfig) FilterConfig {
 
 func DefaultConfig() Config {
 	return Config{
-		Appearance: AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", ContentWidth: "standard", DynamicLayout: "auto", DynamicCardStyle: "flush"},
-		Navigation: NavigationConfig{ClickOpensInBackground: true, OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit", ShowMessageBadge: true, ShowDynamicBadge: true, ShowWatchLaterBadge: false, ShowFavoritesBadge: false},
-		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .85, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
-			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuOutline: "stroke", DanmakuBold: true, RememberRate: true,
+		Appearance: AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, DynamicLayout: "auto", DynamicCardStyle: "flush"},
+		Navigation: NavigationConfig{ClickOpensInBackground: true, BackgroundFeedback: "auto", OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit", ShowMessageBadge: true, ShowDynamicBadge: true, ShowWatchLaterBadge: false, ShowFavoritesBadge: false},
+		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .95, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
+			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
@@ -369,11 +379,17 @@ func (ConfigStore) Load(path string) (Config, error) {
 		cfg.Appearance.UIScale = 1
 	}
 	cfg.Appearance.UIScale = min(1.5, max(.85, cfg.Appearance.UIScale))
-	if !slices.Contains([]string{"compact", "normal", "large"}, cfg.Appearance.CardSize) {
+	if !slices.Contains([]string{"compact", "normal", "large", "custom"}, cfg.Appearance.CardSize) {
 		cfg.Appearance.CardSize = defaults.Appearance.CardSize
 	}
-	if !slices.Contains([]string{"full", "standard", "narrow"}, cfg.Appearance.ContentWidth) {
+	if !slices.Contains([]string{"full", "standard", "narrow", "custom"}, cfg.Appearance.ContentWidth) {
 		cfg.Appearance.ContentWidth = defaults.Appearance.ContentWidth
+	}
+	if cfg.Appearance.CardWidthPx < MinCardWidth || cfg.Appearance.CardWidthPx > MaxCardWidth {
+		cfg.Appearance.CardWidthPx = defaults.Appearance.CardWidthPx
+	}
+	if cfg.Appearance.ContentWidthPx < MinContentWidth || cfg.Appearance.ContentWidthPx > MaxContentWidth {
+		cfg.Appearance.ContentWidthPx = defaults.Appearance.ContentWidthPx
 	}
 	if !slices.Contains([]string{"auto", "two", "single"}, cfg.Appearance.DynamicLayout) {
 		cfg.Appearance.DynamicLayout = defaults.Appearance.DynamicLayout
@@ -383,6 +399,9 @@ func (ConfigStore) Load(path string) (Config, error) {
 	}
 	if !slices.Contains([]string{"home", "hot", "dynamic", "restore"}, cfg.Navigation.StartupPage) {
 		cfg.Navigation.StartupPage = defaults.Navigation.StartupPage
+	}
+	if !slices.Contains([]string{"auto", "text", "tabs"}, cfg.Navigation.BackgroundFeedback) {
+		cfg.Navigation.BackgroundFeedback = defaults.Navigation.BackgroundFeedback
 	}
 	if !slices.Contains([]string{"end", "right"}, cfg.Navigation.NewTabPosition) {
 		cfg.Navigation.NewTabPosition = defaults.Navigation.NewTabPosition
@@ -435,8 +454,13 @@ func (ConfigStore) Load(path string) (Config, error) {
 	} else if !(p.DanmakuSpeedScale >= .5 && p.DanmakuSpeedScale <= 2.5) {
 		p.DanmakuSpeedScale = pdefaults.DanmakuSpeedScale
 	}
-	if !slices.Contains([]string{"stroke", "shadow", "none"}, p.DanmakuOutline) {
-		p.DanmakuOutline = pdefaults.DanmakuOutline
+	// The old default "stroke" now selects enhanced. Keep an explicit opt-out.
+	switch p.DanmakuEffect {
+	case "enhanced", "outline", "soft", "none":
+	case "shadow":
+		p.DanmakuEffect = "soft"
+	default:
+		p.DanmakuEffect = pdefaults.DanmakuEffect
 	}
 	if !(p.DanmakuOpacity >= .1 && p.DanmakuOpacity <= 1) {
 		p.DanmakuOpacity = pdefaults.DanmakuOpacity
