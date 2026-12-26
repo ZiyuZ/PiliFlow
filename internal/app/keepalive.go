@@ -54,6 +54,9 @@ func (a *App) dropWarm(id tabs.TabID) {
 }
 
 func (a *App) forgetTab(id tabs.TabID) {
+	if a.coldID == id {
+		a.coldID = ""
+	}
 	a.dropWarm(id)
 	delete(a.playIntent, id)
 }
@@ -81,6 +84,7 @@ func (a *App) trimWarm(limit int) {
 }
 
 func (a *App) parkPlayback() {
+	a.coldID = ""
 	id := a.tabs.PlayingID.Peek()
 	if id == "" {
 		return
@@ -128,6 +132,61 @@ func (a *App) rememberEnd(id tabs.TabID) {
 	if id == a.tabs.PlayingID.Peek() && a.ctrl.Status.Peek() == player.Ended && !a.live.Peek().isLive() {
 		a.playIntent[id] = finished
 	}
+}
+
+func (a *App) prepareColdSlot(id tabs.TabID) bool {
+	create, install := a.ctrl.ColdSlot()
+	if create == nil {
+		return false
+	}
+	a.coldID = id
+	a.coldGeneration++
+	gen, ctx, post := a.coldGeneration, a.lifetime, a.post
+	a.finish(func() {
+		backend, err := create()
+		// If the event loop exits before the callback runs, the worker
+		// still owns the native backend and must release it.
+		release := func() {
+			if backend != nil && err == nil {
+				_ = backend.Close()
+			}
+		}
+		if ctx.Err() != nil {
+			release()
+			return
+		}
+		accepted := make(chan bool, 1)
+		post(func() {
+			if ctx.Err() != nil || gen != a.coldGeneration || a.coldID != id || a.tabs.PlayingID.Peek() != id {
+				accepted <- false
+				return
+			}
+			a.coldID = ""
+			ok := install(backend, err)
+			accepted <- ok
+			if !ok {
+				return
+			}
+			a.startMedia(id, a.video(id))
+		})
+		select {
+		case ok := <-accepted:
+			if !ok {
+				release()
+			}
+		case <-ctx.Done():
+			// Cancellation and installation are serialized on the UI thread.
+			select {
+			case ok := <-accepted:
+				if ok {
+					return
+				}
+			default:
+			}
+			release()
+		}
+	})
+	return true
 }
 
 func (a *App) loadMedia(id tabs.TabID, src player.MediaSource) error {

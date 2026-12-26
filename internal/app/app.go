@@ -20,6 +20,8 @@ import (
 )
 
 type App struct {
+	coldID          tabs.TabID
+	coldGeneration  uint64
 	startupNotices  []string
 	lifetime        context.Context
 	endLifetime     context.CancelFunc
@@ -189,7 +191,6 @@ func (a *App) SetOnClose(fn func())               { a.onClose = fn }
 func (a *App) SetShutdownRunner(run func(func())) { a.finish = run }
 
 func (a *App) Run() {
-	a.checkMPV()
 	if a.bili != nil {
 		a.restoreSession()
 	}
@@ -350,6 +351,9 @@ func (a *App) activate(id tabs.TabID) {
 		return
 	}
 	v := *t.Video
+	if a.coldID == id && a.tabs.PlayingID.Peek() == id {
+		return
+	}
 	a.ctrl.SetAudioOnly(a.audioMode.Peek())
 	if a.tabs.PlayingID.Peek() == id {
 		b := a.live.Peek()
@@ -379,6 +383,15 @@ func (a *App) activate(id tabs.TabID) {
 	if a.activatePlayback(id, v) {
 		return
 	}
+	if v.LocalPath != "" || a.bili != nil && (v.IsLive || onlineID(v) != "") {
+		if a.prepareColdSlot(id) {
+			return
+		}
+	}
+	a.startMedia(id, v)
+}
+
+func (a *App) startMedia(id tabs.TabID, v tabs.VideoSnapshot) {
 	if v.IsLive && v.RoomID > 0 && a.bili != nil {
 		a.startLivePlayback(id, v)
 		return

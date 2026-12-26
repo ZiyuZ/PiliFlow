@@ -361,8 +361,30 @@ func (c *Controller) Screenshot(path string) error {
 	return errors.New("player: screenshot unsupported")
 }
 
-// ActivateSlot switches to a warm pooled slot by key when c.backend is a
-// *PoolBackend. It reports true when key was already loaded in the pool.
+// ColdSlot snapshots the factory on the UI thread. Only the factory runs
+// in a worker. The installer must be called on the UI thread, and rejects
+// a slot which was reassigned or closed while the engine was starting.
+func (c *Controller) ColdSlot() (func() (Backend, error), func(Backend, error) bool) {
+	p, ok := c.backend.(*PoolBackend)
+	if !ok || c.closed || p.active == nil {
+		return nil, nil
+	}
+	slot, key := p.active, p.active.key
+	h, ok := slot.backend.(*HybridBackend)
+	if !ok || h.realTried || h.realFactory == nil {
+		return nil, nil
+	}
+	return h.realFactory, func(backend Backend, err error) bool {
+		if c.closed || p.active != slot || slot.key != key || h.realTried {
+			return false
+		}
+		h.realTried = true
+		h.installReal(backend, err)
+		return true
+	}
+}
+
+// ActivateSlot reports whether key was already loaded in the pool.
 func (c *Controller) ActivateSlot(key string) bool {
 	if c.closed {
 		return false

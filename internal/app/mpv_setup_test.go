@@ -60,6 +60,7 @@ func TestMPVSetupDownloadAndResume(t *testing.T) {
 		}
 		v.Advance(time.Second)
 	}
+	a.stopSession() // signing out must not cancel a user-requested engine download
 	timeout := time.After(5 * time.Second)
 	for m.busy.Peek() {
 		select {

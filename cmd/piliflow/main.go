@@ -77,6 +77,7 @@ func main() {
 	cfg, path, configNotice := store.LoadForStartup(path, store.Load)
 	initial, sessionPath, sessionNotice := store.LoadForStartup(sessionPath, store.LoadSession)
 	var finalWrites sync.WaitGroup
+	mpvPath, _ := mpv.FindLibrary()
 	mygo.App.WhenReady(func() {
 		mgr := tabs.NewManager()
 		quality := cfg.Player.RenderQuality
@@ -108,6 +109,7 @@ func main() {
 		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})
 		a.SetBili(client, mygo.RunOnMain)
 		a.SetShutdownRunner(finalWrites.Go)
+		a.SetMPVPath(exe, mpvPath)
 		a.SetStartupNotices(configNotice, sessionNotice)
 		a.SetOnClose(func() { cleanupDev(); flush() })
 		a.Run()

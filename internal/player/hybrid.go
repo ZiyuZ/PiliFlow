@@ -58,12 +58,15 @@ func (h *HybridBackend) ensureReal() Backend {
 	}
 	h.realTried = true
 	b, err := h.realFactory()
+	return h.installReal(b, err)
+}
+
+func (h *HybridBackend) installReal(b Backend, err error) Backend {
 	if err != nil {
 		log.Printf("player: real backend unavailable, falling back to mock: %v", err)
 		return nil
 	}
 	h.real = b
-	h.eng.syncChild(b.Engine())
 	if h.hwdec != "" {
 		if setter, ok := b.(hwdecSetter); ok {
 			if err := setter.SetHWDec(h.hwdec); err != nil {

@@ -102,6 +102,9 @@ func (a *App) reloadActive() {
 		return
 	}
 	v := a.video(id)
+	if a.coldID == id {
+		return
+	}
 	if !v.IsLive && onlineID(v) == "" {
 		return
 	}

@@ -10,7 +10,6 @@ import (
 	"syscall"
 
 	"github.com/ZiyuZ/PiliFlow/internal/installer"
-	"github.com/ZiyuZ/PiliFlow/internal/player/mpv"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	"github.com/egoist/mygo"
@@ -36,13 +35,13 @@ func newMPVSetup(dir string, src installer.MPVSource) *mpvSetup {
 	}
 }
 
-func (a *App) checkMPV() {
+func (a *App) SetMPVPath(exe, path string) {
 	if runtime.GOOS != "windows" {
 		return
 	}
-	if exe, err := os.Executable(); err == nil {
+	if exe != "" {
 		m := newMPVSetup(filepath.Dir(exe), installer.DefaultMPVSource())
-		if path, err := mpv.FindLibrary(); err == nil {
+		if path != "" {
 			m.installedPath.Set(path)
 			m.missing.Set(false)
 		}

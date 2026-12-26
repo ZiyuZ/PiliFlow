@@ -39,6 +39,35 @@ func (s audioSpy) SetAudioOnly(on bool) {
 	s.Backend.SetAudioOnly(on)
 }
 
+func TestColdSlotDiscardAfterTabChange(t *testing.T) {
+	dispatch := make(chan func(), 2)
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), func() player.Backend {
+		return player.NewPoolBackend(1, func() player.Backend {
+			return player.NewHybridBackend(nil, func() (player.Backend, error) { return player.NewMockBackend(), nil })
+		})
+	})
+	defer a.ctrl.Close()
+	defer a.endLifetime()
+	a.post = func(fn func()) { dispatch <- fn }
+	open := func(name string) func() {
+		a.open(tabs.VideoSnapshot{ID: name, LocalPath: name}, true)
+		select {
+		case f := <-dispatch:
+			return f
+		case <-time.After(3 * time.Second):
+			t.Fatal("engine not created")
+			return nil
+		}
+	}
+	first := open("first.mp4")
+	second := open("second.mp4")
+	second()
+	first()
+	if got := a.ctrl.Source.Peek().PathOrURL; got != "second.mp4" {
+		t.Fatal("late slot replaced active source", got)
+	}
+}
+
 func TestKeepAliveBrowse(t *testing.T) {
 	for _, bg := range []bool{false, true} {
 		cfg := store.DefaultConfig()
