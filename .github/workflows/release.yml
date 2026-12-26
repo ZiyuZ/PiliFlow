@@ -111,10 +111,10 @@ jobs:
           if [[ "$PRERELEASE" == "true" ]]; then
             args+=(--prerelease)
           fi
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.exe dist/*.zip \
-              --repo "$GITHUB_REPOSITORY" --clobber
+          # Read the annotated tag from the checkout. --notes-from-tag
+          # requires gh to infer the repository from the local remote.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.exe dist/*.zip --clobber
           else
-            gh release create "$TAG" dist/*.exe dist/*.zip \
-              --repo "$GITHUB_REPOSITORY" --verify-tag "${args[@]}"
+            gh release create "$TAG" dist/*.exe dist/*.zip --verify-tag "${args[@]}"
           fi
