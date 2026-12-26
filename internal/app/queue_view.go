@@ -22,11 +22,12 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 			return
 		}
 		ui.Row().Children(func() {
-			label := fmt.Sprintf("正片 · %d 集", episodes)
-			if episodes == 0 {
-				label = fmt.Sprintf("%s · %d 个视频", a.queueSource.Get(), n)
-			}
-			ui.Text(label).Style(theme.Caption, s.TextColor(p.Accent), s.Background(p.AccentSoft), s.Padding(5, 8), s.Radius(theme.RadiusXS))
+			ui.Text(func() string {
+				if episodes > 0 {
+					return fmt.Sprintf("正片 · %d 集", episodes)
+				}
+				return fmt.Sprintf("%s · %d 个视频", a.queueSource.Get(), n)
+			}).Style(theme.Caption, s.TextColor(p.Accent), s.Background(p.AccentSoft), s.Padding(5, 8), s.Radius(theme.RadiusXS))
 			if episodes == 0 {
 				ui.Spacer()
 				w.ActionButton(ui.ButtonBase(), w.Trash2, "清空队列").Style(theme.TapMotion(), s.Padding(5, 7), s.TextColor(p.TextSecondary), s.Hover(s.TextColor(p.Danger)), s.Cursor(s.CursorPointer)).OnClick(func() { a.setQueue("", nil) })
