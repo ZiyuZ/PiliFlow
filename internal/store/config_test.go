@@ -755,6 +755,8 @@ func TestNavigationBadgeConfigDefaultsAndRoundTrip(t *testing.T) {
 	}
 
 	raw := `[navigation]
+rail_order = ["hot", "home", "dynamic"]
+hidden_rail_items = ["live"]
 show_dynamic_badge = false
 show_watch_later_badge = true
 show_favorites_badge = true
@@ -766,7 +768,7 @@ show_favorites_badge = true
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Navigation.ShowDynamicBadge || !cfg.Navigation.ShowWatchLaterBadge || !cfg.Navigation.ShowFavoritesBadge {
+	if len(cfg.Navigation.RailOrder) != 3 || len(cfg.Navigation.HiddenRailItems) != 1 || cfg.Navigation.ShowDynamicBadge || !cfg.Navigation.ShowWatchLaterBadge || !cfg.Navigation.ShowFavoritesBadge {
 		t.Fatalf("badge fields not loaded: %+v", cfg.Navigation)
 	}
 	if err := Save(path, cfg); err != nil {

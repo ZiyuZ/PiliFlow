@@ -2,6 +2,7 @@ package player
 
 import (
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,29 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestBufferedEnd(t *testing.T) {
+	c := NewController(NewMockBackend())
+	defer c.Close()
+	for _, tc := range [][3]float64{{60, 100, .6}, {101, 100, 1}, {0, 100, 0}, {15, 0, 0}, {math.NaN(), 40, 0}} {
+		c.Duration.Set(time.Duration(tc[1]) * time.Second)
+		c.syncBuffer(Diagnostics{CacheEndSec: tc[0]})
+		if got := c.Buffered.Peek(); got != tc[2] {
+			t.Fatal(tc, got)
+		}
+	}
+	c.Duration.Set(100 * time.Second)
+	for _, remaining := range []float64{10, 9.75, 9.5, 9.25, 9, 0} {
+		c.syncBuffer(Diagnostics{CacheDurationSec: remaining, CacheEndSec: 99.96, CacheEOF: true})
+		if got := c.Buffered.Peek(); got != 1 {
+			t.Fatal("buffer retreated at EOF", got)
+		}
+	}
+	c.syncBuffer(Diagnostics{CacheEndSec: 30})
+	if c.Buffered.Peek() != .3 {
+		t.Fatal("stale buffered end after seeking to another range")
+	}
+}
 
 type testClock struct {
 	t time.Time

@@ -11,10 +11,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
+const upNextWidth = 310
+
+func upNextPose(stageW float32, bar ui.Size, open, overlay bool) s.Transform {
+	pose := s.Transform{Scale: 1}
+	if open {
+		pose.X = -drawerWidth()
+		if overlay {
+			pose.X -= 12
+		}
+	}
+	controls := controlsPose(stageW, open, overlay)
+	right := stageW/2 + controls.X + bar.Width*controls.Scale/2
+	left := stageW - 20 + pose.X - upNextWidth
+	if left < right+12 {
+		pose.Y = -bar.Height*(1+controls.Scale)/2 - 12
+	}
+	return pose
+}
+
+func (a *App) upNext(id tabs.TabID, p theme.Palette, pose func() s.Transform) {
 	ctx := ui.Current()
 	skip := ui.NewSignal(-1)
 	seconds := ui.NewSignal(3)
+	var preload <-chan *nextLoad
 	cancel := func() { skip.Set(-1) }
 	// Mounting an already ended tab must not restart a cancelled countdown.
 	canAdvance := func() bool {
@@ -43,6 +63,19 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 	}
 	play := func() {
 		if n := candidate(); n != (nextVideo{}) {
+			select {
+			case result := <-preload:
+				if result.candidate == n {
+					a.nextLoad = result
+				}
+				defer func() {
+					a.nextLoad = nil
+					if result.media != nil {
+						a.finish(result.media.Close)
+					}
+				}()
+			default:
+			}
 			cancel()
 			a.playNext(id, n)
 			if a.tabs.PlayingID.Peek() != id && a.tabs.PlayingID.Peek() == a.tabs.ActiveID.Peek() {
@@ -60,11 +93,13 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 	ui.OnCleanup(stopCountdown)
 	ui.Watch(candidate, func(n, _ nextVideo) {
 		stopCountdown()
+		preload = nil
 		if n == (nextVideo{}) {
 			cancel()
 			return
 		}
 		seconds.Set(3)
+		preload = a.preloadNext(id, n)
 		var tick func()
 		tick = func() {
 			if candidate() != n {
@@ -83,7 +118,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 		if n == (nextVideo{}) {
 			return
 		}
-		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Right(20), s.When(open, s.X(-float32(drawerWidth()+12))), s.Bottom(a.aboveControls(id, 108)), s.Width(310), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Enter(s.Opacity(0), s.Y(6)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
+		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Right(20), s.Bottom(20), s.Pose(pose), s.Width(upNextWidth), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Enter(s.Opacity(0), s.Scale(.98)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
 			ui.Text(func() string { return fmt.Sprintf("即将播放 · %ds", seconds.Get()) }).Style(theme.Caption, theme.Tabular, s.TextColor(p.Accent))
 			ui.Text(n.video.Title).Style(theme.CardTitle, s.MaxLines(1), s.TextColor(p.Text))
 			ui.Text(n.video.Author+" · "+durationLabel(n.video)).Style(theme.Caption, theme.Tabular, s.MaxLines(1), s.TextColor(p.TextSecondary))

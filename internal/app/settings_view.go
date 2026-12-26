@@ -18,14 +18,18 @@ import (
 var modes = []string{"adaptive", "squeeze", "overlay"}
 var modeNames = []string{"自适应", "挤压", "覆盖"}
 
+var settingsPages = []section{
+	{"外观", w.Sun}, {"浏览与标签", w.Compass}, {"播放与画质", w.Play}, {"交互与快捷键", w.Zap}, {"弹幕", w.MessageSquare}, {"内容屏蔽", w.Shield}, {"账号与隐私", w.User}, {"第三方服务", w.Plug}, {"数据与诊断", w.Database}, {"关于", w.Info},
+}
+
 func (a *App) settings(p theme.Palette) {
-	pages := []section{{"外观", w.Sun}, {"浏览与标签", w.Compass}, {"播放与画质", w.Play}, {"交互与快捷键", w.Zap}, {"弹幕", w.MessageSquare}, {"内容屏蔽", w.Shield}, {"账号与隐私", w.User}, {"数据与诊断", w.Database}, {"关于", w.Info}}
+	pages := settingsPages
 	ui.Row().Style(s.Size(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(204), s.Height(s.Fill), s.Background(p.RailBg), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Hairline), s.Padding(20, 12), s.Gap(4)).Children(func() {
 			ui.Text("设置").Style(theme.PageTitle, s.TextColor(p.Text), s.Padding(0, 12, 16))
 			for i, item := range pages {
-				ui.ButtonBase().Label(item.title).OnClick(func() { a.settingsPage.Set(i); a.scroll[tabs.SectionSettings].ScrollTo(0, 0) }).Style(s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(10), s.Justify(s.Start), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.When(func() bool { return a.settingsPage.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() {
-					if i == 8 {
+				ui.ButtonBase().Label(item.title).OnClick(func() { a.settingsPage.Set(i); a.scroll[tabs.SectionSettings].ScrollTo(0, 0) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(10), s.Justify(s.Start), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.When(func() bool { return a.settingsPage.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() {
+					if i == len(pages)-1 {
 						a.updateDot(p, 15, 14)
 					}
 					ui.Icon(item.icon).Style(s.Size(17))
@@ -36,6 +40,25 @@ func (a *App) settings(p theme.Palette) {
 		ui.ScrollView().TrackScroll(a.scroll[tabs.SectionSettings]).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(24, 32)).Children(func() {
 			a.settingsContent(p, pages)
 		})
+	})
+}
+
+// A dependent setting takes no space when hidden. Animate only changes
+// made on this page, so opening Settings never shifts the initial layout.
+func conditionalSettings(visible func() bool, rows func()) {
+	initial := ui.Untrack(visible)
+	ui.Show(visible, func() {
+		first := initial
+		initial = false
+		if theme.ReduceMotion.Peek() {
+			rows()
+			return
+		}
+		chunk := ui.Column().Style(s.Width(s.Fill), s.Exit(s.Collapse(true), s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionSettings)))
+		if !first {
+			chunk.Style(s.Enter(s.Collapse(true), s.Opacity(0)))
+		}
+		chunk.Children(rows)
 	})
 }
 
@@ -83,8 +106,8 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			})
 		})
 	}
-	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(680), s.Gap(14), s.AlignSelf(s.Center)).Children(func() {
-		ui.DynamicOn(a.settingsPage.Get, func(page int) {
+	ui.DynamicOn(a.settingsPage.Get, func(page int) {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(680), s.Gap(14), s.AlignSelf(s.Center), theme.PaneMotion()).Children(func() {
 			ui.Text(pages[page].title).Style(s.FontSize(20), s.FontWeight(700), s.TextColor(p.Text))
 			switch page {
 			case 0:
@@ -101,20 +124,37 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 							}
 						})
 					})
-					managed("浮层材质", "用于播放控制栏、信息卡和覆盖式抽屉", func(disabled bool) {
+				})
+				group("播放器外观", func() {
+					managed("浮层材质", "用于控制栏、信息卡和右侧抽屉", func(disabled bool) {
 						segments([]string{"液态玻璃", "毛玻璃", "纯净"}, []string{"liquid", "frosted", "plain"}, func(c *store.Config) *string { return &c.Player.OverlayMaterial }, disabled, "plain")
 					})
+					conditionalSettings(a.liquidDrawer, func() {
+						intSlider(a, p, "液态玻璃强度", "同时调整控制栏和抽屉的通透感与边缘折射", w.SliderInputOptions{Min: 0, Max: 100, Step: 1, Unit: "%"}, func(c *store.Config) *int { return &c.Player.GlassStrength })
+					})
+					a.glassPreview(p)
+					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
+					conditionalSettings(func() bool { return a.cfg.Get().Player.DrawerMode == "adaptive" }, func() {
+						choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
+					})
+					choice("抽屉外观主题", "独立调整播放器右侧抽屉的配色", []string{"深色", "浅色", "跟随应用"}, []string{"dark", "light", "system"}, func(c *store.Config) *string { return &c.Player.DrawerTheme })
+					conditionalSettings(func() bool { return !a.liquidDrawer() }, func() {
+						floatSlider(a, p, "抽屉背景不透明度", "调到 100% 时使用纯色背景", w.SliderInputOptions{Min: 50, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DrawerOpacity })
+					})
+					toggle("鼠标移至右边缘自动呼出抽屉", "移开后自动收起，按 D 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
+					floatSlider(a, p, "控制栏自动隐藏", "播放时鼠标停止移动后的等待时间，设为 0 表示不自动隐藏", w.SliderInputOptions{Max: 15, Step: .5, Decimals: 1, Unit: "秒", ZeroLabel: "不自动隐藏"}, 1, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
 				})
 				group("页面与排版", func() {
+					a.railSettings(p)
 					w.SettingsRow("界面缩放", "调整整个应用的显示比例", func() {
 						w.SegmentedControl(p, []string{"85%", "90%", "100%", "110%", "125%", "150%"}, func() int { return scaleIndex(a.cfg.Get().Appearance.UIScale) }, func(i int) { a.setScale(scales[i]) }, 330)
 					})
 					choice("内容宽度", "控制信息流左右留白，内容始终居中", []string{"铺满", "标准", "窄版", "自定义"}, []string{"full", "standard", "narrow", "custom"}, func(c *store.Config) *string { return &c.Appearance.ContentWidth })
-					ui.Show(func() bool { return a.cfg.Get().Appearance.ContentWidth == "custom" }, func() {
+					conditionalSettings(func() bool { return a.cfg.Get().Appearance.ContentWidth == "custom" }, func() {
 						intSlider(a, p, "内容最大宽度", "窗口较窄时自动缩小", w.SliderInputOptions{Min: store.MinContentWidth, Max: store.MaxContentWidth, Step: 20, Unit: "px"}, func(c *store.Config) *int { return &c.Appearance.ContentWidthPx })
 					})
 					choice("视频封面大小", "调整首页、分区、搜索与收藏等列表的封面密度", []string{"紧凑", "标准", "大封面", "自定义"}, []string{"compact", "normal", "large", "custom"}, func(c *store.Config) *string { return &c.Appearance.CardSize })
-					ui.Show(func() bool { return a.cfg.Get().Appearance.CardSize == "custom" }, func() {
+					conditionalSettings(func() bool { return a.cfg.Get().Appearance.CardSize == "custom" }, func() {
 						intSlider(a, p, "封面目标宽度", "按可用宽度自动排成整列，实际宽度略有浮动", w.SliderInputOptions{Min: store.MinCardWidth, Max: store.MaxCardWidth, Step: 10, Unit: "px"}, func(c *store.Config) *int { return &c.Appearance.CardWidthPx })
 					})
 					choice("动态布局", "控制动态页面的分栏方式", []string{"自动瀑布流", "双列", "单列"}, []string{"auto", "two", "single"}, func(c *store.Config) *string { return &c.Appearance.DynamicLayout })
@@ -134,15 +174,9 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 							})
 						})
 					})
-					ui.Show(func() bool { return !restore.Get() }, func() {
+					conditionalSettings(func() bool { return !restore.Get() }, func() {
 						settingSelect(a, "启动默认页", "", []string{"首页", "热榜", "动态"}, []string{"home", "hot", "dynamic"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
 					})
-				})
-				group("侧栏气泡数字", func() {
-					toggle("消息未读数气泡", "", func(c *store.Config) *bool { return &c.Navigation.ShowMessageBadge })
-					toggle("动态未读数气泡", "", func(c *store.Config) *bool { return &c.Navigation.ShowDynamicBadge })
-					toggle("稍后再看数量气泡", "", func(c *store.Config) *bool { return &c.Navigation.ShowWatchLaterBadge })
-					toggle("收藏夹总数气泡", "统计所有收藏夹中的视频数量", func(c *store.Config) *bool { return &c.Navigation.ShowFavoritesBadge })
 				})
 				group("点击打开新标签行为", func() {
 					behavior := func(title string, backgroundFirst bool, field func(*store.Config) *bool) {
@@ -218,6 +252,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("进度条缩略图", "悬停时预览对应画面", func(c *store.Config) *bool { return &c.Player.TimelineShots })
 					toggle("高能进度条", "在进度条上方显示视频热度曲线", func(c *store.Config) *bool { return &c.Player.TimelineHeat })
 				})
+
 				group("播放策略", func() {
 
 					settingSelect(a, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
@@ -230,15 +265,6 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					intSlider(a, p, "字幕字号", "", w.SliderInputOptions{Min: 12, Max: 36, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.SubtitleFontSize })
 					floatSlider(a, p, "字幕背景不透明度", "", w.SliderInputOptions{Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.SubtitleBgOpacity })
 					intSlider(a, p, "字幕底边距", "", w.SliderInputOptions{Min: 12, Max: 160, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.SubtitleBottomPx })
-				})
-				group("侧边抽屉与控制栏", func() {
-					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
-					choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
-					choice("抽屉外观主题", "", []string{"深色", "浅色", "跟随应用"}, []string{"dark", "light", "system"}, func(c *store.Config) *string { return &c.Player.DrawerTheme })
-					floatSlider(a, p, "抽屉背景不透明度", "100% 为完全不透明纯色背景", w.SliderInputOptions{Min: 50, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DrawerOpacity })
-					toggle("鼠标移至右边缘自动呼出抽屉", "移开后自动收起，按 D 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
-					floatSlider(a, p, "控制栏自动隐藏", "播放时鼠标停止移动后的等待时间，设为 0 表示不自动隐藏", w.SliderInputOptions{Max: 15, Step: .5, Decimals: 1, Unit: "秒", ZeroLabel: "不自动隐藏"}, 1, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
-
 				})
 			case 3:
 
@@ -278,20 +304,16 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 				group("智能合并与空降（Pakku 引擎）", func() {
 					toggle("合并重复弹幕", "将相近时间内的重复或近似弹幕合并为 ×N", func(c *store.Config) *bool { return &c.Player.DanmakuMerge })
-					ui.DynamicOn(func() bool { return a.cfg.Get().Player.DanmakuMerge }, func(on bool) {
-						if !on {
-							w.SettingsRow("合并时间窗口", "开启合并后可调整", func() { ui.Text("合并已关闭").Style(theme.Caption, s.TextColor(p.TextMuted)) })
-							return
-						}
+					conditionalSettings(func() bool { return a.cfg.Get().Player.DanmakuMerge }, func() {
 						intSlider(a, p, "合并时间窗口", "在此时间范围内合并相似弹幕", w.SliderInputOptions{Min: 5, Max: 120, Step: 5, Unit: "秒"}, func(c *store.Config) *int { return &c.Player.DanmakuMergeWindowSec })
+						toggle("合并弹幕按热度适度放大", "重复次数越多，字号越大", func(c *store.Config) *bool { return &c.Player.DanmakuEnlargeMerged })
 					})
-					toggle("合并弹幕按热度适度放大", "重复次数越多，字号越大", func(c *store.Config) *bool { return &c.Player.DanmakuEnlargeMerged })
 					toggle("弹幕语义空降提示", "本地分析弹幕与高赞评论中的空降坐标，无需外部服务", func(c *store.Config) *bool { return &c.Player.DanmakuAirdrop })
 				})
 				group("屏蔽规则", func() {
 					toggle("避让字幕", "为画面底部和已开启的字幕预留空间", func(c *store.Config) *bool { return &c.Player.DanmakuAvoidSubs })
 					toggle("使用云端屏蔽规则", "登录后读取哔哩哔哩账号的弹幕规则，与本地规则一起使用", func(c *store.Config) *bool { return &c.Player.DanmakuCloud })
-					ui.Show(func() bool { return a.cfg.Get().Player.DanmakuCloud && a.auth.Get().IsSignedIn() }, func() {
+					conditionalSettings(func() bool { return a.cfg.Get().Player.DanmakuCloud && a.auth.Get().IsSignedIn() }, func() {
 						ui.Button("刷新云端屏蔽规则").OnClick(a.refreshCloudRules)
 					})
 					toggle("屏蔽顶部弹幕", "隐藏顶部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockTop })
@@ -311,11 +333,16 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				group("", func() { a.accountSettings(p) })
 				group("隐私与历史", func() {
 					toggle("无痕模式", "不记录观看与搜索历史，不上报播放进度", func(c *store.Config) *bool { return &c.Player.Incognito })
-					toggle("上报观看历史", "关闭后不向 B 站上报播放进度（无痕观看）", func(c *store.Config) *bool { return &c.Player.ReportHistory })
+					conditionalSettings(func() bool { return !a.cfg.Get().Player.Incognito }, func() {
+						toggle("上报观看历史", "关闭后不向 B 站上报播放进度", func(c *store.Config) *bool { return &c.Player.ReportHistory })
+					})
 				})
 			case 7:
-				a.dataSettings(p, group)
+				group("社区空降助手", func() { a.communitySettings(p) })
+				group("Bangumi 番组计划", func() { a.bangumiSettings(p) })
 			case 8:
+				a.dataSettings(p, group)
+			case 9:
 				a.aboutPage(p, group)
 			}
 		})
@@ -436,7 +463,7 @@ func (a *App) accentSettings(p theme.Palette) {
 			for _, opt := range []struct{ key, name string }{{"pink", "珊瑚粉"}, {"blue", "冰川蓝"}, {"green", "翠绿"}, {"amber", "琥珀金"}, {"system", "跟随系统"}} {
 				dot := theme.AccentColorFor(opt.key, false, theme.SystemAccent.Peek())
 				ui.ButtonBase().Label("强调色 · "+opt.name).OnClick(func() { a.change(func(c *store.Config) { c.Appearance.AccentColor = opt.key }) }).Style(
-					s.Height(32), s.Padding(0, 11), s.Gap(6), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)),
+					theme.TapMotion(), s.Height(32), s.Padding(0, 11), s.Gap(6), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)),
 					s.When(func() bool { return theme.AccentChoice.Get() == opt.key }, s.BorderColor(p.Accent), s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() {
 					ui.Box().Style(s.Size(13), s.Radius(theme.RadiusPill), s.Background(dot))
 					ui.Text(opt.name).Style(theme.Caption, s.FontWeight(500))

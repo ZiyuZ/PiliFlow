@@ -139,7 +139,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 	}))
 	more := func() { a.loadUserVideos(u, true) }
 	watchScrollBottom(u.scroll, u.videos, more)
-	page := ui.Column().Style(s.Size(s.Fill), s.Padding(theme.PagePadY, 0), s.Gap(18))
+	page := ui.Column().Style(theme.PaneMotion(), s.Size(s.Fill), s.Padding(theme.PagePadY, 0), s.Gap(18))
 	size := page.Size()
 	page.Children(func() {
 		ui.Column().Style(a.feedContent(), s.Gap(18)).Children(func() {

@@ -352,7 +352,7 @@ func (a *App) profile(p theme.Palette, auth AuthSnapshot, closeButton func()) {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		for i, sec := range []tabs.BrowseSection{tabs.SectionFavorites, tabs.SectionHistory, tabs.SectionSettings} {
 			label := []string{"我的收藏", "观看历史", "账号设置"}[i]
-			ui.ButtonBase().Label(label).Style(s.Width(s.Fill), s.Height(40), s.Justify(s.Start), s.Gap(10), s.Padding(0, 10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg))).OnClick(func() {
+			ui.ButtonBase().Label(label).Style(theme.HoverMotion(), s.Width(s.Fill), s.Height(40), s.Justify(s.Start), s.Gap(10), s.Padding(0, 10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg))).OnClick(func() {
 				a.loginOpen.Set(false)
 				if sec == tabs.SectionSettings {
 					a.settingsPage.Set(6)

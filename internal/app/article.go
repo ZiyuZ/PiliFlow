@@ -23,7 +23,7 @@ func (a *App) articleDialog(p theme.Palette) {
 	})
 	ui.DialogBase(open, func(back, panel ui.Element) {
 		back.Style(s.Background(p.Bg))
-		panel.Label("专栏阅读").Style(s.Size(s.Fill), s.Background(p.Bg), s.TextColor(p.Text)).Children(func() {
+		panel.Label("专栏阅读").Style(theme.FadeMotion(), s.Size(s.Fill), s.Background(p.Bg), s.TextColor(p.Text)).Children(func() {
 			ui.DynamicOn(a.article.Get, func(t bili.LinkTarget) {
 				if t.ReadingURL() != "" {
 					a.reader(p, t, func() { open.Set(false) })

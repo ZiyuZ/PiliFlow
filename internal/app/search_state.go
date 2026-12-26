@@ -217,7 +217,7 @@ func (a *App) userResults(p theme.Palette, f *feed, d *feedData, width func() fl
 		}
 		return d.users
 	}, func(u bili.SearchUserItem) int64 { return u.MID }, func(u bili.SearchUserItem) {
-		ui.ButtonBase().Label(u.Name).OnClick(func() { a.openUser(u.MID, u.Name, u.Face) }).Style(s.Width(s.Fill), s.Background(p.Surface), s.Hover(s.Background(p.SurfaceHover)), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusMD), s.Padding(16)).Children(func() {
+		ui.ButtonBase().Label(u.Name).OnClick(func() { a.openUser(u.MID, u.Name, u.Face) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Background(p.Surface), s.Hover(s.Background(p.SurfaceHover)), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusMD), s.Padding(16)).Children(func() {
 			w.AuthorHeaderCard(p, u.Face, u.Name, u.Sign, fmt.Sprintf("粉丝 %s  ·  投稿 %s", countLabel(u.Fans), countLabel(u.Videos)), true, nil)
 		})
 	})

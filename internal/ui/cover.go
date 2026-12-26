@@ -57,34 +57,46 @@ func RemoteImage(raw string, maxSide int) ui.Element {
 }
 
 func Cover(c Card) {
-	cover(c, s.AspectRatio(16.0/9), theme.RadiusMD, 640)
+	if c.Poster {
+		cover(c, s.AspectRatio(3.0/4), theme.RadiusMD, 480, 8)
+		return
+	}
+	cover(c, s.AspectRatio(16.0/9), theme.RadiusMD, 640, 8)
 }
 
 func CoverFlush(c Card) {
-	cover(c, s.AspectRatio(16.0/9), 0, 640)
+	cover(c, s.AspectRatio(16.0/9), 0, 640, 8)
 }
 
-func CompactCover(c Card, radius float32) { cover(c, s.AspectRatio(16.0/9), radius, 320) }
+const compactBadgeInset = 6
+
+func CompactCover(c Card, radius float32) {
+	cover(c, s.AspectRatio(16.0/9), radius, 320, compactBadgeInset)
+}
 
 func GalleryArt(art int) {
-	cover(Card{Art: art}, s.Height(s.Fill), theme.RadiusMD, 640)
+	cover(Card{Art: art}, s.Height(s.Fill), theme.RadiusMD, 640, 8)
 }
 
 func LiveCover(url string, badges func()) {
-	cover(Card{CoverURL: url}, s.AspectRatio(16.0/9), theme.RadiusMD, 640, badges)
+	cover(Card{CoverURL: url}, s.AspectRatio(16.0/9), theme.RadiusMD, 640, 8, badges)
 }
-func cover(c Card, height s.Attr, radius float32, width int, overlay ...func()) {
+func cover(c Card, height s.Attr, radius float32, width, badgeInset int, overlay ...func()) {
 	colors := prints[c.Art%len(prints)]
 	ink, spot := s.Hex(colors[2]), s.Hex(colors[3])
 	p := theme.OnDark
 	ui.Box().Style(s.Width(s.Fill), height, s.Radius(radius), s.Overflow(s.Clip),
 		ui.GradientFill(ui.LinearGradient{From: s.Hex(colors[0]), To: s.Hex(colors[1]), Angle: 155})).Children(func() {
+		var image ui.Element
 		if c.CoverURL != "" {
-			RemoteImage(c.CoverURL, width).Label("视频封面")
+			image = RemoteImage(c.CoverURL, width).Label("视频封面")
 		} else {
-			ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.GroupHover(s.Scale(1.02)), ui.Animate(ui.Untrack(theme.TransitionCard))).Draw(func(b *ui.Painter, r ui.Rect) {
+			image = ui.Box().Style(s.Position(s.Absolute), s.Insets(0)).Draw(func(b *ui.Painter, r ui.Rect) {
 				drawPrint(b, r, c.Art, ink, spot)
 			})
+		}
+		if !theme.ReduceMotion.Peek() {
+			image.Style(s.GroupHover(s.Scale(1.025)), ui.Animate(ui.Untrack(theme.TransitionCard)))
 		}
 		if len(overlay) > 0 {
 			overlay[0]()
@@ -101,16 +113,32 @@ func cover(c Card, height s.Attr, radius float32, width int, overlay ...func()) 
 				if progress <= 0 {
 					return
 				}
-				ui.Box().Label("观看进度").Style(s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0), s.Height(4), s.Background(p.BadgeBg)).Children(func() {
+				if progress >= 1 {
+					ui.Box().IgnoreInput(true).Label("已看完").Style(s.Position(s.Absolute), s.Insets(0), s.Background(s.RGBA(0, 0, 0, .2)))
+				}
+				barHeight := float32(4)
+				if width == 320 {
+					barHeight = 3
+				}
+				ui.Box().IgnoreInput(true).Label("观看进度").Style(s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Right(0), s.Height(barHeight), s.Background(p.BadgeBg)).Children(func() {
 					ui.Box().Style(s.Height(s.Fill), s.Width(s.Percent(100*min(1, progress))), s.Background(s.Palette.Accent))
 				})
+			})
+		}
+		if c.PosterScores != nil {
+			ui.DynamicOn(c.PosterScores, func(scores string) {
+				if scores != "" {
+					ui.Text(scores).IgnoreInput(true).Style(theme.Micro, theme.Tabular, s.FontWeight(600), s.LineHeight(1.4),
+						s.Position(s.Absolute), s.Top(badgeInset), s.Left(badgeInset), s.Padding(3, 6),
+						s.Radius(theme.RadiusXS), s.Background(p.BadgeBg), s.TextColor(p.Text))
+				}
 			})
 		}
 		if c.Duration == "" {
 			return
 		}
 		ui.Text(c.Duration).Style(theme.Micro, theme.Tabular,
-			s.Position(s.Absolute), s.Bottom(8), s.Right(8),
+			s.Position(s.Absolute), s.Bottom(badgeInset), s.Right(badgeInset),
 			s.Padding(3, 6),
 			s.Radius(theme.RadiusXS),
 			s.Background(p.BadgeBg),

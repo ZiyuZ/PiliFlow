@@ -110,6 +110,76 @@ func TestAuthorDrawerAndVideoMetadata(t *testing.T) {
 	}
 }
 
+func TestDrawerSelectorAndCoverAlignment(t *testing.T) {
+	a, b, _ := batchPlayback(t)
+	a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) { v.DrawerTab = tabs.DrawerTabQueue })
+	open, overlay := ui.NewSignal(true), ui.NewSignal(false)
+	view := ui.NewTester(func() {
+		a.drawerPanel(b.id, open.Get, func() { open.Set(false) }, theme.Dark, overlay.Get)
+	}, 480, 640)
+	defer view.Close()
+	step := func() { view.Advance(500 * time.Millisecond) }
+	find := func(name string) ui.Rect {
+		t.Helper()
+		r, ok := view.Find(name)
+		if !ok || r.W <= 0 {
+			t.Fatalf("missing %s: %v", name, view.Texts())
+		}
+		return r
+	}
+	for _, floating := range []bool{false, true} {
+		overlay.Set(floating)
+		step()
+		tabsRow, sortRow := find("详情分页"), find("队列排序")
+		closeButton := find("关闭抽屉")
+		panel := find("视频详情")
+		if !floating && a.liquidDrawer() && (panel.X < 480-drawerWidth() || panel.X+panel.W >= 480) {
+			t.Fatal("docked glass must stay inside the reserved rail", panel)
+		}
+		if tabsRow.X != sortRow.X || sortRow.X+sortRow.W != closeButton.X+closeButton.W {
+			t.Fatal("queue selector should span the full content width", floating, tabsRow, sortRow, closeButton)
+		}
+		if _, ok := view.Find("已打开视频标签"); ok {
+			t.Fatal("unexpected heading for open tabs")
+		}
+	}
+	item := bili.VideoItem{BVID: "BV2", Title: "足够长的标题，让标题换成两行，封面仍应与操作按钮保持对齐", Author: "作者", CoverURL: "mock:video", DurationSec: 125, Views: 555, Danmaku: 9}
+	b.vod.related.Set(&result[bili.VideoItem]{items: []bili.VideoItem{item}})
+	item.PlaybackPercent = 100
+	b.vod.authorVideos.state.Set(&feedData{items: []bili.VideoItem{item}, page: 1})
+	b.vod.detail.Peek().AuthorMID = 42
+	for _, tab := range []string{"推荐", "投稿"} {
+		if err := view.Click(tab); err != nil {
+			t.Fatal(err)
+		}
+		step()
+		cover := find("视频封面")
+		if tab == "投稿" {
+			bar, tint := find("观看进度"), find("已看完")
+			if bar.W != cover.W || bar.Y+bar.H != cover.Y+cover.H || tint != cover {
+				t.Fatal("progress must stay inside the cover", cover, bar, tint)
+			}
+		} else if _, ok := view.Find("观看进度"); ok {
+			t.Fatal("missing history must not imply a view")
+		}
+		view.MoveTo(cover.Center())
+		step()
+		button := find("在后台新标签页打开")
+		duration := find("02:05")
+		if button.W != 24 || button.H != 24 || button.X-cover.X != 6 || button.Y-cover.Y != 6 || button.Y+button.H > duration.Y || cover.X+cover.W-duration.X-duration.W != 6 {
+			t.Fatal(tab, cover, button)
+		}
+	}
+	before, count := a.tabs.ActiveID.Peek(), len(a.tabs.Tabs.Peek())
+	if err := view.Click("在后台新标签页打开"); err != nil {
+		t.Fatal(err)
+	}
+	step()
+	if a.tabs.ActiveID.Peek() != before || len(a.tabs.Tabs.Peek()) != count+1 {
+		t.Fatal("cover action should only open a background tab")
+	}
+}
+
 func TestDrawerListVirtualizationAndFiltering(t *testing.T) {
 	a, b, _ := batchPlayback(t)
 	items := make([]bili.VideoItem, 300)

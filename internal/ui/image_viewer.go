@@ -57,7 +57,7 @@ func ImageViewer(open *ui.Signal[bool], options func() ImageViewerOptions) {
 			close: func() { open.Set(false) },
 		}
 		back.Style(s.Background(s.Hex("#101116")))
-		panel.Label("图片预览").Style(s.Size(s.Fill), s.Overflow(s.Clip), s.TextColor(theme.OnDark.Text)).
+		panel.Label("图片预览").Style(theme.FadeMotion(), s.Size(s.Fill), s.Overflow(s.Clip), s.TextColor(theme.OnDark.Text)).
 			OnPointerMove(func(_, _ float32) { v.wake() }).OnClick(v.close)
 		v.canvas()
 		v.shortcuts()
@@ -218,7 +218,7 @@ func (v *imageViewer) canvas() {
 				})
 				return
 			}
-			ui.Image(img.bitmap).Fit(ui.Contain).Label("预览图像").Style(s.Position(s.Absolute), s.Dynamic(func() s.Attr {
+			ui.Image(img.bitmap).Fit(ui.Contain).Label("预览图像").Style(theme.ContentFade(), s.Position(s.Absolute), s.Dynamic(func() s.Attr {
 				z := size.Get()
 				f := imageFrame{max(1, z.Width), max(1, z.Height), img.width, img.height}
 				r := f.rect(v.transform.Get())
@@ -330,10 +330,10 @@ func (v *imageViewer) controls() {
 	p := theme.OnDark
 	bg := s.RGBA(29, 31, 38, .94)
 	border := s.RGBA(255, 255, 255, .15)
-	button := s.Of(s.TextColor(p.Text), s.Radius(theme.RadiusPill), s.Hover(s.Background(s.RGBA(255, 255, 255, .16))))
+	button := s.Of(theme.HoverMotion(), s.TextColor(p.Text), s.Radius(theme.RadiusPill), s.Hover(s.Background(s.RGBA(255, 255, 255, .16))))
 	floating := s.Of(button, s.Position(s.Absolute), s.Size(40), s.Background(bg), s.BorderWidth(1), s.BorderColor(border))
 	n := len(v.Images)
-	ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(48), s.PaddingLeft(12), s.Align(s.Center), s.Gap(12)).OnHover(v.hover).Children(func() {
+	ui.Row().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(48), s.PaddingLeft(12), s.Align(s.Center), s.Gap(12)).OnHover(v.hover).Children(func() {
 		IconButton(ChevronLeft, "关闭图片", v.close, button, s.Size(34))
 		if n > 1 {
 			ui.Text(func() string { return fmt.Sprintf("%d / %d", v.index.Get()+1, n) }).Style(theme.Body, theme.Tabular, s.TextColor(p.Text))
@@ -360,7 +360,7 @@ func (v *imageViewer) controls() {
 		IconButton(ChevronLeft, "上一张", func() { v.pick(v.index.Peek() - 1) }, floating, s.Left(18), s.Top(s.Percent(50)), s.Y(-20)).OnHover(v.hover)
 		IconButton(ChevronRight, "下一张", func() { v.pick(v.index.Peek() + 1) }, floating, s.Right(18), s.Top(s.Percent(50)), s.Y(-20)).OnHover(v.hover)
 	}
-	ui.Column().Style(s.Position(s.Absolute), s.Bottom(16), s.Left(0), s.Right(0), s.Align(s.Center), s.Gap(12)).Children(func() {
+	ui.Column().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Bottom(16), s.Left(0), s.Right(0), s.Align(s.Center), s.Gap(12)).Children(func() {
 		if n > 1 {
 			v.thumbnails()
 		}
@@ -406,7 +406,7 @@ func (v *imageViewer) thumbnails() {
 		ui.Row().OnHover(v.hover).Style(s.Gap(7), s.Align(s.Center)).Children(func() {
 			for i := start; i < min(n, start+7); i++ {
 				active := func() bool { return v.index.Get() == i }
-				ui.ButtonBase().Label(fmt.Sprintf("查看第 %d 张", i+1)).OnClick(func() { v.pick(i) }).Style(
+				ui.ButtonBase().Label(fmt.Sprintf("查看第 %d 张", i+1)).OnClick(func() { v.pick(i) }).Style(theme.TapMotion(),
 					s.Size(46), s.Radius(9), s.BorderWidth(2), s.BorderColor(s.RGBA(255, 255, 255, .22)), s.Padding(2), s.Cursor(s.CursorPointer),
 					s.Opacity(.67), s.Hover(s.Opacity(1)), s.When(active, s.BorderColor(s.Palette.Accent), s.Opacity(1)),
 				).Children(func() {

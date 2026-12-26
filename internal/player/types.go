@@ -112,6 +112,8 @@ type Diagnostics struct {
 	DecoderDroppedFrames int
 	RecentDrops          int
 	CacheDurationSec     float64
+	CacheEndSec          float64 // absolute media timestamp of the buffered end
+	CacheEOF             bool    // demuxer reached the end, playback may still be running
 	CacheSpeedBps        int64
 	BufferingPct         int
 	PausedForCache       bool

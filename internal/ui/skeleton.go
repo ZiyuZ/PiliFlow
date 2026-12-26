@@ -20,8 +20,16 @@ func skeletonCircle(size float32, color s.Color) ui.Element {
 // VideoCardSkeleton stands in for a grid video card: a 16:9 cover, two
 // title bars and a short meta bar.
 func VideoCardSkeleton(p theme.Palette) ui.Element {
+	return cardSkeleton(p, 16.0/9)
+}
+
+func PosterCardSkeleton(p theme.Palette) ui.Element {
+	return cardSkeleton(p, 3.0/4)
+}
+
+func cardSkeleton(p theme.Palette, aspect float32) ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.Radius(theme.RadiusMD), s.Gap(7)).Children(func() {
-		ui.Box().Style(s.Width(s.Fill), s.AspectRatio(16.0/9), s.Radius(theme.RadiusMD), s.Background(p.SurfaceHover))
+		ui.Box().Style(s.Width(s.Fill), s.AspectRatio(aspect), s.Radius(theme.RadiusMD), s.Background(p.SurfaceHover))
 		ui.Column().Style(s.Gap(5), s.Padding(0, 3, 6)).Children(func() {
 			skeletonBlock(s.Percent(92), 12, theme.RadiusXS, p.SurfaceHover)
 			skeletonBlock(s.Percent(64), 12, theme.RadiusXS, p.SurfaceHover)

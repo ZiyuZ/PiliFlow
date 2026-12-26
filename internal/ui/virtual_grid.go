@@ -85,6 +85,7 @@ func VirtualGrid[T comparable, K comparable](layout GridLayout, columns func() i
 	list := ui.List(rows, func(r line) int { return r.start }, func(r line, _ ui.ListRow) {
 		ui.Column().Style(s.Width(s.Fill), layout.Content).Children(func() { renderLine(r) })
 	}).EstimatedRowHeight(max(80, layout.Estimate)).RowStyle(s.Of(s.Padding(0), s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Center))).Style(s.Width(s.Fill), s.Grow(1), s.Height(0), s.MinHeight(128), s.Padding(0, 0, 24), s.Gap(theme.CardGap))
+	list.Style(theme.ContentFade())
 	if layout.Scroll != nil {
 		TrackFeed(list.Element, layout.Scroll)
 	}

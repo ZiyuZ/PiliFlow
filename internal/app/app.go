@@ -22,6 +22,7 @@ import (
 
 type App struct {
 	inbox           *inboxState
+	bgm             *bangumiState
 	libraryKind     *ui.Signal[int]
 	libraryFeed     *feed
 	quick           *ui.Signal[bool]
@@ -115,6 +116,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
 	a.finish = func(fn func()) { go fn() }
 	a.inbox = newInbox()
+	a.bgm = newBangumiState()
 	a.libraryKind = ui.NewSignal(0)
 	a.libraryFeed = newFeed()
 	a.quick = ui.NewSignal(false)
@@ -425,6 +427,9 @@ func (a *App) activate(id tabs.TabID) {
 	if a.activatePlayback(id, v) {
 		return
 	}
+	if a.useNextLoad(id, v) {
+		return
+	}
 	if v.LocalPath != "" || a.bili != nil && (v.IsLive || isOnlineVideo(v)) {
 		if a.prepareColdSlot(id) {
 			return
@@ -442,7 +447,7 @@ func (a *App) startMedia(id tabs.TabID, v tabs.VideoSnapshot) {
 		a.startPlayback(id, v)
 		return
 	}
-	src := player.MediaSource{ID: a.sourceID(id, v.ID), Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: aspect(v.ID), Duration: time.Duration(v.DurationSec * float64(time.Second)), StartAt: time.Duration(v.PositionSec * float64(time.Second))}
+	src := localSource(a.sourceID(id, v.ID), v)
 	if err := a.loadMedia(id, src); err != nil {
 		log.Print(err)
 	}
@@ -508,6 +513,8 @@ func (a *App) View() {
 		}
 	})
 	if a.bili != nil {
+		a.watchCommunitySkips()
+		a.watchBangumi()
 		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
 			if status == player.Error {
 				a.recoverStream(a.live.Peek(), a.loadPart)
@@ -588,7 +595,9 @@ func (a *App) View() {
 				s.When(func() bool { return !hideRail() }, s.PaddingLeft(theme.RailWidth))).Children(func() {
 				ui.DynamicOn(a.tabs.ActiveID.Get, func(id tabs.TabID) {
 					if id == tabs.BrowseTabID {
-						ui.DynamicOn(a.tabs.BrowseSec.Get, func(sec tabs.BrowseSection) { a.browse(p, sec) })
+						ui.DynamicOn(a.tabs.BrowseSec.Get, func(sec tabs.BrowseSection) {
+							ui.Column().Style(s.Size(s.Fill), theme.PaneMotion()).Children(func() { a.browse(p, sec) })
+						})
 					} else if ui.Untrack(func() bool { t, _ := a.tabs.TabByID(id); return t.Kind == tabs.KindNewTab }) {
 						a.newTabView(p, id)
 					} else if ui.Untrack(func() bool { t, _ := a.tabs.TabByID(id); return t.Kind == tabs.KindUser }) {

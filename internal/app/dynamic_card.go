@@ -42,7 +42,7 @@ func dynamicParagraph(text string, p theme.Palette, quoted bool) {
 			}
 			return "展开全文"
 		}
-		ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Style(s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText), s.Hover(s.TextColor(p.Accent))).Children(func() {
+		ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Style(theme.HoverMotion(), s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText), s.Hover(s.TextColor(p.Accent))).Children(func() {
 			ui.Text(label).Style(theme.Caption, s.FontWeight(600))
 		})
 	})
@@ -104,7 +104,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 		}).Style(full, s.Cursor(s.CursorPointer))
 	}
 	videoDetails := func() {
-		ui.Text(v.Title).Style(theme.CardTitle, full, s.MaxLines(2), s.GroupHover(s.TextColor(p.AccentText)))
+		ui.Text(v.Title).Style(theme.HoverMotion(), theme.CardTitle, full, s.MaxLines(2), s.GroupHover(s.TextColor(p.AccentText)))
 		if c.Views != "" {
 			ui.Text(c.Views+" 播放").Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
 		}
@@ -118,7 +118,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 					m.Item("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.live.AuthorMID, name) })
 					m.Item("查看 UP 主空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) })
 				})
-				author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
+				author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) }).Style(theme.HoverMotion(), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 			}
 			author.Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
 				w.Avatar(p, face, name, 30)
@@ -149,7 +149,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 				el := ui.Row()
 				if interactive {
 					el.Role(ui.RoleButton)
-					el.OnClick(func() { a.openDynamicComments(*post.live) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+					el.OnClick(func() { a.openDynamicComments(*post.live) }).Style(theme.TapMotion(), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 				}
 				dynamicMetric(el, icon, label, count, p)
 			}
@@ -186,7 +186,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 			}
 			if reading {
 				target := post.live.Reading
-				ui.ButtonBase().Label("阅读原文").Tooltip("阅读原文").OnClick(func() { a.openTarget(target) }).Style(full, s.Cursor(s.CursorPointer), s.Align(s.Center), s.Gap(8), s.TextColor(p.AccentText), s.Hover(s.TextColor(p.Accent))).Children(func() {
+				ui.ButtonBase().Label("阅读原文").Tooltip("阅读原文").OnClick(func() { a.openTarget(target) }).Style(theme.HoverMotion(), full, s.Cursor(s.CursorPointer), s.Align(s.Center), s.Gap(8), s.TextColor(p.AccentText), s.Hover(s.TextColor(p.Accent))).Children(func() {
 					title := post.live.QuoteTitle
 					if title == "" {
 						title = "阅读原文"
@@ -201,7 +201,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 				dynamicParagraph(post.quote, p, true)
 			}
 			if reference {
-				videoLink(ui.Row()).Style(s.Gap(10), s.Align(s.Center), s.Background(p.Surface), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
+				videoLink(ui.Row()).Style(theme.HoverMotion(), s.Gap(10), s.Align(s.Center), s.Background(p.Surface), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
 					ui.Box().Style(s.Width(s.Percent(40)), s.MaxWidth(160), s.Shrink(0)).Children(func() { w.CompactCover(c, 0) })
 					ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Width(0), s.Gap(5), s.Padding(6, 8, 6, 0)).Children(videoDetails)
 				})

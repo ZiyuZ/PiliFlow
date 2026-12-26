@@ -72,6 +72,14 @@ func TestBatchCommentActions(t *testing.T) {
 	}
 	a.auth.Set(AuthSnapshot{Status: AuthSignedIn, Account: accountInfo{UID: "42"}})
 	view.Advance(time.Second)
+	input, inputOK := view.Find("发表评论")
+	send, sendOK := view.Find("发送")
+	order, orderOK := view.Find("评论排序")
+	author, authorOK := view.Find("评论者")
+	if !inputOK || !sendOK || !orderOK || !authorOK || input.Y != send.Y || input.H != send.H ||
+		send.X-input.X-input.W < 7 || order.Y-input.Y-input.H < 20 || author.Y-order.Y-order.H < 10 {
+		t.Fatal("comment layout", input, send, order, author)
+	}
 	for _, label := range []string{"删除", "置顶", "UP 觉得很赞", "展开全部 2 条回复"} {
 		if _, ok := view.Find(label); !ok {
 			t.Fatal(label)

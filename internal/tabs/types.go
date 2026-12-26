@@ -61,6 +61,7 @@ type VideoSnapshot struct {
 	Title, Author, CoverKey, LocalPath string
 	AuthorMID                          int64
 	DurationSec, PositionSec           float64
+	CoverProgress                      float32 `json:"-"` // List metadata only, never a resume position.
 	ViewedAt                           int64
 	PartIndex                          int
 	Quality                            string

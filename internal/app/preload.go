@@ -1,0 +1,218 @@
+package app
+
+import (
+	"context"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/egoist/mygo/ui"
+)
+
+type nextLoad struct {
+	session   context.Context
+	restart   bool
+	candidate nextVideo
+	video     tabs.VideoSnapshot
+	detail    bili.VideoDetail
+	season    seasonData
+	stream    bili.PlayStream
+	info      *bili.PlayerInfo
+	source    player.MediaSource
+	media     *player.Prepared
+}
+
+func localSource(id string, v tabs.VideoSnapshot) player.MediaSource {
+	return player.MediaSource{ID: id, Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: aspect(v.ID), Duration: seconds(v.DurationSec), StartAt: seconds(v.PositionSec)}
+}
+
+func initialPart(v tabs.VideoSnapshot, d *bili.VideoDetail) int {
+	for i, page := range d.Pages {
+		if page.CID == v.CID {
+			return i
+		}
+	}
+	return v.PartIndex
+}
+
+func videoPart(v tabs.VideoSnapshot, d *bili.VideoDetail, part int) (int, int64, int) {
+	cid, duration := d.CID, d.DurationSec
+	if cid == 0 {
+		cid = v.CID
+	}
+	if len(d.Pages) > 0 {
+		if part < 0 || part >= len(d.Pages) {
+			part = 0
+		}
+		page := d.Pages[part]
+		cid = page.CID
+		if page.DurationSec > 0 {
+			duration = page.DurationSec
+		}
+	}
+	return part, cid, duration
+}
+
+func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
+	v := n.video
+	if v.IsLive || v.ID == a.video(id).ID || v.LocalPath == "" && (a.bili == nil || !isOnlineVideo(v)) {
+		return nil
+	}
+	tab := n.tab
+	if tab == "" {
+		for _, existing := range a.tabs.Tabs.Peek() {
+			if existing.Video != nil && existing.Video.ID == v.ID {
+				tab = existing.ID
+				v = *existing.Video
+				break
+			}
+		}
+	}
+	if tab != "" && a.ctrl.HasWarmSlot(string(tab)) {
+		return nil
+	}
+	restart := a.playIntent[tab] == finished || n.tab == "" && queueIndex(a.queue.Peek(), v.ID) >= 0
+	if restart {
+		v.PositionSec = 0
+	}
+	build := a.ctrl.Preloader()
+	if build == nil {
+		return nil
+	}
+	parent := a.session
+	if v.LocalPath != "" {
+		parent = a.lifetime
+	}
+	ctx, cancel := context.WithCancel(parent)
+	ui.OnCleanup(cancel)
+	prefs, client, signed := a.cfg.Peek().Player, a.bili, a.auth.Peek().IsSignedIn()
+	ready := make(chan *nextLoad)
+	a.finish(func() {
+		load := &nextLoad{candidate: n, video: v, restart: restart, session: parent}
+		if v.LocalPath != "" {
+			load.source = localSource("", v)
+		} else if !load.resolve(ctx, client, prefs, signed) {
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		load.media = build(load.source)
+		if load.media == nil {
+			return
+		}
+		// The unbuffered handoff keeps exactly one owner, even when the view
+		// disappears before the UI has had a chance to consume the result.
+		wake := load.media.Wake()
+		for {
+			select {
+			case <-ctx.Done():
+				load.media.Close()
+				return
+			case ready <- load:
+				return
+			case <-wake:
+				load.media.Frame()
+				if load.media.Ready() || load.media.Failed() {
+					wake = nil
+				}
+			}
+		}
+	})
+	return ready
+}
+
+func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.PlayerConfig, signed bool) bool {
+	v := r.video
+	bvid, cid, duration := onlineID(v), v.CID, int(v.DurationSec)
+	var err error
+	if v.IsPGC {
+		r.season, err = fetchSeasonData(ctx, client, v, signed, !p.Incognito)
+		if err != nil {
+			return false
+		}
+		v = r.season.current
+		bvid, cid, duration = v.BVID, v.CID, int(v.DurationSec)
+	} else {
+		r.detail, err = client.FetchVideoDetail(ctx, bvid)
+		if err != nil {
+			return false
+		}
+		_, cid, duration = videoPart(v, &r.detail, initialPart(v, &r.detail))
+		v.Title, v.Author = r.detail.Title, r.detail.Author
+	}
+	if cid <= 0 || bvid == "" {
+		return false
+	}
+	info := make(chan *bili.PlayerInfo, 1)
+	go func() {
+		i, err := client.FetchPlayerInfo(ctx, bvid, cid)
+		if err != nil {
+			info <- nil
+			return
+		}
+		info <- &i
+	}()
+	if v.IsPGC {
+		r.stream, err = client.FetchPGCStream(ctx, v.EpisodeID, cid, bvid, p.PreferredQuality, p.PreferredCodec)
+	} else {
+		r.stream, err = client.FetchPlayStreamWithPrefs(ctx, bvid, cid, p.PreferredQuality, p.PreferredCodec)
+	}
+	if err != nil || r.stream.Preview {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case r.info = <-info:
+	case <-time.After(120 * time.Millisecond):
+	}
+	start := seconds(r.video.PositionSec)
+	if !r.restart && !p.Incognito && p.AutoResume && r.info != nil {
+		i := *r.info
+		if progress := r.season.info.Status.Progress; v.IsPGC && progress.EpisodeID == v.EpisodeID && i.LastPlayTimeMS <= 0 {
+			i.LastPlayCID, i.LastPlayTimeMS = cid, int64(progress.Time)*1000
+		}
+		if at := cloudResume(i, cid, r.video.PositionSec, duration); at > 0 {
+			start = at
+		}
+	}
+	r.stream.SelectAudio(p.PreferredAudio)
+	r.source = streamSource("", v.Title, v.Author, duration, start, r.stream)
+	return true
+}
+
+func streamSource(id, title, author string, duration int, start time.Duration, s bili.PlayStream) player.MediaSource {
+	ratio := float32(16.0 / 9)
+	if s.Width > 0 && s.Height > 0 {
+		ratio = float32(s.Width) / float32(s.Height)
+	}
+	return player.MediaSource{ID: id, Title: title, Author: author, PathOrURL: s.VideoURL, AudioURL: s.AudioURL, Headers: s.Headers, Duration: seconds(float64(duration)), StartAt: start, AspectRatio: ratio}
+}
+
+func (a *App) useNextLoad(id tabs.TabID, v tabs.VideoSnapshot) bool {
+	r := a.nextLoad
+	if r == nil || r.session.Err() != nil || r.media == nil || r.media.Failed() {
+		return false
+	}
+	if r.video.ID != v.ID || r.video.CID != v.CID || r.video.PartIndex != v.PartIndex || r.video.PositionSec != v.PositionSec || r.video.LocalPath != v.LocalPath {
+		return false
+	}
+	if v.LocalPath != "" {
+		return a.playPreloaded(id, localSource(string(id), v), r) == nil
+	}
+	a.beginResolvedVOD(id, v, nil, r)
+	return true
+}
+
+func (a *App) playPreloaded(id tabs.TabID, src player.MediaSource, r *nextLoad) error {
+	a.ctrl.SetAudioOnly(a.backgroundAudio())
+	if !a.ctrl.PlayPrepared(src, r.media) {
+		return a.loadMedia(id, src)
+	}
+	r.media = nil
+	a.playbackStarted()
+	return nil
+}

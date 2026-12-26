@@ -83,6 +83,17 @@ type seasonTransport struct{}
 
 func (seasonTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch r.URL.Path {
+	case "/pgc/season/index/result":
+		q := r.URL.Query()
+		switch q.Get("season_type") + "/" + q.Get("page") {
+		case "1/1":
+			return batchResponse("0", `{"has_next":1,"list":[{"season_type":1,"season_id":81,"title":"番剧甲","index_show":"全12话","order":"30万追番","score":"9.7"},{"season_type":4,"season_id":91,"title":"国创甲"}]}`), nil
+		case "1/2":
+			return batchResponse("0", `{"has_next":0,"list":[{"season_type":1,"season_id":82,"title":"番剧乙"}]}`), nil
+		case "4/1":
+			return batchResponse("0", `{"has_next":0,"list":[{"season_type":4,"season_id":91,"title":"国创甲"}]}`), nil
+		}
+		return batchResponse("-400", "{}"), nil
 	case "/x/space/bangumi/follow/list":
 		if r.URL.Query().Get("type") == "1" {
 			return batchResponse("0", `{"list":[{"season_id":9,"title":"测试追番","progress":"第 3 话"}],"total":1}`), nil
@@ -98,6 +109,53 @@ func (seasonTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return batchResponse("-400", "{}"), nil
 	}
 }
+
+func TestHomeSeasonCategories(t *testing.T) {
+	a, _, post := playbackWithClient(t, bili.NewClientWithTransport(seasonTransport{}))
+	f := a.feeds[tabs.SectionHome]
+	f.state.Set(&feedData{items: []bili.VideoItem{{BVID: "BV1", Title: "普通投稿"}}})
+	view := ui.NewTester(func() { a.browse(theme.Light, tabs.SectionHome) }, 1440, 670)
+	defer view.Close()
+	step := func() { view.Advance(200 * time.Millisecond) }
+	step()
+	for _, tc := range []struct {
+		button, title, id string
+		more              bool
+	}{{"番剧", "番剧甲", "ss81", true}, {"换一换", "番剧乙", "ss82", false}, {"国创", "国创甲", "ss91", false}} {
+		if err := view.Click(tc.button); err != nil {
+			t.Fatal(err)
+		}
+		step()
+		// A one-item page can also have a pending automatic fill request.
+		for f.state.Peek().loading {
+			awaitDispatch(t, post)()
+		}
+		step()
+		d := f.state.Peek()
+		if _, ok := view.Find(tc.title); !ok || len(d.seasons) != 1 || len(d.items) != 0 || d.more != tc.more {
+			t.Fatal(tc, view.Texts(), d.errText)
+		}
+		videos := a.searchRecommendations()
+		if tc.id == "ss81" {
+			if _, ok := view.Find("B站 9.7"); !ok {
+				t.Fatal(view.Texts())
+			}
+		}
+		if len(videos) != 1 || !videos[0].IsPGC || videos[0].ID != tc.id || videos[0].EpisodeID != 0 {
+			t.Fatal(videos)
+		}
+	}
+	if err := view.Click("国创甲"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tab := range a.tabs.Tabs.Peek() {
+		if v := a.video(tab.ID); v.IsPGC && v.SeasonID == 91 {
+			return
+		}
+	}
+	t.Fatal("season card did not open the selected season")
+}
+
 func TestSeasonPlaybackAndStaleSession(t *testing.T) {
 	a, b, post := playbackWithClient(t, bili.NewClientWithTransport(seasonTransport{}))
 	v := seasonSnapshot(9, 0, "")

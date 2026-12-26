@@ -14,6 +14,8 @@ const (
 	formatFlag   = 3
 	formatInt    = 4
 	formatDouble = 5
+	formatNode   = 6
+	formatMap    = 8
 )
 
 var properties = []struct {
@@ -31,12 +33,20 @@ var properties = []struct {
 	{"estimated-vf-fps", formatDouble, false},
 	{"frame-drop-count", formatInt, false},
 	{"decoder-frame-drop-count", formatInt, false},
-	{"demuxer-cache-duration", formatDouble, false},
+	{"demuxer-cache-state", formatNode, false},
 	{"cache-speed", formatInt, false},
 	{"cache-buffering-state", formatInt, true},
 	{"video-bitrate", formatDouble, false},
 	{"video-codec", formatString, true},
 	{"hwdec-current", formatString, true},
+	{"current-ao", formatString, false},
+}
+
+type audioRoute struct {
+	initialized bool // first device list is a baseline, shared across loads
+	changed     bool // reconnect once on resume, including a warm background tab
+	missing     bool // mpv kept the audio track on its null output
+	retryAt     time.Time
 }
 
 type propertyEvent struct {
@@ -48,14 +58,16 @@ type propertyEvent struct {
 // Copy values before wait_event invalidates the event's native memory.
 func (b *Backend) events() {
 	defer close(b.done)
+	timeout := -1.0
 	for !b.closing.Load() {
-		e := b.lib.wait(b.handle, -1)
+		e := b.lib.wait(b.handle, timeout)
 		if e.id == 1 {
 			return
 		}
 		b.eventMu.Lock()
 		b.mu.Lock()
 		wake := b.applyEvent(e)
+		timeout = b.nextAudioRetry()
 		b.mu.Unlock()
 		b.eventMu.Unlock()
 		if wake {
@@ -64,9 +76,32 @@ func (b *Backend) events() {
 	}
 }
 
+// Use the existing event loop for one delayed attempt per burst of hotplug
+// notifications. A healthy WASAPI output already follows the Windows default.
+func (b *Backend) nextAudioRetry() float64 {
+	if !b.audioRoute.retryAt.IsZero() {
+		if remaining := time.Until(b.audioRoute.retryAt); remaining > 0 {
+			return remaining.Seconds()
+		}
+		b.audioRoute.retryAt = time.Time{}
+		if b.active && b.started && b.loaded && !b.paused && b.audioRoute.missing && !b.closing.Load() {
+			b.reloadAudioOutput()
+		}
+	}
+	return -1
+}
+
 // START_FILE and END_FILE carry an entry ID. Other events belong to the
 // interval between them. Never count starts: replaced loads may never start.
 func (b *Backend) applyEvent(e *event) bool {
+	if e.id == 22 && e.user == 0 { // audio-device-list
+		if b.audioRoute.initialized && b.active && b.started {
+			b.audioRoute.changed = b.paused
+			b.audioRoute.retryAt = time.Now().Add(400 * time.Millisecond)
+		}
+		b.audioRoute.initialized = true
+		return false
+	}
 	if !b.active {
 		return false
 	}
@@ -100,11 +135,19 @@ func (b *Backend) applyEvent(e *event) bool {
 			if prop.name == "eof-reached" && !b.loaded {
 				return false
 			}
+			if prop.name == "demuxer-cache-state" {
+				var state *node
+				if p.format == formatNode {
+					state = (*node)(p.data)
+				}
+				end, duration, eof := cacheState(state)
+				changed := eof != b.diag.CacheEOF || b.paused && (end != b.diag.CacheEndSec || duration != b.diag.CacheDurationSec)
+				b.diag.CacheEndSec, b.diag.CacheDurationSec, b.diag.CacheEOF = end, duration, eof
+				return changed
+			}
 			if p.format == prop.format && p.data != nil {
 				b.changed(prop.name, p.data)
-				// Playing video already wakes us for each picture. A paused
-				// stream can keep filling its forward buffer without frames.
-				shouldWake = prop.wake || prop.name == "demuxer-cache-duration" && b.paused
+				shouldWake = prop.wake
 				if prop.name == "time-pos" && !b.paused && !b.cadence.last.IsZero() && time.Since(b.cadence.last) < 50*time.Millisecond {
 					// The render notification samples position too. Keep time
 					// updates for audio-only playback and stalls.
@@ -114,6 +157,34 @@ func (b *Backend) applyEvent(e *event) bool {
 		}
 	}
 	return shouldWake
+}
+
+// Read the current demuxer range as one snapshot. "eof-cached" can refer
+// to a different range after seeking, whereas "eof" belongs to the reader.
+func cacheState(state *node) (end, duration float64, eof bool) {
+	if state == nil || state.format != formatMap || state.value == nil {
+		return
+	}
+	list := (*nodeList)(state.value)
+	keys := unsafe.Slice(list.keys, list.count)
+	values := unsafe.Slice(list.values, list.count)
+	for i, key := range keys {
+		v := &values[i]
+		switch v.format {
+		case formatDouble:
+			switch windows.BytePtrToString(key) {
+			case "cache-end":
+				end = *(*float64)(unsafe.Pointer(&v.value))
+			case "cache-duration":
+				duration = *(*float64)(unsafe.Pointer(&v.value))
+			}
+		case formatFlag:
+			if windows.BytePtrToString(key) == "eof" {
+				eof = *(*int32)(unsafe.Pointer(&v.value)) != 0
+			}
+		}
+	}
+	return
 }
 
 func (b *Backend) changed(k string, p unsafe.Pointer) {
@@ -143,8 +214,6 @@ func (b *Backend) changed(k string, p unsafe.Pointer) {
 		b.diag.DroppedFrames = int(*(*int64)(p))
 	case "decoder-frame-drop-count":
 		b.diag.DecoderDroppedFrames = int(*(*int64)(p))
-	case "demuxer-cache-duration":
-		b.diag.CacheDurationSec = *(*float64)(p)
 	case "cache-speed":
 		b.diag.CacheSpeedBps = *(*int64)(p)
 	case "cache-buffering-state":
@@ -155,5 +224,7 @@ func (b *Backend) changed(k string, p unsafe.Pointer) {
 		b.diag.VideoCodec = windows.BytePtrToString(*(**byte)(p))
 	case "hwdec-current":
 		b.diag.HWDec = windows.BytePtrToString(*(**byte)(p))
+	case "current-ao":
+		b.audioRoute.missing = windows.BytePtrToString(*(**byte)(p)) == "null"
 	}
 }

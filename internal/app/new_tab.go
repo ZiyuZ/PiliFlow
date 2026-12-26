@@ -80,7 +80,10 @@ func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card,
 		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
 	}
 	action := a.bindCard(&c, v)
-	w.VideoCard(p, c, action.click).PopoverMenu(action.menu(sec))
+	card := w.VideoCard(p, c, action.click).PopoverMenu(action.menu(sec))
+	if sec == tabs.SectionHistory || sec == tabs.SectionFavorites {
+		card.Style(libraryMove())
+	}
 }
 
 // A search lives for the lifetime of its tab. Suggestions belong to the
@@ -171,7 +174,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		choose(input.Peek())
 	}
 
-	page := ui.Column().Style(s.Size(s.Fill))
+	page := ui.Column().Style(theme.PaneMotion(), s.Size(s.Fill))
 	size := page.Size()
 	// The first layout may clamp the old offset before the responsive grid
 	// has measured its rows. Restore once the viewport has a size.
@@ -198,7 +201,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			} else {
 				body = ui.ScrollView().TrackScroll(scroll)
 			}
-			body.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.PaddingBottom(12)).Children(func() {
+			body.Style(theme.PaneMotion(), s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.PaddingBottom(12)).Children(func() {
 				content := a.feedContent()
 				if active {
 					content = s.Size(s.Fill)

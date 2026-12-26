@@ -79,6 +79,7 @@ func (b richTextBlock) plainText() string {
 }
 
 type dynamicVideoLink struct {
+	PlaybackPercent              float64   `json:"playback_position"`
 	ID                           flexInt64 `json:"id_str"`
 	BVID, Title, Cover, Duration string
 	JumpURL                      string `json:"jump_url"`
@@ -100,7 +101,10 @@ func (link dynamicVideoLink) video() *VideoItem {
 	if bvid == "" {
 		return nil
 	}
-	return &VideoItem{BVID: bvid, AID: aid, Title: link.Title, CoverURL: mediaURL(link.Cover), DurationSec: duration(link.Duration)}
+	return &VideoItem{
+		BVID: bvid, AID: aid, Title: link.Title, CoverURL: mediaURL(link.Cover),
+		DurationSec: duration(link.Duration), PlaybackPercent: link.PlaybackPercent,
+	}
 }
 
 type dynamicRow struct {
@@ -132,6 +136,7 @@ type dynamicRow struct {
 			}
 			Major struct {
 				Archive struct {
+					PlaybackPercent          float64 `json:"playback_position"`
 					Aid                      json.Number
 					Bvid, Title, Cover, Desc string
 					Duration                 string `json:"duration_text"`
@@ -235,18 +240,19 @@ func (r dynamicRow) post() DynamicPost {
 		v := m.Archive
 		aid, _ := v.Aid.Int64()
 		p.Video = &VideoItem{
-			BVID:        v.Bvid,
-			AID:         aid,
-			Title:       v.Title,
-			Author:      a.Name,
-			AuthorMID:   int64(a.Mid),
-			AuthorFace:  p.AuthorFace,
-			CoverURL:    mediaURL(v.Cover),
-			DurationSec: duration(v.Duration),
-			Views:       displayCount(v.Stat.Play),
-			Danmaku:     displayCount(v.Stat.Danmaku),
-			PubDate:     int64(a.Timestamp),
-			Desc:        v.Desc,
+			BVID:            v.Bvid,
+			AID:             aid,
+			Title:           v.Title,
+			Author:          a.Name,
+			AuthorMID:       int64(a.Mid),
+			AuthorFace:      p.AuthorFace,
+			CoverURL:        mediaURL(v.Cover),
+			DurationSec:     duration(v.Duration),
+			PlaybackPercent: v.PlaybackPercent,
+			Views:           displayCount(v.Stat.Play),
+			Danmaku:         displayCount(v.Stat.Danmaku),
+			PubDate:         int64(a.Timestamp),
+			Desc:            v.Desc,
 		}
 		if r.Type == "DYNAMIC_TYPE_WORD" || r.Type == "DYNAMIC_TYPE_DRAW" {
 			p.Type = "text"

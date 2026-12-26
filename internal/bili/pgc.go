@@ -25,7 +25,10 @@ type EpisodeSection struct {
 	Episodes []Episode
 }
 type SeasonBrief struct {
-	ID                            int64 `json:"season_id"`
+	ID                            int64   `json:"season_id"`
+	IndexShow                     string  `json:"index_show"`
+	Followers                     string  `json:"-"`
+	Score                         float64 `json:"-"`
 	Title, Cover, Badge, Progress string
 	SeasonTitle                   string `json:"season_title"`
 	NewEP                         struct {
@@ -123,6 +126,36 @@ func (c *Client) FollowSeason(ctx context.Context, id int64, on bool) error {
 	}
 	return c.postInteraction(ctx, "/pgc/web/follow/"+action, url.Values{"season_id": {num(id)}}, nil)
 }
+
+// SeasonIndex lists whole seasons ordered by followers, not user uploads
+// from the corresponding archive partition.
+func (c *Client) SeasonIndex(ctx context.Context, kind, page int) ([]SeasonBrief, bool, error) {
+	var d struct {
+		List []struct {
+			SeasonBrief
+			Type  int `json:"season_type"`
+			Order string
+			Score string
+		}
+		HasNext int `json:"has_next"`
+	}
+	q := url.Values{"season_type": {strconv.Itoa(kind)}, "type": {"1"}, "order": {"3"}, "sort": {"0"}, "page": {strconv.Itoa(page)}, "pagesize": {"20"}}
+	if err := c.get(ctx, "/pgc/season/index/result", q, &d); err != nil {
+		return nil, false, err
+	}
+	rows := make([]SeasonBrief, 0, len(d.List))
+	for _, row := range d.List {
+		if row.Type != kind || row.ID <= 0 {
+			continue
+		}
+		row.Cover = mediaURL(row.Cover)
+		row.Followers = row.Order
+		row.SeasonBrief.Score, _ = strconv.ParseFloat(row.Score, 64)
+		rows = append(rows, row.SeasonBrief)
+	}
+	return rows, d.HasNext != 0, nil
+}
+
 func (c *Client) FollowedSeasons(ctx context.Context, mid int64, kind, page int) ([]SeasonBrief, bool, error) {
 	const size = 15
 	var d struct {

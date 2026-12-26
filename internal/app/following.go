@@ -47,12 +47,16 @@ func (a *App) dynamicLikeButton(d bili.DynamicPost, p theme.Palette) {
 		sig = ui.NewSignal(likeState{on: d.Liked, count: d.Likes})
 		a.social.likes[d.ID] = sig
 	}
-	ui.DynamicOn(sig.Get, func(v likeState) {
+	ui.DynamicOn(func() likeState {
+		v := sig.Get()
+		v.busy = false // Network completion only re-enables the existing button.
+		return v
+	}, func(v likeState) {
 		label := "点赞"
 		if v.on {
 			label = "取消点赞"
 		}
-		dynamicMetric(ui.ButtonBase(), w.ThumbsUp, label, countLabel(v.count), p).Disabled(v.busy).Style(s.Cursor(s.CursorPointer), s.When(v.on, s.TextColor(p.AccentText), s.Background(p.AccentSoft)), s.Hover(s.TextColor(p.Accent))).OnClick(func() { a.toggleDynamicLike(d.ID, sig) })
+		dynamicMetric(ui.ButtonBase(), w.ThumbsUp, label, countLabel(v.count), p).Disabled(func() bool { return sig.Get().busy }).Style(theme.HintMotion(), s.Cursor(s.CursorPointer), s.When(v.on, s.TextColor(p.AccentText), s.Background(p.AccentSoft)), s.Hover(s.TextColor(p.Accent))).OnClick(func() { a.toggleDynamicLike(d.ID, sig) })
 	})
 }
 func (a *App) toggleDynamicLike(id string, sig *ui.Signal[likeState]) {
@@ -98,12 +102,12 @@ func (a *App) loadFollowGroups() {
 	})
 }
 func (a *App) groupStrip(p theme.Palette, strip *ui.ScrollState, current *ui.Signal[dynamicSource], choose func(dynamicSource)) {
-	w.FilterStrip(strip, "关注分组", func() {
-		option := func(v dynamicSource, label string) {
-			w.FilterOption(p, label, func() bool { return current.Get() == v }, func() { choose(v) })
-		}
-		option(dynamicSource{}, "全部关注")
-		ui.DynamicOn(a.social.groups.Get, func(r *result[bili.FollowGroup]) {
+	ui.DynamicOn(a.social.groups.Get, func(r *result[bili.FollowGroup]) {
+		w.FilterStrip(p, strip, "关注分组", func(add w.FilterButton) {
+			option := func(v dynamicSource, label string) {
+				add(label, func() bool { return current.Get() == v }, func() { choose(v) })
+			}
+			option(dynamicSource{}, "全部关注")
 			if r == nil {
 				return
 			}
@@ -123,8 +127,8 @@ func (a *App) groupStrip(p theme.Palette, strip *ui.ScrollState, current *ui.Sig
 			if !special {
 				option(dynamicSource{-10, "特别关注", true}, "特别关注")
 			}
-		})
-	}).Style(s.Width(0), s.Grow(1))
+		}).Style(s.Width(0), s.Grow(1))
+	})
 }
 func (a *App) followFilters(p theme.Palette) {
 	open := ui.NewSignal(false)

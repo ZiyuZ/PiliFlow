@@ -58,6 +58,17 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 		mode = idle
 	}
 	ui.OnCleanup(func() { stop(&pending); stop(&hide); reset() })
+	// MyGo dismisses a menu before dispatching the same press to the surface.
+	// Keep the gesture blocked through that dispatch, without a click timeout.
+	var menuActive bool
+	ui.Watch(ctx.PopoverMenuOpen, func(open, wasOpen bool) {
+		if open {
+			menuActive = true
+			stop(&pending)
+		} else if wasOpen {
+			ctx.Post(func() { menuActive = ctx.PopoverMenuOpen() })
+		}
+	})
 	surface := ui.Box().Label("视频画面").Style(s.Position(s.Absolute), s.Insets(0))
 	surface.OnScroll(func(e ui.ScrollEvent) bool {
 		if mode != idle || !a.cfg.Peek().Player.WheelVolume || e.DY == 0 {
@@ -143,6 +154,9 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 		case ui.PointerPress:
 			wake()
 			reset()
+			if menuActive {
+				return
+			}
 			x, y, width = px, py, max(1, float64(surface.Bounds().W))
 			start, volume = c.Position.Peek(), c.Volume.Peek()
 			mode = pressed
@@ -214,6 +228,9 @@ func (a *App) afterSeek() {
 	if b := a.live.Peek(); b.isVOD() {
 		b.vod.skipCloudResume = true
 		b.vod.resumePromptSec.Set(0)
+		if t := b.vod.timeline.Peek(); t != nil {
+			t.undoSkip.Set(nil)
+		}
 	}
 	if id := a.tabs.PlayingID.Peek(); a.playIntent[id] == finished {
 		a.playIntent[id] = stayPaused

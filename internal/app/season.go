@@ -81,22 +81,26 @@ func prepareSeason(s bili.Season, v tabs.VideoSnapshot, resume bool) (seasonData
 	return out, nil
 }
 
+func fetchSeasonData(ctx context.Context, client *bili.Client, v tabs.VideoSnapshot, signed, resume bool) (seasonData, error) {
+	s, err := client.FetchSeason(ctx, v.SeasonID, v.EpisodeID)
+	if err != nil {
+		return seasonData{}, err
+	}
+	// The public season response can omit account state, even on ep links.
+	if signed && s.Status.Progress.EpisodeID == 0 && (s.Status.Follow == 0 || v.EpisodeID == 0 && resume) {
+		if st, err := client.FetchSeasonStatus(ctx, s.ID); err == nil {
+			s.Status = st
+		}
+	}
+	return prepareSeason(s, v, resume)
+}
+
 func (a *App) startSeason(b *playback, v tabs.VideoSnapshot) {
 	client := a.bili
 	signed := a.auth.Peek().IsSignedIn()
 	resume := !a.cfg.Peek().Player.Incognito
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (seasonData, error) {
-		s, err := client.FetchSeason(ctx, v.SeasonID, v.EpisodeID)
-		if err != nil {
-			return seasonData{}, err
-		}
-		// The public season response can omit account state, even on ep links.
-		if signed && s.Status.Progress.EpisodeID == 0 && (s.Status.Follow == 0 || v.EpisodeID == 0 && resume) {
-			if st, err := client.FetchSeasonStatus(ctx, s.ID); err == nil {
-				s.Status = st
-			}
-		}
-		return prepareSeason(s, v, resume)
+		return fetchSeasonData(ctx, client, v, signed, resume)
 	}, func(data seasonData, err error) {
 		if a.live.Peek() != b {
 			return
@@ -105,22 +109,26 @@ func (a *App) startSeason(b *playback, v tabs.VideoSnapshot) {
 			b.stream.Set(&streamInfo{err: err})
 			return
 		}
-		x := data.current
-		x.PositionSec = v.PositionSec
-		state := &seasonPlayback{seasonData: data, following: ui.NewSignal(data.info.Status.Follow > 0)}
-		b.vod.season = state
-		a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { x.DrawerTab, x.DrawerOpen = t.DrawerTab, t.DrawerOpen; *t = x })
-		d := &bili.VideoDetail{VideoItem: bili.VideoItem{BVID: x.BVID, AID: x.AID, CID: x.CID, Title: x.Title, Author: x.Author, CoverURL: x.CoverURL, DurationSec: int(x.DurationSec), Desc: data.info.Evaluate}}
-		b.vod.detail.Set(d)
-		if x.CID <= 0 || x.AID <= 0 || x.BVID == "" {
-			b.stream.Set(&streamInfo{err: bili.PlaybackRestriction("本集尚未上线，请在选集中选择其他集")})
-			return
-		}
-		a.refreshOpened(x, v.ID, false)
-		a.loadPart(b, 0, x.PositionSec, 0)
-		b.vod.oid = x.AID
-		a.loadComments(b.vod.commentState, commentList{})
+		a.applySeason(b, v, data, nil)
 	})
+}
+
+func (a *App) applySeason(b *playback, v tabs.VideoSnapshot, data seasonData, pre *streamPrefetch) {
+	x := data.current
+	x.PositionSec = v.PositionSec
+	state := &seasonPlayback{seasonData: data, following: ui.NewSignal(data.info.Status.Follow > 0)}
+	b.vod.season = state
+	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { x.DrawerTab, x.DrawerOpen = t.DrawerTab, t.DrawerOpen; *t = x })
+	d := &bili.VideoDetail{VideoItem: bili.VideoItem{BVID: x.BVID, AID: x.AID, CID: x.CID, Title: x.Title, Author: x.Author, CoverURL: x.CoverURL, DurationSec: int(x.DurationSec), Desc: data.info.Evaluate}}
+	b.vod.detail.Set(d)
+	if x.CID <= 0 || x.AID <= 0 || x.BVID == "" {
+		b.stream.Set(&streamInfo{err: bili.PlaybackRestriction("本集尚未上线，请在选集中选择其他集")})
+		return
+	}
+	a.refreshOpened(x, v.ID, false)
+	a.loadPartWithPrefetch(b, 0, x.PositionSec, 0, pre)
+	b.vod.oid = x.AID
+	a.loadComments(b.vod.commentState, commentList{})
 }
 
 func (a *App) seasonQueue(id tabs.TabID) []tabs.VideoSnapshot {
@@ -164,7 +172,7 @@ func (a *App) seasonOverview(b *playback, p theme.Palette) {
 	ui.Text(season.Title).Style(theme.SectionTitle, s.TextColor(p.Text))
 	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 		if season.Rating.Score > 0 {
-			w.Badge(p, fmt.Sprintf("%.1f 分", season.Rating.Score))
+			w.Badge(p, fmt.Sprintf("B站 %.1f 分", season.Rating.Score))
 		}
 		update := season.NewEP.Desc
 		if season.Publish.Finished == 1 {
@@ -178,6 +186,7 @@ func (a *App) seasonOverview(b *playback, p theme.Palette) {
 		}
 		ui.Text(update).Style(theme.Caption, s.TextColor(p.TextMuted))
 	})
+	a.bangumiOverview(b, p)
 	ui.Dynamic(func() {
 		label := "追番"
 		if season.Type != 1 && season.Type != 4 {
@@ -199,13 +208,13 @@ func (a *App) seasonEpisodes(b *playback, p theme.Palette) {
 	state := b.vod.season
 	season := &state.info
 	if len(season.Seasons) > 1 {
-		w.FilterStrip(ui.NewScrollState(), "季度", func() {
+		w.FilterStrip(p, ui.NewScrollState(), "季度", func(add w.FilterButton) {
 			for _, item := range season.Seasons {
 				title := item.SeasonTitle
 				if title == "" {
 					title = item.Title
 				}
-				w.FilterOption(p, title, func() bool { return item.ID == season.ID }, func() {
+				add(title, func() bool { return item.ID == season.ID }, func() {
 					if item.ID != season.ID {
 						a.openSeasonPart(seasonSnapshot(item.ID, 0, title))
 					}
@@ -220,7 +229,7 @@ func (a *App) seasonEpisodes(b *playback, p theme.Palette) {
 		ui.Text(title).Style(theme.CardTitle, s.Padding(0, 4))
 		for _, e := range episodes {
 			active := e.ID == state.current.EpisodeID
-			ui.ButtonBase().Label("播放 "+e.Name()).Style(s.Width(s.Fill), s.Padding(9), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(active, s.TextColor(p.AccentText), s.Background(p.AccentSoft))).OnClick(func() {
+			ui.ButtonBase().Label("播放 "+e.Name()).Style(theme.HoverMotion(), s.Width(s.Fill), s.Padding(9), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(active, s.TextColor(p.AccentText), s.Background(p.AccentSoft))).OnClick(func() {
 				if !active {
 					a.openSeasonPart(episodeVideo(season, e))
 				}

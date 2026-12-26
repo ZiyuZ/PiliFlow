@@ -90,7 +90,7 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 			a.restoreRecent(initial)
 		}
 		if startupPage == "restore" {
-			if initial.SettingsPage >= 0 && initial.SettingsPage <= 8 {
+			if initial.SettingsPage >= 0 && initial.SettingsPage < len(settingsPages) {
 				a.settingsPage.Set(initial.SettingsPage)
 			}
 			for _, t := range initial.Tabs {

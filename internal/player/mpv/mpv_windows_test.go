@@ -173,6 +173,102 @@ func buildTestMKV(t *testing.T) []byte {
 	return append(ebmlHeader, segment...)
 }
 
+func TestBufferedToEnd(t *testing.T) {
+	path, err := FindLibrary()
+	if err != nil {
+		t.Skip("local libmpv absent")
+	}
+	file := filepath.Join(t.TempDir(), "buffer.mkv")
+	if err := os.WriteFile(file, buildTestMKV(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := New(Config{LibraryPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := b.Load(player.MediaSource{PathOrURL: file}); err != nil {
+		t.Fatal(err)
+	}
+	b.Play()
+	timeout := time.After(4 * time.Second)
+	tick := time.NewTicker(40 * time.Millisecond)
+	defer tick.Stop()
+	full := false
+	for {
+		select {
+		case now := <-tick.C:
+			b.Frame(now)
+			d := b.Diagnostics()
+			if full && !d.CacheEOF {
+				t.Fatal("buffer retreated during playback", d.CacheEndSec)
+			}
+			full = d.CacheEOF
+			if full && b.Position() >= 1200*time.Millisecond {
+				b.Stop()
+				if d := b.Diagnostics(); d.CacheEOF || d.CacheEndSec != 0 {
+					t.Fatal("stale buffer after stop")
+				}
+				return
+			}
+		case <-timeout:
+			t.Fatal("missing buffered end", b.Position(), b.Diagnostics().CacheEndSec, b.Diagnostics().CacheEOF)
+		}
+	}
+}
+
+func TestPreparedFirstFrame(t *testing.T) {
+	path, err := FindLibrary()
+	if err != nil {
+		t.Skip("local libmpv absent")
+	}
+	file := filepath.Join(t.TempDir(), "next.mkv")
+	if err := os.WriteFile(file, buildTestMKV(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pool := player.NewPoolBackend(2, func() player.Backend {
+		return player.NewNativeBackend(func() (player.Backend, error) { return New(Config{LibraryPath: path}) })
+	})
+	c := player.NewController(pool)
+	defer c.Close()
+	source := player.MediaSource{ID: "next", PathOrURL: file, Duration: time.Second * 3}
+	build := c.Preloader()
+	ready := make(chan *player.Prepared, 1)
+	go func() {
+		m := build(source)
+		if m != nil {
+			timeout := time.After(4 * time.Second)
+			for {
+				select {
+				case <-m.Wake():
+					m.Frame()
+					if m.Ready() {
+						ready <- m
+						return
+					}
+				case <-timeout:
+					m.Close()
+					ready <- nil
+					return
+				}
+			}
+		}
+		ready <- nil
+	}()
+	m := <-ready
+	if m == nil {
+		t.Fatal("no paused first frame")
+	}
+	c.ActivateSlot(source.ID)
+	if !c.PlayPrepared(source, m) {
+		m.Close()
+		t.Fatal("prepared slot rejected")
+	}
+	if _, changed, ok := pool.Engine().Frame(time.Now()); !ok || !changed || c.Position.Peek() > time.Second/2 {
+		t.Fatal("handoff did not publish first frame", changed, ok, c.Position.Peek())
+	}
+}
+
 func TestWindowsPlayback(t *testing.T) {
 	path, err := filepath.Abs(filepath.Join("..", "..", "..", ".local", "bin", dllName))
 	if err != nil {
@@ -516,6 +612,55 @@ func TestAcquireTimeoutRecovery(t *testing.T) {
 	skip(8)
 	changeKey(1, 0)
 	draw()
+}
+
+func TestWindowsAudioDeviceSwitch(t *testing.T) {
+	reloads := 0
+	b := Backend{handle: 1, active: true, started: true, loaded: true, paused: true, lib: &library{
+		commandAsync: func(_ uintptr, _ uint64, args **byte) int32 {
+			if name := windows.BytePtrToString(*args); name != "ao-reload" {
+				t.Fatalf("unexpected command %q", name)
+			}
+			reloads++
+			return 0
+		},
+		setString: func(_ uintptr, key, _ string) int32 {
+			if key != "pause" {
+				t.Fatalf("unexpected property change %q", key)
+			}
+			return 0
+		},
+	}}
+	devices := &event{id: 22, user: 0}
+	b.applyEvent(devices) // initial list
+	b.Play()
+	if reloads != 0 {
+		t.Fatal("ordinary playback reopened audio")
+	}
+	b.Pause()
+	b.applyEvent(devices) // disconnect
+	b.applyEvent(devices) // reconnect
+	if !b.paused || reloads != 0 {
+		t.Fatal("device switch interrupted pause")
+	}
+	b.Play()
+	b.Pause()
+	b.Play()
+	if reloads != 1 {
+		t.Fatal("expected one reconnect on resume", reloads)
+	}
+	output, _ := windows.BytePtrFromString("null")
+	b.changed("current-ao", unsafe.Pointer(&output))
+	b.applyEvent(devices)
+	if b.nextAudioRetry() <= 0 {
+		t.Fatal("missing hotplug delay")
+	}
+	b.audioRoute.retryAt = time.Now()
+	b.nextAudioRetry()
+	b.nextAudioRetry()
+	if reloads != 2 {
+		t.Fatal("missing output should reopen once after device arrival", reloads)
+	}
 }
 
 func TestEventsBoundToPlaylistEntry(t *testing.T) {

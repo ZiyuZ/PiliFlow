@@ -80,6 +80,8 @@ type archive struct {
 	ID, Aid, Cid           int64
 	Bvid, Title, Pic, Desc string
 	Duration               int
+	Progress               int
+	PlaybackPercent        float64 `json:"playback_position"`
 	Pubdate                int64
 	Owner                  owner
 	Stat                   struct{ View, Danmaku, Like, Coin, Favorite, Share int64 }
@@ -92,20 +94,22 @@ func (a archive) item() VideoItem {
 		aid = a.ID
 	}
 	return VideoItem{
-		BVID:        a.Bvid,
-		AID:         aid,
-		CID:         a.Cid,
-		Title:       a.Title,
-		Author:      a.Owner.Name,
-		AuthorMID:   a.Owner.Mid,
-		AuthorFace:  mediaURL(a.Owner.Face),
-		CoverURL:    mediaURL(a.Pic),
-		DurationSec: a.Duration,
-		Views:       a.Stat.View,
-		Danmaku:     a.Stat.Danmaku,
-		PubDate:     a.Pubdate,
-		Desc:        a.Desc,
-		Reason:      string(a.RcmdReason),
+		BVID:            a.Bvid,
+		AID:             aid,
+		CID:             a.Cid,
+		Title:           a.Title,
+		Author:          a.Owner.Name,
+		AuthorMID:       a.Owner.Mid,
+		AuthorFace:      mediaURL(a.Owner.Face),
+		CoverURL:        mediaURL(a.Pic),
+		DurationSec:     a.Duration,
+		ProgressSec:     a.Progress,
+		PlaybackPercent: a.PlaybackPercent,
+		Views:           a.Stat.View,
+		Danmaku:         a.Stat.Danmaku,
+		PubDate:         a.Pubdate,
+		Desc:            a.Desc,
+		Reason:          string(a.RcmdReason),
 	}
 }
 
@@ -135,11 +139,6 @@ func (c *Client) HomeFeed(ctx context.Context, freshIdx int) ([]VideoItem, error
 
 func (c *Client) RegionFeed(ctx context.Context, rid, page int) ([]VideoItem, error) {
 	page = max(1, page)
-	// ranking/v2 rejects these PGC partitions with -400; newlist returns their
-	// regular BV archives directly.
-	if rid == 13 || rid == 167 {
-		return c.regionArchives(ctx, rid, page)
-	}
 	items, err := c.archiveListSigned(ctx, "/x/web-interface/ranking/v2", url.Values{"rid": {strconv.Itoa(rid)}, "type": {"all"}})
 	if err != nil {
 		var apiErr *APIError

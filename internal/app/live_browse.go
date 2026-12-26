@@ -109,9 +109,9 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 	page.Children(func() {
 		ui.Row().Style(a.feedContent(), s.Gap(14), s.Align(s.Center)).Children(func() {
 			ui.Text("直播").Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text), s.AlignSelf(s.Baseline))
-			w.FilterStrip(a.filterScroll(tabs.SectionLive), "分区", func() {
+			w.FilterStrip(p, a.filterScroll(tabs.SectionLive), "分区", func(add w.FilterButton) {
 				for _, opt := range bili.LiveAreas {
-					w.FilterOption(p, opt.Name, func() bool { return area() == opt.ID }, func() { reload(opt.ID) })
+					add(opt.Name, func() bool { return area() == opt.ID }, func() { reload(opt.ID) })
 				}
 			}).Style(s.Width(0), s.Grow(1), s.AlignSelf(s.Baseline))
 			a.topButton(p, scroll)
@@ -126,7 +126,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 					ui.Text("正在直播的关注主播").Style(theme.SectionTitle, s.TextColor(p.Text))
 					w.HorizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
 						for _, r := range d.rooms {
-							ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
+							ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(theme.HoverMotion(), s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
 								ui.Box().Style(s.Size(36)).Children(func() {
 									liveAvatar(r, p)
 									ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Size(10), s.Radius(5), s.Background(s.Hex("#ff635e")))
@@ -174,7 +174,7 @@ func liveAvatar(r bili.LiveRoom, p theme.Palette) {
 
 func (a *App) roomCard(r bili.LiveRoom, p theme.Palette) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-		ui.Column().Label(r.Title).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer), s.Gap(8), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() {
+		ui.Column().Group().Label(r.Title).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(theme.CardMotion(), s.Width(s.Fill), s.Cursor(s.CursorPointer), s.Gap(8), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() {
 			w.LiveCover(r.Cover, func() {
 				badge := s.Of(s.Position(s.Absolute), theme.Micro, s.TextColor(s.Hex("#ffffff")), s.Padding(3, 7), s.Radius(theme.RadiusPill))
 				ui.Text("LIVE").Style(badge, s.Left(8), s.Top(8), s.FontWeight(700), s.Background(s.Hex("#e94b50")))
@@ -184,7 +184,7 @@ func (a *App) roomCard(r bili.LiveRoom, p theme.Palette) {
 		})
 		author := ui.Text(r.Uname).Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
 		if r.UID > 0 {
-			author.Label("查看 "+r.Uname+" 的空间").OnClick(func() { a.openUser(r.UID, r.Uname, r.Face) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
+			author.Label("查看 "+r.Uname+" 的空间").OnClick(func() { a.openUser(r.UID, r.Uname, r.Face) }).Style(theme.HoverMotion(), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 		}
 	})
 }

@@ -19,6 +19,7 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 			s.Radius(18), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
 			s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Color: p.BadgeBg.Alpha(.06)}),
 			s.FocusWithin(s.BorderColor(p.Accent), s.Shadow(s.BoxShadow{Y: 4, Blur: 18, Color: p.Accent.Alpha(.16)})),
+			ui.Animate(ui.Untrack(theme.TransitionCard)),
 			s.When(compact.Get, s.Height(46), s.Radius(14), s.Padding(4, 4, 4, 14))).Children(func() {
 			ui.Icon(Search).Style(s.Size(21), s.TextColor(p.TextMuted))
 			field := ui.TextInputBase(input).Search().AutoComplete(ui.AutoCompleteList).
@@ -54,13 +55,13 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 				ui.Text("Ctrl K").Style(theme.Micro, s.TextColor(p.TextMuted), s.Padding(3, 7), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
 			})
 			ui.Show(func() bool { return input.Get() != "" }, func() {
-				IconButton(X, "清除搜索", func() { input.Set(""); field.Focus() }, s.Size(28), s.Radius(theme.RadiusPill), s.TextColor(p.TextMuted))
+				IconButton(X, "清除搜索", func() { input.Set(""); field.Focus() }, theme.HintMotion(), s.Size(28), s.Radius(theme.RadiusPill), s.TextColor(p.TextMuted))
 			})
 			if openFile != nil {
 				IconButton(FolderOpen, "打开本地视频…", openFile, s.Size(30), s.TextColor(p.TextMuted))
 			}
 			ui.ButtonBase().OnClick(submit).Style(s.Width(92), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
-				s.Cursor(s.CursorPointer), s.Radius(12), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover)),
+				theme.TapMotion(), s.Cursor(s.CursorPointer), s.Radius(12), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover)),
 				s.When(compact.Get, s.Width(78), s.Radius(10))).Children(func() {
 				ui.Text(func() string {
 					q := strings.TrimSpace(input.Get())
@@ -80,12 +81,12 @@ func SearchSuggestions(p theme.Palette, list []string, selected *ui.Signal[int],
 		for i, q := range list {
 			active := func() bool { return selected.Get() == i }
 			row := ui.ButtonBase().Label(q).OnClick(func() { choose(q) }).Style(s.Width(s.Fill), s.Height(38), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
-				s.Hover(s.Background(p.SurfaceHover)), s.When(active, s.Background(p.AccentSoft)))
+				theme.HoverMotion(), s.Hover(s.Background(p.SurfaceHover)), s.When(active, s.Background(p.AccentSoft)))
 			row.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(12), s.Padding(0, 12)).Children(func() {
 					ui.Icon(Search).Style(s.Size(16), s.TextColor(p.TextMuted))
 					ui.Text(q).Style(theme.Body, s.TextColor(p.Text), s.MaxLines(1), s.MinWidth(0), s.Grow(1))
-					ui.Text("Enter").Style(theme.Micro, s.TextColor(p.AccentText), s.Opacity(0), s.When(active, s.Opacity(1)))
+					ui.Text("Enter").Style(theme.HoverMotion(), theme.Micro, s.TextColor(p.AccentText), s.Opacity(0), s.When(active, s.Opacity(1)))
 				})
 			})
 			ui.Watch(active, func(on, _ bool) {

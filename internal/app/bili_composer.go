@@ -69,9 +69,9 @@ func (a *App) commentComposer(b *commentState, p theme.Palette) {
 				a.toast("评论已发送")
 			})
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-			ui.TextInput(b.comment).Placeholder("发表评论…").OnSubmit(send).Style(s.Width(s.Fill))
-			ui.PrimaryButton("发送").Disabled(func() bool {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.TextInput(b.comment).Placeholder("发表评论…").OnSubmit(send).Label("发表评论").Style(s.Width(0), s.MinWidth(0), s.Grow(1), s.Height(36))
+			ui.PrimaryButton("发送").Style(s.Height(36), s.NoShrink(true), s.Padding(0, 14)).Disabled(func() bool {
 				list := b.comments.Get()
 				return list == nil || list.loading || b.posting.Get() || strings.TrimSpace(b.comment.Get()) == ""
 			}).OnClick(send)

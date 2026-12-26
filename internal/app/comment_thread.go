@@ -51,25 +51,29 @@ func (a *App) thread(b *commentState) commentThread {
 }
 
 func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
-	a.compose(p)
+	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(8)).Children(func() { a.compose(p) })
+	divider := s.Of(s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline))
 	b := a.state
 	if scroll != nil {
-		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(p) })
+		ui.ScrollView().TrackScroll(scroll).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(p) })
 		return
 	}
-	ui.DynamicOn(b.comments.Get, func(list *commentList) {
-		if list == nil {
-			w.CommentSkeleton(p)
-			return
-		}
-		ui.Row().Children(func() {
-			ui.Text(fmt.Sprintf("评论 %d", list.total)).Style(theme.SectionTitle)
-			ui.Spacer()
-			w.SegmentedControl(p, []string{"最热", "最新"}, func() int { return list.order }, func(i int) {
-				if i != list.order {
-					a.load(commentList{order: i})
-				}
-			}, 116)
+	ui.Column().Style(divider, s.Width(s.Fill), s.MarginTop(8), s.PaddingTop(12)).Children(func() {
+		ui.DynamicOn(b.comments.Get, func(list *commentList) {
+			if list == nil {
+				w.CommentSkeleton(p)
+				return
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Text("评论").Style(theme.SectionTitle, s.TextColor(p.Text))
+				ui.Text(fmt.Sprint(list.total)).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
+				ui.Spacer()
+				w.SegmentedChoice(p, []string{"最热", "最新"}, ui.NewSignal(list.order), func(i int) {
+					if i != list.order {
+						a.load(commentList{order: i, total: list.total})
+					}
+				}, 116).Label("评论排序")
+			})
 		})
 	})
 	a.commentRows(p)
@@ -116,7 +120,7 @@ func (a commentThread) commentRow(c bili.Comment, root int64, p theme.Palette) {
 
 func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palette) {
 	b := a.state
-	row := s.Of(s.Padding(10, 2), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline))
+	row := s.Of(s.Padding(12, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline))
 	if root != 0 {
 		row = s.Of(s.Padding(4, 0))
 	}
@@ -128,11 +132,11 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 			m.Item("查看主页").OnClick(author)
 			m.Item("屏蔽该评论用户").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
 		}
-	}).Style(s.Align(s.Start), s.Gap(8), row).Children(func() {
+	}).Style(s.Align(s.Start), s.Gap(10), row).Children(func() {
 		ui.Box().Style(s.Cursor(s.CursorPointer)).OnClick(author).Children(func() { w.Avatar(p, c.AuthorFace, c.Author, 34) })
-		ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+		ui.Column().Style(s.Width(0), s.MinWidth(0), s.Grow(1), s.Gap(5)).Children(func() {
 			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
-				ui.Text(c.Author).Style(theme.Body, s.FontWeight(600), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).OnClick(author)
+				ui.Text(c.Author).Style(theme.HoverMotion(), theme.Body, s.FontWeight(600), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).OnClick(author)
 				badge := func(label string) {
 					ui.Text(label).Style(theme.Micro, s.TextColor(p.Accent), s.Background(p.AccentSoft), s.Padding(2, 5), s.Radius(8))
 				}
@@ -146,7 +150,7 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")).Style(theme.Micro, s.TextColor(p.TextMuted))
 			a.commentContent(c, p)
 			ui.Row().Style(s.Gap(10), s.Wrap(true)).Children(func() {
-				style := s.Of(theme.Caption, s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Accent)))
+				style := s.Of(theme.HoverMotion(), theme.Caption, s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Accent)))
 				w.ActionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(c.Likes)).Style(style, s.When(func() bool { return c.Liked }, s.TextColor(p.Accent))).OnClick(func() { a.change(c, root, false) })
 				ui.Text("回复").Style(style).OnClick(func() {
 					if a.requireLogin() {

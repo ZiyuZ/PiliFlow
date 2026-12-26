@@ -40,6 +40,6 @@ func (a *App) topButton(p theme.Palette, scroll *ui.ScrollState) {
 		}
 	})
 	ui.Show(func() bool { return scroll.Y() >= scrollPageHeight(size.Get()) }, func() {
-		w.IconButton(w.ArrowUpToLine, "回到顶部", top, s.Size(30), s.NoShrink(true), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg), s.TextColor(p.AccentText)))
+		w.IconButton(w.ArrowUpToLine, "回到顶部", top, theme.HintMotion(), s.Size(30), s.NoShrink(true), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg), s.TextColor(p.AccentText)))
 	})
 }

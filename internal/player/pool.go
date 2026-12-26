@@ -500,6 +500,7 @@ func (p *PoolBackend) releaseSlots() error {
 type poolEngine struct {
 	p         *PoolBackend
 	republish bool
+	adopting  bool
 	wakeMu    sync.Mutex
 	wake      func()
 	onFrame   func()
@@ -613,6 +614,11 @@ func (e *poolEngine) Pause() {
 }
 
 func (e *poolEngine) Seek(d time.Duration) {
+	// VideoPlayer clears the previous tab's EOF by seeking on Play. The
+	// prepared engine already has its first frame at the requested position.
+	if e.adopting {
+		return
+	}
 	if cur := e.cur(); cur != nil {
 		cur.Seek(d)
 	}

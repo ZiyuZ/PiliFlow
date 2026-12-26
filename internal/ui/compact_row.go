@@ -13,6 +13,7 @@ type CompactRowOptions struct {
 	Rank, QueueNumber int
 	Current, Drawer   bool
 	Meta, Danmaku     string
+	CoverAction       func() (*ui.SVG, string, func())
 	Trailing          func()
 }
 
@@ -36,7 +37,23 @@ func CompactVideoRow(p theme.Palette, c Card, o CompactRowOptions) {
 				}
 				ui.Text(fmt.Sprintf("#%d", o.Rank)).Style(theme.Body, theme.Tabular, s.FontWeight(700), s.Background(bg), s.Radius(theme.RadiusSM), s.Padding(6, 0), s.TextAlign(s.Center), s.TextColor(color), s.Width(36), s.AlignSelf(s.Center))
 			}
-			ui.Box().Style(s.Width(coverWidth), s.Shrink(0), s.Overflow(s.Clip), s.Radius(theme.RadiusSM)).Children(func() { CompactCover(c, 0) })
+			ui.Box().Style(s.Width(coverWidth), s.Shrink(0), s.Overflow(s.Clip), s.Radius(theme.RadiusSM)).Children(func() {
+				CompactCover(c, 0)
+				if o.CoverAction != nil {
+					ui.Dynamic(func() {
+						icon, label, click := o.CoverAction()
+						if click == nil {
+							return
+						}
+						IconButton(icon, label, click,
+							theme.HintMotion(), s.Position(s.Absolute), s.Left(compactBadgeInset), s.Top(compactBadgeInset),
+							s.Size(24), s.Radius(theme.RadiusXS),
+							s.Background(theme.OnDark.BadgeBg), s.TextColor(theme.OnDark.Text),
+							s.Hover(s.Background(p.Accent), s.TextColor(p.OnAccent)),
+						)
+					})
+				}
+			})
 		}
 		ui.Column().Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 			if o.QueueNumber > 0 {

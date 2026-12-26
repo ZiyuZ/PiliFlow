@@ -198,7 +198,7 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 				a.categoryStrip(p, scroll)
 				a.topButton(p, scroll)
 				if a.bili != nil {
-					w.ActionButton(ui.Button(""), w.RefreshCw, "换一换").OnClick(func() { a.freshIdx++; scroll.ScrollTo(0, 0); a.reload(sec) })
+					a.feedRefreshButton(p, sec, "换一换")
 				}
 				w.ActionButton(ui.Button(""), w.ListVideo, "批量打开").Label("批量后台打开 15 个视频").Tooltip("后台打开前 15 个视频").OnClick(func() {
 					before := len(a.tabs.Tabs.Peek())
@@ -213,8 +213,8 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 					}
 					if a.bili != nil {
 						if d := a.feeds[sec].state.Peek(); d != nil {
-							for _, item := range d.items {
-								openVisible(snapshot(item))
+							for v := range d.homeVideos {
+								openVisible(v)
 								if opened == 15 {
 									break
 								}
@@ -252,7 +252,7 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 				ui.Spacer()
 				a.topButton(p, scroll)
 				if a.bili != nil {
-					w.ActionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { scroll.ScrollTo(0, 0); a.reload(sec) })
+					a.feedRefreshButton(p, sec, "刷新")
 					return
 				}
 				ui.Text("按播放量排序").Style(theme.Caption, s.TextColor(p.TextMuted))
@@ -341,6 +341,35 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 	})
 }
 
+func (a *App) feedRefreshButton(p theme.Palette, sec tabs.BrowseSection, label string) {
+	f := a.feeds[sec]
+	refresh := func() { a.reload(sec) }
+	ui.DynamicOn(func() string {
+		if d := f.state.Get(); d != nil {
+			return d.refreshError
+		}
+		return ""
+	}, func(failure string) {
+		if failure != "" {
+			w.ActionButton(ui.Button(""), w.RefreshCw, "重试").Tooltip("刷新失败 · " + failure).OnClick(refresh)
+			return
+		}
+		ui.Button("").Label(label).Style(s.Gap(6), s.NoShrink(true)).OnClick(refresh).Children(func() {
+			ui.DynamicOn(func() bool {
+				d := f.state.Get()
+				return d != nil && d.loading
+			}, func(loading bool) {
+				if loading {
+					ui.Spinner().Label("正在刷新").Style(s.Size(16), s.TextColor(p.AccentText))
+				} else {
+					ui.Icon(w.RefreshCw).Style(s.Size(16))
+				}
+			})
+			ui.Text(label).Style(theme.Body, s.FontWeight(500))
+		})
+	})
+}
+
 func (a *App) filterScroll(sec tabs.BrowseSection) *ui.ScrollState {
 	if a.filterStrips[sec] == nil {
 		a.filterStrips[sec] = ui.NewScrollState()
@@ -349,12 +378,12 @@ func (a *App) filterScroll(sec tabs.BrowseSection) *ui.ScrollState {
 }
 
 func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
-	w.FilterStrip(a.filterScroll(tabs.SectionHome), "分区", func() {
+	w.FilterStrip(p, a.filterScroll(tabs.SectionHome), "分区", func(add w.FilterButton) {
 		for i, label := range categories {
 			if a.bili != nil && i != 0 && bili.RegionIDs[label] == 0 {
 				continue
 			}
-			w.FilterOption(p, label, func() bool { return a.category.Get() == i }, func() {
+			add(label, func() bool { return a.category.Get() == i }, func() {
 				a.category.Set(i)
 				scroll.ScrollTo(0, 0)
 				if a.bili != nil {
@@ -429,13 +458,25 @@ func (a *App) videoRows(p theme.Palette, sec tabs.BrowseSection, videos []tabs.V
 	}
 }
 
+// Animate moves inside a visible grid row only. No enter/exit effects on
+// virtualized cards: normal scrolling must never bring up a fading row.
+func libraryMove() s.Attr {
+	t := ui.Untrack(theme.TransitionTabOpen)
+	t.Position, t.Shadow = t.Pose, t.Pose
+	return ui.Animate(t)
+}
+
 func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.VideoSnapshot, c w.Card) {
 	action := a.bindCard(&c, v)
+	motion := theme.HoverMotion()
+	if sec == tabs.SectionWatchLater {
+		motion = libraryMove()
+	}
 	ui.ButtonBase().Group().Label(v.Title).PopoverMenu(action.menu(sec)).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerRelease && e.Button == 2 {
 			action.click(true)
 		}
-	}).Style(s.Width(s.Fill), s.Padding(12), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionHover))).Children(func() {
+	}).Style(s.Width(s.Fill), s.Padding(12), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), motion).Children(func() {
 		c.Title, c.Author = v.Title, v.Author
 		o := w.CompactRowOptions{}
 		meta := c.Duration
@@ -448,7 +489,7 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.Vi
 		o.Meta = v.Author + "  ·  " + meta
 		if sec == tabs.SectionWatchLater {
 			o.Trailing = func() {
-				ui.ButtonBase().Label("移出稍后再看").Tooltip("移出稍后再看").OnClick(func() { a.removeLibraryItem(sec, v) }).Style(s.AlignSelf(s.Center), s.Padding(6), s.Opacity(0), s.GroupHover(s.Opacity(1)), s.Focused(s.Opacity(1)), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted)).Children(func() { ui.Icon(w.X).Style(s.Size(16)) })
+				ui.ButtonBase().Label("移出稍后再看").Tooltip("移出稍后再看").OnClick(func() { a.removeLibraryItem(sec, v) }).Style(theme.TapMotion(), s.AlignSelf(s.Center), s.Padding(6), s.Opacity(0), s.GroupHover(s.Opacity(1)), s.Focused(s.Opacity(1)), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted)).Children(func() { ui.Icon(w.X).Style(s.Size(16)) })
 			}
 		}
 		w.CompactVideoRow(p, c, o)

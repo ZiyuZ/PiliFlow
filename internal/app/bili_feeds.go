@@ -62,6 +62,7 @@ type onlineState struct {
 type feedData struct {
 	subscriptions       []bili.Subscription
 	seasons             []bili.SeasonBrief
+	seasonType          int
 	members             map[int64]bool
 	rooms               []bili.LiveRoom
 	area                int
@@ -69,9 +70,12 @@ type feedData struct {
 	histMax, histViewAt int64
 	loadingMore         bool
 	regionSearch        string
+	homeCategory        int
+	refreshError        string
 	loading             bool
 	errText, errTitle   string
 	items               []bili.VideoItem
+	historyIndex        map[string]int
 	posts               []bili.DynamicPost
 	offset              string
 	more                bool
@@ -121,11 +125,28 @@ func (a *App) requestWithContext(parent context.Context, f *feed, initial feedDa
 	f.gen++
 	gen := f.gen
 	initial.loading = !initial.loadingMore
-	if initial.loading {
+	initial.errText, initial.errTitle = "", ""
+	// Keep a public feed visible only when replacing the same category.
+	// The worker still starts with an empty page, never the visible rows.
+	old := f.state.Peek()
+	var retained tabs.BrowseSection
+	if initial.loading && old.hasItems() {
+		switch {
+		case f == a.feeds[tabs.SectionHot]:
+			retained = tabs.SectionHot
+		case f == a.feeds[tabs.SectionHome] && old.homeCategory == initial.homeCategory:
+			retained = tabs.SectionHome
+		}
+	}
+	pending := initial
+	if retained != "" {
+		pending = *old
+		pending.loading, pending.loadingMore = true, false
+		pending.refreshError = ""
+	} else if initial.loading {
 		f.autoFillPages = 0
 	}
-	initial.errText, initial.errTitle = "", ""
-	f.state.Set(&initial)
+	f.state.Set(&pending)
 	go func(result feedData) {
 		err := fetch(ctx, &result)
 		if ctx.Err() != nil {
@@ -142,10 +163,18 @@ func (a *App) requestWithContext(parent context.Context, f *feed, initial feedDa
 			}
 			result.loading, result.loadingMore = false, false
 			if err != nil {
-				if a.auth.Peek().IsSignedIn() {
-					if a.expireAuth(err) && gen != f.gen {
+				if a.auth.Peek().IsSignedIn() && a.expireAuth(err) {
+					if gen != f.gen {
 						return
 					}
+					retained = ""
+				}
+				if retained != "" {
+					previous := pending
+					previous.loading = false
+					previous.refreshError = friendlyError(err)
+					f.state.Set(&previous)
+					return
 				}
 				result.errText = friendlyError(err)
 				switch {
@@ -157,6 +186,13 @@ func (a *App) requestWithContext(parent context.Context, f *feed, initial feedDa
 			}
 			if f == a.feeds[tabs.SectionFavorites] && (err == nil || result.folders != nil) {
 				a.countFavorites(result.folders)
+			}
+			if retained != "" {
+				f.autoFillPages = 0
+				a.tabs.BrowseScroll[retained] = 0
+				if scroll := a.scroll[retained]; scroll != nil {
+					scroll.ScrollTo(0, 0)
+				}
 			}
 			f.state.Set(&result)
 			if err == nil && done != nil {
@@ -201,26 +237,49 @@ func (a *App) feedGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	if len(layouts) > 0 {
 		layout = layouts[0]
 	}
+	// Immutable pages share their backing arrays across loading and error
+	// transitions. Only the toolbar and footer need to observe those changes.
+	get = ui.NewMemoFunc(get, sameGridRows).Get
 	// Keep the grid mounted across pagination, rebuilding its shell only
 	// for loading, empty, error or region-fallback transitions.
 	type phase struct {
-		ready  bool
-		empty  *feedData
-		region string
+		ready   bool
+		seasons bool
+		empty   *feedData
+		region  string
 	}
 	ui.DynamicOn(func() phase {
 		d := get()
-		if d == nil || d.loading || len(d.items) == 0 {
+		if d == nil || len(d.items)+len(d.seasons) == 0 {
 			return phase{empty: d}
 		}
-		return phase{ready: true, region: d.regionSearch}
+		return phase{ready: true, seasons: len(d.seasons) > 0, region: d.regionSearch}
 	}, func(_ phase) {
 		a.gridBody(p, scope, sec, get, width, retry, layout)
 	})
 }
 
+func sameGridRows(a, b *feedData) bool {
+	if a == nil || b == nil || a.regionSearch != b.regionSearch {
+		return false
+	}
+	if len(a.items) > 0 && len(a.items) == len(b.items) {
+		return &a.items[0] == &b.items[0]
+	}
+	return len(a.seasons) > 0 && len(a.seasons) == len(b.seasons) && &a.seasons[0] == &b.seasons[0]
+}
+
 func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, get func() *feedData, width func() float32, retry func(), layout w.GridLayout) {
 	d := ui.Untrack(get)
+	posters := d != nil && d.seasonType != 0
+	posterCols := func() int {
+		available := a.effectiveContentWidth(width()) + theme.CardGap
+		return max(1, int(available/(a.cardBaseWidth()*.6+theme.CardGap)+.5))
+	}
+	if d != nil && len(d.seasons) > 0 {
+		a.homeSeasonGrid(p, get, posterCols, layout)
+		return
+	}
 	if d != nil && len(d.items) == 0 && d.errText != "" {
 		title, icon := sections[sec].title+"加载失败", sections[sec].icon
 		if sec == tabs.SectionHome && a.category.Peek() != 0 {
@@ -251,6 +310,9 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	}
 	compact := sec == tabs.SectionHot || sec == tabs.SectionWatchLater
 	cols := func() int {
+		if posters {
+			return posterCols()
+		}
 		if compact {
 			return max(1, int((a.effectiveContentWidth(width())+theme.CardGap)/460))
 		}
@@ -259,7 +321,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	if compact {
 		layout.Estimate = 110
 	}
-	if d == nil || d.loading {
+	if d == nil || d.loading && len(d.items) == 0 {
 		ui.Box().Style(s.Width(s.Fill), layout.Content, s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList { return s.Repeat(cols(), s.Fr(1)) })).Children(func() {
 			if compact {
 				n := 8
@@ -268,6 +330,10 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 				}
 				for range n {
 					w.CompactRowSkeleton(p)
+				}
+			} else if posters {
+				for range 16 {
+					w.PosterCardSkeleton(p)
 				}
 			} else {
 				for range 12 {
@@ -282,10 +348,15 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		w.VirtualGrid(layout, cols, videos.Get, func(v tabs.VideoSnapshot) string { return v.ID }, func(v tabs.VideoSnapshot) { a.videoRow(p, sec, 0, v, card(v)) })
 		return
 	}
-	type row struct {
+	type rowKey struct {
+		bvid  string
 		index int
-		item  bili.VideoItem
 	}
+	type row struct {
+		key  rowKey
+		item bili.VideoItem
+	}
+	library := sec == tabs.SectionHistory || sec == tabs.SectionFavorites
 	rows := ui.NewMemoFunc(func() []row {
 		d := get()
 		if d == nil {
@@ -293,17 +364,24 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		}
 		out := make([]row, 0, len(d.items))
 		for i, item := range d.items {
-			if !a.blockedIn(scope, snapshot(item)) {
-				out = append(out, row{i, item})
+			if a.blockedIn(scope, snapshot(item)) {
+				continue
 			}
+			// Keep surviving library cards mounted when an earlier one is
+			// removed. A hot-list rank, in contrast, depends on its position.
+			key := rowKey{index: i}
+			if library && item.BVID != "" {
+				key = rowKey{bvid: item.BVID}
+			}
+			out = append(out, row{key, item})
 		}
 		return out
 	}, nil)
-	w.VirtualGrid(layout, cols, rows.Get, func(r row) int { return r.index }, func(r row) {
-		i, item := r.index, r.item
+	w.VirtualGrid(layout, cols, rows.Get, func(r row) rowKey { return r.key }, func(r row) {
+		i, item := r.key.index, r.item
 		v, c := snapshot(item), liveCard(item)
 		if sec == tabs.SectionHistory {
-			c.Progress = a.historyBar(v, watchedFraction(float64(item.ProgressSec), v.DurationSec), item.ViewedAt)
+			c.Progress = a.historyBar(v, v.CoverProgress, item.ViewedAt)
 		}
 		if compact {
 			a.videoRow(p, sec, i, v, c)
@@ -359,6 +437,13 @@ func (d *feedData) appendPage(rows []bili.VideoItem) {
 	d.page++
 }
 
+func (d *feedData) indexHistory() {
+	d.historyIndex = make(map[string]int, len(d.items))
+	for i, v := range d.items {
+		d.historyIndex[v.BVID] = i
+	}
+}
+
 func canAppend(d *feedData) bool { return d != nil && d.more && !d.loading && !d.loadingMore }
 
 func watchScrollBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
@@ -376,7 +461,7 @@ func watchScrollBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
 	size := ctx.Size()
 	eligible := func() bool {
 		d := f.state.Get()
-		return d.hasItems() && canAppend(d) && d.errText == "" && scroll.MaxY() <= 40 && f.autoFillPages < 3
+		return d.hasItems() && canAppend(d) && d.errText == "" && d.refreshError == "" && scroll.MaxY() <= 40 && f.autoFillPages < 3
 	}
 	ui.Effect(func() {
 		viewport := size.Get()
@@ -392,7 +477,15 @@ func watchScrollBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
 }
 
 func snapshot(item bili.VideoItem) tabs.VideoSnapshot {
-	return tabs.VideoSnapshot{ID: item.BVID, BVID: item.BVID, AID: item.AID, CID: item.CID, Title: item.Title, Author: item.Author, AuthorMID: item.AuthorMID, CoverURL: item.CoverURL, DurationSec: float64(item.DurationSec)}
+	progress := watchedFraction(float64(item.ProgressSec), float64(item.DurationSec))
+	if item.PlaybackPercent > 0 {
+		progress = float32(min(1, item.PlaybackPercent/100))
+	}
+	return tabs.VideoSnapshot{
+		ID: item.BVID, BVID: item.BVID, AID: item.AID, CID: item.CID,
+		Title: item.Title, Author: item.Author, AuthorMID: item.AuthorMID, CoverURL: item.CoverURL,
+		DurationSec: float64(item.DurationSec), CoverProgress: progress,
+	}
 }
 
 func countLabel(n int64) string {
@@ -418,6 +511,6 @@ func liveCard(item bili.VideoItem) w.Card {
 
 func pageFooter(p theme.Palette, d *feedData, load func()) {
 	if d != nil && d.more {
-		w.PageFooter(p, d.loadingMore, d.errText != "", load)
+		w.PageFooter(p, d.loading || d.loadingMore, d.errText != "", load)
 	}
 }

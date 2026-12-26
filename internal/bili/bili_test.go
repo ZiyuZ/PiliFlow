@@ -342,9 +342,6 @@ func TestRegionFeedFallback(t *testing.T) {
 			if r.URL.Query().Get("ps") != "20" || pn == "" {
 				t.Fatal(r.URL)
 			}
-			if rid == "167" && pn == "2" {
-				return response(`{"code":0,"data":{"archives":[` + archiveJSON("BV167P2") + `]}}`)
-			}
 			return response(`{"code":0,"data":{"archives":[` + archiveJSON("BV"+rid+"P1") + `,` + archiveJSON("BV"+rid+"P1B") + `]}}`)
 		case "/x/web-interface/ranking/v2":
 			rid := r.URL.Query().Get("rid")
@@ -365,17 +362,11 @@ func TestRegionFeedFallback(t *testing.T) {
 			return nil
 		}
 	})
-	if rows, err := c.RegionFeed(t.Context(), 13, 1); err != nil || len(rows) != 2 || rows[0].BVID != "BV13P1" || rankingCalls["13"] != 0 {
-		t.Fatal(rows, err, rankingCalls)
-	}
-	if rows, err := c.RegionFeed(t.Context(), 13, 2); err != nil || rows != nil {
-		t.Fatal("repeated newlist page should end pagination", rows, err)
-	}
-	if rows, err := c.RegionFeed(t.Context(), 167, 2); err != nil || len(rows) != 1 || rows[0].BVID != "BV167P2" {
-		t.Fatal(rows, err)
-	}
 	if rows, err := c.RegionFeed(t.Context(), 36, 1); err != nil || len(rows) != 2 || rows[0].BVID != "BV36P1" || newlistCalls["36"] != 1 {
 		t.Fatal(rows, err, newlistCalls)
+	}
+	if rows, err := c.RegionFeed(t.Context(), 36, 2); err != nil || rows != nil {
+		t.Fatal("repeated newlist page should end pagination", rows, err)
 	}
 	rows, err := c.RegionFeed(t.Context(), 188, 2)
 	if err != nil || len(rows) != 5 || rows[0].BVID != "BVRANK20" || rankingCalls["188"] != 1 {

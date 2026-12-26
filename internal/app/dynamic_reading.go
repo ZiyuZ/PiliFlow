@@ -31,46 +31,24 @@ func (a *App) readingScope(filter int) string {
 	src := a.social.source.Get()
 	return fmt.Sprintf("%s:%t:%d:%d", auth.Account.UID, src.group, src.id, filter)
 }
-func (a *App) dynamicMark(scope string) store.DynamicMark {
-	for _, v := range a.dynamicMarks {
-		if v.Scope == scope && scope != "" {
-			return v
+func (a *App) lastDynamic(scope string) string {
+	for _, mark := range a.dynamicMarks {
+		if scope != "" && mark.Scope == scope {
+			return mark.ID
 		}
 	}
-	return store.DynamicMark{Scope: scope}
+	return ""
 }
-func (a *App) lastDynamic(scope string) string {
-	return a.dynamicMark(scope).ID
-}
+
 func (a *App) saveDynamic(scope, id string) {
-	mark := a.dynamicMark(scope)
-	if scope == "" || id == "" || mark.ID == id {
+	if scope == "" || id == "" || a.lastDynamic(scope) == id {
 		return
 	}
-	mark.ID = id
-	a.storeDynamicMark(mark)
-}
-func (a *App) storeDynamicMark(mark store.DynamicMark) {
-	marks := slices.DeleteFunc(a.dynamicMarks, func(m store.DynamicMark) bool { return m.Scope == mark.Scope })
-	a.dynamicMarks = append([]store.DynamicMark{mark}, marks[:min(len(marks), 47)]...)
+	marks := slices.DeleteFunc(a.dynamicMarks, func(m store.DynamicMark) bool { return m.Scope == scope })
+	a.dynamicMarks = append([]store.DynamicMark{{Scope: scope, ID: id}}, marks[:min(len(marks), 47)]...)
 	if a.scheduleSessionSave != nil {
 		a.scheduleSessionSave()
 	}
-}
-
-// Freeze only a rendered boundary. Reading on can update the next checkpoint,
-// but revisits do not extend the lifetime of the current divider.
-const dynamicDividerHold = 30 * time.Minute
-
-func (a *App) holdDynamicDivider(scope, id string, now time.Time) {
-	mark := a.dynamicMark(scope)
-	// The reader may have reached another checkpoint while paging down
-	// to a boundary that was not part of the first response.
-	if scope == "" || id == "" || mark.ID == "" || mark.DividerUntil > now.Unix() {
-		return
-	}
-	mark.DividerID, mark.DividerUntil = id, now.Add(dynamicDividerHold).Unix()
-	a.storeDynamicMark(mark)
 }
 
 func (r *dynamicReading) pastTop() bool {
@@ -78,10 +56,11 @@ func (r *dynamicReading) pastTop() bool {
 	return h > 0 && r.scroll.Y() >= h/2
 }
 
-// Navigation can unmount the cards before the idle timer has fired.
+// Only seed an initial reading position. Once a boundary exists, scrolling
+// must neither replace an unseen divider nor undo a completed visit.
 func (a *App) rememberDynamic() {
 	r := a.activeReading
-	if r == nil || r.scope == "" || r.seeking.Peek() || !r.pastTop() || a.cfg.Peek().Player.Incognito {
+	if r == nil || r.scope == "" || r.anchor.Peek() != "" || r.seeking.Peek() || !r.pastTop() || a.cfg.Peek().Player.Incognito {
 		return
 	}
 	a.saveDynamic(r.scope, r.visibleCard())
@@ -107,26 +86,25 @@ func (a *App) trackDynamicReading(scroll *ui.ScrollState, filter *ui.Signal[int]
 	ui.Watch(func() visit {
 		d := f.state.Get()
 		return visit{scope.Get(), d == nil || d.loading}
-	}, func(v, _ visit) {
+	}, func(v, prev visit) {
 		r.scope = v.scope
 		pages = 0
 		r.seeking.Set(false)
-		mark := a.dynamicMark(v.scope)
-		id := mark.ID
-		if mark.DividerUntil > ctx.Now().Unix() {
-			id = mark.DividerID
+		// Snapshot once for this visit. The saved mark may advance independently
+		// when the line enters the viewport, without reflowing the waterfall.
+		if v.scope != prev.scope || (!v.loading && f.state.Peek().errText == "") {
+			r.anchor.Set(a.lastDynamic(v.scope))
 		}
-		r.anchor.Set(id)
 	})
 	ui.Effect(func() {
 		key, y, d := scope.Get(), scroll.Y(), f.state.Get()
-		if key == "" || scroll.Scrolling() || r.seeking.Get() || d == nil || d.loading || len(d.posts) == 0 {
+		if key == "" || r.anchor.Get() != "" || scroll.Scrolling() || r.seeking.Get() || d == nil || d.loading || len(d.posts) == 0 {
 			return
 		}
 		ui.OnCleanup(ctx.After(450*time.Millisecond, func() {
 			// Remember the first post as a baseline for future new posts, but
 			// never replace an established checkpoint with a small scroll.
-			if key == scope.Peek() && scroll.Y() == y && (r.pastTop() || y == 0 && a.lastDynamic(key) == "") {
+			if key == scope.Peek() && r.anchor.Peek() == "" && scroll.Y() == y && (r.pastTop() || y == 0 && a.lastDynamic(key) == "") {
 				a.saveDynamic(key, r.visibleCard())
 			}
 		}))
@@ -191,7 +169,7 @@ func (r *dynamicReading) button(p theme.Palette) {
 		})
 	})
 }
-func (r *dynamicReading) divider(p theme.Palette) {
+func (r *dynamicReading) divider(p theme.Palette, seen func()) {
 	el := ui.Row().Label("上次阅读分割线").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(4, 0))
 	el.Children(func() {
 		line := func() { ui.Box().Style(s.Grow(1), s.Height(1), s.Background(p.Accent.Alpha(.48))) }
@@ -199,6 +177,12 @@ func (r *dynamicReading) divider(p theme.Palette) {
 		ui.Icon(w.Bookmark).Style(s.Size(14), s.TextColor(p.AccentText))
 		ui.Text("上次看到这里").Style(theme.Caption, s.FontWeight(600), s.TextColor(p.AccentText))
 		line()
+	})
+	visible := el.InView(ui.InViewOptions{Amount: .5})
+	ui.Watch(visible.Get, func(inView, _ bool) {
+		if inView {
+			seen()
+		}
 	})
 	// A manual jump is one-shot: later height changes must not pull the
 	// reader back to the divider.

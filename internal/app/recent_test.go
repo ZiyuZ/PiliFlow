@@ -137,6 +137,55 @@ func TestHistoryCoverProgress(t *testing.T) {
 	}
 }
 
+func TestListCoverProgress(t *testing.T) {
+	a, _, _ := batchPlayback(t)
+	item := bili.VideoItem{BVID: "BV2", DurationSec: 120}
+	bar := func(item bili.VideoItem) func() float32 {
+		v, c := snapshot(item), liveCard(item)
+		action := a.bindCard(&c, v)
+		if action.video.PositionSec != 0 {
+			t.Fatal("list progress must not change playback")
+		}
+		return c.Progress
+	}
+	get := bar(item)
+	if get() != 0 {
+		t.Fatal("unexpected progress")
+	}
+	f := a.feeds[tabs.SectionHistory]
+	d := &feedData{items: []bili.VideoItem{{BVID: "BV2", CID: 8, DurationSec: 90, ProgressSec: 30, ViewedAt: 21}}}
+	d.indexHistory()
+	f.state.Set(d)
+	if get() != float32(1.0/3) {
+		t.Fatal("missing loaded history", get())
+	}
+	a.recordVideo(tabs.VideoSnapshot{ID: "BV2", CID: 8, DurationSec: 90, PositionSec: 45, ViewedAt: 22})
+	if get() != .5 {
+		t.Fatal("missing local progress on a submission without CID", get())
+	}
+	item.CID = 9
+	if bar(item)() != 0 {
+		t.Fatal("progress leaked to a different part")
+	}
+	item.CID, item.PlaybackPercent = 0, 37.5
+	direct := bar(item)
+	item.PlaybackPercent, item.ProgressSec = 0, -1
+	if direct() != .375 || bar(item)() != 1 {
+		t.Fatal("list position or completion lost")
+	}
+	a.replaceHistory(nil)
+	f.reset()
+	if get() != 0 {
+		t.Fatal("cleared progress remained visible")
+	}
+	cfg := a.cfg.Peek()
+	cfg.Player.Incognito = true
+	a.cfg.Set(cfg)
+	if direct() != 0 {
+		t.Fatal("progress visible in incognito mode")
+	}
+}
+
 func TestHistoryFeedCover(t *testing.T) {
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	defer a.ctrl.Close()

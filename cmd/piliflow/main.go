@@ -108,6 +108,7 @@ func main() {
 	sessionPath := filepath.Join(data, "session.json")
 	cfg, path, configNotice := store.LoadForStartup(path, store.Load)
 	initial, sessionPath, sessionNotice := store.LoadForStartup(sessionPath, store.LoadSession)
+	scores, scoresPath, scoresNotice := store.LoadForStartup(filepath.Join(data, "bangumi-scores.json"), store.LoadBangumiScores)
 	var finalWrites sync.WaitGroup
 	mpvPath, _ := mpv.FindLibrary()
 	mygo.App.WhenReady(func() {
@@ -141,8 +142,9 @@ func main() {
 		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 		a.SetBili(client, mygo.RunOnMain)
 		a.SetShutdownRunner(finalWrites.Go)
+		a.AttachBangumiScores(scoresPath, scores)
 		a.SetMPVPath(exe, mpvPath)
-		a.SetStartupNotices(configNotice, sessionNotice)
+		a.SetStartupNotices(configNotice, sessionNotice, scoresNotice)
 		a.SetOnClose(func() { cleanupDev(); flush() })
 		a.Run()
 	})

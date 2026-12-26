@@ -8,6 +8,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/sponsorblock"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,6 +27,7 @@ const seekHeight = 20
 
 func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 	c := a.ctrl
+	a.timelineDrops = ui.NewMemoFunc(a.timelineDrops, nil).Get
 	progress := ui.NewSignal(0.0)
 	second := ui.NewSignal(time.Duration(0))
 	type timeline struct {
@@ -87,7 +89,7 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 			ui.Show(hovering.Get, func() {
 				pill := ui.Column().Label("进度预览")
 				size := pill.Size()
-				pill.Style(s.Position(s.Absolute), s.Bottom(func() float32 { return barSize.Get().Height + 6 }), s.MaxWidth(s.Fill), s.Left(func() float32 {
+				pill.Style(theme.FadeMotion(), s.Position(s.Absolute), s.Bottom(func() float32 { return barSize.Get().Height + 6 }), s.MaxWidth(s.Fill), s.Left(func() float32 {
 					width, w := barSize.Get().Width, size.Get().Width
 					return max(0, min(width-w, width*hoverFrac.Get()-w/2))
 				}), s.Background(s.RGBA(20, 22, 29, .97)), s.Align(s.Center), s.Gap(5), s.Radius(theme.RadiusMD), s.Padding(6, 9), s.BorderWidth(1), s.BorderColor(p.OverlayBorder)).Children(func() {
@@ -102,6 +104,17 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 func chapterHoverLabel(sec, durationSec float64, chapters []bili.VideoChapter, drops []danmaku.AirdropPoint) string {
 	ts := stamp(seconds(sec))
 	for _, pt := range drops {
+		if pt.Category == sponsorblock.Highlight && math.Abs(sec-pt.TriggerSec) <= max(1., durationSec*.004) {
+			return fmt.Sprintf("%s · 精彩时刻 %s", ts, stamp(seconds(pt.TriggerSec)))
+		}
+	}
+	for _, pt := range drops {
+		if pt.Category != "" {
+			if sec >= pt.TriggerSec && sec < pt.TargetSec {
+				return fmt.Sprintf("%s · %s → %s", ts, pt.Label, stamp(seconds(pt.TargetSec)))
+			}
+			continue
+		}
 		if math.Abs(sec-pt.TriggerSec) <= max(3., durationSec*.015) {
 			return fmt.Sprintf("%s · 空降 → %s", ts, stamp(seconds(pt.TargetSec)))
 		}
@@ -113,13 +126,6 @@ func chapterHoverLabel(sec, durationSec float64, chapters []bili.VideoChapter, d
 		}
 	}
 	return ts
-}
-
-func bufferedEnd(progress, cached, duration float64) float64 {
-	if !(cached > 0 && duration > 0) {
-		return progress
-	}
-	return min(1, progress+cached/duration)
 }
 
 // Keep the full hit area while only painting a fine line and thumb.
@@ -139,8 +145,7 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 		fill := r.W * float32(value.Peek())
 		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: r.W, H: h}, p.Text.Alpha(.24), h/2)
 		if a != nil {
-			c := a.ctrl
-			end := bufferedEnd(value.Peek(), c.Diag.Peek().CacheDurationSec, c.Duration.Peek().Seconds())
+			end := a.ctrl.Buffered.Peek()
 			if width := r.W*float32(end) - fill; width > 0 {
 				b.Fill(ui.Rect{X: r.X + fill, Y: mid - h/2, W: width, H: h}, p.Text.Alpha(.52), h/2)
 			}
@@ -152,6 +157,17 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 				paintHeat(b, &heatPath, r, mid, p, a.timeline.heat.Peek(), duration)
 				for _, pt := range a.timelineDrops() {
 					if pt.TriggerSec >= 0 && pt.TriggerSec < d {
+						if pt.Category != "" {
+							x := r.X + r.W*float32(pt.TriggerSec/d)
+							color := communityKinds[pt.Category].color
+							if pt.Category == sponsorblock.Highlight {
+								b.Fill(ui.Rect{X: x - 2, Y: mid - 5, W: 4, H: 10}, color, 2)
+								continue
+							}
+							width := min(r.X+r.W-x, max(float32(2), r.W*float32((min(d, pt.TargetSec)-pt.TriggerSec)/d)))
+							b.Fill(ui.Rect{X: x, Y: mid - h/2, W: width, H: h}, color, h/2)
+							continue
+						}
 						b.Fill(ui.Rect{X: r.X + r.W*float32(pt.TriggerSec/d) - 1.5, Y: mid - 4, W: 3, H: 8}, s.RGBA(255, 185, 64, .9), 1)
 					}
 				}
@@ -164,12 +180,6 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 		}
 		b.Fill(ui.Rect{X: r.X + fill - thumb, Y: mid - thumb, W: thumb * 2, H: thumb * 2}, p.Text, thumb)
 	})
-	cache := ui.NewMemo(func() int {
-		if a == nil || hidden() {
-			return 0
-		}
-		return int(a.ctrl.Diag.Get().CacheDurationSec * 4)
-	})
 	ui.Effect(func() {
 		if hidden() {
 			return
@@ -179,7 +189,7 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 			a.timeline.heat.Get()
 			a.timelineDrops()
 			a.ctrl.Duration.Get()
-			_ = cache.Get()
+			a.ctrl.Buffered.Get()
 		}
 		value.Get()
 		over.Get()

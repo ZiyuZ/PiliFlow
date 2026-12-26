@@ -9,14 +9,13 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 )
 
-// AirdropPoint is a consensus "jump to this timestamp" cue mined from danmaku
-// and comments, intended to power smart skip / airdrop without any external
-// SponsorBlock dependency.
+// AirdropPoint describes a local jump cue or a community-marked interval.
 type AirdropPoint struct {
 	TriggerSec float64
 	TargetSec  float64
 	Votes      int
 	Label      string
+	Category   string // empty for local cues
 }
 
 var airdropKeywords = []string{

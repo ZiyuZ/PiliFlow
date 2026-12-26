@@ -52,6 +52,12 @@ func SegmentedAuto(p theme.Palette, sig *ui.Signal[int], labels []string) *ui.Ch
 		s.Background(p.Hairline),
 		s.BorderWidth(0),
 	)
+	fill := s.Background(p.TabActiveBg)
+	shadow := s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .10)})
+	if len(labels) > 1 && !theme.ReduceMotion.Peek() {
+		fill, shadow = s.Background(s.RGBA(0, 0, 0, 0)), s.Shadow(s.BoxShadow{})
+		slideIndicator(seg.Element, sig.Get, len(labels), seg.Choice, p.TabActiveBg, theme.RadiusXS, true)
+	}
 	for i := range labels {
 		seg.Choice(i).Style(
 			theme.Caption,
@@ -61,15 +67,36 @@ func SegmentedAuto(p theme.Palette, sig *ui.Signal[int], labels []string) *ui.Ch
 			s.Cursor(s.CursorPointer),
 			s.TextColor(p.TextMuted),
 			s.Hover(s.Background(p.TabHoverBg), s.TextColor(p.Text)),
-			s.Checked(
-				s.Background(p.TabActiveBg),
-				s.TextColor(p.Text),
-				s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .10)}),
-			),
+			s.Checked(fill, shadow, s.TextColor(p.Text)),
 			ui.Animate(ui.Untrack(theme.TransitionHover)),
 		)
 	}
 	return seg
+}
+
+// Move only the paint behind the labels. Derive both edges from actual
+// layout so unequal segments and window resizes keep their hit targets.
+func slideIndicator(host ui.Element, selected func() int, count int, choice func(int) ui.Element, fill s.Color, radius float32, shadow bool) {
+	position := ui.AnimateTo(func() float32 { return float32(selected()) }, ui.Untrack(theme.TransitionTabOpen).Animation)
+	ui.Effect(func() {
+		_ = position.Get()
+		host.Repaint()
+	})
+	host.Draw(func(paint *ui.Painter, r ui.Rect) {
+		if i := ui.Untrack(selected); i < 0 || i >= count {
+			return
+		}
+		x := max(0, min(position.Peek(), float32(count-1)))
+		i := int(x)
+		t := x - float32(i)
+		a, b := choice(i).LayoutBounds(), choice(min(i+1, count-1)).LayoutBounds()
+		parent := host.LayoutBounds()
+		rect := ui.Rect{X: r.X + a.X - parent.X + (b.X-a.X)*t, Y: r.Y + a.Y - parent.Y, W: a.W + (b.W-a.W)*t, H: a.H}
+		if shadow {
+			paint.Shadow(rect, radius, 0, 1, 3, 0, s.RGBA(0, 0, 0, .10))
+		}
+		paint.Fill(rect, fill, radius)
+	})
 }
 
 type SliderInputOptions struct {
@@ -119,7 +146,7 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 	}
 	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 		ui.StepSlider(value, opts.Min, opts.Max, opts.Step).Label(opts.Label).Style(s.Width(s.Length(opts.Width))).OnChange(func() { invalid.Set(false); change(value.Peek()) })
-		field := ui.TextInput(input).OnSubmit(commit).Label(opts.Label+"数值").OnFocusLeave(commit).Style(theme.Body, theme.Tabular, s.Width(58), s.Height(30), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.Text), s.Hover(s.BorderColor(p.TextMuted)), s.Focused(s.BorderColor(p.Accent)))
+		field := ui.TextInput(input).OnSubmit(commit).Label(opts.Label+"数值").OnFocusLeave(commit).Style(theme.HoverMotion(), theme.Body, theme.Tabular, s.Width(58), s.Height(30), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.Text), s.Hover(s.BorderColor(p.TextMuted)), s.Focused(s.BorderColor(p.Accent)))
 		hint := fmt.Sprintf("可输入 %s 至 %s%s", format(opts.Min), format(opts.Max), opts.Unit)
 		if opts.ZeroLabel != "" {
 			hint += "，0 表示" + opts.ZeroLabel
@@ -142,6 +169,8 @@ func SettingsRow(title, desc string, control func()) {
 }
 
 type Card struct {
+	PosterScores                                  func() string
+	Poster                                        bool
 	OpenFeedback                                  func() string
 	Progress                                      func() float32
 	OnAuthor                                      func()
@@ -159,9 +188,8 @@ func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
 		s.Width(s.Fill),
 		s.Radius(theme.RadiusMD),
 		s.Gap(7),
-		s.Hover(s.Y(-2), theme.CardShadow,
-			s.Background(p.Surface)),
-		ui.Animate(ui.Untrack(theme.TransitionCard))).Children(func() {
+		s.Hover(theme.CardShadow, s.Background(p.Surface)),
+		theme.CardMotion()).Children(func() {
 		Cover(c)
 		ui.Column().Style(s.Gap(4), s.Padding(0, 3, 6)).Children(func() {
 			ui.Text(c.Title).Style(theme.CardTitle, s.TextColor(p.Text))
@@ -174,7 +202,7 @@ func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
 			}
 			if c.OnAuthor != nil && c.Author != "" {
 				ui.Row().Tooltip(meta).Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-					ui.ButtonBase().Label(c.Author).OnClick(c.OnAuthor).Style(s.MaxWidth(s.Percent(55)), s.Shrink(1), s.MinWidth(0), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.AccentText))).Children(func() { ui.Text(c.Author).Style(theme.Caption, s.MaxLines(1)) })
+					ui.ButtonBase().Label(c.Author).OnClick(c.OnAuthor).Style(theme.HoverMotion(), s.MaxWidth(s.Percent(55)), s.Shrink(1), s.MinWidth(0), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.AccentText))).Children(func() { ui.Text(c.Author).Style(theme.Caption, s.MaxLines(1)) })
 					ui.Text(meta[len(c.Author):]).Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
 				})
 				return

@@ -87,7 +87,7 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 					}, func(n int) {
 						if n > 0 {
 							label := fmt.Sprintf("有 %d 条新动态 · 刷新", n)
-							ui.ButtonBase().Label(label).OnClick(a.refreshDynamic).Style(s.Height(28), s.Padding(0, 10), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Align(s.Center)).Children(func() {
+							ui.ButtonBase().Label(label).OnClick(a.refreshDynamic).Style(theme.HintMotion(), s.Height(28), s.Padding(0, 10), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Align(s.Center)).Children(func() {
 								ui.Text(func() string {
 									if size.Get().Width < 820 {
 										return fmt.Sprintf("%d 条新动态", n)
@@ -112,7 +112,7 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 							return
 						}
 						label := fmt.Sprintf("有 %d 条新动态 · 刷新", n)
-						ui.ButtonBase().Label("刷新").Tooltip(label).OnClick(a.refreshDynamic).Style(s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Gap(4), s.Padding(0, 6), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Background(p.AccentSoft), s.TextColor(p.AccentText)).Children(func() {
+						ui.ButtonBase().Label("刷新").Tooltip(label).OnClick(a.refreshDynamic).Style(theme.HintMotion(), s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Gap(4), s.Padding(0, 6), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Background(p.AccentSoft), s.TextColor(p.AccentText)).Children(func() {
 							ui.Icon(w.RefreshCw).Style(s.Size(14))
 							count := fmt.Sprint(n)
 							if n > 99 {
@@ -122,7 +122,7 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 						})
 					})
 				}
-				ui.PrimaryButton("").Label("连播动态视频").OnClick(a.startDynamicQueue).Style(s.Padding(7, 12), s.Gap(6), s.Radius(theme.RadiusSM), s.Background(p.Accent), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentHover))).Children(func() {
+				ui.PrimaryButton("").Label("连播动态视频").OnClick(a.startDynamicQueue).Style(theme.TapMotion(), s.Padding(7, 12), s.Gap(6), s.Radius(theme.RadiusSM), s.Background(p.Accent), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentHover))).Children(func() {
 					ui.Icon(w.Play).Style(s.Size(16), s.TextColor(p.OnAccent))
 					ui.Show(func() bool { return size.Get().Width >= 750 }, func() { ui.Text("连播动态视频").Style(theme.Body, s.FontWeight(600), s.TextColor(p.OnAccent)) })
 				})
@@ -137,8 +137,7 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 		}
 		viewport.Children(func() {
 			ui.Column().Style(centered, s.Gap(theme.CardGap)).Children(func() {
-				// A zero-width first layout would mistakenly lock a first-row
-				// card as a divider in a temporary single-column waterfall.
+				// Wait for a real width before deciding whether the mark is in the first row.
 				ui.DynamicOn(func() int {
 					if size.Get().Width <= 0 {
 						return 0
@@ -342,12 +341,14 @@ func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, col
 	type layout struct {
 		above, below [][]post
 		atTop        bool
+		first        string
 	}
 	grid := ui.NewMemoFunc(func() layout {
 		items := a.filteredPosts(get(), filter)
 		cut := len(items)
 		var result layout
-		if reading != nil {
+		if reading != nil && len(items) > 0 {
+			result.first = items[0].live.ID
 			if id := reading.anchor.Get(); id != "" {
 				for i, item := range items {
 					if item.live.ID == id {
@@ -394,16 +395,18 @@ func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, col
 		section(func() [][]post { return grid.Get().above })
 	})
 	if reading != nil {
-		ctx := ui.Current()
+		seen := func() {
+			a.saveDynamic(reading.scope, grid.Peek().first)
+		}
 		ui.Watch(func() bool { return grid.Get().atTop }, func(top, _ bool) {
 			reading.atTop.Set(top)
 			if top {
 				reading.seeking.Set(false)
+				seen()
 			}
 		})
 		ui.Show(func() bool { return grid.Get().below != nil }, func() {
-			a.holdDynamicDivider(reading.scope, reading.anchor.Peek(), ctx.Now())
-			reading.divider(p)
+			reading.divider(p, seen)
 			section(func() [][]post { return grid.Get().below })
 		})
 	}

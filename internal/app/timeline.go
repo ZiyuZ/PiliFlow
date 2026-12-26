@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
@@ -21,10 +22,16 @@ type videoTimeline struct {
 	retryHeat, retryShots         time.Time
 	heat                          *ui.Signal[*bili.Heatmap]
 	shots                         *ui.Signal[*bili.VideoShots]
+	community                     *ui.Signal[[]danmaku.AirdropPoint]
+	undoSkip                      *ui.Signal[*skipUndo]
 }
 
 func newVideoTimeline(ctx context.Context, bvid string, aid, cid int64) *videoTimeline {
-	return &videoTimeline{ctx: ctx, bvid: bvid, aid: aid, cid: cid, heat: ui.NewSignal((*bili.Heatmap)(nil)), shots: ui.NewSignal((*bili.VideoShots)(nil))}
+	return &videoTimeline{
+		ctx: ctx, bvid: bvid, aid: aid, cid: cid,
+		heat: ui.NewSignal((*bili.Heatmap)(nil)), shots: ui.NewSignal((*bili.VideoShots)(nil)),
+		community: ui.NewSignalFunc([]danmaku.AirdropPoint(nil), nil), undoSkip: ui.NewSignal((*skipUndo)(nil)),
+	}
 }
 
 type timelineView struct {

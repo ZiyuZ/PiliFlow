@@ -66,7 +66,8 @@ type spaceVideosData struct {
 			BVID, Title, Author, Pic, Length, Description string
 			AID, MID, Created                             int64
 			Play                                          playCount
-			VideoReview                                   int64 `json:"video_review"`
+			PlaybackPercent                               float64 `json:"playback_position"`
+			VideoReview                                   int64   `json:"video_review"`
 		}
 	}
 	Page struct{ PN, PS, Count int }
@@ -133,7 +134,8 @@ func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order string, p
 		}
 		result.Items = append(result.Items, VideoItem{
 			BVID: v.BVID, AID: v.AID, Title: v.Title, Author: v.Author, AuthorMID: v.MID, CoverURL: mediaURL(v.Pic),
-			DurationSec: duration(v.Length), Views: int64(v.Play), Danmaku: v.VideoReview, PubDate: v.Created, Desc: v.Description,
+			DurationSec: duration(v.Length), PlaybackPercent: v.PlaybackPercent,
+			Views: int64(v.Play), Danmaku: v.VideoReview, PubDate: v.Created, Desc: v.Description,
 		})
 	}
 	return result, nil

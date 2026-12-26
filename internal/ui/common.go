@@ -66,7 +66,7 @@ func Badge(p theme.Palette, text string) ui.Element {
 
 func DialogFrame(p theme.Palette, open *ui.Signal[bool], label string, width s.Length, content func(ui.Element)) {
 	ui.Dialog(open, func(panel ui.Element) {
-		panel.Style(s.Width(width), s.MaxWidth(s.Percent(95)), s.Padding(22), s.Gap(16), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusLG), theme.OverlayShadow)
+		panel.Style(theme.PopupMotion(), s.Width(width), s.MaxWidth(s.Percent(95)), s.Padding(22), s.Gap(16), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusLG), theme.OverlayShadow)
 		if label != "" {
 			panel.Label(label)
 		}
@@ -158,16 +158,15 @@ func AuthorHeaderCard(p theme.Palette, url, name, sign, stats string, compact bo
 }
 
 func CountBadge(p theme.Palette, count func() int) {
-	ui.DynamicOn(count, func(n int) {
-		if n <= 0 {
-			return
-		}
-		label := fmt.Sprintf("%d", n)
-		if n > 99 {
-			label = "99+"
+	ui.Show(func() bool { return count() > 0 }, func() {
+		label := func() string {
+			if n := count(); n <= 99 {
+				return fmt.Sprint(n)
+			}
+			return "99+"
 		}
 		passive := func(float32, float32, ui.Rect) bool { return false }
-		ui.Box().HitTest(passive).Style(s.Position(s.Absolute), s.Top(-2), s.Right(4), s.MinWidth(16), s.Height(16), s.Padding(0, 4), s.Radius(theme.RadiusPill), s.Background(p.Accent), s.BorderWidth(1.5), s.BorderColor(p.RailBg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Box().HitTest(passive).Style(theme.HintMotion(), s.Position(s.Absolute), s.Top(-2), s.Right(4), s.MinWidth(16), s.Height(16), s.Padding(0, 4), s.Radius(theme.RadiusPill), s.Background(p.Accent), s.BorderWidth(1.5), s.BorderColor(p.RailBg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text(label).HitTest(passive).Style(s.FontSize(10), s.FontWeight(700), theme.Tabular, s.TextColor(p.OnAccent))
 		})
 	})

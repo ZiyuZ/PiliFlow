@@ -32,7 +32,7 @@ func PhotoGrid(n int, compact bool, open func(int), photo func(int, int)) {
 			side := 480
 			tile := ui.Box().Style(s.Width(s.Fill), s.Overflow(s.Clip), s.Radius(theme.RadiusSM))
 			if open != nil {
-				tile.Style(s.Cursor(s.CursorPointer)).OnClick(func() { open(i) })
+				tile.Style(theme.CardMotion(), s.Cursor(s.CursorPointer)).OnClick(func() { open(i) })
 			}
 			if compact {
 				tile.Label(fmt.Sprintf("查看评论图片 %d", i+1)).Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border))

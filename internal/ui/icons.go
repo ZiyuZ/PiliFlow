@@ -7,6 +7,7 @@ func glyph(path string) *ui.SVG {
 }
 
 var (
+	TabPlus           = glyph("M2 14V5a2 2 0 0 1 2-2h12M8 7h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM11 14h6M14 11v6")
 	TabCheck          = glyph("M2 14V5a2 2 0 0 1 2-2h12M8 7h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM10 14l3 3 5-6")
 	ArrowUpToLine     = glyph("M5 4H19 M12 20V8 M6 14L12 8L18 14")
 	Bell              = glyph("M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20a2.3 2.3 0 0 0 4 0M12 3V2")
@@ -25,14 +26,17 @@ var (
 	Star              = glyph("M12 2l3.1 6.4 7 .9-5.1 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5.1-5 7-.9Z")
 	Send              = glyph("M22 2 11 13M22 2l-7 20-4-9-9-4Z")
 
-	RefreshCw     = glyph("M3 12a9 9 0 0 1 15-6.7L21 8m0-5v5h-5M21 12a9 9 0 0 1-15 6.7L3 16m0 5v-5h5")
-	RotateCcw     = glyph("M3 11a9 9 0 1 1 2.1 7M3 4v7h7")
-	Trash2        = glyph("M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7")
-	LogIn         = glyph("M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M9 7l5 5-5 5M14 12H3")
-	Shield        = glyph("M12 3l9 4v5c0 5-5 8-9 10-4-2-9-5-9-10V7z")
-	ChevronLeft   = glyph("M15 6l-6 6 6 6")
-	ChevronRight  = glyph("M9 6l6 6-6 6")
-	ChevronDown   = glyph("M6 9l6 6 6-6")
+	RefreshCw    = glyph("M3 12a9 9 0 0 1 15-6.7L21 8m0-5v5h-5M21 12a9 9 0 0 1-15 6.7L3 16m0 5v-5h5")
+	RotateCcw    = glyph("M3 11a9 9 0 1 1 2.1 7M3 4v7h7")
+	Trash2       = glyph("M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7")
+	LogIn        = glyph("M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M9 7l5 5-5 5M14 12H3")
+	Shield       = glyph("M12 3l9 4v5c0 5-5 8-9 10-4-2-9-5-9-10V7z")
+	ChevronLeft  = glyph("M15 6l-6 6 6 6")
+	ChevronRight = glyph("M9 6l6 6-6 6")
+	ChevronDown  = glyph("M6 9l6 6 6-6")
+	ChevronUp    = glyph("M6 15l6-6 6 6")
+	GripVertical = glyph("M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1")
+
 	User          = glyph("M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2")
 	QrCode        = glyph("M3 3h6v6H3ZM15 3h6v6h-6ZM3 15h6v6H3ZM14 14h3v3h4M14 20h2M21 21h.01M21 13h.01")
 	Smartphone    = glyph("M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM12 18h.01")
@@ -66,6 +70,7 @@ var (
 	Sparkles      = glyph("M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6")
 	Info          = glyph("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5")
 	ExternalLink  = glyph("M14 3h7v7M21 3 10 14M10 5H4v15h15v-6")
+	Plug          = glyph("M8 3v6m8-6v6M4 9h16M6 9v4a6 6 0 0 0 12 0V9m-6 10v3")
 	Share         = glyph("M4 19c1-7 4-10 11-10V4l7 8-7 8v-5c-5 0-8 1-11 4Z")
 	MessageSquare = glyph("M3 4h18v14H8l-5 4Z")
 	ListVideo     = glyph("M3 5h18M3 11h8M3 17h6m5-7 7 5-7 5Z")

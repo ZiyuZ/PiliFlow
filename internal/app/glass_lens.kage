@@ -1,0 +1,77 @@
+package main
+
+// Geometry in DIPs: corner radius, curved width, maximum shift, strength.
+var Shape vec4
+var Tint vec4
+var Light vec3
+
+// Circular cross-section, index of refraction 1.5. Given sin(incident),
+// compute tan(incident - transmitted), normalized at grazing incidence.
+func displacement(sine float) float {
+	sq := sine * sine
+	a := sqrt(max(0.0, 1.0 - sq))
+	b := sqrt(2.25 - sq)
+	return sine * (b-a) / ((a*b+sq)*sqrt(1.25))
+}
+
+// Keep one sample through the flat center. Only split the outer rays,
+// with the separation capped to keep fine details from turning into rainbows.
+func transmit(pos, normal vec2, shift float) vec3 {
+	at := pos - normal*shift
+	rgb := backdropSample(at).rgb
+	if shift > 0.6 {
+		delta := normal * min(1.65, 0.043*shift)
+		rgb.r = backdropSample(at-delta).r
+		rgb.b = backdropSample(at+delta).b
+	}
+	return rgb
+}
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	size := rectSize()
+	center := 0.5*size
+	offset := pos-center
+	radius := min(Shape.x, min(center.x, center.y))
+	flat := abs(offset)-center
+	corner := max(flat+vec2(radius), vec2(0))
+	// Inside the corner arcs, distance keeps increasing all the way to
+	// the center. Clamping it to the radius cuts off refraction abruptly.
+	depth := max(0.0, max(radius, -max(flat.x, flat.y))-length(corner))
+	width := max(0.01, Shape.y)
+	k := Shape.w
+	normal := vec2(0)
+	shift := 0.0
+	if depth < width {
+		// Smooth the change of direction near a rounded corner, including
+		// on panes where the lens extends farther in than the corner.
+		dir := max(flat+vec2(max(width, radius)), vec2(0))
+		normal = sign(offset)*dir/max(0.001, length(dir))
+		shift = Shape.z * displacement(1.0-depth/width)
+	}
+
+	// Compress highlights locally under white text (shadows under dark
+	// text). A scene change never changes the tint of unrelated regions.
+	sampleColor := transmit(pos, normal, shift)
+	luma := dot(sampleColor, vec3(0.2126, 0.7152, 0.0722))
+	chroma := sampleColor-vec3(luma)
+	contrast := mix(luma, 1.0-luma, Light.x)
+	mapped := contrast / (1.0 + (1.35-0.55*k)*contrast)
+	base := mix(mapped, 1.0-mapped, Light.x)
+	sat := (0.88+0.26*k) / (1.0+dot(chroma,chroma))
+	// Let the curved part show through without brightening the rim or
+	// changing the backing behind text. Controls keep their uniform tint.
+	clear := Light.z * (1.0-smoothstep(0.0, width, depth))
+	veil := Tint.a / (1.0+2.2*clear*(1.0-Tint.a))
+	color := mix(clamp(vec3(base)+chroma*sat, vec3(0), vec3(1)), Tint.rgb, veil)
+
+	// A narrow highlight catches the top left, with a softer reflection
+	// across the opposite edge and a dark line just inside the lip.
+	facing := dot(normal, vec2(-0.60, -0.80))
+	glint := facing*facing * (0.68+0.32*facing)
+	line := 1.0-smoothstep(0.0, 1.65, depth)
+	inner := 1.0-smoothstep(0.0, 1.35, abs(depth-2.0))
+	color *= 1.0-0.14*inner*k
+	sheen := max(0.0, 1.0-dot(pos/size, vec2(0.9, 1.1)))
+	spec := Light.y * line * (0.24+glint) + k*(0.12*sheen*sheen+0.17*glint*exp(-depth/6.0))
+	return vec4(mix(color, vec3(1.0), min(1.0, spec)), 1.0)
+}

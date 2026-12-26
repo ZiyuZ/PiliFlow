@@ -1,6 +1,8 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -13,6 +15,42 @@ import (
 type section struct {
 	title string
 	icon  *ui.SVG
+}
+
+var defaultRail = []tabs.BrowseSection{
+	tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic,
+	tabs.SectionMessages, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory,
+}
+
+var railBadges = map[tabs.BrowseSection]func(*store.NavigationConfig) *bool{
+	tabs.SectionDynamic:    func(n *store.NavigationConfig) *bool { return &n.ShowDynamicBadge },
+	tabs.SectionMessages:   func(n *store.NavigationConfig) *bool { return &n.ShowMessageBadge },
+	tabs.SectionWatchLater: func(n *store.NavigationConfig) *bool { return &n.ShowWatchLaterBadge },
+	tabs.SectionFavorites:  func(n *store.NavigationConfig) *bool { return &n.ShowFavoritesBadge },
+}
+
+// Keep hidden pages in the order so showing one restores its position.
+func railOrder(nav store.NavigationConfig) []tabs.BrowseSection {
+	if len(nav.RailOrder) == 0 {
+		return defaultRail
+	}
+	order := make([]tabs.BrowseSection, 0, len(defaultRail))
+	for _, name := range nav.RailOrder {
+		sec := tabs.BrowseSection(name)
+		if slices.Contains(defaultRail, sec) && !slices.Contains(order, sec) {
+			order = append(order, sec)
+		}
+	}
+	for _, sec := range defaultRail {
+		if !slices.Contains(order, sec) {
+			order = append(order, sec)
+		}
+	}
+	return order
+}
+
+func railVisible(nav store.NavigationConfig, sec tabs.BrowseSection) bool {
+	return sec == tabs.SectionHome || !slices.Contains(nav.HiddenRailItems, string(sec))
 }
 
 var sections = map[tabs.BrowseSection]section{
@@ -47,7 +85,7 @@ func (a *App) railItems(p theme.Palette) {
 	item := func(sec tabs.BrowseSection) {
 		active := func() bool { return a.tabs.ActiveID.Get() == tabs.BrowseTabID && a.tabs.BrowseSec.Get() == sec }
 		info := sections[sec]
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+		ui.Row().Style(theme.ReorderMotion(), s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
 			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(10), s.Size(3, 18),
 				s.Radius(theme.RadiusXS),
 				s.Background(p.Accent),
@@ -66,15 +104,21 @@ func (a *App) railItems(p theme.Palette) {
 				if sec == tabs.SectionSettings {
 					a.updateDot(p, 4, 4)
 				}
-				if sec == tabs.SectionMessages || sec == tabs.SectionDynamic || sec == tabs.SectionFavorites || sec == tabs.SectionWatchLater {
+				if railBadges[sec] != nil {
 					w.CountBadge(p, func() int { return a.badgeCount(sec) })
 				}
 			})
 		})
 	}
-	for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionMessages, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
-		item(sec)
-	}
+	visible := ui.NewMemoFunc(func() []tabs.BrowseSection {
+		nav := a.cfg.Get().Navigation
+		order := railOrder(nav)
+		if len(nav.HiddenRailItems) == 0 {
+			return order
+		}
+		return slices.DeleteFunc(slices.Clone(order), func(sec tabs.BrowseSection) bool { return !railVisible(nav, sec) })
+	}, slices.Equal[[]tabs.BrowseSection])
+	ui.For(visible.Get, func(sec tabs.BrowseSection) tabs.BrowseSection { return sec }, item)
 	ui.Spacer()
 	if dev.Enabled() {
 		item(tabs.SectionDevPreview)
@@ -118,7 +162,7 @@ func (a *App) railItems(p theme.Palette) {
 
 func (a *App) updateDot(p theme.Palette, top, right float32) {
 	ui.Show(a.hasAvailableUpdate, func() {
-		ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Top(top), s.Right(right), s.Size(7), s.Radius(theme.RadiusPill), s.Background(p.Accent))
+		ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(theme.HintMotion(), s.Position(s.Absolute), s.Top(top), s.Right(right), s.Size(7), s.Radius(theme.RadiusPill), s.Background(p.Accent))
 	})
 }
 

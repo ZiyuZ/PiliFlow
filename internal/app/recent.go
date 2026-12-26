@@ -142,34 +142,63 @@ func (a *App) restoreRecent(s store.SessionSnapshot) {
 }
 
 func watchedFraction(position, duration float64) float32 {
-	if duration <= 0 {
-		return 0
-	}
 	if position == -1 {
 		return 1 // Completed in the history feed.
+	}
+	if duration <= 0 {
+		return 0
 	}
 	return float32(max(0, min(1, position/duration)))
 }
 
+func (a *App) loadedHistoryProgress(v tabs.VideoSnapshot) (float32, int64) {
+	f := a.feeds[tabs.SectionHistory]
+	if f == nil || v.IsPGC || v.BVID == "" {
+		return 0, 0
+	}
+	d := f.state.Get()
+	if d == nil {
+		return 0, 0
+	}
+	i, ok := d.historyIndex[v.BVID]
+	if !ok {
+		return 0, 0
+	}
+	row := d.items[i]
+	// UP submissions often omit the CID. Only constrain explicit parts.
+	if v.CID != 0 && row.CID != v.CID {
+		return 0, 0
+	}
+	return watchedFraction(float64(row.ProgressSec), float64(row.DurationSec)), row.ViewedAt
+}
+
 // Only the current cover needs to subscribe to playback checkpoints.
 func (a *App) historyBar(v tabs.VideoSnapshot, cloud float32, viewedAt int64) func() float32 {
+	owner := a.auth.Peek().Account.UID
 	return func() float32 {
 		_ = a.historyVersion.Get()
-		if a.cfg.Get().Player.Incognito || a.auth.Get().Account.UID != a.historyUID {
-			return cloud
+		uid := a.auth.Get().Account.UID
+		if a.cfg.Get().Player.Incognito || uid != a.historyUID {
+			return 0
+		}
+		progress, at := cloud, viewedAt
+		listPosition := owner == uid && cloud > 0 && viewedAt == 0
+		if owner != uid || (cloud == 0 && viewedAt == 0) {
+			progress, at = a.loadedHistoryProgress(v)
 		}
 		i := queueIndex(a.history, v.ID)
 		if i < 0 {
-			return cloud
+			return progress
 		}
 		local := a.history[i]
 		if i == 0 {
 			if latest := a.latestProgress.Get(); latest.ID == v.ID {
 				local = latest
+				listPosition = false
 			}
 		}
-		if local.ViewedAt < viewedAt || local.CID != v.CID || local.PositionSec <= 0 || local.DurationSec <= 0 {
-			return cloud
+		if listPosition || local.ViewedAt < at || (v.CID != 0 && local.CID != v.CID) || local.PositionSec <= 0 || local.DurationSec <= 0 {
+			return progress
 		}
 		return watchedFraction(local.PositionSec, local.DurationSec)
 	}

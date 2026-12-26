@@ -70,6 +70,65 @@ func TestNewTabAndSections(t *testing.T) {
 		t.Fatal(v.Untracked(), v.OwnedWrites(), v.StaticEffects())
 	}
 }
+func TestActiveTabMuteIndicator(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.open(catalog[0].snapshot(), true)
+	v := ui.NewTester(a.View, 1320, 820)
+	defer v.Close()
+	v.Advance(time.Second)
+	if err := v.RightClick("切换到" + catalog[0].title); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Click("静音此标签"); err != nil {
+		t.Fatal(err)
+	}
+	v.Advance(400 * time.Millisecond)
+	if !a.ctrl.Muted.Peek() {
+		t.Fatal("menu did not mute playback")
+	}
+	if err := v.Click("取消标签静音"); err != nil {
+		t.Fatal(err)
+	}
+	v.Advance(400 * time.Millisecond)
+	if _, ok := v.Find("取消标签静音"); ok || a.ctrl.Muted.Peek() {
+		t.Fatal("active tab still muted after clicking its indicator")
+	}
+}
+
+func TestDismissStageMenuKeepsPlayback(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.open(catalog[0].snapshot(), true)
+	v := ui.NewTester(a.View, 1320, 820)
+	defer v.Close()
+	step := func() { v.Advance(400 * time.Millisecond) }
+	step()
+	r, ok := v.Find("视频画面")
+	if !ok {
+		t.Fatal("missing surface")
+	}
+	p := r.Center()
+	p.X -= r.W / 4
+	for range 2 {
+		before := a.ctrl.Status.Peek()
+		v.RightClickAt(r.Center())
+		if _, ok := v.Find("关闭当前标签页"); !ok {
+			t.Fatal("missing video menu")
+		}
+		v.ClickAt(p)
+		step()
+		if _, ok := v.Find("关闭当前标签页"); ok || a.ctrl.Status.Peek() != before {
+			t.Fatal("dismissing the menu should only close it", before, a.ctrl.Status.Peek())
+		}
+		v.ClickAt(p)
+		step()
+		if a.ctrl.Status.Peek() == before {
+			t.Fatal("next click did not toggle playback")
+		}
+	}
+}
+
 func TestCanvasGestures(t *testing.T) {
 	cfg := store.DefaultConfig()
 	cfg.Player.LongPressRate = 2.5

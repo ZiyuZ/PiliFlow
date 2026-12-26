@@ -28,6 +28,9 @@ type cardAction struct {
 }
 
 func (a *App) bindCard(c *w.Card, v tabs.VideoSnapshot) *cardAction {
+	if c.Progress == nil && !v.IsLive && !v.IsPGC && v.ID != "" {
+		c.Progress = a.historyBar(v, v.CoverProgress, 0)
+	}
 	action := &cardAction{app: a, video: v, key: v.ID}
 	c.OpenFeedback = func() string {
 		cue := a.tabCue.Get()

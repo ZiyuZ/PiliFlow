@@ -1,18 +1,10 @@
 package store
 
-import (
-	"encoding/json"
-	"errors"
-	"io"
-	"os"
-	"strings"
-)
+import "strings"
 
 type DynamicMark struct {
-	Scope        string `json:"scope"`
-	ID           string `json:"id"`
-	DividerID    string `json:"divider_id,omitempty"`
-	DividerUntil int64  `json:"divider_until,omitempty"`
+	Scope string `json:"scope"`
+	ID    string `json:"id"`
 }
 
 type SessionSnapshot struct {
@@ -125,19 +117,8 @@ type SessionVideo struct {
 }
 
 func LoadSession(path string) (SessionSnapshot, error) {
-	var s SessionSnapshot
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return s, err
-	}
-	if err = json.Unmarshal(data, &s); err != nil {
-		return SessionSnapshot{}, err
-	}
-	return s, nil
+	return loadJSON[SessionSnapshot](path)
 }
 func SaveSession(path string, s SessionSnapshot) error {
-	return writeAtomic(path, func(w io.Writer) error { return json.NewEncoder(w).Encode(s) })
+	return saveJSON(path, s)
 }

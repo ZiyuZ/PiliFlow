@@ -13,14 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestBufferedEnd(t *testing.T) {
-	for _, tc := range [][4]float64{{.5, 10, 100, .6}, {.95, 20, 100, 1}, {.2, 0, 100, .2}, {.2, 15, 0, .2}, {.2, math.NaN(), 40, .2}} {
-		if got := bufferedEnd(tc[0], tc[1], tc[2]); got != tc[3] {
-			t.Fatal(tc, got)
-		}
-	}
-}
-
 func TestTabOverflowAndBackgroundClose(t *testing.T) {
 	for _, width := range []float32{920, 1140, 1320, 1720} {
 		m := tabs.NewManager()

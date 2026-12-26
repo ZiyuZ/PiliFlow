@@ -13,6 +13,7 @@ import (
 )
 
 type queueController struct {
+	nextLoad               *nextLoad // owned only during the countdown's play command
 	watchLaterCount        *ui.Signal[int]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
@@ -106,7 +107,7 @@ func (a *App) playTab(id tabs.TabID, restart bool) {
 	if id != a.tabs.PlayingID.Peek() {
 		return
 	}
-	if restart {
+	if restart && !(a.nextLoad != nil && a.nextLoad.media == nil && a.nextLoad.restart) {
 		a.seek(0)
 	}
 	if a.playIntent[id] != resumeOnReturn || a.ctrl.Status.Peek() == player.Ended || a.ctrl.Status.Peek() == player.Paused {

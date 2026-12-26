@@ -174,7 +174,7 @@ func TestWaterfallReadingReturn(t *testing.T) {
 			a.feeds[tabs.SectionDynamic].state.Set(d)
 			a.feeds[tabs.SectionHome].state.Set(&feedData{})
 			scope := a.readingScope(0)
-			a.saveDynamic(scope, "2")
+			// A first visit establishes the initial checkpoint.
 			a.tabs.BrowseScroll[tabs.SectionDynamic] = 620
 			a.jump(tabs.SectionDynamic)
 			v := ui.NewTester(a.View, width, 800)
@@ -189,7 +189,7 @@ func TestWaterfallReadingReturn(t *testing.T) {
 				t.Fatal("redundant first-row jump")
 			}
 			cols := a.dynamicColumns(width - theme.RailWidth - 2*theme.PagePadX)
-			row := a.activeReading.cards[fmt.Sprint(2*cols+1)].Bounds()
+			row := a.activeReading.cards[fmt.Sprint(6*cols+1)].Bounds()
 			scroll.ScrollTo(0, row.Y-a.activeReading.viewport.Bounds().Y+114)
 			if cols == 3 {
 				v.Advance(80 * time.Millisecond) // Leave before the idle checkpoint.
@@ -223,21 +223,35 @@ func TestWaterfallReadingReturn(t *testing.T) {
 			if a.lastDynamic(scope) != id || a.activeReading.anchor.Peek() != id {
 				t.Fatal("small scroll or return to top moved the boundary")
 			}
-			scroll.ScrollTo(0, 1500)
+			scroll.ScrollTo(0, 620)
 			step()
-			next := a.activeReading.visibleCard()
-			if next == "" || next == id {
-				t.Fatal("expected a later card")
-			}
 			revisit(id)
-			if a.lastDynamic(scope) != next {
-				t.Fatal("later progress lost")
+			if a.lastDynamic(scope) != id {
+				t.Fatal("unseen divider advanced on navigation")
 			}
-			v.Advance(dynamicDividerHold + time.Second)
-			if a.activeReading.anchor.Peek() != id {
-				t.Fatal("divider moved during the visit")
+			line, _ = v.Find("上次阅读分割线")
+			scroll.ScrollTo(0, line.Y-a.activeReading.viewport.Bounds().Y-150)
+			step()
+			if a.lastDynamic(scope) != "1" || a.activeReading.anchor.Peek() != id {
+				t.Fatal("seeing the divider must advance only the next visit", a.lastDynamic(scope), a.activeReading.anchor.Peek())
 			}
-			revisit(next)
+			before, _ := v.Find("上次阅读分割线")
+			v.Advance(time.Hour)
+			if after, ok := v.Find("上次阅读分割线"); !ok || after != before {
+				t.Fatal("divider moved during the visit", before, after)
+			}
+			v.Key(0, ui.KeyHome)
+			step()
+			if _, ok := v.Find("上次阅读分割线"); !ok {
+				t.Fatal("returning to the top removed the divider")
+			}
+			revisit("1")
+			if _, ok := v.Find("上次阅读分割线"); ok {
+				t.Fatal("completed divider survived next visit")
+			}
+			if _, ok := v.Find("回到上次阅读"); ok {
+				t.Fatal("completed divider still has a jump button")
+			}
 		})
 	}
 }
@@ -309,24 +323,35 @@ func TestDynamicReadingPosition(t *testing.T) {
 	}
 	scroll.ScrollTo(0, scroll.MaxY())
 	step()
-	latest := a.lastDynamic(scope)
-	if latest == "6" || latest == "" {
-		t.Fatal("did not save after scroll", latest, scroll.MaxY())
+	if a.lastDynamic(scope) != "1" || a.activeReading.anchor.Peek() != "6" {
+		t.Fatal("scrolling past the line overwrote the next boundary")
 	}
-	scroll.ScrollTo(0, 0)
-	f.state.Set(&feedData{loading: true})
-	step()
-	f.state.Set(d)
-	step()
-	if a.lastDynamic(scope) != latest {
-		t.Fatal("refresh erased checkpoint")
+	refresh := func(result *feedData) {
+		scroll.ScrollTo(0, 0)
+		f.state.Set(&feedData{loading: true})
+		step()
+		f.state.Set(result)
+		step()
 	}
-	if err := v.Click("回到上次阅读"); err != nil {
-		t.Fatal(err)
+	refresh(&feedData{errText: "failed"})
+	if a.activeReading.anchor.Peek() != "6" {
+		t.Fatal("failed refresh changed the visit")
 	}
-	step()
-	if scroll.Y() <= 100 {
-		t.Fatal("failed to jump to already loaded post")
+	refresh(d)
+	if _, ok := v.Find("上次阅读分割线"); ok || a.activeReading.anchor.Peek() != "1" {
+		t.Fatal("same feed should not show a divider after refresh")
+	}
+	updated := *d
+	for i := 1; i <= 15; i++ {
+		updated.posts = append([]bili.DynamicPost{{ID: fmt.Sprintf("new%d", i), Author: "作者", Text: "新动态"}}, updated.posts...)
+	}
+	refresh(&updated)
+	if _, ok := v.Find("上次阅读分割线"); !ok || a.activeReading.anchor.Peek() != "1" {
+		t.Fatal("new posts should be separated from the previous first post")
+	}
+	refresh(&updated)
+	if a.activeReading.anchor.Peek() != "1" {
+		t.Fatal("refresh discarded unseen boundary")
 	}
 	a.dynamicFilter.Set(1)
 	step()
@@ -338,6 +363,7 @@ func TestDynamicReadingPosition(t *testing.T) {
 	if _, ok := v.Find("上次看到这里"); !ok {
 		t.Fatal("did not restore mark")
 	}
+	latest := a.lastDynamic(scope)
 	a.change(func(c *store.Config) { c.Player.Incognito = true })
 	step()
 	if _, ok := v.Find("回到上次阅读"); ok {

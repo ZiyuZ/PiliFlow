@@ -3,6 +3,7 @@ package theme
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,7 +43,10 @@ func transition(t ui.Transition) *ui.Transition {
 }
 
 func TransitionHover() *ui.Transition {
-	return transition(ui.Transition{Animation: AnimHover, Colors: true})
+	return transition(ui.Transition{Animation: AnimHover, Colors: true, Opacity: true})
+}
+func TransitionSettings() *ui.Transition {
+	return transition(ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseInOut}, Opacity: true})
 }
 func TransitionPress() *ui.Transition {
 	return transition(ui.Transition{Animation: AnimPress, Pose: true})
@@ -67,4 +71,72 @@ func TransitionOverlay() *ui.Transition {
 }
 func TransitionCard() *ui.Transition {
 	return transition(ui.Transition{Animation: AnimCard, Pose: true, Shadow: true, Colors: true})
+}
+
+// The window remounts its appearance subtree when motion preferences change.
+// Style construction must not subscribe the current list or page to them.
+func HoverMotion() s.Attr { return ui.Animate(ui.Untrack(TransitionHover)) }
+
+func CardMotion() s.Attr {
+	t := ui.Untrack(TransitionCard)
+	if !t.Pose {
+		return ui.Animate(t)
+	}
+	return s.Of(s.Hover(s.Y(-2)), ui.Animate(t))
+}
+
+func TapMotion() s.Attr {
+	t := ui.Untrack(TransitionPress)
+	t.Colors, t.Opacity = true, true
+	if !t.Pose {
+		return ui.Animate(t)
+	}
+	return s.Of(s.Pressed(s.Scale(.965)), ui.Animate(t))
+}
+
+// Animate the incoming pane only. The previous list, including any video
+// surfaces and scroll handlers, can be disposed immediately.
+func PaneMotion() s.Attr {
+	t := ui.Untrack(func() *ui.Transition {
+		return transition(ui.Transition{Animation: ui.Animation{Duration: 155 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true})
+	})
+	if !t.Pose {
+		return s.Of(s.Enter(s.Opacity(.78)), ui.Animate(t))
+	}
+	return s.Of(s.Enter(s.Opacity(.52), s.Y(5)), ui.Animate(t))
+}
+
+func PopupMotion() s.Attr {
+	t := ui.Untrack(func() *ui.Transition {
+		return transition(ui.Transition{Animation: spring(190*time.Millisecond, .025), Pose: true, Opacity: true, ExitDuration: 115 * time.Millisecond, ExitEase: ui.EaseOut})
+	})
+	if !t.Pose {
+		return s.Of(s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(t))
+	}
+	return s.Of(s.Enter(s.Opacity(0), s.Y(7), s.Scale(.978)), s.Exit(s.Opacity(0), s.Scale(.99)), ui.Animate(t))
+}
+
+func FadeMotion() s.Attr {
+	return s.Of(s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(ui.Untrack(TransitionCoverFeedback)))
+}
+
+// A loaded image or list replaces a placeholder once. No outgoing copy
+// should remain when another load starts or the user scrolls.
+func ContentFade() s.Attr {
+	return s.Of(s.Enter(s.Opacity(.45)), ui.Animate(ui.Untrack(TransitionCoverFeedback)))
+}
+
+func HintMotion() s.Attr {
+	t := ui.Untrack(TransitionTabCue)
+	t.Colors = true
+	if !t.Pose {
+		return s.Of(s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(t))
+	}
+	return s.Of(s.Enter(s.Opacity(0), s.Scale(.93), s.Y(3)), s.Exit(s.Opacity(0), s.Y(2)), ui.Animate(t))
+}
+
+func ReorderMotion() s.Attr {
+	t := ui.Untrack(TransitionTabOpen)
+	t.Position = t.Pose
+	return s.Of(s.Enter(s.Opacity(0)), ui.Animate(t))
 }

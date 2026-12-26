@@ -223,7 +223,7 @@ func (a *App) resumePrompt(id tabs.TabID, p theme.Palette) {
 				return
 			}
 			dismiss := func() { b.vod.resumePromptSec.Set(0) }
-			ui.Row().OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(22), s.Bottom(a.aboveControls(id, 124)), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).Children(func() {
+			ui.Row().OnPointer(blockStage).Style(theme.HintMotion(), s.Position(s.Absolute), s.Left(22), s.Bottom(a.aboveControls(id, 124)), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).Children(func() {
 				ui.Button("从 " + stamp(seconds(sec)) + " 续播").OnClick(func() { a.seek(seconds(sec)); dismiss() })
 				w.IconButton(w.X, "忽略续播", dismiss, s.Size(26))
 			})
@@ -256,7 +256,7 @@ func (a *App) subtitleButton(b *playback, p theme.Palette) {
 	ui.Dynamic(func() {
 		tracks := b.vod.subtitles.Get()
 
-		ui.ButtonBase().Label("字幕").Style(s.Padding(6), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).PopoverMenuButton(func(m *ui.Menu) {
+		ui.ButtonBase().Label("字幕").Style(theme.TapMotion(), s.Padding(6), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).PopoverMenuButton(func(m *ui.Menu) {
 			styleMenu(m)
 			m.Item("加载本地字幕 (SRT/VTT/JSON)…").Radio(b.vod.activeSub.Get() == -1).OnClick(func() { a.importSubtitle(b) })
 			m.Item("关闭字幕").Radio(b.vod.activeSub.Get() == 0).OnClick(func() { a.selectSubtitle(b, bili.SubtitleTrack{}) })

@@ -14,12 +14,19 @@ import (
 )
 
 type Config struct {
+	Bangumi    BangumiConfig     `toml:"bangumi"`
 	Appearance AppearanceConfig  `toml:"appearance"`
 	Navigation NavigationConfig  `toml:"navigation"`
 	Player     PlayerConfig      `toml:"player"`
 	Filter     FilterConfig      `toml:"filter"`
 	Shortcuts  map[string]string `toml:"shortcuts"`
 	Update     UpdateConfig      `toml:"update"`
+}
+
+type BangumiConfig struct {
+	Enabled  bool             `toml:"enabled"`
+	AutoMark bool             `toml:"auto_mark"`
+	Subjects map[string]int64 `toml:"subjects,omitempty"`
 }
 
 type UpdateConfig struct {
@@ -87,21 +94,23 @@ type AppearanceConfig struct {
 	DynamicCardStyle string  `toml:"dynamic_card_style"`
 }
 type NavigationConfig struct {
-	ClickOpensInBackground  bool   `toml:"click_opens_in_background"`
-	BackgroundFeedback      string `toml:"background_feedback"`
-	OpenUserInBackground    bool   `toml:"open_user_in_background"`
-	OpenRelatedInBackground bool   `toml:"open_related_in_background"`
-	AutoHideTitleBarInVideo bool   `toml:"auto_hide_title_bar_in_video"`
-	AutoHideRailInVideo     bool   `toml:"auto_hide_rail_in_video"`
-	StartupPage             string `toml:"startup_page"`
-	NewTabPosition          string `toml:"new_tab_position"`
-	CloseFocus              string `toml:"close_focus"`
-	AutoCloseQueuedTab      bool   `toml:"auto_close_queued_tab"`
-	CloseBehavior           string `toml:"close_behavior"`
-	ShowMessageBadge        bool   `toml:"show_message_badge"`
-	ShowDynamicBadge        bool   `toml:"show_dynamic_badge"`
-	ShowWatchLaterBadge     bool   `toml:"show_watch_later_badge"`
-	ShowFavoritesBadge      bool   `toml:"show_favorites_badge"`
+	RailOrder               []string `toml:"rail_order,omitempty"`
+	HiddenRailItems         []string `toml:"hidden_rail_items,omitempty"`
+	ClickOpensInBackground  bool     `toml:"click_opens_in_background"`
+	BackgroundFeedback      string   `toml:"background_feedback"`
+	OpenUserInBackground    bool     `toml:"open_user_in_background"`
+	OpenRelatedInBackground bool     `toml:"open_related_in_background"`
+	AutoHideTitleBarInVideo bool     `toml:"auto_hide_title_bar_in_video"`
+	AutoHideRailInVideo     bool     `toml:"auto_hide_rail_in_video"`
+	StartupPage             string   `toml:"startup_page"`
+	NewTabPosition          string   `toml:"new_tab_position"`
+	CloseFocus              string   `toml:"close_focus"`
+	AutoCloseQueuedTab      bool     `toml:"auto_close_queued_tab"`
+	CloseBehavior           string   `toml:"close_behavior"`
+	ShowMessageBadge        bool     `toml:"show_message_badge"`
+	ShowDynamicBadge        bool     `toml:"show_dynamic_badge"`
+	ShowWatchLaterBadge     bool     `toml:"show_watch_later_badge"`
+	ShowFavoritesBadge      bool     `toml:"show_favorites_badge"`
 }
 type PlayerConfig struct {
 	DanmakuFontSize int `toml:"danmaku_font_size"`
@@ -122,6 +131,10 @@ type PlayerConfig struct {
 	DanmakuEnlargeMerged  bool      `toml:"danmaku_enlarge_merged"`
 	DanmakuDensity        int       `toml:"danmaku_density"`
 	DanmakuAirdrop        bool      `toml:"danmaku_airdrop"`
+	CommunitySkip         bool      `toml:"community_skip"`
+	CommunityAuto         []string  `toml:"community_auto"`
+	CommunityPrompt       bool      `toml:"community_prompt"`
+	CommunityHighlights   bool      `toml:"community_highlights"`
 	DanmakuBlockKeywords  []string  `toml:"danmaku_block_keywords"`
 	DanmakuBlockRegex     []string  `toml:"danmaku_block_regex"`
 	DanmakuBlockUsers     []string  `toml:"danmaku_block_users"`
@@ -132,6 +145,7 @@ type PlayerConfig struct {
 	DragGestures          bool      `toml:"drag_gestures"`
 	WheelVolume           bool      `toml:"wheel_volume"`
 	OverlayMaterial       string    `toml:"overlay_material"`
+	GlassStrength         int       `toml:"glass_strength"`
 	AutoPlayNext          string    `toml:"auto_play_next"`
 	DrawerHoverReveal     bool      `toml:"drawer_hover_reveal"`
 	ControlsHideSec       float64   `toml:"controls_hide_sec"`
@@ -168,7 +182,10 @@ type PlayerConfig struct {
 
 // DefaultShortcuts returns the clean default keyboard shortcut bindings.
 func (c Config) Clone() Config {
+	c.Navigation.RailOrder = slices.Clone(c.Navigation.RailOrder)
+	c.Navigation.HiddenRailItems = slices.Clone(c.Navigation.HiddenRailItems)
 	c.Shortcuts = maps.Clone(c.Shortcuts)
+	c.Bangumi.Subjects = maps.Clone(c.Bangumi.Subjects)
 	c.Filter.BlockedKeywords = slices.Clone(c.Filter.BlockedKeywords)
 	c.Filter.WhitelistKeywords = slices.Clone(c.Filter.WhitelistKeywords)
 	c.Filter.BlockedAuthorMIDs = slices.Clone(c.Filter.BlockedAuthorMIDs)
@@ -183,6 +200,7 @@ func (c Config) Clone() Config {
 	c.Player.DanmakuBlockRegex = slices.Clone(c.Player.DanmakuBlockRegex)
 	c.Player.DanmakuBlockUsers = slices.Clone(c.Player.DanmakuBlockUsers)
 	c.Player.PlaybackRates = slices.Clone(c.Player.PlaybackRates)
+	c.Player.CommunityAuto = slices.Clone(c.Player.CommunityAuto)
 	return c
 }
 
@@ -337,8 +355,9 @@ func DefaultConfig() Config {
 			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
-			OverlayMaterial: "liquid", AutoPlayNext: "queue", DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
+			OverlayMaterial: "liquid", GlassStrength: 65, AutoPlayNext: "queue", DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
 			PreferredAudio: "standard", DanmakuAvoidSubs: true, TimelineHeat: true, TimelineShots: true,
+			CommunityAuto: []string{"sponsor", "interaction", "padding"}, CommunityHighlights: true,
 			PreferredQuality: 0, PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5,
 			LoopMode: "off", AspectMode: "auto", SubtitleFontSize: 18, SubtitleBgOpacity: 0.72, SubtitleBottomPx: 34, SubtitlePref: "off", Incognito: false, KeepAliveTabs: 3},
 		Filter:    normalizeFilter(FilterConfig{Scopes: DefaultFilterScopes()}),
@@ -412,6 +431,7 @@ func (ConfigStore) Load(path string) (Config, error) {
 	if cfg.Navigation.CloseBehavior != "tray" {
 		cfg.Navigation.CloseBehavior = defaults.Navigation.CloseBehavior
 	}
+	cfg.Player.GlassStrength = min(100, max(0, cfg.Player.GlassStrength))
 	switch cfg.Player.OverlayMaterial {
 	case "liquid", "frosted", "plain":
 	default:

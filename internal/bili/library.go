@@ -142,6 +142,7 @@ func (c *Client) folderMedia(ctx context.Context, path string, q url.Values) ([]
 			ID, Pubtime               int64
 			Bvid, Title, Cover, Intro string
 			Duration                  int
+			PlaybackPercent           float64 `json:"playback_position"`
 			Upper                     owner
 			Counts                    struct{ Play, Danmaku int64 } `json:"cnt_info"`
 		}
@@ -159,18 +160,19 @@ func (c *Client) folderMedia(ctx context.Context, path string, q url.Values) ([]
 			v.Upper = d.Info.Upper
 		}
 		items = append(items, VideoItem{
-			BVID:        v.Bvid,
-			AID:         v.ID,
-			Title:       v.Title,
-			Author:      v.Upper.Name,
-			AuthorMID:   v.Upper.Mid,
-			AuthorFace:  mediaURL(v.Upper.Face),
-			CoverURL:    mediaURL(v.Cover),
-			DurationSec: v.Duration,
-			Views:       v.Counts.Play,
-			Danmaku:     v.Counts.Danmaku,
-			PubDate:     v.Pubtime,
-			Desc:        v.Intro,
+			BVID:            v.Bvid,
+			AID:             v.ID,
+			Title:           v.Title,
+			Author:          v.Upper.Name,
+			AuthorMID:       v.Upper.Mid,
+			AuthorFace:      mediaURL(v.Upper.Face),
+			CoverURL:        mediaURL(v.Cover),
+			DurationSec:     v.Duration,
+			PlaybackPercent: v.PlaybackPercent,
+			Views:           v.Counts.Play,
+			Danmaku:         v.Counts.Danmaku,
+			PubDate:         v.Pubtime,
+			Desc:            v.Intro,
 		})
 	}
 	if d.HasMore != nil {

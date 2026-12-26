@@ -146,7 +146,7 @@ func (a *App) openedCard(p theme.Palette, uid string, e store.OpenedVideo) {
 	}
 	c.Date = time.Unix(e.OpenedAt, 0).Format("01-02 15:04")
 	if !e.Watched {
-		c.Date = "未观看 · " + c.Date
+		c.Date = "本机未观看 · " + c.Date
 	}
 	c.Progress = a.historyBar(v, 0, 0)
 	if v.AuthorMID > 0 {

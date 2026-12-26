@@ -231,13 +231,16 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 					ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Left(10), s.Right(10), s.Bottom(1), s.Height(2),
 						s.Radius(1), s.Background(p.Accent), s.Exit(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionHover)))
 				})
-				ui.Show(func() bool { return m.PlayingID.Get() == l.id && !active() }, func() {
-					w.IconButton(func() *ui.SVG {
-						if a.ctrl.Muted.Get() {
-							return w.VolumeX
+				ui.Show(func() bool { return m.PlayingID.Get() == l.id }, func() {
+					ui.DynamicOn(a.ctrl.Muted.Get, func(muted bool) {
+						if muted {
+							w.IconButton(w.VolumeX, "取消标签静音", a.ctrl.ToggleMute, s.Size(22), s.TextColor(p.Accent))
+							return
 						}
-						return w.Volume2
-					}, "切换后台静音", a.ctrl.ToggleMute, s.Size(22), s.TextColor(p.Accent))
+						ui.Show(func() bool { return !active() }, func() {
+							w.IconButton(w.Volume2, "切换后台静音", a.ctrl.ToggleMute, s.Size(22), s.TextColor(p.Accent))
+						})
+					})
 				})
 				if l.user {
 					ui.Icon(w.User).Style(s.Size(14), s.TextColor(p.TextMuted))

@@ -108,7 +108,7 @@ func TestUserSpace(t *testing.T) {
 				t.Error(q)
 			}
 			fmt.Fprint(w, `{"code":0,"data":{"page":{"pn":1,"ps":30,"count":31},"list":{"vlist":[
- {"bvid":"BV","aid":6,"title":"T","author":"UP","mid":7,"pic":"//cover","length":"12:34","play":"--","video_review":3,"created":10,"description":"desc"},
+ {"bvid":"BV","aid":6,"title":"T","author":"UP","mid":7,"pic":"//cover","length":"12:34","playback_position":37.5,"play":"--","video_review":3,"created":10,"description":"desc"},
  {"play":12345678901},{"play":"123"}]}}}`)
 		default:
 			t.Error(r.URL)
@@ -119,7 +119,7 @@ func TestUserSpace(t *testing.T) {
 		t.Fatal(card, err)
 	}
 	p, err := c.FetchUserVideos(t.Context(), 7, "invalid", 0)
-	want := VideoItem{BVID: "BV", AID: 6, Title: "T", Author: "UP", AuthorMID: 7, CoverURL: "https://cover", DurationSec: 754, Danmaku: 3, PubDate: 10, Desc: "desc"}
+	want := VideoItem{BVID: "BV", AID: 6, Title: "T", Author: "UP", AuthorMID: 7, CoverURL: "https://cover", DurationSec: 754, PlaybackPercent: 37.5, Danmaku: 3, PubDate: 10, Desc: "desc"}
 	if err != nil || p.Total != 31 || !p.HasMore || len(p.Items) != 3 || p.Items[0] != want || p.Items[1].Views != 12345678901 || p.Items[2].Views != 123 {
 		t.Fatal(p, err)
 	}

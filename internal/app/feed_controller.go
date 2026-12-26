@@ -68,6 +68,9 @@ func newFeedController() feedController {
 	}
 }
 
+// These are PGC season types. Search still uses the separate archive IDs.
+var homeSeasonTypes = map[string]int{"番剧": 1, "国创": 4}
+
 func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *folderFilter) {
 	if a.bili == nil || !a.auth.Peek().canBrowse(sec) {
 		return
@@ -81,10 +84,11 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 		data.order = "mtime"
 	}
 	var baseline string
-	if more && !canAppend(f.state.Peek()) {
+	old := f.state.Peek()
+	if more && !canAppend(old) {
 		return
 	}
-	if old := f.state.Peek(); old != nil {
+	if old != nil {
 		if sec == tabs.SectionHistory {
 			data.query = old.query
 		}
@@ -107,9 +111,21 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 	if i := a.category.Peek(); i >= 0 && i < len(categories) {
 		category = categories[i]
 	}
-	rid, idx := bili.RegionIDs[category], a.freshIdx
-	if more && sec == tabs.SectionHome && rid == 0 {
-		idx++
+	rid, idx := bili.RegionIDs[category], 0
+	if sec == tabs.SectionHome {
+		data.homeCategory = a.category.Peek()
+		data.seasonType = homeSeasonTypes[category]
+		same := old.hasItems() && old.homeCategory == data.homeCategory
+		if more && !same {
+			return
+		}
+		// Only commit the recommendation cursor on success. A retry uses
+		// the same page even after a rapid burst of refreshes.
+		if rid == 0 && same {
+			idx = a.freshIdx + 1
+		} else if data.seasonType != 0 && same && old.more {
+			data.page = old.page
+		}
 	}
 	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
 	source := a.social.source.Peek()
@@ -120,6 +136,13 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 
 		switch sec {
 		case tabs.SectionHome:
+			if d.seasonType != 0 {
+				items, next, err := c.SeasonIndex(ctx, d.seasonType, d.page+1)
+				if err == nil {
+					d.appendSeasons(items, next)
+				}
+				return err
+			}
 			rows, err = a.loadHome(ctx, c, d, category, rid, idx)
 		case tabs.SectionHot:
 			rows, err = a.loadHot(ctx, c, d)
@@ -136,8 +159,11 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 		if err == nil {
 			before := len(d.items)
 			d.appendPage(rows)
-			if sec == tabs.SectionHistory && d.query != "" && len(d.items) == before {
-				d.more = false
+			if sec == tabs.SectionHistory {
+				d.indexHistory()
+				if d.query != "" && len(d.items) == before {
+					d.more = false
+				}
 			}
 			if sec != tabs.SectionHistory && sec != tabs.SectionFavorites {
 				d.more = sec != tabs.SectionWatchLater && len(rows) > 0

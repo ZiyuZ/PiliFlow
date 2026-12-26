@@ -77,6 +77,22 @@ func (a *App) video(id tabs.TabID) tabs.VideoSnapshot {
 	return tabs.VideoSnapshot{}
 }
 
+func (a *App) stageVideoReady(id tabs.TabID) bool {
+	if a.tabs.PlayingID.Get() != id || a.pipOpen.Get() || a.audioMode.Get() {
+		return false
+	}
+	if b := a.live.Get(); b != nil {
+		if b.id != id {
+			return false
+		}
+		if st := b.stream.Get(); st == nil || st.err != nil {
+			return false
+		}
+	}
+	st := a.ctrl.Status.Get()
+	return st != player.Idle && st != player.Loading && st != player.Error && a.ctrl.VideoSize.Get().Width > 0
+}
+
 func (a *App) next(id tabs.TabID) {
 	if a.stepChapter(1) {
 		return
@@ -259,25 +275,6 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				} else if mode != "auto" {
 					fit = ui.FillBox
 				}
-				videoReady := func() bool {
-					if a.tabs.PlayingID.Get() != id {
-						return false
-					}
-					if b := a.live.Get(); b != nil {
-						if b.id != id {
-							return false
-						}
-						st := b.stream.Get()
-						if st == nil || st.err != nil {
-							return false
-						}
-					}
-					st := c.Status.Get()
-					if st == player.Idle || st == player.Loading || st == player.Error {
-						return false
-					}
-					return c.VideoSize.Get().Width > 0
-				}
 				ui.Box().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					video := ui.Video(c.VideoPlayer()).Fit(fit)
 					video.Style(s.Size(s.Fill), s.Pose(func() s.Transform {
@@ -286,7 +283,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 						}
 						pose, _ := layout()
 						return pose
-					}), s.When(func() bool { return !videoReady() }, s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
+					}), s.When(func() bool { return !a.stageVideoReady(id) }, s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
 					if mode == "16:9" || mode == "4:3" {
 						ratio := float32(16.0 / 9)
 						if mode == "4:3" {
@@ -315,7 +312,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		ui.Show(func() bool { return a.tabs.ActiveID.Get() == id && a.tabs.PlayingID.Get() != id && a.live.Get() == nil }, func() {
 			v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
 			ui.Column().Style(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Column().Style(s.MaxWidth(420), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).Children(func() {
+				ui.Column().Style(theme.FadeMotion(), s.MaxWidth(420), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).Children(func() {
 					ui.Text("继续观看").Style(theme.Caption, s.TextColor(p.TextSecondary))
 					ui.Text(v.Title).Style(theme.HUDTitle, s.MaxLines(2), s.TextColor(p.Text))
 					if v.PositionSec >= 1 {
@@ -326,7 +323,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			})
 		})
 		ui.Show(func() bool { return !a.audioMode.Get() && a.sleepTimer.Get() != 0 }, func() {
-			ui.Text(a.timerLabel).Style(s.Position(s.Absolute), s.Right(20), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
+			ui.Text(a.timerLabel).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Right(20), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
 		})
 		a.resumePrompt(id, p)
 		ui.Show(func() bool { return a.live.Get() == nil && c.ErrText.Get() != "" }, func() {
@@ -339,6 +336,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			s.When(func() bool { return open() || hidden() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
 			w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, true) }).OnHover(hover.Set)
 		})
+		var controlsSize func() ui.Size
 		ui.Row().Style(s.Position(s.Absolute), s.Bottom(20), s.Left(14), s.Right(14),
 			s.Justify(s.Center),
 			s.Pose(func() s.Transform {
@@ -346,19 +344,25 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				return controlsPose(size.Get().Width, open(), isOverlay)
 			}),
 			ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
-			ui.Column().Label("播放控制栏").OnPointer(blockStage).OnHover(hover.Set).Style(s.Width(s.Fill),
+			bar := ui.Column().Label("播放控制栏").OnPointer(blockStage).Style(s.Width(s.Fill),
 				s.MaxWidth(740),
 				s.Padding(8, 14, 10),
 				s.Radius(theme.RadiusLG),
 				s.Background(p.OverlaySurface),
 				s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow,
 				s.When(hidden,
-					s.Opacity(0), s.Y(12)), chromeMotion()).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() { a.controls(id, p, hidden) })
+					s.Opacity(0), s.Y(12)), chromeMotion())
+			a.controlMaterial(bar, hover)
+			controlsSize = bar.Size().Get
+			bar.Children(func() { a.controls(id, p, hidden) })
 		})
 		a.watchAirdrops(id)
 		a.airdropPrompt(id, p, open)
 		if !ui.Untrack(func() bool { return a.video(id).IsLive }) {
-			a.upNext(id, p, open)
+			a.upNext(id, p, func() s.Transform {
+				_, overlay := layout()
+				return upNextPose(size.Get().Width, controlsSize(), open(), overlay)
+			})
 		} else {
 			ui.Show(func() bool { return !hidden() && !a.audioMode.Get() }, func() {
 				ui.Text(func() string {
@@ -367,7 +371,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 						return v.Title
 					}
 					return v.Author + "  ·  " + v.Title
-				}).Style(s.Position(s.Absolute), s.Top(16), s.Left(20), s.MaxWidth(500), s.MaxLines(1), theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Radius(8), s.Padding(6, 10))
+				}).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Top(16), s.Left(20), s.MaxWidth(500), s.MaxLines(1), theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Radius(8), s.Padding(6, 10))
 			})
 		}
 		a.drawer(id, open, dismiss, appDark, func() bool { _, overlay := layout(); return overlay })
@@ -390,9 +394,9 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
 	ui.Row().Style(s.Gap(5)).Children(func() {
 		ui.DynamicOn(func() bool { return c.Status.Get() == player.Playing }, func(playing bool) {
 			if playing {
-				w.IconButton(w.Pause, "暂停", a.togglePlaying)
+				w.IconButton(w.Pause, "暂停", a.togglePlaying, theme.HintMotion())
 			} else {
-				w.IconButton(w.Play, "播放", func() { a.toggleVideo(id) })
+				w.IconButton(w.Play, "播放", func() { a.toggleVideo(id) }, theme.HintMotion())
 			}
 		})
 		if !live {
@@ -403,9 +407,9 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
 		}
 		ui.DynamicOn(c.Muted.Get, func(muted bool) {
 			if muted {
-				w.IconButton(w.VolumeX, "取消静音", c.ToggleMute)
+				w.IconButton(w.VolumeX, "取消静音", c.ToggleMute, theme.HintMotion())
 			} else {
-				w.IconButton(w.Volume2, "静音", c.ToggleMute)
+				w.IconButton(w.Volume2, "静音", c.ToggleMute, theme.HintMotion())
 			}
 		})
 		volume := ui.NewSignal(c.Volume.Peek())
@@ -433,16 +437,16 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
 				a.chooseRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)])
 			}).Style(s.Padding(8),
 				s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
-				s.Hover(s.Background(p.OverlayHover))).Children(func() {
+				theme.TapMotion(), s.Hover(s.Background(p.OverlayHover))).Children(func() {
 				ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Style(theme.Body, s.FontWeight(600))
 			})
 		}
 		w.IconButton(w.Info, "播放诊断", func() { a.diag.Set(!a.diag.Peek()) }, s.When(a.diag.Get, s.TextColor(p.Accent)))
 		ui.DynamicOn(a.full.Get, func(full bool) {
 			if full {
-				w.IconButton(w.Minimize2, "退出全屏", a.fullscreen)
+				w.IconButton(w.Minimize2, "退出全屏", a.fullscreen, theme.HintMotion())
 			} else {
-				w.IconButton(w.Maximize2, "全屏", a.fullscreen)
+				w.IconButton(w.Maximize2, "全屏", a.fullscreen, theme.HintMotion())
 			}
 		})
 	})
@@ -470,7 +474,8 @@ func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
 	case "frosted":
 		return frostedOverlay{tint: s.RGBA(14, 16, 24, .70)}
 	}
-	return glass.Glass{Clarity: .32, Tint: s.RGBA(16, 18, 26, .44), Interactive: interactive}
+	k := float32(cfg.Player.GlassStrength) / 100
+	return liquidOverlay{strength: k, tint: s.RGBA(12, 16, 28, glassTintAlpha(k)), dark: true, interactive: interactive}
 }
 
 func (a *App) toggleVideo(id tabs.TabID) {

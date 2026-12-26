@@ -145,9 +145,9 @@ func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
 	ui.Column().Style(s.Size(s.Fill), s.Padding(theme.PagePadY, 0), s.Gap(16)).Children(func() {
 		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
 			ui.Text("消息").Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text), s.AlignSelf(s.Baseline))
-			w.FilterStrip(a.filterScroll(tabs.SectionMessages), "消息分类", func() {
+			w.FilterStrip(p, a.filterScroll(tabs.SectionMessages), "消息分类", func(add w.FilterButton) {
 				for i, name := range []string{"回复我的", "@我的", "收到的赞", "系统通知"} {
-					w.FilterOption(p, name, func() bool { return in.kind.Get() == i }, func() { in.kind.Set(i); refresh() }, func() {
+					add(name, func() bool { return in.kind.Get() == i }, func() { in.kind.Set(i); refresh() }, func() {
 						ui.DynamicOn(func() int { return in.unread.Get()[i] }, func(n int) {
 							if n > 0 {
 								w.Badge(p, fmt.Sprint(n))
@@ -249,7 +249,7 @@ func (a *App) notification(p theme.Palette, m bili.Message) {
 		avatar.Children(func() { w.Avatar(p, m.Avatar, m.Author, 42) })
 		body := ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(7))
 		if m.Target != (bili.LinkTarget{}) || m.MID > 0 {
-			body.Label("打开消息 " + fmt.Sprint(m.ID)).Style(s.Cursor(s.CursorPointer)).OnClick(func() {
+			body.Label("打开消息 " + fmt.Sprint(m.ID)).Group().Style(s.Cursor(s.CursorPointer)).OnClick(func() {
 				dest := m.Target
 				if dest == (bili.LinkTarget{}) {
 					a.openUser(m.MID, m.Author, m.Avatar)
@@ -268,7 +268,7 @@ func (a *App) notification(p theme.Palette, m bili.Message) {
 		}
 		body.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-				ui.Text(title).Tooltip(title).Style(theme.CardTitle, s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ui.Text(title).Tooltip(title).Style(theme.HoverMotion(), s.GroupHover(s.TextColor(p.AccentText)), theme.CardTitle, s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				ui.Text(when).Style(theme.Caption, s.NoShrink(true), s.TextColor(p.TextMuted))
 			})
 			if m.Body != "" {

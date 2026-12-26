@@ -17,7 +17,7 @@ import (
 
 func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
-	row := s.Of(s.Gap(8), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
+	row := s.Of(theme.HoverMotion(), s.Gap(8), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	if tab == tabs.DrawerTabRelated {
 		ui.DynamicOn(b.vod.related.Get, func(r *result[bili.VideoItem]) {
 			if r == nil {
@@ -215,7 +215,7 @@ func (a *App) chaptersBlock(b *playback, p theme.Palette) {
 		ui.Text("视频看点 / 章节").Style(theme.SectionTitle)
 		for _, ch := range chapters {
 			at := seconds(ch.From)
-			ui.Row().Style(s.Gap(8), s.Padding(7, 10), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).OnClick(func() { a.seek(at) }).Children(func() {
+			ui.Row().Style(theme.HoverMotion(), s.Gap(8), s.Padding(7, 10), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).OnClick(func() { a.seek(at) }).Children(func() {
 				ui.Text(stamp(at)).Style(theme.Mono, s.TextColor(p.Accent))
 				ui.Text(ch.Content).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2))
 			})
@@ -247,9 +247,9 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 		})
 	})
 	if len(season.Sections) > 1 {
-		w.FilterStrip(ui.NewScrollState(), "合集分区", func() {
+		w.FilterStrip(p, ui.NewScrollState(), "合集分区", func(add w.FilterButton) {
 			for i, sec := range season.Sections {
-				w.FilterOption(p, sec.Title, func() bool { return active.Get() == i }, func() { active.Set(i) })
+				add(sec.Title, func() bool { return active.Get() == i }, func() { active.Set(i) })
 			}
 		}).Style(s.Width(s.Fill))
 	}
@@ -257,7 +257,7 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 		for _, ep := range season.Sections[index].Episodes {
 			v := episodeSnapshot(ep)
 			over := ui.NewSignal(false)
-			ui.Row().OnHover(over.Set).Style(s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Gap(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return ep.BVID == d.BVID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.openRelated(v) }).Children(func() {
+			ui.Row().OnHover(over.Set).Style(theme.HoverMotion(), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Gap(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return ep.BVID == d.BVID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.openRelated(v) }).Children(func() {
 				ui.Text(ep.Title).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2))
 				ui.Show(over.Get, func() {
 					ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.OpenRelatedInBackground }, func(bg bool) {
@@ -265,7 +265,7 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 						if bg {
 							label = "立即观看"
 						}
-						ui.ButtonBase().Label(label).OnClick(func() { a.open(v, bg) }).Style(s.Padding(4, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText)).Children(func() { ui.Text(label).Style(theme.Micro) })
+						ui.ButtonBase().Label(label).OnClick(func() { a.open(v, bg) }).Style(theme.HintMotion(), s.Padding(4, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText)).Children(func() { ui.Text(label).Style(theme.Micro) })
 					})
 				})
 				ui.Text(stamp(seconds(float64(ep.DurationSec)))).Style(theme.Micro, s.TextColor(p.TextMuted))

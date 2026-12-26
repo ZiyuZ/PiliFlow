@@ -73,14 +73,14 @@ func (a *App) pipView() {
 	})
 	root.Children(func() {
 		ui.Video(a.ctrl.VideoPlayer()).Fit(ui.Contain).Style(s.Size(s.Fill))
-		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(40), s.Padding(4), s.Background(p.OverlaySurface), s.When(func() bool { return !over.Get() }, s.Opacity(0))).Children(func() {
+		ui.Row().Style(theme.HoverMotion(), s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(40), s.Padding(4), s.Background(p.OverlaySurface), s.When(func() bool { return !over.Get() }, s.Opacity(0))).Children(func() {
 			ui.Spacer().DragWindow().Style(s.Height(s.Fill))
 			ui.DynamicOn(a.ctrl.Status.Get, func(st player.BackendStatus) {
 				icon := w.Play
 				if st == player.Playing {
 					icon = w.Pause
 				}
-				w.IconButton(icon, "播放 / 暂停", a.togglePlaying)
+				w.IconButton(icon, "播放 / 暂停", a.togglePlaying, theme.HintMotion())
 			})
 			w.IconButton(w.Maximize2, "回到主窗口", a.restorePip)
 			w.IconButton(w.X, "关闭画中画", a.closePip)

@@ -46,7 +46,7 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 			if msg == "" {
 				return
 			}
-			ui.Column().Style(s.Position(s.Absolute), s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Column().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				if msg == "播放引擎初始化失败" {
 					w.StateCard(p, w.Play, msg, "请检查设置中的 libmpv 播放引擎，或重新初始化。", "重试", func() { a.activate(id) })
 				} else if msg == "主播暂未开播" || msg == "直播连接中断" {
@@ -81,7 +81,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
 		if b == nil || b.id != id {
 			return
 		}
-		button := s.Of(s.Padding(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
+		button := s.Of(theme.TapMotion(), s.Padding(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 		ui.ButtonBase().Label("切换弹幕").Style(button).OnClick(func() { a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled }) }).Children(func() {
 			ui.Text("弹").Style(theme.Body, s.FontWeight(600), s.TextColor(p.TextMuted), s.When(func() bool { return a.cfg.Get().Player.DanmakuEnabled }, s.TextColor(p.Accent)))
 		})

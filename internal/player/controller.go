@@ -44,6 +44,7 @@ type Controller struct {
 	Status    *ui.Signal[BackendStatus]
 	Position  *ui.Signal[time.Duration]
 	Progress  *ui.Signal[time.Duration] // 200 ms buckets, exact on seek and status transitions
+	Buffered  *ui.Signal[float64]       // absolute buffered end as a fraction of duration
 	Duration  *ui.Signal[time.Duration]
 	Volume    *ui.Signal[float64]
 	Muted     *ui.Signal[bool]
@@ -72,6 +73,7 @@ func NewController(backend Backend) *Controller {
 		Status:     ui.NewSignal(Idle),
 		Position:   ui.NewSignal(time.Duration(0)),
 		Progress:   ui.NewSignal(time.Duration(0)),
+		Buffered:   ui.NewSignal(0.0),
 		Duration:   ui.NewSignal(time.Duration(0)),
 		Volume:     ui.NewSignal(player.Volume()),
 		Muted:      ui.NewSignal(player.Muted()),
@@ -93,20 +95,26 @@ func (c *Controller) VideoPlayer() *ui.VideoPlayer { return c.player }
 // Load replaces the active media, preserving volume, mute, rate and
 // audio-only settings, and starts playback.
 func (c *Controller) Load(src MediaSource) error {
-	return c.load(src, true)
+	return c.load(src, true, nil)
 }
 
 // LoadPaused restores a parked source without briefly starting its audio.
 func (c *Controller) LoadPaused(src MediaSource) error {
-	return c.load(src, false)
+	return c.load(src, false, nil)
 }
 
-func (c *Controller) load(src MediaSource, autoplay bool) error {
+func (c *Controller) load(src MediaSource, autoplay bool, prepared *Prepared) error {
 	if c.closed {
 		return errors.New("player: controller is closed")
 	}
 	c.Source.Set(src)
-	if err := c.backend.Load(src); err != nil {
+	var err error
+	if prepared != nil {
+		c.backend.(*PoolBackend).adopt(src, prepared)
+	} else {
+		err = c.backend.Load(src)
+	}
+	if err != nil {
 		c.loaded = false
 		c.playing = false
 		c.ErrText.Set(err.Error())
@@ -520,6 +528,7 @@ func (c *Controller) Close() error {
 	c.playing = false
 	c.Position.Set(0)
 	c.Progress.Set(0)
+	c.Buffered.Set(0)
 	c.Status.Set(Idle)
 	return err
 }
@@ -532,6 +541,24 @@ func (c *Controller) resetDropWindow() {
 	c.dropWindowAt = time.Time{}
 	c.dropBaseTotal = 0
 	c.recentDrops = 0
+}
+
+// The displayed playhead advances in whole seconds. Adding a continuously
+// shrinking cache duration to it would move the buffered end backwards.
+func (c *Controller) syncBuffer(d Diagnostics) {
+	if d.CacheEOF && c.Buffered.Peek() == 1 {
+		return
+	}
+	duration := c.Duration.Peek().Seconds()
+	end := 0.0
+	if duration > 0 {
+		if d.CacheEOF {
+			end = 1
+		} else if d.CacheEndSec > 0 {
+			end = min(1, d.CacheEndSec/duration)
+		}
+	}
+	c.Buffered.Set(end)
 }
 
 func (c *Controller) syncDiagnostics(force bool) {
@@ -562,10 +589,12 @@ func (c *Controller) syncDiagnostics(force bool) {
 	old := c.Diag.Peek()
 	if force || resized || old.BackendName != d.BackendName || old.RenderPath != d.RenderPath ||
 		old.HWDec != d.HWDec || old.VideoCodec != d.VideoCodec || old.AudioOnly != d.AudioOnly ||
-		old.PausedForCache != d.PausedForCache || !c.playing && old.CacheDurationSec != d.CacheDurationSec || old.RenderWidth != d.RenderWidth ||
+		old.PausedForCache != d.PausedForCache || old.CacheEOF != d.CacheEOF ||
+		!c.playing && (old.CacheDurationSec != d.CacheDurationSec || old.CacheEndSec != d.CacheEndSec) || old.RenderWidth != d.RenderWidth ||
 		old.RenderHeight != d.RenderHeight || old.VideoHidden != d.VideoHidden ||
 		now.Sub(c.lastDiagAt) >= 250*time.Millisecond {
 		c.lastDiagAt = now
+		c.syncBuffer(d)
 		c.Diag.Set(d)
 	}
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
@@ -52,22 +53,96 @@ func (a *App) loadLibrary(kind int, more bool) {
 		if err != nil {
 			return err
 		}
-		seen := make(map[int64]bool, len(d.seasons))
-		for _, v := range d.seasons {
-			seen[v.ID] = true
-		}
-		d.seasons = d.seasons[:len(d.seasons):len(d.seasons)]
-		for _, v := range items {
-			if v.ID > 0 && !seen[v.ID] {
-				d.seasons = append(d.seasons, v)
-				seen[v.ID] = true
-			}
-		}
-		d.more = next && len(d.seasons) > len(base.seasons)
-		d.page++
+		d.appendSeasons(items, next)
 		return nil
 	}, nil)
 }
+
+func (d *feedData) appendSeasons(items []bili.SeasonBrief, next bool) {
+	before := len(d.seasons)
+	seen := make(map[int64]bool, before+len(items))
+	for _, v := range d.seasons {
+		seen[v.ID] = true
+	}
+	d.seasons = d.seasons[:before:before]
+	for _, v := range items {
+		if v.ID > 0 && !seen[v.ID] {
+			d.seasons = append(d.seasons, v)
+			seen[v.ID] = true
+		}
+	}
+	d.more = next && len(d.seasons) > before
+	d.page++
+}
+
+func seasonVideo(it bili.SeasonBrief) tabs.VideoSnapshot {
+	v := seasonSnapshot(it.ID, 0, it.Title)
+	v.CoverURL = it.Cover
+	return v
+}
+
+func (d *feedData) homeVideos(yield func(tabs.VideoSnapshot) bool) {
+	for _, it := range d.seasons {
+		if !yield(seasonVideo(it)) {
+			return
+		}
+	}
+	for _, it := range d.items {
+		if !yield(snapshot(it)) {
+			return
+		}
+	}
+}
+
+func (a *App) posterScores(it bili.SeasonBrief) func() string {
+	sid := strconv.FormatInt(it.ID, 10)
+	local := ""
+	if it.Score > 0 {
+		local = fmt.Sprintf("B站 %.1f", it.Score)
+	}
+	return func() string {
+		c := a.cfg.Get()
+		if !c.Bangumi.Enabled || c.Player.Incognito {
+			return local
+		}
+		score := a.bgm.scores.Get()[sid]
+		if score <= 0 {
+			return local
+		}
+		label := fmt.Sprintf("Bangumi %.1f", score)
+		if local != "" {
+			return local + "\n" + label
+		}
+		return label
+	}
+}
+
+func (a *App) homeSeasonGrid(p theme.Palette, get func() *feedData, cols func() int, layout w.GridLayout) {
+	layout.Estimate = 320
+	rows := ui.NewMemoFunc(func() []bili.SeasonBrief {
+		var items []bili.SeasonBrief
+		if d := get(); d != nil {
+			for _, it := range d.seasons {
+				if !a.blocked(seasonVideo(it)) {
+					items = append(items, it)
+				}
+			}
+		}
+		return items
+	}, nil)
+	w.VirtualGrid(layout, cols, rows.Get, func(it bili.SeasonBrief) int64 { return it.ID }, func(it bili.SeasonBrief) {
+		meta := it.IndexShow
+		if it.Followers != "" {
+			if meta != "" {
+				meta += "  ·  "
+			}
+			meta += it.Followers
+		}
+		c := w.Card{Title: it.Title, Author: meta, CoverURL: it.Cover, Duration: it.Badge, Poster: true, PosterScores: a.posterScores(it)}
+		a.renderSectionCard(p, seasonVideo(it), c, tabs.SectionHome)
+	})
+}
+
 func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 	f := a.libraryFeed
 	refresh := func() { scroll.ScrollTo(0, 0); a.loadLibrary(kind, false) }
@@ -118,8 +193,7 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 					}
 					return nil
 				}, func(it bili.SeasonBrief) int64 { return it.ID }, func(it bili.SeasonBrief) {
-					v := seasonSnapshot(it.ID, 0, it.Title)
-					v.CoverURL = it.Cover
+					v := seasonVideo(it)
 					desc := it.Progress
 					if desc == "" {
 						desc = it.NewEP.IndexShow

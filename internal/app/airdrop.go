@@ -3,10 +3,12 @@ package app
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
+	"github.com/ZiyuZ/PiliFlow/internal/sponsorblock"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
@@ -73,13 +75,29 @@ func (a *App) watchAirdrops(id tabs.TabID) {
 }
 
 func (a *App) timelineDrops() []danmaku.AirdropPoint {
+	var local []danmaku.AirdropPoint
 	if b := a.live.Get(); b.isVOD() && a.cfg.Get().Player.DanmakuAirdrop {
-		return b.vod.airdrops.Get()
+		local = b.vod.airdrops.Get()
 	}
-	return nil
+	if t := a.communityTimeline(); t != nil {
+		points := t.community.Get()
+		if !a.cfg.Get().Player.CommunityHighlights {
+			points = slices.DeleteFunc(slices.Clone(points), func(pt danmaku.AirdropPoint) bool { return pt.Category == sponsorblock.Highlight })
+		}
+		return mergeDrops(points, local)
+	}
+	return local
 }
 
 func (a *App) jumpDrop(b *playback, pt danmaku.AirdropPoint) {
+	if pt.Category == sponsorblock.Highlight {
+		a.seek(seconds(pt.TriggerSec))
+		return
+	}
+	if pt.Category != "" {
+		a.skipCommunity(b, pt, false)
+		return
+	}
 	b.dismissDrop(pt)
 	a.seek(seconds(pt.TargetSec))
 	if a.toast != nil {
@@ -98,26 +116,57 @@ func (a *App) airdropPrompt(id tabs.TabID, p theme.Palette, open func() bool) {
 		if !b.isVOD() || b.id != id {
 			return
 		}
-		active := func() danmaku.AirdropPoint {
-			if a.cfg.Get().Player.DanmakuAirdrop && b.vod.resumePromptSec.Get() <= 0 {
+		points := ui.NewMemoFunc(a.timelineDrops, nil)
+		type prompt struct {
+			point danmaku.AirdropPoint
+			undo  *skipUndo
+		}
+		active := func() prompt {
+			if b.vod.resumePromptSec.Get() <= 0 {
+				if t := a.communityTimeline(); t != nil && t.undoSkip.Get() != nil {
+					return prompt{undo: t.undoSkip.Get()}
+				}
 				pos := a.ctrl.Progress.Get().Seconds()
 				seen := b.vod.dismissedDrops.Get()
-				for _, pt := range b.vod.airdrops.Get() {
-					if pos >= pt.TriggerSec-2 && pos < pt.TargetSec-3 && !seen[pt.TargetSec] {
-						return pt
+				for _, pt := range points.Get() {
+					if seen[pt.TargetSec] {
+						continue
+					}
+					if pt.Category != "" {
+						if inCommunitySegment(pt, pos) && a.cfg.Get().Player.CommunityPrompt && !slices.Contains(a.cfg.Get().Player.CommunityAuto, pt.Category) {
+							return prompt{point: pt}
+						}
+					} else if pos >= pt.TriggerSec-2 && pos < pt.TargetSec-3 {
+						return prompt{point: pt}
 					}
 				}
 			}
-			return danmaku.AirdropPoint{}
+			return prompt{}
 		}
-		ui.DynamicOn(active, func(pt danmaku.AirdropPoint) {
-			if pt.TargetSec == 0 {
+		ui.DynamicOn(active, func(v prompt) {
+			pt := v.point
+			if v == (prompt{}) {
 				return
 			}
-			ui.Row().Label("空降提示").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(18), s.Bottom(186), s.When(open, s.Left(12)), s.Padding(5, 7, 5, 14), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
-				ui.Text(fmt.Sprintf("%s → %s（%d 人指路）", pt.Label, stamp(seconds(pt.TargetSec)), pt.Votes)).Style(theme.Caption, s.TextColor(p.Text))
-				ui.PrimaryButton("空降").Style(s.Padding(5, 12), s.Radius(theme.RadiusPill)).OnClick(func() { a.jumpDrop(b, pt) })
-				ui.ButtonBase().Label("关闭空降提示").Style(s.Padding(4, 6), s.Radius(theme.RadiusPill), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).OnClick(func() { b.dismissDrop(pt) }).Children(func() { ui.Text("×").Style(s.TextColor(p.TextSecondary)) })
+			ui.Row().Label("空降提示").OnPointer(blockStage).Style(theme.HintMotion(), s.Position(s.Absolute), s.Left(18), s.Bottom(186), s.When(open, s.Left(12)), s.Padding(5, 7, 5, 14), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
+				text, action := fmt.Sprintf("%s → %s（%d 人指路）", pt.Label, stamp(seconds(pt.TargetSec)), pt.Votes), "空降"
+				jump, dismiss := func() { a.jumpDrop(b, pt) }, func() { b.dismissDrop(pt) }
+				if v.undo != nil {
+					text, action = "已跳过"+v.undo.name, "撤销"
+					t := b.vod.timeline.Peek()
+					jump = func() {
+						if a.live.Peek() == b && b.vod.timeline.Peek() == t && t.undoSkip.Peek() == v.undo {
+							a.seek(v.undo.from)
+						}
+					}
+					dismiss = func() { t.undoSkip.Set(nil) }
+				} else if pt.Category != "" {
+					ui.Box().Style(s.Size(9), s.Radius(theme.RadiusPill), s.Background(communityKinds[pt.Category].color))
+					text, action = pt.Label+" · 至 "+stamp(seconds(pt.TargetSec)), "跳过"
+				}
+				ui.Text(text).Style(theme.Caption, s.TextColor(p.Text))
+				ui.PrimaryButton(action).Style(s.Padding(5, 12), s.Radius(theme.RadiusPill)).OnClick(jump)
+				ui.ButtonBase().Label("关闭空降提示").Style(theme.TapMotion(), s.Padding(4, 6), s.Radius(theme.RadiusPill), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).OnClick(dismiss).Children(func() { ui.Text("×").Style(s.TextColor(p.TextSecondary)) })
 			})
 		})
 	})
@@ -125,7 +174,7 @@ func (a *App) airdropPrompt(id tabs.TabID, p theme.Palette, open func() bool) {
 
 func (a *App) airdropChips(b *playback, p theme.Palette) {
 	ui.Dynamic(func() {
-		points := b.vod.airdrops.Get()
+		points := a.timelineDrops()
 		if len(points) == 0 {
 			return
 		}

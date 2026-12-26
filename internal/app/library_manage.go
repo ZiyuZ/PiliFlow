@@ -87,6 +87,9 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 	}
 	next := *old
 	next.items = slices.Delete(slices.Clone(old.items), i, i+1)
+	if sec == tabs.SectionHistory {
+		next.indexHistory()
+	}
 	next.loadingMore = false
 	if sec == tabs.SectionFavorites {
 		next.folders = slices.Clone(old.folders)
@@ -362,10 +365,10 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 		}
 		row := s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(8))
 		ui.Row().Style(row).Children(func() {
-			w.FilterStrip(a.filterScroll(tabs.SectionFavorites), "收藏夹", func() {
+			w.FilterStrip(p, a.filterScroll(tabs.SectionFavorites), "收藏夹", func(add w.FilterButton) {
 				for i, f := range d.folders {
 					label := fmt.Sprintf("%s (%d)", f.Title, f.MediaCount)
-					w.FilterOption(p, label, func() bool { return f.ID == d.folderID }, func() {
+					add(label, func() bool { return f.ID == d.folderID }, func() {
 						scroll.ScrollTo(0, 0)
 						query.Set("")
 						a.loadPage(tabs.SectionFavorites, f.ID, false, &folderFilter{order: "mtime"})

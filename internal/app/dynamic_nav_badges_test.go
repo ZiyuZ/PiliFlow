@@ -267,6 +267,61 @@ func TestLibraryBadgeFetchOnEnable(t *testing.T) {
 	}
 }
 
+func TestRailCustomization(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.jump(tabs.SectionSettings)
+	v := ui.NewTester(a.View, 1100, 700)
+	defer v.Close()
+	step := func() { v.Advance(400 * time.Millisecond) }
+	click := func(label string) {
+		t.Helper()
+		if err := v.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		step()
+	}
+	find := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := v.Find(label)
+		if !ok || r.W <= 0 {
+			t.Fatal("missing", label)
+		}
+		return r
+	}
+	step()
+	click("自定义侧边栏")
+	v.ClickAt(find("显示首页").Center())
+	click("上移热榜")
+	click("显示直播")
+	click("动态数字气泡")
+	if a.cfg.Peek().Navigation.ShowDynamicBadge {
+		t.Fatal("badge did not toggle")
+	}
+	target := find("拖动首页").Center()
+	target.Y -= 12
+	v.Drag(find("拖动历史").Center(), target)
+	step()
+	click("关闭侧边栏设置")
+	if _, found := v.Find("直播"); found || find("热榜").Y >= find("历史").Y || find("历史").Y >= find("首页").Y {
+		t.Fatal("unexpected rail", a.cfg.Peek().Navigation)
+	}
+	v.Key(ui.Ctrl, ui.KeyK)
+	step()
+	click("直播")
+	if a.tabs.BrowseSec.Peek() != tabs.SectionLive {
+		t.Fatal("hidden page unavailable through quick navigation")
+	}
+	a.jump(tabs.SectionSettings)
+	step()
+	click("自定义侧边栏")
+	click("恢复默认侧边栏")
+	click("关闭侧边栏设置")
+	if find("首页").Y >= find("热榜").Y || find("热榜").Y >= find("直播").Y || !a.cfg.Peek().Navigation.ShowDynamicBadge {
+		t.Fatal("rail defaults were not restored")
+	}
+}
+
 func TestSettingsLongSegments(t *testing.T) {
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	defer a.ctrl.Close()

@@ -69,6 +69,7 @@ type Backend struct {
 	pos, duration                          time.Duration
 	viewW, viewH                           int
 	videoHidden, forceRedraw, paused       bool
+	audioRoute                             audioRoute
 	live, loaded, buffering, ended, active bool
 	failure                                error
 }
@@ -95,6 +96,8 @@ func New(cfg Config) (*Backend, error) {
 	for k, v := range map[string]string{
 		"vo": "libmpv", "hwdec": cfg.HWDec, "hwdec-codecs": "all", "keep-open": "yes", "idle": "yes",
 		"audio-pitch-correction": "yes", "osd-level": "0",
+		// Keep the selected track alive across gaps between Windows endpoints.
+		"audio-fallback-to-null": "yes",
 		"input-default-bindings": "no", "input-vo-keyboard": "no", "pause": "yes",
 		"cache": "yes", "demuxer-max-bytes": "64MiB", "demuxer-max-back-bytes": "32MiB",
 		"hr-seek": "yes", "network-timeout": "15", "vd-lavc-dr": "yes",
@@ -161,6 +164,11 @@ func New(cfg Config) (*Backend, error) {
 		if err := l.check(p.name, code); err != nil {
 			return nil, err
 		}
+	}
+	// User data 0 is reserved for device changes, independent of media loads.
+	// Observing the actual list keeps file-load notifications from retriggering it.
+	if err := l.check("audio-device-list", l.observe(b.handle, 0, "audio-device-list", formatNode)); err != nil {
+		return nil, err
 	}
 	b.done = make(chan struct{})
 	go b.events()
@@ -319,9 +327,25 @@ func (b *Backend) Play() {
 	}
 	defer b.opMu.RUnlock()
 	b.mu.Lock()
+	reconnect := b.paused && b.active && b.loaded && (b.audioRoute.changed || b.audioRoute.missing)
+	b.audioRoute.changed = false
 	b.paused = false
 	b.mu.Unlock()
+	if reconnect {
+		b.reloadAudioOutput()
+	}
 	b.fail(b.property("pause", "no"))
+}
+
+// Reopen only the output, leaving track selection, volume and user mute intact.
+func (b *Backend) reloadAudioOutput() {
+	name, _ := windows.BytePtrFromString("ao-reload")
+	args := [2]*byte{name, nil}
+	code := b.lib.commandAsync(b.handle, 0, &args[0])
+	runtime.KeepAlive(args)
+	if err := b.lib.check("ao-reload", code); err != nil {
+		log.Printf("mpv: %v", err)
+	}
 }
 
 func (b *Backend) Pause() {
@@ -705,6 +729,7 @@ func (b *Backend) stop() {
 	active := b.active
 	b.deferredVideo = nil
 	b.started = false
+	b.audioRoute = audioRoute{initialized: b.audioRoute.initialized}
 	b.active, b.loaded, b.buffering, b.ended, b.hasFrame = false, false, false, false, false
 	b.wakePending, b.forceRedraw = false, false
 	b.pos, b.duration, b.failure = 0, 0, nil

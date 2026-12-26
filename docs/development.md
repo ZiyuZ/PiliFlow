@@ -46,6 +46,8 @@ GOFLAGS=-tags=release go tool mygo build -platform windows/amd64 -skip-installer
 
 PowerShell 下可先设置 `$env:GOFLAGS = "-tags=release"` 再执行上述 `go tool mygo build` 命令。
 
+发布时用带注释的版本标签保存面向用户的更新说明。将 Markdown 正文写入本地文件后，用 `git tag -a <版本号> --cleanup=verbatim -F <说明文件>` 创建标签并推送。Release 工作流从标签注释读取正文，直接提交到主分支的改动也能写入发布说明。
+
 安装包分发规则：
 
 - 将编译出的 `PiliFlow.exe` 重命名为 `*-setup.exe` 即进入安装模式，重命名为 `uninstall.exe` 或传入 `--uninstall` 进入卸载模式。
@@ -64,7 +66,7 @@ PowerShell 下可先设置 `$env:GOFLAGS = "-tags=release"` 再执行上述 `go 
 | `internal/player/mpv` | Windows 下基于 purego + D3D11 共享纹理的 `libmpv` 封装与软件回退 |
 | `internal/danmaku` | 弹幕文本规范化、模糊合并聚类、本地语义空降挖掘 |
 | `internal/filter` | 面向视频、动态与评论的纯 Go 内容过滤引擎 |
-| `internal/store` | `config.toml` 与 `session.json` 持久化与防抖保存 |
+| `internal/store` | 配置、会话持久化与防抖保存，独立保存 `bangumi-scores.json` 评分缓存 |
 | `internal/tabs` | 多标签页状态管理与会话快照导出/恢复 |
 | `internal/theme` | 浅色/深色/影院调色板、强调色、动效与设计 Token |
 | `internal/ui` | 通用原生控件、视频卡片、骨架屏、Markdown 与图片查看器 |

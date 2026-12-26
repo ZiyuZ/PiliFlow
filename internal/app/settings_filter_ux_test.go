@@ -73,6 +73,61 @@ func TestIndependentTabPreferences(t *testing.T) {
 	}
 }
 
+func TestLiquidGlassControl(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.jump(tabs.SectionSettings)
+	v := ui.NewTester(a.View, 1100, 760)
+	defer v.Close()
+	step := func() { v.Advance(300 * time.Millisecond) }
+	step()
+	if _, ok := v.Find("抽屉背景不透明度"); ok {
+		t.Fatal("liquid glass should only show the shared strength slider")
+	}
+	if err := v.Click("液态玻璃强度"); err != nil {
+		t.Fatal(err)
+	}
+	v.Key(0, ui.KeyEnd)
+	step()
+	for _, m := range []ui.Material{a.overlayMaterial(false, false), a.drawerMaterial(false), a.drawerMaterial(true)} {
+		if glass, ok := m.(liquidOverlay); !ok || glass.strength != 1 {
+			t.Fatal("strength not applied", m)
+		}
+	}
+	preview, ok := v.Find("播放器外观预览")
+	if !ok {
+		t.Fatal("missing preview")
+	}
+	if drawer, ok := v.Find("抽屉预览"); !ok || drawer.W <= 0 || drawer.X+drawer.W > preview.X+preview.W {
+		t.Fatal("drawer must fit inside material preview", drawer, preview)
+	}
+	v.MoveTo(preview.Center())
+	step()
+	if err := v.Click("毛玻璃"); err != nil {
+		t.Fatal(err)
+	}
+	v.Advance(55 * time.Millisecond)
+	during, _ := v.Find("播放器外观预览")
+	step()
+	after, _ := v.Find("播放器外观预览")
+	if !(after.Y < during.Y && during.Y < preview.Y) {
+		t.Fatal("preview should move with the collapsing row", preview.Y, during.Y, after.Y)
+	}
+	if _, ok := v.Find("液态玻璃强度"); ok || a.cfg.Peek().Player.GlassStrength != 100 {
+		t.Fatal("changing material must hide the control and retain the preference")
+	}
+	if _, ok := v.Find("抽屉背景不透明度"); !ok {
+		t.Fatal("frosted glass needs drawer opacity")
+	}
+	if err := v.Click("液态玻璃"); err != nil {
+		t.Fatal(err)
+	}
+	step()
+	if _, ok := v.Find("液态玻璃强度"); !ok {
+		t.Fatal("switching back should restore the shared slider")
+	}
+}
+
 func TestDrawerPaletteMaterial(t *testing.T) {
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	defer a.ctrl.Close()
@@ -85,7 +140,14 @@ func TestDrawerPaletteMaterial(t *testing.T) {
 		if (a.drawerMaterial(false) == nil) != (mode == "plain") {
 			t.Fatal(mode)
 		}
+		before := a.drawerMaterial(true)
 		a.change(func(c *store.Config) { c.Player.DrawerOpacity = 1 })
+		if mode == "liquid" {
+			if !a.liquidDrawer() || a.drawerMaterial(true) != before {
+				t.Fatal("the hidden opacity preference changed liquid glass")
+			}
+			continue
+		}
 		if a.drawerMaterial(true) != nil || drawerTint(false, 1) != light.Surface {
 			t.Fatal("opaque", mode)
 		}
@@ -107,7 +169,7 @@ func TestSettingsPagesAndRules(t *testing.T) {
 		}
 		tick()
 	}
-	for i, name := range []string{"外观", "浏览与标签", "播放与画质", "交互与快捷键", "弹幕", "内容屏蔽", "账号与隐私", "数据与诊断", "关于"} {
+	for i, name := range []string{"外观", "浏览与标签", "播放与画质", "交互与快捷键", "弹幕", "内容屏蔽", "账号与隐私", "第三方服务", "数据与诊断", "关于"} {
 		click(name)
 		if a.settingsPage.Peek() != i {
 			t.Fatalf("page %s: %d", name, a.settingsPage.Peek())

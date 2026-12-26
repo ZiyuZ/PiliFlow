@@ -273,7 +273,7 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 				}
 				return rows
 			}, func(m row) int64 { return m.seq }, func(m row) {
-				ui.Row().Label(m.author+"  "+m.text).Style(s.Padding(4, 8), s.Gap(6), s.Align(s.Start), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover))).Children(func() {
+				ui.Row().Label(m.author+"  "+m.text).Style(theme.HoverMotion(), s.Padding(4, 8), s.Gap(6), s.Align(s.Start), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover))).Children(func() {
 					ui.Text(m.author).Style(theme.Caption, s.MaxWidth(90), s.MaxLines(1), s.TextColor(p.AccentText))
 					ui.Text(m.text).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill))
 				})

@@ -22,8 +22,9 @@ func stripHTML(s string) string {
 type searchVideoResult struct {
 	Bvid, Title, Author, Pic, Description, Duration string
 	Aid, Mid, Play, Pubdate                         int64
-	VideoReview                                     int64  `json:"video_review"`
-	Face                                            string `json:"upic"`
+	VideoReview                                     int64   `json:"video_review"`
+	PlaybackPercent                                 float64 `json:"playback_position"`
+	Face                                            string  `json:"upic"`
 }
 
 func (v searchVideoResult) item() (VideoItem, bool) {
@@ -31,18 +32,19 @@ func (v searchVideoResult) item() (VideoItem, bool) {
 		return VideoItem{}, false
 	}
 	return VideoItem{
-		BVID:        v.Bvid,
-		AID:         v.Aid,
-		Title:       html.UnescapeString(highlight.ReplaceAllString(v.Title, "")),
-		Author:      v.Author,
-		AuthorMID:   v.Mid,
-		AuthorFace:  mediaURL(v.Face),
-		CoverURL:    mediaURL(v.Pic),
-		DurationSec: duration(v.Duration),
-		Views:       v.Play,
-		Danmaku:     v.VideoReview,
-		PubDate:     v.Pubdate,
-		Desc:        v.Description,
+		BVID:            v.Bvid,
+		AID:             v.Aid,
+		Title:           html.UnescapeString(highlight.ReplaceAllString(v.Title, "")),
+		Author:          v.Author,
+		AuthorMID:       v.Mid,
+		AuthorFace:      mediaURL(v.Face),
+		CoverURL:        mediaURL(v.Pic),
+		DurationSec:     duration(v.Duration),
+		PlaybackPercent: v.PlaybackPercent,
+		Views:           v.Play,
+		Danmaku:         v.VideoReview,
+		PubDate:         v.Pubdate,
+		Desc:            v.Description,
 	}, true
 }
 

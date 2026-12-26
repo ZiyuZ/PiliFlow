@@ -63,8 +63,8 @@ func (a *App) searchRecommendations() []tabs.VideoSnapshot {
 	var items []tabs.VideoSnapshot
 	if home := a.feeds[tabs.SectionHome]; home != nil {
 		if d := home.state.Get(); d != nil {
-			for _, item := range d.items {
-				if v := snapshot(item); !a.blocked(v) {
+			for v := range d.homeVideos {
+				if !a.blocked(v) {
 					items = append(items, v)
 					if len(items) == 6 {
 						break
@@ -109,7 +109,7 @@ func (a *App) searchHistoryView(p theme.Palette, choose func(string)) {
 					if showAll {
 						label = "收起"
 					}
-					ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Style(s.TextColor(p.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText))).Children(func() {
+					ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Style(theme.TapMotion(), s.TextColor(p.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText))).Children(func() {
 						ui.Text(label).Style(s.FontSize(13))
 					})
 				}
@@ -156,13 +156,13 @@ func searchRank(p theme.Palette, i int, q string, choose func(string)) {
 	if i < len(colors) {
 		bg, ink = colors[i], s.Hex("#FFFFFF")
 	}
-	ui.ButtonBase().Group().Label(q).Tooltip(q).OnClick(func() { choose(q) }).Style(s.Width(s.Fill), s.Height(36), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
+	ui.ButtonBase().Group().Label(q).Tooltip(q).OnClick(func() { choose(q) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Height(36), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Padding(0, 7), s.Gap(12)).Children(func() {
 			ui.Box().Style(s.Size(21), s.Radius(6), s.Background(bg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Text(strconv.Itoa(i+1)).Style(theme.Tabular, s.FontSize(13), s.FontWeight(700), s.TextColor(ink))
 			})
 			ui.Text(q).Style(s.FontSize(14), s.TextColor(p.Text), s.MaxLines(1), s.MinWidth(0), s.Grow(1))
-			ui.Icon(w.ChevronRight).Style(s.Size(15), s.TextColor(p.TextMuted), s.Opacity(0), s.GroupHover(s.Opacity(1)))
+			ui.Icon(w.ChevronRight).Style(theme.HoverMotion(), s.Size(15), s.TextColor(p.TextMuted), s.Opacity(0), s.GroupHover(s.Opacity(1)))
 		})
 	})
 }
@@ -181,7 +181,7 @@ func searchCategories(p theme.Palette, choose func(string)) {
 		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(12)).Children(func() {
 			for _, opt := range options {
 				c := s.Hex(opt.color)
-				ui.ButtonBase().Label(opt.name).OnClick(func() { choose(opt.name) }).Style(s.Width(s.Fill), s.Padding(14), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(c.Alpha(.12)))).Children(func() {
+				ui.ButtonBase().Label(opt.name).OnClick(func() { choose(opt.name) }).Style(theme.TapMotion(), s.Width(s.Fill), s.Padding(14), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(c.Alpha(.12)))).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
 						ui.Box().Style(s.Size(38), s.Radius(12), s.Background(c.Alpha(.13)), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Icon(opt.icon).Style(s.Size(21), s.TextColor(c)) })
 						ui.Text(opt.name).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
