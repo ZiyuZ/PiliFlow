@@ -65,6 +65,7 @@ type VideoItem struct {
 }
 
 type DynamicPost struct {
+	Liked                              bool
 	ID, Type, Author                   string
 	AuthorMID                          int64
 	AuthorFace, TimeLabel, Text        string

@@ -119,7 +119,12 @@ type dynamicRow struct {
 			Time      string    `json:"pub_time"`
 			Timestamp flexInt64 `json:"pub_ts"`
 		} `json:"module_author"`
-		Stat    struct{ Forward, Comment, Like struct{ Count flexInt64 } } `json:"module_stat"`
+		Stat struct {
+			Forward, Comment, Like struct {
+				Count  flexInt64
+				Status bool
+			}
+		} `json:"module_stat"`
 		Dynamic struct {
 			Desc       richTextBlock `json:"desc"`
 			Additional struct {
@@ -176,16 +181,16 @@ func (r dynamicRow) post() DynamicPost {
 		}
 	}
 	p := DynamicPost{
-		ID:          r.ID,
-		Type:        "text",
-		Author:      a.Name,
-		AuthorMID:   int64(a.Mid),
-		AuthorFace:  mediaURL(a.Face),
-		TimeLabel:   a.Time,
-		Text:        bodyText,
-		Shares:      int64(s.Forward.Count),
-		Comments:    int64(s.Comment.Count),
-		Likes:       int64(s.Like.Count),
+		ID:         r.ID,
+		Type:       "text",
+		Author:     a.Name,
+		AuthorMID:  int64(a.Mid),
+		AuthorFace: mediaURL(a.Face),
+		TimeLabel:  a.Time,
+		Text:       bodyText,
+		Shares:     int64(s.Forward.Count),
+		Comments:   int64(s.Comment.Count),
+		Likes:      int64(s.Like.Count), Liked: s.Like.Status,
 		CommentOID:  int64(r.Basic.CommentIDStr),
 		CommentType: r.Basic.CommentType,
 	}
@@ -278,6 +283,9 @@ type DynamicFeedPage struct {
 const dynamicFeedFeatures = "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,onlyfansAssetsV2,forwardListHidden,ugcDelete"
 
 func (c *Client) DynamicFeedPage(ctx context.Context, offset string) (DynamicFeedPage, error) {
+	return c.DynamicFeedByHost(ctx, offset, 0)
+}
+func (c *Client) DynamicFeedByHost(ctx context.Context, offset string, mid int64) (DynamicFeedPage, error) {
 	var d struct {
 		Items          []dynamicRow
 		Offset         string
@@ -289,6 +297,10 @@ func (c *Client) DynamicFeedPage(ctx context.Context, offset string) (DynamicFee
 		"type":            {"all"},
 		"timezone_offset": {"-480"},
 		"features":        {dynamicFeedFeatures},
+	}
+	if mid > 0 {
+		q.Del("type")
+		q.Set("host_mid", num(mid))
 	}
 	if err := c.get(ctx, "/x/polymer/web-dynamic/v1/feed/all", q, &d); err != nil {
 		return DynamicFeedPage{}, err

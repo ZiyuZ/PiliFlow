@@ -12,6 +12,7 @@ import (
 )
 
 type feedController struct {
+	social                 *socialState
 	favoritesCount         *ui.Signal[int]
 	folderRequest          context.CancelFunc
 	feeds                  map[tabs.BrowseSection]*feed
@@ -41,6 +42,7 @@ type feedController struct {
 
 func newFeedController() feedController {
 	return feedController{
+		social:            newSocial(),
 		favoritesCount:    ui.NewSignal(-1),
 		searches:          make(map[tabs.TabID]*searchTab),
 		category:          ui.NewSignal(0),
@@ -101,6 +103,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 		idx++
 	}
 	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
+	source := a.social.source.Peek()
 	c := a.bili
 	a.request(f, data, func(ctx context.Context, d *feedData) error {
 		var err error
@@ -118,7 +121,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 		case tabs.SectionFavorites:
 			rows, err = a.loadFavorites(ctx, c, d, uid, filter)
 		case tabs.SectionDynamic:
-			baseline, err = a.loadDynamic(ctx, c, d)
+			baseline, err = loadDynamic(ctx, c, d, uid, source)
 			return err
 		}
 		if err == nil {
@@ -129,7 +132,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 		}
 		return err
 	}, func(d *feedData) {
-		if sec == tabs.SectionDynamic && !more && baseline != "" {
+		if sec == tabs.SectionDynamic && source == (dynamicSource{}) && !more && baseline != "" {
 			a.setDynamicBaseline(baseline)
 		}
 		if sec == tabs.SectionHome && rid == 0 {
@@ -261,15 +264,46 @@ func (fc *feedController) loadFavorites(ctx context.Context, c *bili.Client, d *
 	return rows, err
 }
 
-func (fc *feedController) loadDynamic(ctx context.Context, c *bili.Client, d *feedData) (string, error) {
-	dynamic, e := c.DynamicFeedPage(ctx, d.offset)
+func loadDynamic(ctx context.Context, c *bili.Client, d *feedData, uid int64, source dynamicSource) (string, error) {
+	if source.group && d.members == nil {
+		members := map[int64]bool{}
+		for page := 1; ; page++ {
+			rows, more, err := c.GroupMembers(ctx, uid, source.id, page)
+			if err != nil {
+				return "", err
+			}
+			before := len(members)
+			for _, u := range rows {
+				members[u.MID] = true
+			}
+			if !more || len(members) == before {
+				break
+			}
+		}
+		d.members = members
+	}
+	host := source.id
+	if source.group {
+		host = 0
+	}
+	dynamic, e := c.DynamicFeedByHost(ctx, d.offset, host)
 	if e != nil {
 		return "", e
 	}
 
 	d.more = dynamic.HasMore && dynamic.Offset != "" && dynamic.Offset != d.offset
 	d.offset = dynamic.Offset
-	d.posts = append(d.posts[:len(d.posts):len(d.posts)], dynamic.Posts...)
+	d.posts = d.posts[:len(d.posts):len(d.posts)]
+	seen := make(map[string]bool, len(d.posts))
+	for _, v := range d.posts {
+		seen[v.ID] = true
+	}
+	for _, v := range dynamic.Posts {
+		if (d.members == nil || d.members[v.AuthorMID]) && !seen[v.ID] {
+			d.posts = append(d.posts, v)
+			seen[v.ID] = true
+		}
+	}
 	return dynamic.UpdateBaseline, nil
 }
 

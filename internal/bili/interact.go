@@ -2,6 +2,7 @@ package bili
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strconv"
@@ -191,4 +192,21 @@ func (c *Client) ReportHeartbeat(ctx context.Context, aid, cid, playedTimeSec in
 		"aid": {num(aid)}, "cid": {num(cid)}, "played_time": {num(playedTimeSec)}, "realtime": {num(playedTimeSec)},
 		"start_ts": {num(time.Now().Unix())}, "type": {"3"}, "dt": {"2"}, "play_type": {"0"},
 	}, nil)
+}
+
+func (c *Client) LikeDynamic(ctx context.Context, id string, like bool) error {
+	csrf, err := c.requireCSRF()
+	if err != nil {
+		return err
+	}
+	up := 2
+	if like {
+		up = 1
+	}
+	body, err := json.Marshal(map[string]any{"dyn_id_str": id, "up": up, "spmid": "333.1365.0.0"})
+	if err != nil {
+		return err
+	}
+	_, err = c.callWithOptions(ctx, api+"/x/dynamic/feed/dyn/thumb", url.Values{"csrf": {csrf}}, nil, nil, requestOptions{cookies: true, jsonBody: body, headers: map[string]string{"Referer": "https://t.bilibili.com/"}})
+	return err
 }

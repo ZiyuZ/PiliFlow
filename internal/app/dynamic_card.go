@@ -12,6 +12,7 @@ import (
 )
 
 type dynamicCard struct {
+	like                func(bili.DynamicPost, theme.Palette)
 	style               string
 	open                func(tabs.VideoSnapshot, bool)
 	openPreferred       func(tabs.VideoSnapshot)
@@ -24,6 +25,7 @@ type dynamicCard struct {
 
 func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 	view := dynamicCard{
+		like:                a.dynamicLikeButton,
 		style:               a.dynamicCardStyle(),
 		open:                a.open,
 		openPreferred:       a.openPreferred,
@@ -118,7 +120,11 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 			}
 			metric(w.Share, "转发", post.shares, false)
 			metric(w.MessageSquare, "评论", post.replies, post.live != nil && post.live.CommentOID > 0)
-			metric(w.ThumbsUp, "点赞", post.likes, false)
+			if post.live != nil && post.live.ID != "" {
+				a.like(*post.live, p)
+			} else {
+				metric(w.ThumbsUp, "点赞", post.likes, false)
+			}
 		})
 	}
 	quoteBlock := func() {

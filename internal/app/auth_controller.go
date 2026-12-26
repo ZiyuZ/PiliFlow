@@ -190,6 +190,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.followedLive.reset()
 	a.setDynamicBaseline("")
 	clear(a.followPending)
+	a.social.reset()
 	a.session, a.stopSession = context.WithCancel(context.Background())
 	if cookies.SESSDATA == "" {
 		a.bili.Logout()

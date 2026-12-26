@@ -153,7 +153,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 					return
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Padding(20), s.Align(s.Center), s.Gap(16), s.Background(p.Surface), s.Radius(theme.RadiusLG), theme.CardShadow).Children(func() {
-					w.AuthorHeaderCard(p, c.Face, c.Name, c.Sign, fmt.Sprintf("粉丝 %s  ·  关注 %s  ·  投稿 %s", countLabel(c.Follower), countLabel(c.Following), countLabel(c.ArchiveCount)), false, func() { a.followButton(u.mid, u.followed) })
+					w.AuthorHeaderCard(p, c.Face, c.Name, c.Sign, fmt.Sprintf("粉丝 %s  ·  关注 %s  ·  投稿 %s", countLabel(c.Follower), countLabel(c.Following), countLabel(c.ArchiveCount)), false, func() { a.followButton(u.mid, u.followed); a.blockSpace(p, u) })
 				})
 			})
 			w.SegmentedControl(p, []string{"最新发布", "最多播放", "最多收藏"}, func() int { return slices.Index(orders, u.order.Get()) }, func(i int) {

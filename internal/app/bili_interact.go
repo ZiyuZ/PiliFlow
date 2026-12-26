@@ -78,6 +78,10 @@ func (a *App) followButton(mid int64, state *ui.Signal[bool]) {
 		}
 		old := state.Peek()
 		apply := func(v bool) {
+			state.Set(v)
+			if s := a.social.followed[mid]; s != nil {
+				s.Set(v)
+			}
 			for _, u := range a.users {
 				if u.mid == mid {
 					u.followed.Set(v)

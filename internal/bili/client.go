@@ -2,6 +2,7 @@
 package bili
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -181,8 +182,9 @@ func (c *Client) EnsureBuvid(ctx context.Context) error {
 func num(n int64) string { return strconv.FormatInt(n, 10) }
 
 type requestOptions struct {
-	cookies bool
-	headers map[string]string
+	jsonBody []byte
+	cookies  bool
+	headers  map[string]string
 }
 
 func (c *Client) request(ctx context.Context, endpoint string, q, form url.Values) ([]byte, []*http.Cookie, error) {
@@ -192,7 +194,10 @@ func (c *Client) request(ctx context.Context, endpoint string, q, form url.Value
 func (c *Client) doRequest(ctx context.Context, endpoint string, q, form url.Values, opts requestOptions) ([]byte, []*http.Cookie, error) {
 	method := http.MethodGet
 	var body io.Reader
-	if form != nil {
+	if opts.jsonBody != nil {
+		method = http.MethodPost
+		body = bytes.NewReader(opts.jsonBody)
+	} else if form != nil {
 		method = http.MethodPost
 		body = strings.NewReader(form.Encode())
 	}
@@ -214,7 +219,9 @@ func (c *Client) doRequest(ctx context.Context, endpoint string, q, form url.Val
 	for k, v := range opts.headers {
 		req.Header.Set(k, v)
 	}
-	if form != nil {
+	if opts.jsonBody != nil {
+		req.Header.Set("Content-Type", "application/json")
+	} else if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	if opts.cookies {

@@ -82,6 +82,9 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 				})
 			})
 		})
+		if a.bili != nil && a.auth.Peek().IsSignedIn() {
+			a.followFilters(p)
+		}
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(10, theme.PagePadX, 24)).Children(func() {
 			ui.Column().Style(centered, s.Gap(theme.CardGap)).Children(func() {
 				ui.DynamicOn(cols, func(n int) {

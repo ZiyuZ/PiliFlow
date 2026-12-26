@@ -56,6 +56,7 @@ type onlineState struct {
 }
 
 type feedData struct {
+	members             map[int64]bool
 	rooms               []bili.LiveRoom
 	area                int
 	page                int
