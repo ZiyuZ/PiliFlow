@@ -350,6 +350,10 @@ func (c *Controller) ActivateSlot(key string) bool {
 	if !ok {
 		return false
 	}
+	if pool.active != nil && key != "" && pool.active.key == key && pool.active.loaded {
+		c.syncState(true)
+		return true
+	}
 	if pool.Activate(key) {
 		c.Source.Set(pool.ActiveSource())
 		c.loaded = true

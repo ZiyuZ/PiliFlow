@@ -93,8 +93,7 @@ func Process(items []bili.DanmakuItem, opts Options) []Bullet {
 		opts.MergeWindowSec = 30
 	}
 	window := opts.MergeWindowSec
-	// Fuzzy merging is enabled by default whenever merging is enabled.
-	fuzzy := opts.MergeEnabled
+	fuzzy := opts.MergeEnabled && opts.FuzzyMerge
 
 	// Precompile filters.
 	keywords := make([]string, 0, len(opts.BlockKeywords))

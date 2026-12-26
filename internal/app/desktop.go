@@ -250,10 +250,8 @@ func (a *desktopController) cacheArtwork(url string, data []byte) {
 }
 
 func fetchArtwork(ctx context.Context, url string, headers map[string]string) []byte {
-	if strings.HasPrefix(url, "//") {
-		url = "https:" + url
-	}
-	if !bili.IsAllowedMediaHost(url) {
+	url = bili.AllowedMediaURL(url)
+	if url == "" {
 		return nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

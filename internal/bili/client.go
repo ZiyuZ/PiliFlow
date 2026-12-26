@@ -324,6 +324,9 @@ func (c *Client) signedRequest(ctx context.Context, path string, q url.Values, o
 }
 
 func (c *Client) signedRequestWithHeaders(ctx context.Context, path string, q url.Values, out any, sendCookies bool, headers map[string]string) error {
+	if c.inCooldown(path) {
+		return ErrRateLimited
+	}
 	params, err := c.SignWBI(ctx, q)
 	if err != nil {
 		return err

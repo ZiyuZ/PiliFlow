@@ -22,10 +22,25 @@ func first(values ...string) string {
 }
 
 func mediaURL(s string) string {
+	s = strings.TrimSpace(s)
 	if strings.HasPrefix(s, "//") {
 		return "https:" + s
 	}
+	if len(s) >= 7 && strings.EqualFold(s[:7], "http://") {
+		if secure := "https://" + s[7:]; IsAllowedMediaHost(secure) {
+			return secure
+		}
+	}
 	return s
+}
+
+// AllowedMediaURL upgrades legacy Bilibili links before validating the target.
+func AllowedMediaURL(raw string) string {
+	target := mediaURL(raw)
+	if !IsAllowedMediaHost(target) {
+		return ""
+	}
+	return target
 }
 
 func paging(page int) url.Values { return url.Values{"pn": {strconv.Itoa(max(1, page))}, "ps": {"20"}} }

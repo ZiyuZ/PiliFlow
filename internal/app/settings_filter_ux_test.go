@@ -29,6 +29,22 @@ func TestChapterHoverLabel(t *testing.T) {
 	}
 }
 
+func TestSelectTracksSettingsAndShowsHelp(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	view := ui.NewTester(func() {
+		settingSelect(a, "主题", "跟随外部修改", []string{"日间", "夜间"}, []string{"light", "dark"}, func(c *store.Config) *string { return &c.Appearance.Theme })
+	}, 560, 180)
+	defer view.Close()
+	c := a.cfg.Peek()
+	c.Appearance.Theme = "dark"
+	a.cfg.Set(c)
+	view.Frame()
+	if !view.HasExactText("夜间") || !view.HasExactText("跟随外部修改") {
+		t.Fatal(view.Texts())
+	}
+}
+
 func TestFullImageURL(t *testing.T) {
 	for _, raw := range []string{"//i.example/p.jpg@320w.jpg", "http://i.example/p.jpg", "https://i.example/p.jpg@320w_320h.webp"} {
 		if got := fullImageURL(raw); got != "https://i.example/p.jpg" {

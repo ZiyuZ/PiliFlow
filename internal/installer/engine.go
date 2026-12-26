@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 )
 
 // Stage identifies a phase of the install or uninstall workflow.
@@ -410,6 +412,9 @@ func Uninstall(ctx context.Context, opts UninstallOptions, onProgress func(Progr
 
 	if opts.RemoveUserData {
 		emitProgress(onProgress, Progress{Stage: StageCleanup, Detail: "正在清理用户数据"})
+		if err := bili.ClearAuth(); err != nil {
+			recordErr(fmt.Errorf("installer: clear stored login: %w", err))
+		}
 		var userDirs []string
 		if configDir, err := os.UserConfigDir(); err == nil && configDir != "" {
 			userDirs = append(userDirs, filepath.Join(configDir, "PiliFlow"))

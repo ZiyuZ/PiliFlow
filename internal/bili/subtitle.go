@@ -201,12 +201,15 @@ var allowedMediaHosts = []string{
 // should validate through this helper to avoid SSRF to arbitrary or private
 // hosts.
 func IsAllowedMediaHost(rawURL string) bool {
-	normalized := mediaURL(strings.TrimSpace(rawURL))
+	normalized := strings.TrimSpace(rawURL)
+	if strings.HasPrefix(normalized, "//") {
+		normalized = "https:" + normalized
+	}
 	if normalized == "" {
 		return false
 	}
 	u, err := url.Parse(normalized)
-	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil {
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil || (u.Port() != "" && u.Port() != "443") {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
@@ -222,8 +225,8 @@ func IsAllowedMediaHost(rawURL string) bool {
 }
 
 func (c *Client) FetchSubtitleCues(ctx context.Context, subtitleURL string) ([]SubtitleCue, error) {
-	target := mediaURL(strings.TrimSpace(subtitleURL))
-	if c.http.Transport == nil && !IsAllowedMediaHost(target) {
+	target := AllowedMediaURL(subtitleURL)
+	if target == "" {
 		return nil, errors.New("bili: subtitle URL host not allowed")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
@@ -233,7 +236,9 @@ func (c *Client) FetchSubtitleCues(ctx context.Context, subtitleURL string) ([]S
 	for k, v := range c.StreamHeaders() {
 		req.Header.Set(k, v)
 	}
-	res, err := c.http.Do(req)
+	client := *c.http
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

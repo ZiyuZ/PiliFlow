@@ -62,6 +62,22 @@ func poolVOD(id string, dur time.Duration) MediaSource {
 	return MediaSource{ID: id, Title: id, Kind: KindVOD, Duration: dur, AspectRatio: 16.0 / 9.0}
 }
 
+func TestReactivateCurrentSlotPreservesIntent(t *testing.T) {
+	p, _, _ := newPoolRig(2)
+	c := NewController(p)
+	defer c.Close()
+	if err := c.Load(poolVOD("same", time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if !c.ActivateSlot("same") || c.Status.Peek() != Playing || !c.playing {
+		t.Fatal(c.Status.Peek())
+	}
+	c.Pause()
+	if !c.ActivateSlot("same") || c.Status.Peek() != Paused || c.playing {
+		t.Fatal(c.Status.Peek())
+	}
+}
+
 func TestPoolRepublishesStoppedFrameOnce(t *testing.T) {
 	pool, _, clk := newPoolRig(2)
 	defer pool.Close()

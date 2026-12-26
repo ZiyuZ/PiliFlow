@@ -116,9 +116,6 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 		})
 	}
 	if sec == tabs.SectionLive {
-		if p.Dark {
-			p = theme.Light
-		}
 		ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Background(p.Bg)).Children(func() { a.liveBrowse(p, scroll) })
 		return
 	}

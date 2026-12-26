@@ -1075,6 +1075,21 @@ func TestConnectLiveDanmakuBatchSingleCallback(t *testing.T) {
 	}
 }
 
+func TestCooldownDoesNotRefreshWBI(t *testing.T) {
+	for _, retry := range []func(error) bool{retryableSpaceError, isLiveRiskError} {
+		if retry(fmt.Errorf("wrapped: %w", ErrRateLimited)) || !retry(&APIError{Code: -352}) {
+			t.Fatal("cooldown and server response confused")
+		}
+	}
+	c := NewClient()
+	c.http.Transport = roundTrip(func(r *http.Request) *http.Response { t.Fatalf("unexpected request %v", r.URL); return nil })
+	const path = "/x/space/wbi/arc/search"
+	c.markCooldown(path)
+	if err := c.signedRequestWithHeaders(t.Context(), path, nil, nil, true, nil); err != ErrRateLimited || !c.inCooldown(path) {
+		t.Fatal(err)
+	}
+}
+
 func TestIsAllowedMediaHost(t *testing.T) {
 	allowed := []string{
 		"https://i0.hdslb.com/sub.json",
@@ -1111,8 +1126,17 @@ func TestIsAllowedMediaHost(t *testing.T) {
 	if _, err := c.FetchSubtitleCues(context.Background(), "https://evil.example.com/sub.json"); err == nil {
 		t.Fatal("untrusted subtitle host should be rejected")
 	}
-	if _, err := c.FetchSubtitleCues(context.Background(), "http://i0.hdslb.com/sub.json"); err == nil {
-		t.Fatal("http subtitle URL should be rejected")
+	c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+		if r.URL.String() != "https://i0.hdslb.com/sub.json" {
+			t.Fatal(r.URL)
+		}
+		return response(`{"body":[]}`)
+	})
+	if _, err := c.FetchSubtitleCues(t.Context(), "http://i0.hdslb.com/sub.json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.FetchSubtitleCues(t.Context(), "https://evil.example.com"); err == nil {
+		t.Fatal("transport bypassed allowlist")
 	}
 }
 

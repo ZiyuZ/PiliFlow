@@ -121,8 +121,12 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 
 func SettingsRow(title, desc string, control func()) {
 	ui.Row().Style(s.MinHeight(48), s.Align(s.Center), s.Padding(0, 16), s.Gap(12)).Children(func() {
-		ui.Text(title).Tooltip(desc).Style(theme.Body, s.FontWeight(500))
-		ui.Spacer()
+		ui.Column().Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Gap(3), s.Padding(8, 0)).Children(func() {
+			ui.Text(title).Style(theme.Body, s.FontWeight(500))
+			if desc != "" {
+				ui.Text(desc).Style(theme.Caption, s.Width(s.Fill), s.TextColor(s.Palette.TextMuted))
+			}
+		})
 		control()
 	})
 }

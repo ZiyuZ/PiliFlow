@@ -118,6 +118,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			case 1:
 				group("", func() {
 					restore := ui.NewSignal(a.cfg.Peek().Navigation.StartupPage == "restore")
+					ui.Watch(func() bool { return a.cfg.Get().Navigation.StartupPage == "restore" }, func(v, _ bool) { restore.Set(v) })
 					w.SettingsRow("启动时恢复上次会话", "恢复标签页和观看进度，视频保持暂停。无痕模式不保存标签页。", func() {
 						ui.Switch(restore, "").Label("启动时恢复上次会话").OnChange(func() {
 							a.change(func(c *store.Config) {
@@ -390,6 +391,7 @@ func settingSelect[T comparable](a *App, title, desc string, names []string, val
 	w.SettingsRow(title, desc, func() {
 		cfg := a.cfg.Peek()
 		selected := ui.NewSignal(names[max(0, slices.Index(values, *field(&cfg)))])
+		ui.Watch(func() T { c := a.cfg.Get(); return *field(&c) }, func(v, _ T) { selected.Set(names[max(0, slices.Index(values, v))]) })
 		ui.Select(selected, names).Label(title).Style(s.Width(158)).OnChange(func() {
 			if i := slices.Index(names, selected.Peek()); i >= 0 {
 				a.change(func(c *store.Config) { *field(c) = values[i] })

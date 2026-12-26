@@ -21,6 +21,22 @@ import (
 	"time"
 )
 
+type missingRelease struct{ closed bool }
+
+func (m *missingRelease) Read([]byte) (int, error) { return 0, io.EOF }
+func (m *missingRelease) Close() error             { m.closed = true; return nil }
+func (m *missingRelease) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: 404, Body: m}, nil
+}
+func TestStableMissingClosesResponse(t *testing.T) {
+	m := &missingRelease{}
+	c := NewClient()
+	c.HTTP = &http.Client{Transport: m}
+	if _, ok, err := c.Check(t.Context(), "1.0.0", false); ok || err != nil || !m.closed {
+		t.Fatal(ok, err, m.closed)
+	}
+}
+
 func makeZip(t *testing.T, files map[string][]byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer

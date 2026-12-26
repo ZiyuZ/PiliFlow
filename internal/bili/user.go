@@ -73,6 +73,9 @@ type spaceVideosData struct {
 }
 
 func retryableSpaceError(err error) bool {
+	if errors.Is(err, ErrRateLimited) {
+		return false
+	}
 	var httpErr *HTTPError
 	if errors.As(err, &httpErr) && httpErr.Status == http.StatusPreconditionFailed {
 		return true

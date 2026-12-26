@@ -82,7 +82,11 @@ func TestProcessFuzzyMergingAndScaleCap(t *testing.T) {
 		{ID: 2, TimeSec: 12, Mode: 1, Text: "前方高能啊"},
 		{ID: 3, TimeSec: 14, Mode: 1, Text: "前方高能！"},
 	}
-	got := Process(items, Options{MergeEnabled: true, MergeWindowSec: 30, EnlargeMerged: true})
+	exact := Process(items, Options{MergeEnabled: true, MergeWindowSec: 30})
+	if len(exact) != 2 || exact[0].Count != 2 {
+		t.Fatalf("exact only: %+v", exact)
+	}
+	got := Process(items, Options{MergeEnabled: true, FuzzyMerge: true, MergeWindowSec: 30, EnlargeMerged: true})
 	if len(got) != 1 || got[0].Count != 3 || got[0].RawText != "前方高能" {
 		t.Fatalf("fuzzy merge failed: %+v", got)
 	}

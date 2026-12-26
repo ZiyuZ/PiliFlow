@@ -168,6 +168,7 @@ func (c *Client) Check(ctx context.Context, currentVersion string, includePrerel
 			return nil, false, fmt.Errorf("检查更新失败: %w", err)
 		}
 		if status == http.StatusNotFound {
+			resp.Body.Close()
 			return nil, false, nil
 		}
 		if status != http.StatusOK {

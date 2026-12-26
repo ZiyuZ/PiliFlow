@@ -65,7 +65,7 @@ func (c *Client) liveSignedGet(ctx context.Context, path string, q url.Values, o
 }
 
 func isLiveRiskError(err error) bool {
-	if err == nil {
+	if err == nil || errors.Is(err, ErrRateLimited) {
 		return false
 	}
 	var apiErr *APIError
