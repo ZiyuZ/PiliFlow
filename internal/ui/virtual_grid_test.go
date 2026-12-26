@@ -2,10 +2,11 @@ package ui
 
 import (
 	"fmt"
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 	"testing"
 	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestVirtualGridWindow(t *testing.T) {

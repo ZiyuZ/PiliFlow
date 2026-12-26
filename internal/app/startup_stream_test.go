@@ -1,11 +1,12 @@
 package app
 
 import (
+	"net/http"
+	"testing"
+
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
-	"net/http"
-	"testing"
 )
 
 type startupTransport struct {
@@ -38,6 +39,7 @@ func (tr *startupTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	return tr.resumeTransport.RoundTrip(r)
 }
+
 func TestParallelStreamBeforeTags(t *testing.T) {
 	for _, tc := range []struct {
 		cid      int64

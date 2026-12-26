@@ -1,8 +1,6 @@
 package app
 
 import (
-	"fmt"
-
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -56,7 +54,7 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 						a.updateDot(p, 4, 4)
 					}
 					if sec == tabs.SectionDynamic || sec == tabs.SectionFavorites || sec == tabs.SectionWatchLater {
-						railBadge(p, func() int { return a.badgeCount(sec) })
+						w.CountBadge(p, func() int { return a.badgeCount(sec) })
 					}
 				})
 			})
@@ -111,22 +109,6 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 func (a *App) updateDot(p theme.Palette, top, right float32) {
 	ui.Show(a.hasAvailableUpdate, func() {
 		ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Top(top), s.Right(right), s.Size(7), s.Radius(theme.RadiusPill), s.Background(p.Accent))
-	})
-}
-
-func railBadge(p theme.Palette, count func() int) {
-	ui.DynamicOn(count, func(n int) {
-		if n <= 0 {
-			return
-		}
-		label := fmt.Sprintf("%d", n)
-		if n > 99 {
-			label = "99+"
-		}
-		passive := func(float32, float32, ui.Rect) bool { return false }
-		ui.Box().HitTest(passive).Style(s.Position(s.Absolute), s.Top(-2), s.Right(4), s.MinWidth(16), s.Height(16), s.Padding(0, 4), s.Radius(theme.RadiusPill), s.Background(p.Accent), s.BorderWidth(1.5), s.BorderColor(p.RailBg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Text(label).HitTest(passive).Style(s.FontSize(10), s.FontWeight(700), theme.Tabular, s.TextColor(p.OnAccent))
-		})
 	})
 }
 

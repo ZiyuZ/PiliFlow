@@ -1,10 +1,11 @@
 package ui
 
 import (
+	"slices"
+
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"slices"
 )
 
 // GridLayout keeps the header and the pagination action in the same scroll

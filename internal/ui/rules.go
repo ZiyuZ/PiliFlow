@@ -1,11 +1,12 @@
 package ui
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"slices"
-	"strings"
 )
 
 func RemovableChip(p theme.Palette, name, removeLabel string, activate, remove func()) {

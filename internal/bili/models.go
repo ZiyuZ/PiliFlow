@@ -130,8 +130,8 @@ type UGCSeasonEpisode struct {
 
 type VideoDetail struct {
 	VideoItem
-	Pages                           []VideoPage
-	Tags                            []string
+	Pages []VideoPage
+
 	Likes, Coins, Favorites, Shares int64
 	Season                          *UGCSeason
 }

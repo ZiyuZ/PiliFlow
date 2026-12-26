@@ -77,7 +77,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 		ui.DynamicOn(func() bool { return a.cfg.Get().Appearance.LiteMode }, func(disabled bool) {
 			w.SettingsRow(title, desc, func() {
 				if disabled {
-					ui.Text("已由性能模式接管").Style(theme.Caption, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
+					w.Badge(p, "已由性能模式接管")
 				}
 				ui.Row().Disabled(disabled).Children(func() { control(disabled) })
 			})

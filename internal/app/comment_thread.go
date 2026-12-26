@@ -30,19 +30,31 @@ type commentThread struct {
 }
 
 func (a *App) thread(b *commentState) commentThread {
-	return commentThread{state: b, compose: func(p theme.Palette) { a.commentComposer(b, p) }, openLightbox: a.openLightbox, blockedComment: a.blockedComment,
+	return commentThread{
+		state:          b,
+		compose:        func(p theme.Palette) { a.commentComposer(b, p) },
+		openLightbox:   a.openLightbox,
+		blockedComment: a.blockedComment,
 		openAuthor: func(c bili.Comment) {
 			if d := a.dynamicComments.Peek(); c.AuthorMID > 0 && d != nil && d.state == b && !a.cfg.Peek().Navigation.OpenUserInBackground {
 				a.closeDynamicComments()
 			}
 			a.openUser(c.AuthorMID, c.Author, c.AuthorFace)
-		}, blockCommentUser: a.blockCommentUser, change: func(c bili.Comment, root int64, remove bool) { a.changeComment(a.bili, b, c, root, remove) }, expand: func(c bili.Comment) { a.loadThread(a.bili, b, c) }, requireLogin: a.requireLogin, owns: func(c bili.Comment) bool { return ownsComment(a.auth.Get(), c) }, load: func(list commentList) { a.loadComments(b, list) }}
+		},
+		blockCommentUser: a.blockCommentUser,
+		change:           func(c bili.Comment, root int64, remove bool) { a.changeComment(a.bili, b, c, root, remove) },
+		expand:           func(c bili.Comment) { a.loadThread(a.bili, b, c) },
+		requireLogin:     a.requireLogin,
+		owns:             func(c bili.Comment) bool { return ownsComment(a.auth.Get(), c) },
+		load:             func(list commentList) { a.loadComments(b, list) },
+	}
 }
+
 func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 	a.compose(p)
 	b := a.state
 	if scroll != nil {
-		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(b, p) })
+		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(p) })
 		return
 	}
 	ui.DynamicOn(b.comments.Get, func(list *commentList) {
@@ -60,8 +72,9 @@ func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 			}, 116)
 		})
 	})
-	a.commentRows(b, p)
+	a.commentRows(p)
 }
+
 func (a commentThread) commentContent(c bili.Comment, p theme.Palette) {
 	type piece struct{ text, url string }
 	var parts []piece
@@ -97,11 +110,12 @@ func (a commentThread) commentContent(c bili.Comment, p theme.Palette) {
 	w.PhotoGrid(len(c.Pictures), true, func(i int) { a.openLightbox(c.Pictures, i) }, func(i, side int) { w.RemoteImageContain(fullImageURL(c.Pictures[i]), side) })
 }
 
-func (a commentThread) commentRow(b *commentState, c bili.Comment, root int64, p theme.Palette) {
-	ui.Show(func() bool { return !a.blockedComment(c) }, func() { a.visibleComment(b, c, root, p) })
+func (a commentThread) commentRow(c bili.Comment, root int64, p theme.Palette) {
+	ui.Show(func() bool { return !a.blockedComment(c) }, func() { a.visibleComment(c, root, p) })
 }
 
-func (a commentThread) visibleComment(b *commentState, c bili.Comment, root int64, p theme.Palette) {
+func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palette) {
+	b := a.state
 	row := s.Of(s.Padding(10, 2), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline))
 	if root != 0 {
 		row = s.Of(s.Padding(4, 0))
@@ -167,7 +181,7 @@ func (a commentThread) visibleComment(b *commentState, c bili.Comment, root int6
 				}
 				ui.Column().Style(s.Width(s.Fill), s.Padding(6, 10), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(0, 0, 0, 2), s.BorderColor(p.HairlineStrong)).Children(func() {
 					for _, reply := range visible {
-						a.visibleComment(b, reply, c.RPID, p)
+						a.visibleComment(reply, c.RPID, p)
 					}
 				})
 			})
@@ -199,9 +213,24 @@ func (a commentThread) visibleComment(b *commentState, c bili.Comment, root int6
 // Replies are copy-on-write. A different backing slice means the parent
 // needs to be rendered again even when its own counts did not change.
 func sameComment(a, b bili.Comment) bool {
-	return a.RPID == b.RPID && a.Author == b.Author && a.AuthorFace == b.AuthorFace && a.AuthorMID == b.AuthorMID && a.AuthorLevel == b.AuthorLevel && a.TimeUnix == b.TimeUnix && a.Content == b.Content && a.Likes == b.Likes && a.Liked == b.Liked && a.UpLiked == b.UpLiked && a.Pinned == b.Pinned && a.ReplyCount == b.ReplyCount && len(a.Replies) == len(b.Replies) && (len(a.Replies) == 0 || &a.Replies[0] == &b.Replies[0]) && slices.Equal(a.Pictures, b.Pictures) && maps.Equal(a.Emotes, b.Emotes)
+	return a.RPID == b.RPID &&
+		a.Author == b.Author &&
+		a.AuthorFace == b.AuthorFace &&
+		a.AuthorMID == b.AuthorMID &&
+		a.AuthorLevel == b.AuthorLevel &&
+		a.TimeUnix == b.TimeUnix &&
+		a.Content == b.Content &&
+		a.Likes == b.Likes &&
+		a.Liked == b.Liked &&
+		a.UpLiked == b.UpLiked &&
+		a.Pinned == b.Pinned &&
+		a.ReplyCount == b.ReplyCount &&
+		len(a.Replies) == len(b.Replies) && (len(a.Replies) == 0 || &a.Replies[0] == &b.Replies[0]) &&
+		slices.Equal(a.Pictures, b.Pictures) && maps.Equal(a.Emotes, b.Emotes)
 }
-func (a commentThread) commentRows(b *commentState, p theme.Palette) {
+
+func (a commentThread) commentRows(p theme.Palette) {
+	b := a.state
 	// Thread expansion changes independently of the comment payload.
 	type row struct {
 		comment *bili.Comment
@@ -228,7 +257,7 @@ func (a commentThread) commentRows(b *commentState, p theme.Palette) {
 		}
 		previous = next
 		return rows
-	}, func(r row) int64 { return r.comment.RPID }, func(r row) { a.commentRow(b, *r.comment, 0, p) })
+	}, func(r row) int64 { return r.comment.RPID }, func(r row) { a.commentRow(*r.comment, 0, p) })
 	ui.DynamicOn(b.comments.Get, func(list *commentList) {
 		if list == nil {
 			return

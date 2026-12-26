@@ -203,17 +203,21 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 			scale := ctx.Scale()
 			var animating bool
 			var wakeAt float64
+			// Rolling text owns its animation clock. During a gap, wake on the
+			// next admission, fixed-line expiry, transport change or seek.
+			var sample float64
+			var previousStatus player.BackendStatus
 			ui.Effect(func() {
 				status := c.Status.Get()
 				pos := c.Position.Get().Seconds()
-				if incoming == nil || len(incoming.items) == 0 {
-					return
+				if b.isLive() {
+					pos = time.Since(b.live.startedAt).Seconds()
 				}
-				if status != player.Playing || pos < last-.25 || (!animating && pos >= wakeAt) {
+				if status != previousStatus || incoming != nil && len(incoming.items) > 0 && !animating && (status != player.Playing || pos < sample || pos >= wakeAt) {
 					el.Repaint()
 				}
+				sample, previousStatus = pos, status
 			})
-			ui.Watch(c.Status.Get, func(_, _ player.BackendStatus) { el.Repaint() })
 			ui.Effect(func() { incoming = a.processedBullets(b); el.Repaint() })
 			el.Draw(func(p *ui.Painter, r ui.Rect) {
 				animating = false

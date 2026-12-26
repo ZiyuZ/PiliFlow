@@ -23,9 +23,19 @@ type dynamicCard struct {
 }
 
 func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
-	view := dynamicCard{style: a.dynamicCardStyle(), open: a.open, openPreferred: a.openPreferred, videoCardMenu: a.videoCardMenu, openUser: a.openUser, openDynamicComments: a.openDynamicComments, blockDynamicAuthor: a.blockDynamicAuthor, openLightbox: a.openLightbox}
+	view := dynamicCard{
+		style:               a.dynamicCardStyle(),
+		open:                a.open,
+		openPreferred:       a.openPreferred,
+		videoCardMenu:       a.videoCardMenu,
+		openUser:            a.openUser,
+		openDynamicComments: a.openDynamicComments,
+		blockDynamicAuthor:  a.blockDynamicAuthor,
+		openLightbox:        a.openLightbox,
+	}
 	return view.render(post, p, stacked)
 }
+
 func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element {
 	var v tabs.VideoSnapshot
 	var name, face string

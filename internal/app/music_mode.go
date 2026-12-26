@@ -88,7 +88,16 @@ func (a *App) wrapChapter(pos time.Duration) {
 
 func (a *App) watchModes() {
 	ctx := ui.Current()
-	ui.Watch(a.ctrl.Position.Get, func(pos, _ time.Duration) { a.wrapChapter(pos) })
+	ui.Watch(func() time.Duration {
+		if a.chapterLoop.Get() < 0 {
+			return -1
+		}
+		return a.ctrl.Position.Get()
+	}, func(pos, _ time.Duration) {
+		if pos >= 0 {
+			a.wrapChapter(pos)
+		}
+	})
 	ui.Watch(a.ctrl.Status.Get, func(st, _ player.BackendStatus) {
 		if st == player.Ended && a.sleepTimer.Peek() == -1 {
 			a.expireSleep()

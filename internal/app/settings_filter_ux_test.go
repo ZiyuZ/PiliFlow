@@ -207,7 +207,7 @@ func TestProgressPreviewBounds(t *testing.T) {
 func TestCommentQuickBlock(t *testing.T) {
 	a, b, _ := batchPlayback(t)
 	c := bili.Comment{Author: "甲", AuthorMID: 1, RPID: 1, Content: "主评论", Replies: []bili.Comment{{Author: "乙", AuthorMID: 2, Content: "嵌套回复"}}}
-	v := ui.NewTester(func() { a.thread(b.vod.commentState).commentRow(b.vod.commentState, c, 0, theme.ResolveCinema()) }, 480, 540)
+	v := ui.NewTester(func() { a.thread(b.vod.commentState).commentRow(c, 0, theme.ResolveCinema()) }, 480, 540)
 	defer v.Close()
 	v.Advance(time.Second)
 	if err := v.RightClick("嵌套回复"); err != nil {

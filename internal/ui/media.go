@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,6 +17,7 @@ func PhotoColumns(n int) int {
 	}
 	return 3
 }
+
 func PhotoGrid(n int, compact bool, open func(int), photo func(int, int)) {
 	if n == 0 {
 		return
@@ -54,6 +56,7 @@ func PhotoGrid(n int, compact bool, open func(int), photo func(int, int)) {
 		}
 	})
 }
+
 func QRCard(side int, draw func(*ui.Painter)) {
 	canvas := ui.NewCanvas(side, side)
 	drawn := false

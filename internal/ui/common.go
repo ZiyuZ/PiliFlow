@@ -1,16 +1,19 @@
 package ui
 
 import (
+	"fmt"
+	"math"
+	"unicode/utf8"
+
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"math"
-	"unicode/utf8"
 )
 
 func HorizontalStrip(strip *ui.ScrollState) ui.Element {
 	return ui.Row().TrackScroll(strip).Scrollbars(false).OnScroll(StripWheel(strip, nil)).Style(s.MinWidth(0), s.Overflow(s.ScrollX))
 }
+
 func StripWheel(strip *ui.ScrollState, step func() float32) func(ui.ScrollEvent) bool {
 	return func(ev ui.ScrollEvent) bool {
 		if ev.DX != 0 || ev.DY == 0 || strip.MaxX() == 0 {
@@ -39,18 +42,22 @@ func StripWheel(strip *ui.ScrollState, step func() float32) func(ui.ScrollEvent)
 		return true
 	}
 }
+
 func ActionButton(button ui.Element, icon *ui.SVG, label string) ui.Element {
 	return button.Label(label).Style(s.Gap(6), s.NoShrink(true)).Children(func() {
 		ui.Icon(icon).Style(s.Size(16))
 		ui.Text(label).Style(theme.Body, s.FontWeight(500))
 	})
 }
+
 func Pill(text string, p theme.Palette) {
 	ui.Text(text).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.Background(p.Bg), s.Padding(4, 9), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.Hairline))
 }
+
 func Badge(p theme.Palette, text string) ui.Element {
 	return ui.Text(text).Style(theme.Caption, theme.Tabular, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
 }
+
 func DialogFrame(p theme.Palette, open *ui.Signal[bool], label string, width s.Length, content func(ui.Element)) {
 	ui.Dialog(open, func(panel ui.Element) {
 		panel.Style(s.Width(width), s.MaxWidth(s.Percent(95)), s.Padding(22), s.Gap(16), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusLG), theme.OverlayShadow)
@@ -60,6 +67,7 @@ func DialogFrame(p theme.Palette, open *ui.Signal[bool], label string, width s.L
 		content(panel)
 	})
 }
+
 func DialogTitle(title, closeLabel string, close func(), actions func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 		ui.Text(title).Style(theme.SectionTitle, s.Width(0), s.Grow(1))
@@ -69,6 +77,7 @@ func DialogTitle(title, closeLabel string, close func(), actions func()) {
 		IconButton(X, closeLabel, close, s.Size(26))
 	})
 }
+
 func ConfirmDialog(p theme.Palette, title, body string, run func()) func() {
 	open := ui.NewSignal(false)
 	DialogFrame(p, open, title, 370, func(panel ui.Element) {
@@ -82,12 +91,14 @@ func ConfirmDialog(p theme.Palette, title, body string, run func()) func() {
 	})
 	return func() { open.Set(true) }
 }
+
 func SettingsGroup(p theme.Palette, name string, rows func()) {
 	if name != "" {
 		ui.Text(name).Style(theme.SectionTitle, s.TextColor(p.Text))
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(rows)
 }
+
 func PageFooter(p theme.Palette, loading, failed bool, load func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Height(60), s.Align(s.Center), s.Gap(8)).Children(func() {
 		if loading {
@@ -100,6 +111,7 @@ func PageFooter(p theme.Palette, loading, failed bool, load func()) {
 		ui.Button("加载更多").OnClick(load)
 	})
 }
+
 func Avatar(p theme.Palette, url, name string, size s.Length, attrs ...s.Attr) {
 	ui.Box().Style(s.Size(size), s.Shrink(0), s.Radius(theme.RadiusPill), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center), s.Background(p.AccentSoft)).Style(attrs...).Children(func() {
 		if url != "" {
@@ -114,6 +126,7 @@ func Avatar(p theme.Palette, url, name string, size s.Length, attrs ...s.Attr) {
 		ui.Text(string(r)).Style(theme.SectionTitle, s.FontSize(max(12, float32(size)*.43)), s.TextColor(p.AccentText))
 	})
 }
+
 func AuthorHeaderCard(p theme.Palette, url, name, sign, stats string, compact bool, action func()) {
 	size := s.Length(64)
 	title, body := theme.PageTitle, theme.Body
@@ -135,5 +148,21 @@ func AuthorHeaderCard(p theme.Palette, url, name, sign, stats string, compact bo
 		if action != nil {
 			action()
 		}
+	})
+}
+
+func CountBadge(p theme.Palette, count func() int) {
+	ui.DynamicOn(count, func(n int) {
+		if n <= 0 {
+			return
+		}
+		label := fmt.Sprintf("%d", n)
+		if n > 99 {
+			label = "99+"
+		}
+		passive := func(float32, float32, ui.Rect) bool { return false }
+		ui.Box().HitTest(passive).Style(s.Position(s.Absolute), s.Top(-2), s.Right(4), s.MinWidth(16), s.Height(16), s.Padding(0, 4), s.Radius(theme.RadiusPill), s.Background(p.Accent), s.BorderWidth(1.5), s.BorderColor(p.RailBg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text(label).HitTest(passive).Style(s.FontSize(10), s.FontWeight(700), theme.Tabular, s.TextColor(p.OnAccent))
+		})
 	})
 }
