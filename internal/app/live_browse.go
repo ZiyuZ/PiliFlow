@@ -171,10 +171,7 @@ func liveAvatar(r bili.LiveRoom, p theme.Palette) {
 func (a *App) roomCard(r bili.LiveRoom, p theme.Palette) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 		ui.Column().Label(r.Title).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer), s.Gap(8), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() {
-			ui.Box().Style(s.Width(s.Fill), s.AspectRatio(16.0/9), s.Background(p.SurfaceHover), s.Overflow(s.Clip), s.Radius(theme.RadiusMD)).Children(func() {
-				if r.Cover != "" {
-					w.RemoteImage(r.Cover, 640)
-				}
+			w.LiveCover(r.Cover, func() {
 				badge := s.Of(s.Position(s.Absolute), theme.Micro, s.TextColor(s.Hex("#ffffff")), s.Padding(3, 7), s.Radius(theme.RadiusPill))
 				ui.Text("LIVE").Style(badge, s.Left(8), s.Top(8), s.FontWeight(700), s.Background(s.Hex("#e94b50")))
 				ui.Text(strings.TrimSpace(r.AreaName+"  "+countLabel(r.Online)+" 人气")).Style(badge, s.Right(8), s.Bottom(8), s.Background(s.RGBA(0, 0, 0, .65)))

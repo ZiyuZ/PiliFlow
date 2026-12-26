@@ -148,23 +148,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				}).RowHeight(28).Style(s.Size(s.Fill))
 			})
 		case tabs.DrawerTabComments:
-			a.commentComposer(b.vod.commentState, p)
-			ui.DynamicOn(b.vod.comments.Get, func(list *commentList) {
-				if list == nil {
-					w.CommentSkeleton(p)
-					return
-				}
-				ui.Row().Children(func() {
-					ui.Text(fmt.Sprintf("评论 %d", list.total)).Style(theme.SectionTitle)
-					ui.Spacer()
-					w.SegmentedControl(p, []string{"最热", "最新"}, func() int { return list.order }, func(i int) {
-						if i != list.order {
-							a.loadComments(b.vod.commentState, commentList{order: i})
-						}
-					}, 116)
-				})
-			})
-			a.commentRows(b.vod.commentState, p)
+			a.thread(b.vod.commentState).render(p, nil)
 		}
 	})
 }

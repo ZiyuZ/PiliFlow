@@ -1,0 +1,249 @@
+package app
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type commentThread struct {
+	state            *commentState
+	compose          func(theme.Palette)
+	openLightbox     func([]string, int)
+	blockedComment   func(bili.Comment) bool
+	openAuthor       func(bili.Comment)
+	blockCommentUser func(int64, string)
+	change           func(bili.Comment, int64, bool)
+	expand           func(bili.Comment)
+	requireLogin     func() bool
+	owns             func(bili.Comment) bool
+	load             func(commentList)
+}
+
+func (a *App) thread(b *commentState) commentThread {
+	return commentThread{state: b, compose: func(p theme.Palette) { a.commentComposer(b, p) }, openLightbox: a.openLightbox, blockedComment: a.blockedComment,
+		openAuthor: func(c bili.Comment) {
+			if d := a.dynamicComments.Peek(); c.AuthorMID > 0 && d != nil && d.state == b && !a.cfg.Peek().Navigation.OpenUserInBackground {
+				a.closeDynamicComments()
+			}
+			a.openUser(c.AuthorMID, c.Author, c.AuthorFace)
+		}, blockCommentUser: a.blockCommentUser, change: func(c bili.Comment, root int64, remove bool) { a.changeComment(a.bili, b, c, root, remove) }, expand: func(c bili.Comment) { a.loadThread(a.bili, b, c) }, requireLogin: a.requireLogin, owns: func(c bili.Comment) bool { return ownsComment(a.auth.Get(), c) }, load: func(list commentList) { a.loadComments(b, list) }}
+}
+func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
+	a.compose(p)
+	b := a.state
+	if scroll != nil {
+		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(b, p) })
+		return
+	}
+	ui.DynamicOn(b.comments.Get, func(list *commentList) {
+		if list == nil {
+			w.CommentSkeleton(p)
+			return
+		}
+		ui.Row().Children(func() {
+			ui.Text(fmt.Sprintf("评论 %d", list.total)).Style(theme.SectionTitle)
+			ui.Spacer()
+			w.SegmentedControl(p, []string{"最热", "最新"}, func() int { return list.order }, func(i int) {
+				if i != list.order {
+					a.load(commentList{order: i})
+				}
+			}, 116)
+		})
+	})
+	a.commentRows(b, p)
+}
+func (a commentThread) commentContent(c bili.Comment, p theme.Palette) {
+	type piece struct{ text, url string }
+	var parts []piece
+	rest := c.Content
+	for len(c.Emotes) > 0 {
+		start, url, key := len(rest), "", ""
+		for emote, image := range c.Emotes {
+			if i := strings.Index(rest, emote); emote != "" && i >= 0 && i < start {
+				start, url, key = i, image, emote
+			}
+		}
+		if key == "" {
+			break
+		}
+		parts = append(parts, piece{rest[:start], url})
+		rest = rest[start+len(key):]
+	}
+	if len(parts) == 0 {
+		ui.Text(c.Content).Style(theme.Body, s.LineHeight(1.5))
+	} else {
+		ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(2)).Children(func() {
+			for _, part := range parts {
+				if part.text != "" {
+					ui.Text(part.text).Style(theme.Body)
+				}
+				ui.Box().Style(s.Size(20)).Children(func() { w.RemoteImage(part.url, 64) })
+			}
+			if rest != "" {
+				ui.Text(rest).Style(theme.Body)
+			}
+		})
+	}
+	w.PhotoGrid(len(c.Pictures), true, func(i int) { a.openLightbox(c.Pictures, i) }, func(i, side int) { w.RemoteImageContain(fullImageURL(c.Pictures[i]), side) })
+}
+
+func (a commentThread) commentRow(b *commentState, c bili.Comment, root int64, p theme.Palette) {
+	ui.Show(func() bool { return !a.blockedComment(c) }, func() { a.visibleComment(b, c, root, p) })
+}
+
+func (a commentThread) visibleComment(b *commentState, c bili.Comment, root int64, p theme.Palette) {
+	row := s.Of(s.Padding(10, 2), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline))
+	if root != 0 {
+		row = s.Of(s.Padding(4, 0))
+	}
+	author := func() { a.openAuthor(c) }
+	ui.Row().PopoverMenu(func(m *ui.Menu) {
+		styleMenu(m)
+		m.Item("复制评论内容").OnClick(func() { mygo.Clipboard.WriteText(c.Content) })
+		if c.AuthorMID > 0 {
+			m.Item("查看主页").OnClick(author)
+			m.Item("屏蔽该评论用户").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
+		}
+	}).Style(s.Align(s.Start), s.Gap(8), row).Children(func() {
+		ui.Box().Style(s.Cursor(s.CursorPointer)).OnClick(author).Children(func() { w.Avatar(p, c.AuthorFace, c.Author, 34) })
+		ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
+				ui.Text(c.Author).Style(theme.Body, s.FontWeight(600), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).OnClick(author)
+				badge := func(label string) {
+					ui.Text(label).Style(theme.Micro, s.TextColor(p.Accent), s.Background(p.AccentSoft), s.Padding(2, 5), s.Radius(8))
+				}
+				if c.Pinned {
+					badge("置顶")
+				}
+				if c.UpLiked {
+					badge("UP 觉得很赞")
+				}
+			})
+			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")).Style(theme.Micro, s.TextColor(p.TextMuted))
+			a.commentContent(c, p)
+			ui.Row().Style(s.Gap(10), s.Wrap(true)).Children(func() {
+				style := s.Of(theme.Caption, s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Accent)))
+				w.ActionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(c.Likes)).Style(style, s.When(func() bool { return c.Liked }, s.TextColor(p.Accent))).OnClick(func() { a.change(c, root, false) })
+				ui.Text("回复").Style(style).OnClick(func() {
+					if a.requireLogin() {
+						b.replyRoot = root
+						if root == 0 {
+							b.replyRoot = c.RPID
+						}
+						b.replying.Set(&c)
+					}
+				})
+				ui.Show(func() bool { return a.owns(c) }, func() {
+					ui.Text("删除").Style(style, s.TextColor(p.Danger)).OnClick(func() { a.change(c, root, true) })
+				})
+			})
+			if root != 0 {
+				return
+			}
+			thread := b.threads[c.RPID]
+			rows := c.Replies
+			if thread != nil && !thread.expanded {
+				rows = rows[:min(len(rows), thread.preview)]
+			}
+			ui.Dynamic(func() {
+				visible := make([]bili.Comment, 0, len(rows))
+				for _, r := range rows {
+					if !a.blockedComment(r) {
+						visible = append(visible, r)
+					}
+				}
+				if len(visible) == 0 {
+					return
+				}
+				ui.Column().Style(s.Width(s.Fill), s.Padding(6, 10), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(0, 0, 0, 2), s.BorderColor(p.HairlineStrong)).Children(func() {
+					for _, reply := range visible {
+						a.visibleComment(b, reply, c.RPID, p)
+					}
+				})
+			})
+			link := func(label string, click func()) {
+				ui.Text(label).Style(theme.Caption, s.TextColor(p.Accent), s.Cursor(s.CursorPointer)).OnClick(click)
+			}
+			if thread != nil && thread.expanded {
+				if thread.loading {
+					ui.Text("正在加载回复…").Style(theme.Caption)
+				} else if thread.more {
+					link("加载更多回复", func() { a.expand(c) })
+				}
+				link("收起回复", func() { thread.expanded = false; next := *b.comments.Peek(); b.comments.Set(&next) })
+			} else if c.ReplyCount > 0 {
+				link(fmt.Sprintf("展开全部 %d 条回复", c.ReplyCount), func() {
+					if thread != nil && thread.page > 0 {
+						thread.expanded = true
+						next := *b.comments.Peek()
+						b.comments.Set(&next)
+						return
+					}
+					a.expand(c)
+				})
+			}
+		})
+	})
+}
+
+// Replies are copy-on-write. A different backing slice means the parent
+// needs to be rendered again even when its own counts did not change.
+func sameComment(a, b bili.Comment) bool {
+	return a.RPID == b.RPID && a.Author == b.Author && a.AuthorFace == b.AuthorFace && a.AuthorMID == b.AuthorMID && a.AuthorLevel == b.AuthorLevel && a.TimeUnix == b.TimeUnix && a.Content == b.Content && a.Likes == b.Likes && a.Liked == b.Liked && a.UpLiked == b.UpLiked && a.Pinned == b.Pinned && a.ReplyCount == b.ReplyCount && len(a.Replies) == len(b.Replies) && (len(a.Replies) == 0 || &a.Replies[0] == &b.Replies[0]) && slices.Equal(a.Pictures, b.Pictures) && maps.Equal(a.Emotes, b.Emotes)
+}
+func (a commentThread) commentRows(b *commentState, p theme.Palette) {
+	// Thread expansion changes independently of the comment payload.
+	type row struct {
+		comment *bili.Comment
+		thread  replyThread
+	}
+	var previous map[int64]*bili.Comment
+	ui.For(func() []row {
+		list := b.comments.Get()
+		if list == nil {
+			return nil
+		}
+		next := make(map[int64]*bili.Comment, len(list.items))
+		rows := make([]row, len(list.items))
+		for i, c := range list.items {
+			ptr := previous[c.RPID]
+			if ptr == nil || !sameComment(*ptr, c) {
+				ptr = &c
+			}
+			rows[i].comment = ptr
+			next[c.RPID] = ptr
+			if thread := b.threads[c.RPID]; thread != nil {
+				rows[i].thread = *thread
+			}
+		}
+		previous = next
+		return rows
+	}, func(r row) int64 { return r.comment.RPID }, func(r row) { a.commentRow(b, *r.comment, 0, p) })
+	ui.DynamicOn(b.comments.Get, func(list *commentList) {
+		if list == nil {
+			return
+		}
+		switch {
+		case list.loading:
+			w.CommentSkeleton(p)
+		case list.err != nil || list.next != 0:
+			icon, label := w.ChevronDown, "加载更多"
+			if list.err != nil {
+				icon, label = w.RefreshCw, "评论加载失败，重试"
+			}
+			w.ActionButton(ui.ButtonBase(), icon, label).Style(s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.Accent)).OnClick(func() { a.load(*list) })
+		case len(list.items) == 0:
+			ui.Text("暂无评论").Style(theme.Caption, s.TextColor(p.TextMuted))
+		}
+	})
+}

@@ -190,7 +190,11 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	}
 	width := func() float32 { return a.effectiveContentWidth(size.Get().Width - 2*theme.PagePadX) }
 	page.Children(func() {
-		a.searchHeader(p, input, compact, suggestions, selected, submit, dismiss)
+		var openFile func()
+		if dev.Enabled() {
+			openFile = a.openFile
+		}
+		w.SearchBar(p, input, compact, suggestions, selected, submit, dismiss, openFile, keyword)
 		hasResults := ui.NewMemo(func() bool { return results != nil && results.state.Get() != nil })
 		ui.DynamicOn(hasResults.Get, func(active bool) {
 			var body ui.Element
@@ -204,7 +208,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 					ui.Dynamic(func() {
 						list := suggestions.Get()
 						if len(list) != 0 {
-							searchSuggestions(p, list, selected, choose)
+							w.SearchSuggestions(p, list, selected, choose)
 						}
 					})
 					if results == nil {

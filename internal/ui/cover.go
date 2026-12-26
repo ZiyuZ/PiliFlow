@@ -70,7 +70,10 @@ func GalleryArt(art int) {
 	cover(Card{Art: art}, s.Height(s.Fill), theme.RadiusMD, 640)
 }
 
-func cover(c Card, height s.Attr, radius float32, width int) {
+func LiveCover(url string, badges func()) {
+	cover(Card{CoverURL: url}, s.AspectRatio(16.0/9), theme.RadiusMD, 640, badges)
+}
+func cover(c Card, height s.Attr, radius float32, width int, overlay ...func()) {
 	colors := prints[c.Art%len(prints)]
 	ink, spot := s.Hex(colors[2]), s.Hex(colors[3])
 	p := theme.OnDark
@@ -82,6 +85,10 @@ func cover(c Card, height s.Attr, radius float32, width int) {
 			ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.GroupHover(s.Scale(1.02)), ui.Animate(ui.Untrack(theme.TransitionCard))).Draw(func(b *ui.Painter, r ui.Rect) {
 				drawPrint(b, r, c.Art, ink, spot)
 			})
+		}
+		if len(overlay) > 0 {
+			overlay[0]()
+			return
 		}
 		if c.Caption != "" && c.CoverURL == "" {
 			ui.Text(c.Caption).Style(s.Position(s.Absolute), s.Left(16), s.Top(s.Percent(24)), s.TextColor(p.Text), s.FontSize(22), s.FontWeight(700), s.LetterSpacing(1))

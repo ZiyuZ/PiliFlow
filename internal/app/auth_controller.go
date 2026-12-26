@@ -417,22 +417,14 @@ func drawQR(bits [][]bool) {
 	// Bitmap already includes the required quiet zone. Use whole pixels per module.
 	scale := max(1, 212/len(bits))
 	side := len(bits) * scale
-	canvas := ui.NewCanvas(side, side)
-	drawn := false
-	ui.Box().Style(s.Size(s.Length(side))).Draw(func(p *ui.Painter, r ui.Rect) {
-		if !drawn {
-			canvas.Draw(p, func(cp *ui.Painter) {
-				cp.Fill(ui.Rect{W: float32(side), H: float32(side)}, s.Hex("#ffffff"), 0)
-				for y, row := range bits {
-					for x, black := range row {
-						if black {
-							cp.Fill(ui.Rect{X: float32(x * scale), Y: float32(y * scale), W: float32(scale), H: float32(scale)}, s.Hex("#000000"), 0)
-						}
-					}
+	w.QRCard(side, func(cp *ui.Painter) {
+		cp.Fill(ui.Rect{W: float32(side), H: float32(side)}, s.Hex("#ffffff"), 0)
+		for y, row := range bits {
+			for x, black := range row {
+				if black {
+					cp.Fill(ui.Rect{X: float32(x * scale), Y: float32(y * scale), W: float32(scale), H: float32(scale)}, s.Hex("#000000"), 0)
 				}
-			})
-			drawn = true
+			}
 		}
-		p.Image(canvas.Bitmap(), r, ui.FillBox)
 	})
 }

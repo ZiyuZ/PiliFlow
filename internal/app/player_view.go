@@ -6,8 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ZiyuZ/PiliFlow/internal/bili"
-	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -333,7 +331,9 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		ui.Show(func() bool { return a.live.Get() == nil && c.ErrText.Get() != "" }, func() {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
 		})
-		ui.Show(a.diag.Get, func() { a.diagnostics(p) })
+		ui.Show(a.diag.Get, func() {
+			diagnosticsPanel(p, a.ctrl, func() ui.Material { return a.overlayMaterial(false, false) }, func() { a.diag.Set(false) })
+		})
 		ui.Box().Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
 			s.When(func() bool { return open() || hidden() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
 			w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, true) }).OnHover(hover.Set)
@@ -373,97 +373,18 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	})
 }
 
-func chapterHoverLabel(sec, durationSec float64, chapters []bili.VideoChapter, drops []danmaku.AirdropPoint) string {
-	ts := stamp(seconds(sec))
-	for _, pt := range drops {
-		if math.Abs(sec-pt.TriggerSec) <= max(3., durationSec*.015) {
-			return fmt.Sprintf("%s · 空降 → %s", ts, stamp(seconds(pt.TargetSec)))
-		}
-	}
-	for i := len(chapters) - 1; i >= 0; i-- {
-		ch := chapters[i]
-		if ch.From <= sec && (ch.To <= ch.From || sec < ch.To) && ch.Content != "" {
-			return fmt.Sprintf("%s · %s", ts, ch.Content)
-		}
-	}
-	return ts
-}
-
 func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
 	c := a.ctrl
 	live := ui.Untrack(func() bool { return a.video(id).IsLive })
 	if live {
 		a.liveBar(id, p)
 	} else {
-		progress := ui.NewSignal(0.0)
-		second := ui.NewSignal(time.Duration(0))
-		type timeline struct {
-			position, duration time.Duration
-			hidden             bool
-		}
-		ui.Watch(func() timeline {
-			if hidden() {
-				return timeline{hidden: true}
+		bar := seekTrack{ctrl: c, chapters: a.chapters, timelineDrops: a.timelineDrops, seek: func(t time.Duration) {
+			if a.tabs.PlayingID.Peek() == id {
+				a.seek(t)
 			}
-			pos, d := c.Position.Get(), c.Duration.Get()
-			// Keep scrubbing precise. During normal playback only the
-			// displayed second needs to advance the control.
-			if c.Status.Get() == player.Playing && pos < d {
-				pos = pos.Truncate(time.Second)
-			}
-			return timeline{pos, d, false}
-		}, func(v, _ timeline) {
-			if v.hidden {
-				return
-			}
-			second.Set(v.position.Truncate(time.Second))
-			if v.duration <= 0 {
-				progress.Set(0)
-				return
-			}
-			progress.Set(float64(v.position) / float64(v.duration))
-		})
-		hoverText, hoverFrac, hovering := ui.NewSignal(""), ui.NewSignal(float32(0)), ui.NewSignal(false)
-		ui.Row().Style(s.Gap(10)).Children(func() {
-			ui.Text(func() string { return stamp(second.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.Text), s.MinWidth(42))
-			ui.Box().OnHover(func(in bool) {
-				if !in {
-					hoverText.Set("")
-					hovering.Set(false)
-				}
-			}).Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(20)).Children(func() {
-				bar := track(progress, p, a, hidden).Label("播放进度").Style(s.Width(s.Fill), s.Height(20)).OnChange(func() {
-					if a.tabs.PlayingID.Peek() == id {
-						a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek())))
-					}
-				})
-				bar.OnPointer(func(e ui.PointerEvent) {
-					// Keep the start of the track easy to grab. Require a deliberate overshoot.
-					if e.Kind == ui.PointerRelease && e.Button == 0 && e.X < -12 {
-						a.undoAdvance()
-					}
-				})
-				bar.OnPointerMove(func(x, y float32) {
-					fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
-					hoverFrac.Set(fraction)
-					duration := c.Duration.Peek().Seconds()
-					hoverText.Set(chapterHoverLabel(float64(fraction)*duration, duration, a.chapters(), a.timelineDrops()))
-					hovering.Set(true)
-				}).Tooltip(hoverText.Get)
-				barSize := bar.Size()
-				ui.Show(hovering.Get, func() {
-					pill := ui.Box().Label("进度预览")
-					size := pill.Size()
-					pill.Style(s.Position(s.Absolute), s.Bottom(26), s.MaxWidth(s.Fill), s.Left(func() float32 {
-						width, w := barSize.Get().Width, size.Get().Width
-						return max(0, min(width-w, width*hoverFrac.Get()-w/2))
-					}), s.Background(s.RGBA(20, 22, 29, .97)), s.Radius(theme.RadiusPill), s.Padding(6, 12), s.BorderWidth(1), s.BorderColor(p.OverlayBorder)).Children(func() {
-						ui.Text(hoverText.Get).Style(theme.Caption, theme.Tabular, s.TextColor(p.Text), s.MaxLines(1))
-					})
-				})
-			})
-			ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.MinWidth(42))
-		})
+		}, undoAdvance: func() { a.undoAdvance() }}
+		bar.render(p, hidden)
 	}
 	ui.Row().Style(s.Gap(5)).Children(func() {
 		ui.DynamicOn(func() bool { return c.Status.Get() == player.Playing }, func(playing bool) {
@@ -522,179 +443,6 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
 			} else {
 				w.IconButton(w.Maximize2, "全屏", a.fullscreen)
 			}
-		})
-	})
-}
-
-func bufferedEnd(progress, cached, duration float64) float64 {
-	if !(cached > 0 && duration > 0) {
-		return progress
-	}
-	return min(1, progress+cached/duration)
-}
-
-// Keep the full hit area while only painting a fine line and thumb.
-func track(value *ui.Signal[float64], p theme.Palette, a *App, hidden func() bool) ui.Element {
-	over := ui.NewSignal(false)
-	el := ui.SliderBase(value, 0, 1).OnHover(over.Set).Style(s.Height(22), s.Cursor(s.CursorPointer))
-	el.Draw(func(b *ui.Painter, r ui.Rect) {
-		h, thumb := float32(3), float32(4)
-		if over.Peek() {
-			h, thumb = 5, 6
-		}
-		mid := r.Y + r.H/2
-		fill := r.W * float32(value.Peek())
-		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: r.W, H: h}, p.Text.Alpha(.24), h/2)
-		if a != nil {
-			c := a.ctrl
-			end := bufferedEnd(value.Peek(), c.Diag.Peek().CacheDurationSec, c.Duration.Peek().Seconds())
-			if width := r.W*float32(end) - fill; width > 0 {
-				b.Fill(ui.Rect{X: r.X + fill, Y: mid - h/2, W: width, H: h}, p.Text.Alpha(.52), h/2)
-			}
-		}
-		b.Fill(ui.Rect{X: r.X, Y: mid - h/2, W: fill, H: h}, p.Accent, h/2)
-		if a != nil {
-			if d := a.ctrl.Duration.Peek().Seconds(); d > 0 {
-				for _, pt := range a.timelineDrops() {
-					if pt.TriggerSec >= 0 && pt.TriggerSec < d {
-						b.Fill(ui.Rect{X: r.X + r.W*float32(pt.TriggerSec/d) - 1.5, Y: mid - 4, W: 3, H: 8}, s.RGBA(255, 185, 64, .9), 1)
-					}
-				}
-				for _, ch := range a.chapters() {
-					if ch.From > 0 && ch.From < d {
-						b.Fill(ui.Rect{X: r.X + r.W*float32(ch.From/d) - 1, Y: mid - 4, W: 2, H: 8}, p.Text.Alpha(.78), 1)
-					}
-				}
-			}
-		}
-		b.Fill(ui.Rect{X: r.X + fill - thumb, Y: mid - thumb, W: thumb * 2, H: thumb * 2}, p.Text, thumb)
-	})
-	cache := ui.NewMemo(func() int {
-		if a == nil || hidden() {
-			return 0
-		}
-		return int(a.ctrl.Diag.Get().CacheDurationSec * 4)
-	})
-	ui.Effect(func() {
-		if hidden() {
-			return
-		}
-		if a != nil {
-			a.chapters()
-			a.timelineDrops()
-			a.ctrl.Duration.Get()
-			_ = cache.Get()
-		}
-		value.Get()
-		over.Get()
-		el.Repaint()
-	})
-	return el
-}
-
-func formatRateBytes(bps int64) string {
-	if bps <= 0 {
-		return ""
-	}
-	if bps >= 1024*1024 {
-		return fmt.Sprintf("%.2f MB/s", float64(bps)/(1024*1024))
-	}
-	return fmt.Sprintf("%.0f KB/s", float64(bps)/1024)
-}
-
-func (a *App) diagnostics(p theme.Palette) {
-	ui.Column().OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(18), s.Top(18), s.Width(312), s.Padding(12, 16, 16), s.Gap(8), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), s.Radius(theme.RadiusMD), theme.OverlayShadow, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
-		ui.Row().Children(func() {
-			ui.Text("播放信息").Style(theme.HUDTitle, s.TextColor(p.Text))
-			ui.Spacer()
-			w.IconButton(w.X, "关闭播放信息", func() { a.diag.Set(false) }, s.Size(24))
-		})
-		ui.Box().Style(s.Height(1), s.Background(p.Hairline))
-		ui.Row().Children(func() {
-			ui.Text("状态诊断").Style(theme.Caption, s.TextColor(p.TextMuted))
-			ui.Spacer()
-			ui.Text(func() string {
-				_, text := a.ctrl.Diag.Get().StutterDiagnosis(a.ctrl.Source.Get().Kind == player.KindLive)
-				return text
-			}).Style(theme.Mono, s.FontWeight(600), s.MaxLines(1), s.TextColor(func() s.Color {
-				kind, _ := a.ctrl.Diag.Get().StutterDiagnosis(a.ctrl.Source.Get().Kind == player.KindLive)
-				switch kind {
-				case player.StutterNetwork:
-					return s.Hex("#FBBF24")
-				case player.StutterLocal:
-					return s.Hex("#FB7185")
-				default:
-					return s.Hex("#34D399")
-				}
-			}))
-		})
-		metric := func(label string, value func(player.Diagnostics) string) {
-			ui.Row().Children(func() {
-				ui.Text(label).Style(theme.Caption, s.TextColor(p.TextMuted))
-				ui.Spacer()
-				ui.Text(func() string {
-					v := value(a.ctrl.Diag.Get())
-					if v == "" {
-						return "—"
-					}
-					return v
-				}).Style(theme.Mono, s.TextColor(p.Text), s.MaxLines(1))
-			})
-		}
-		metric("播放后端", func(d player.Diagnostics) string { return d.BackendName })
-		metric("渲染路径", func(d player.Diagnostics) string { return d.RenderPath })
-		metric("硬件解码", func(d player.Diagnostics) string { return d.HWDec })
-		metric("视频编码", func(d player.Diagnostics) string { return d.VideoCodec })
-		metric("视频源", func(d player.Diagnostics) string {
-			if d.Width <= 0 || d.Height <= 0 {
-				return ""
-			}
-			return fmt.Sprintf("%d × %d", d.Width, d.Height)
-		})
-		metric("渲染目标", func(d player.Diagnostics) string {
-			if d.VideoHidden {
-				return "已暂停渲染"
-			}
-			if d.RenderWidth <= 0 || d.RenderHeight <= 0 {
-				return ""
-			}
-			return fmt.Sprintf("%d × %d", d.RenderWidth, d.RenderHeight)
-		})
-		metric("滤镜输出 / 片源", func(d player.Diagnostics) string {
-			if d.ActualFPS > 0 && d.FPS > 0 {
-				return fmt.Sprintf("%.1f / %.1f fps", d.ActualFPS, d.FPS)
-			}
-			if d.FPS <= 0 {
-				return ""
-			}
-			return fmt.Sprintf("%.2f fps", d.FPS)
-		})
-		metric("提交帧率 / 最长间隔", func(d player.Diagnostics) string {
-			if d.RenderFPS <= 0 {
-				return ""
-			}
-			return fmt.Sprintf("%.1f fps / %d ms", d.RenderFPS, d.MaxFrameGap.Milliseconds())
-		})
-		metric("网络缓冲", func(d player.Diagnostics) string {
-			if d.PausedForCache && d.BufferingPct > 0 && d.BufferingPct < 100 {
-				return fmt.Sprintf("%.1fs (%d%%)", d.CacheDurationSec, d.BufferingPct)
-			}
-			if d.CacheDurationSec <= 0 && d.CacheSpeedBps <= 0 {
-				return ""
-			}
-			if speed := formatRateBytes(d.CacheSpeedBps); speed != "" {
-				return fmt.Sprintf("%.1fs · %s", d.CacheDurationSec, speed)
-			}
-			return fmt.Sprintf("%.1fs", d.CacheDurationSec)
-		})
-		metric("累计掉帧", func(d player.Diagnostics) string {
-			return fmt.Sprintf("渲染 %d / 解码 %d", d.DroppedFrames, d.DecoderDroppedFrames)
-		})
-		metric("音频模式", func(d player.Diagnostics) string {
-			if d.AudioOnly {
-				return "仅音频"
-			}
-			return "音视频"
 		})
 	})
 }

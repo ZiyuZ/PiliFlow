@@ -123,7 +123,9 @@ func TestDynamicLightboxContainsImageEdges(t *testing.T) {
 	defer a.ctrl.Close()
 	pics := []string{fixtureOrigin + "/tall.png@100w.jpg", fixtureOrigin + "/wide.png@100w.jpg"}
 	view := ui.NewTester(func() {
-		ui.Column().Children(func() { a.renderGallery(post{live: &bili.DynamicPost{Images: pics}}) })
+		ui.Column().Children(func() {
+			(dynamicCard{openLightbox: a.openLightbox}).renderGallery(post{live: &bili.DynamicPost{Images: pics}})
+		})
 		a.lightboxDialog(theme.Light)
 	}, 920, 680)
 	defer view.Close()

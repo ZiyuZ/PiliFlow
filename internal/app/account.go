@@ -197,41 +197,34 @@ func qrLogin(p theme.Palette) {
 // Decorative preview only. No credentials or login URL are encoded.
 func qrPreview(p theme.Palette, seed uint64) {
 	white, ink := s.Hex("#ffffff"), s.Hex("#14171f")
-	canvas := ui.NewCanvas(155, 155)
-	drawn := false
+
 	ui.Row().Style(s.Size(184), s.Align(s.Center), s.Justify(s.Center), s.Background(white), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusMD), theme.CardShadow).Children(func() {
-		ui.Box().Style(s.Size(155)).Draw(func(painter *ui.Painter, r ui.Rect) {
-			if !drawn {
-				drawn = true
-				canvas.Draw(painter, func(cp *ui.Painter) {
-					rng := rand.New(rand.NewPCG(seed, 17))
-					square := func(x, y, n int, color s.Color) {
-						cp.Fill(ui.Rect{X: float32(x * 5), Y: float32(y * 5), W: float32(n * 5), H: float32(n * 5)}, color, 0)
-					}
-					square(0, 0, 31, white)
-					for y := range 31 {
-						for x := range 31 {
-							if (x < 8 || x >= 23) && y < 8 || x < 8 && y >= 23 {
-								continue
-							}
-							if rng.IntN(2) == 0 {
-								square(x, y, 1, ink)
-							}
-						}
-					}
-					for _, pt := range [][2]int{{0, 0}, {24, 0}, {0, 24}} {
-						for i, c := range []s.Color{ink, white, ink} {
-							square(pt[0]+i, pt[1]+i, 7-2*i, c)
-						}
-					}
-					square(12, 12, 7, white)
-					cp.Fill(ui.Rect{X: 65, Y: 65, W: 25, H: 25}, p.Accent, theme.RadiusXS)
-					for _, x := range []float32{72, 81} {
-						cp.Line(x, 74, x, 81, 3, white)
-					}
-				})
+		w.QRCard(155, func(cp *ui.Painter) {
+			rng := rand.New(rand.NewPCG(seed, 17))
+			square := func(x, y, n int, color s.Color) {
+				cp.Fill(ui.Rect{X: float32(x * 5), Y: float32(y * 5), W: float32(n * 5), H: float32(n * 5)}, color, 0)
 			}
-			painter.Image(canvas.Bitmap(), r, ui.FillBox)
+			square(0, 0, 31, white)
+			for y := range 31 {
+				for x := range 31 {
+					if (x < 8 || x >= 23) && y < 8 || x < 8 && y >= 23 {
+						continue
+					}
+					if rng.IntN(2) == 0 {
+						square(x, y, 1, ink)
+					}
+				}
+			}
+			for _, pt := range [][2]int{{0, 0}, {24, 0}, {0, 24}} {
+				for i, c := range []s.Color{ink, white, ink} {
+					square(pt[0]+i, pt[1]+i, 7-2*i, c)
+				}
+			}
+			square(12, 12, 7, white)
+			cp.Fill(ui.Rect{X: 65, Y: 65, W: 25, H: 25}, p.Accent, theme.RadiusXS)
+			for _, x := range []float32{72, 81} {
+				cp.Line(x, 74, x, 81, 3, white)
+			}
 		})
 	})
 }
