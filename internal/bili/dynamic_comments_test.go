@@ -6,6 +6,30 @@ import (
 	"testing"
 )
 
+func TestDynamicLinkedVideo(t *testing.T) {
+	c := NewClient()
+	c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
+		return response(`{"code":0,"data":{"items":[
+			{"id_str":"101","type":"DYNAMIC_TYPE_WORD","modules":{"module_author":{"name":"推荐者","mid":9},
+			"module_dynamic":{"desc":{"text":"值得一看"},"additional":{"type":"ADDITIONAL_TYPE_UGC","ugc":{"id_str":"170001","title":"引用","duration":"03:12","cover":"//i.example/cover.jpg","jump_url":"//www.bilibili.com/video/av170001"}}}}},
+			{"id_str":"102","type":"DYNAMIC_TYPE_DRAW","modules":{"module_dynamic":{"major":{"draw":{"items":[{"src":"//i.example/img.jpg"}]}},"additional":{"ugc":{"title":"另一条","jump_url":"//www.bilibili.com/video/BV17x411w7KC?from=dynamic"}}}}},
+			{"id_str":"103","type":"DYNAMIC_TYPE_WORD","modules":{"module_author":{"name":"推荐者","mid":9},"module_dynamic":{"major":{"archive":{"aid":"170001","bvid":"BV17x411w7KC","title":"分享"}}}}}
+		]}}`)
+	})
+	page, err := c.DynamicFeedPage(t.Context(), "")
+	if err != nil || len(page.Posts) != 3 {
+		t.Fatal(err, page)
+	}
+	for i, p := range page.Posts {
+		if p.Video == nil || p.Video.BVID != "BV17x411w7KC" || p.Video.AuthorMID != 0 || p.Video.Author != "" || p.Type == "video" || p.CommentOID != int64(101+i) {
+			t.Fatal("misattributed link", p, p.Video)
+		}
+	}
+	if page.Posts[0].Video.DurationSec != 192 || page.Posts[0].Text != "值得一看" || len(page.Posts[1].Images) != 1 {
+		t.Fatal("lost media", page)
+	}
+}
+
 func TestDynamicCommentMetadata(t *testing.T) {
 	c := NewClient()
 	c.http.Transport = roundTrip(func(r *http.Request) *http.Response {

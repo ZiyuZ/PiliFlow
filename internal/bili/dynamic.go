@@ -78,6 +78,31 @@ func (b richTextBlock) plainText() string {
 	return out.String()
 }
 
+type dynamicVideoLink struct {
+	ID                           flexInt64 `json:"id_str"`
+	BVID, Title, Cover, Duration string
+	JumpURL                      string `json:"jump_url"`
+}
+
+func (link dynamicVideoLink) video() *VideoItem {
+	bvid, aid := link.BVID, int64(link.ID)
+	if u, err := url.Parse(link.JumpURL); err == nil && bvid == "" {
+		id := strings.TrimPrefix(strings.Trim(u.Path, "/"), "video/")
+		bv, av, _ := parseID(id)
+		bvid = bv
+		if aid == 0 {
+			aid = av
+		}
+	}
+	if bvid == "" {
+		bvid = BVIDForAID(aid)
+	}
+	if bvid == "" {
+		return nil
+	}
+	return &VideoItem{BVID: bvid, AID: aid, Title: link.Title, CoverURL: mediaURL(link.Cover), DurationSec: duration(link.Duration)}
+}
+
 type dynamicRow struct {
 	ID    string `json:"id_str"`
 	Type  string
@@ -96,7 +121,10 @@ type dynamicRow struct {
 		} `json:"module_author"`
 		Stat    struct{ Forward, Comment, Like struct{ Count flexInt64 } } `json:"module_stat"`
 		Dynamic struct {
-			Desc  richTextBlock `json:"desc"`
+			Desc       richTextBlock `json:"desc"`
+			Additional struct {
+				UGC *dynamicVideoLink
+			}
 			Major struct {
 				Archive struct {
 					Aid                      json.Number
@@ -202,6 +230,14 @@ func (r dynamicRow) post() DynamicPost {
 			PubDate:     int64(a.Timestamp),
 			Desc:        v.Desc,
 		}
+		if r.Type == "DYNAMIC_TYPE_WORD" || r.Type == "DYNAMIC_TYPE_DRAW" {
+			p.Type = "text"
+			if len(p.Images) > 0 {
+				p.Type = "draw"
+			}
+			// The publisher of a link is not necessarily the uploader.
+			p.Video.Author, p.Video.AuthorMID, p.Video.AuthorFace, p.Video.PubDate = "", 0, "", 0
+		}
 	case r.Type == "DYNAMIC_TYPE_ARTICLE" || m.Article.Title != "":
 		p.Type = "article"
 		p.QuoteTitle = first(m.Article.Title, m.Opus.Title)
@@ -211,8 +247,11 @@ func (r dynamicRow) post() DynamicPost {
 	case len(p.Images) > 0 || r.Type == "DYNAMIC_TYPE_DRAW":
 		p.Type = "draw"
 	}
+	if link := d.Additional.UGC; link != nil && p.Video == nil {
+		p.Video = link.video()
+	}
 	if p.CommentOID == 0 {
-		if p.Video != nil && p.Video.AID > 0 {
+		if p.Type == "video" && p.Video != nil && p.Video.AID > 0 {
 			p.CommentOID = p.Video.AID
 			if p.CommentType == 0 {
 				p.CommentType = 1

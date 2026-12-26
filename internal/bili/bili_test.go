@@ -202,6 +202,9 @@ func TestDynamicForward(t *testing.T) {
 	if p.Author != "甲" || p.QuoteSource != "乙" || p.QuoteTitle != "投稿" || p.Likes != 7 || p.Video == nil || p.Video.AID != 999 || p.Video.Views != 15000 || p.Video.DurationSec != 192 {
 		t.Fatal(p)
 	}
+	if p.Type != "forward" || p.CommentOID != 123 || p.CommentType != 17 || p.Video.AuthorMID != 42 {
+		t.Fatal("forward lost its own thread or the uploader", p)
+	}
 }
 
 func TestCommentCursor(t *testing.T) {

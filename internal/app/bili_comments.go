@@ -20,7 +20,6 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
 )
 
 type commentState struct {
@@ -306,7 +305,7 @@ func (a *App) lightboxDialog(p theme.Palette) {
 		ui.Box().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() {
 			ui.DynamicOn(current, func(raw string) {
 				if raw != "" {
-					netimage.Image(raw, netimage.Options{Fit: ui.Contain, MaxSide: 0}).Style(s.Size(s.Fill))
+					w.RemoteImageContain(raw, 0).Label("完整图片")
 				}
 			})
 		})

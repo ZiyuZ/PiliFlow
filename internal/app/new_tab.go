@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -337,7 +338,7 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 		if isWebLink(input) || targetPrefix.MatchString(input) {
 			bvid, aid, ok := a.bili.ResolveVideoTarget(ctx, input)
 			if bvid == "" && aid > 0 && aid < 1<<51 {
-				bvid = bvidForAID(aid)
+				bvid = bili.BVIDForAID(aid)
 			}
 			if !ok || bvid == "" {
 				return errResolveLink
@@ -352,18 +353,6 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 			a.open(target, true)
 		}
 	})
-}
-
-// Bilibili's public video ID format encodes the 51-bit aid in nine base58 digits.
-func bvidForAID(aid int64) string {
-	const alphabet = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf"
-	id := []byte("BV1000000000")
-	n := (1<<51 | aid) ^ 23442827791579
-	for _, pos := range []int{11, 10, 3, 8, 4, 6, 5, 7, 9} {
-		id[pos] = alphabet[n%58]
-		n /= 58
-	}
-	return string(id)
 }
 
 func (a *App) searchPage(ctx context.Context, d *feedData) error {

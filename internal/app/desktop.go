@@ -295,7 +295,7 @@ func (a *App) handleSecondInstance(args []string, wd string) {
 			go func() {
 				bvid, aid, ok := client.ResolveVideoTarget(ctx, arg)
 				if bvid == "" && aid > 0 && aid < 1<<51 {
-					bvid = bvidForAID(aid)
+					bvid = bili.BVIDForAID(aid)
 				}
 				if !ok || bvid == "" {
 					return

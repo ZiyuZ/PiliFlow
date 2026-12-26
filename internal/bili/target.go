@@ -16,6 +16,22 @@ var (
 	shortCode = regexp.MustCompile(`^[0-9A-Za-z_-]{1,64}$`)
 )
 
+// BVIDForAID converts a numeric archive ID without a network lookup.
+// Bilibili's public video ID format encodes the 51-bit aid in nine base58 digits.
+func BVIDForAID(aid int64) string {
+	if aid <= 0 || aid >= 1<<51 {
+		return ""
+	}
+	const alphabet = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf"
+	id := []byte("BV1000000000")
+	n := (1<<51 | aid) ^ 23442827791579
+	for _, pos := range []int{11, 10, 3, 8, 4, 6, 5, 7, 9} {
+		id[pos] = alphabet[n%58]
+		n /= 58
+	}
+	return string(id)
+}
+
 func parseID(id string) (string, int64, bool) {
 	if bvID.MatchString(id) {
 		return "BV" + id[2:], 0, true

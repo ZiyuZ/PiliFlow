@@ -160,6 +160,10 @@ func (item post) imageCount() int {
 	return len(item.gallery)
 }
 
+func (item post) referencedVideo() bool {
+	return item.video && item.live != nil && item.live.Type != "" && item.live.Type != "video"
+}
+
 func galleryColumns(n int) int {
 	if n == 2 || n == 4 {
 		return 2
@@ -184,14 +188,19 @@ func (item post) estimatedHeight() int {
 	if item.body != "" {
 		h += 10 + 22*lines(item.body)
 	}
-	if item.video {
+	if item.referencedVideo() {
+		h += 10 + 22 + 78 + 16
+		if item.quote != "" {
+			h += 8 + 21*lines(item.quote)
+		}
+	} else if item.video {
 		titleLines := 1
 		if item.live != nil && item.live.Video != nil {
 			titleLines = min(2, lines(item.live.Video.Title))
 		}
 		h += 10 + 390*9/16 + 10 + titleLines*21 + 4 + 16
 	}
-	if item.quote != "" {
+	if item.quote != "" && !item.referencedVideo() {
 		h += 10 + 16 + 21*lines(item.quote)
 		if item.source != "" {
 			h += 20
@@ -261,6 +270,20 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 		c = card(v)
 	}
 	full := s.Of(s.Width(s.Fill), s.MinWidth(0))
+	reference := post.referencedVideo()
+	videoLink := func(el ui.Element) ui.Element {
+		return el.Group().Label(v.Title).PopoverMenu(a.videoCardMenu(v)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
+			if e.Kind == ui.PointerRelease && e.Button == 2 {
+				a.open(v, false)
+			}
+		}).Style(full, s.Cursor(s.CursorPointer))
+	}
+	videoDetails := func() {
+		ui.Text(v.Title).Style(theme.CardTitle, full, s.MaxLines(2), s.GroupHover(s.TextColor(p.AccentText)))
+		if c.Views != "" {
+			ui.Text(c.Views+" 播放").Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
+		}
+	}
 	authorHeader := func() {
 		ui.Row().Style(full, s.Align(s.Center), s.Gap(8)).Children(func() {
 			author := ui.Row()
@@ -280,7 +303,18 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 				}
 				ui.Text(name).Style(theme.Body, s.FontWeight(600), s.MaxLines(1), s.MinWidth(0))
 			})
-			ui.Text("·").Style(theme.Caption, s.TextColor(p.TextMuted))
+			if post.video {
+				action := "投稿了视频"
+				if reference {
+					action = "引用了视频"
+					if post.live.Type == "forward" {
+						action = "转发了视频"
+					}
+				}
+				ui.Text(action).Style(theme.Caption, s.Shrink(0), s.TextColor(p.TextSecondary))
+			} else {
+				ui.Text("·").Style(theme.Caption, s.TextColor(p.TextMuted))
+			}
 			ui.Text(post.when).Style(theme.Caption, theme.Tabular, s.Shrink(0), s.TextColor(p.TextMuted))
 			ui.Spacer()
 			if post.video {
@@ -310,14 +344,35 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 		})
 	}
 	quoteBlock := func() {
-		if post.quote == "" {
+		if post.quote == "" && !reference {
 			return
 		}
-		ui.Column().Style(full, s.Padding(8, 12), s.Gap(4), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(0, 0, 0, 3), s.BorderColor(p.AccentSoft)).Children(func() {
-			if post.source != "" {
+		ui.Column().Style(full, s.Padding(10, 12), s.Gap(8), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(0, 0, 0, 3), s.BorderColor(p.AccentSoft)).Children(func() {
+			if reference && (v.Author != "" || post.source != "") {
+				author := v.Author
+				if author == "" {
+					author = post.source
+				}
+				link := ui.Row().Style(s.MinWidth(0), s.Align(s.Center), s.Gap(6))
+				if v.AuthorMID > 0 {
+					link.Label("查看原作者 " + author + " 的空间").Style(s.Cursor(s.CursorPointer)).OnClick(func() { a.openUser(v.AuthorMID, author, post.live.Video.AuthorFace) })
+				}
+				link.Children(func() {
+					ui.Icon(w.Share).Style(s.Size(14), s.TextColor(p.TextMuted))
+					ui.Text("@"+author).Style(theme.Caption, s.MaxLines(1), s.MinWidth(0), s.FontWeight(600), s.TextColor(p.AccentText))
+				})
+			} else if post.source != "" {
 				ui.Text(post.source).Style(theme.Caption, full, s.FontWeight(500), s.TextColor(p.AccentText))
 			}
-			ui.Text(post.quote).Style(theme.Body, full, s.TextColor(p.TextSecondary), s.LineHeight(1.55))
+			if post.quote != "" {
+				ui.Text(post.quote).Style(theme.Body, full, s.TextColor(p.TextSecondary), s.LineHeight(1.55))
+			}
+			if reference {
+				videoLink(ui.Row()).Style(s.Gap(10), s.Align(s.Center), s.Background(p.Surface), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
+					ui.Box().Style(s.Width(s.Percent(40)), s.MaxWidth(160), s.Shrink(0)).Children(func() { w.CoverFlush(c) })
+					ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Width(0), s.Gap(5), s.Padding(6, 8, 6, 0)).Children(videoDetails)
+				})
+			}
 		})
 	}
 
@@ -331,20 +386,13 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 				}
 			})
 			// Segment 2: Full-bleed edge-to-edge video band (no side padding, no inner corner radius)
-			if post.video {
-				ui.Column().Group().Label(v.Title).PopoverMenu(a.videoCardMenu(v)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
-					if e.Kind == ui.PointerRelease && e.Button == 2 {
-						a.open(v, false)
-					}
-				}).Style(full, s.Cursor(s.CursorPointer), s.Background(p.Bg), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
+			if post.video && !reference {
+				videoLink(ui.Column()).Style(s.Background(p.Bg), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
 					w.CoverFlush(c)
-					ui.Column().Style(full, s.Padding(10, 16, 11), s.Gap(4)).Children(func() {
-						ui.Text(v.Title).Style(theme.CardTitle, full, s.MaxLines(2), s.GroupHover(s.TextColor(p.AccentText)))
-						ui.Text(c.Views+" 播放").Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
-					})
+					ui.Column().Style(full, s.Padding(10, 16, 11), s.Gap(4)).Children(videoDetails)
 				})
 			}
-			if post.quote != "" || post.imageCount() > 0 {
+			if reference || post.quote != "" || post.imageCount() > 0 {
 				ui.Column().Style(full, s.Padding(0, 16, 12), s.Gap(10)).Children(func() {
 					quoteBlock()
 					a.renderGallery(post)
@@ -361,27 +409,20 @@ func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 		if post.body != "" {
 			ui.Text(post.body).Style(theme.Body, full, s.LineHeight(1.55))
 		}
-		if post.video {
+		if post.video && !reference {
 			var region ui.Element
 			if stacked {
 				region = ui.Column()
 			} else {
 				region = ui.Row()
 			}
-			region.Group().Label(v.Title).PopoverMenu(a.videoCardMenu(v)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
-				if e.Kind == ui.PointerRelease && e.Button == 2 {
-					a.open(v, false)
-				}
-			}).Style(full, s.Gap(10), s.Cursor(s.CursorPointer)).Children(func() {
+			videoLink(region).Style(s.Gap(10)).Children(func() {
 				if stacked {
 					w.Cover(c)
 				} else {
 					ui.Box().Style(s.Width(176), s.Shrink(0)).Children(func() { w.Cover(c) })
 				}
-				ui.Column().Style(full, s.Gap(4)).Children(func() {
-					ui.Text(v.Title).Style(theme.CardTitle, full, s.MaxLines(2), s.GroupHover(s.TextColor(p.AccentText)))
-					ui.Text(c.Views+" 播放").Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
-				})
+				ui.Column().Style(full, s.Gap(4)).Children(videoDetails)
 			})
 		}
 		quoteBlock()
@@ -444,7 +485,14 @@ func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter, cols int) {
 			if filter != 0 && filter != kind {
 				continue
 			}
-			items = append(items, post{live: v, when: v.TimeLabel, body: v.Text, video: v.Video != nil, source: v.QuoteSource, quote: strings.TrimSpace(v.QuoteTitle + "\n" + v.QuoteText), shares: countLabel(v.Shares), replies: countLabel(v.Comments), likes: countLabel(v.Likes)})
+			quote := strings.TrimSpace(v.QuoteTitle + "\n" + v.QuoteText)
+			if v.Video != nil && v.QuoteTitle == v.Video.Title {
+				quote = strings.TrimSpace(v.QuoteText)
+				if quote == v.Video.Title {
+					quote = ""
+				}
+			}
+			items = append(items, post{live: v, when: v.TimeLabel, body: v.Text, video: v.Video != nil, source: v.QuoteSource, quote: quote, shares: countLabel(v.Shares), replies: countLabel(v.Comments), likes: countLabel(v.Likes)})
 		}
 	}
 	a.waterfall(p, items, cols)

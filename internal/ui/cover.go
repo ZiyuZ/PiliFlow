@@ -46,7 +46,10 @@ func normalizeImageURL(raw string, maxSide int) string {
 }
 
 func RemoteImageContain(raw string, maxSide int) ui.Element {
-	return netimage.Image(normalizeImageURL(raw, max(maxSide, 320)), netimage.Options{MaxSide: maxSide, Fit: ui.Contain}).Style(s.Size(s.Fill))
+	// ui.Contain is zero, which netimage.Image treats as its default (Cover).
+	// Keep the async loader and cache, but apply the fit on the image itself.
+	src := netimage.Load(normalizeImageURL(raw, maxSide), netimage.Options{MaxSide: maxSide})
+	return ui.Image(src.Get).Fit(ui.Contain).Style(s.Size(s.Fill), s.MinWidth(0), s.MinHeight(0))
 }
 
 func RemoteImage(raw string, maxSide int) ui.Element {
