@@ -2,6 +2,7 @@ package app
 
 import (
 	"log"
+	"net/http"
 	"reflect"
 	"sync"
 	"time"
@@ -22,6 +23,8 @@ type App struct {
 	nav             navHistory
 	dynamicComments *ui.Signal[*dynamicDiscussion]
 	savingImage     *ui.Signal[bool]
+	copyingImage    bool
+	imageClient     *http.Client
 	update          updateController
 	authController
 	feedController
@@ -91,6 +94,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a.initHistory()
 	a.dynamicComments = ui.NewSignal((*dynamicDiscussion)(nil))
 	a.savingImage = ui.NewSignal(false)
+	a.imageClient = http.DefaultClient
 	a.post = mygo.RunOnMain
 	a.toast = func(string) {}
 	a.cfgSaver = store.NewConfigSaver(path, 300*time.Millisecond, func(err error) { a.post(func() { a.toast("保存配置失败 · " + err.Error()) }) })

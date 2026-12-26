@@ -214,6 +214,13 @@ func TestOriginalDownload(t *testing.T) {
 	defer server.Close()
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "image.png")
+	downloadOriginal := func(raw, dest string) error {
+		data, err := fetchOriginal(t.Context(), server.Client(), raw)
+		if err != nil {
+			return err
+		}
+		return writeOriginal(data, dest)
+	}
 	if err := downloadOriginal(server.URL, dest); err != nil {
 		t.Fatal(err)
 	}

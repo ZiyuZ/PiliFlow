@@ -1,0 +1,196 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+type lightboxState struct {
+	pics  []string
+	index int
+}
+
+func fullImageURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(raw, "//") {
+		raw = "https:" + raw
+	} else if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	u.Scheme = "https"
+	u.Path, _, _ = strings.Cut(u.Path, "@")
+	return u.String()
+}
+
+func (a *App) openLightbox(pics []string, index int) {
+	if index >= 0 && index < len(pics) {
+		a.imageLightbox.Set(lightboxState{slices.Clone(pics), index})
+	}
+}
+
+func (a *App) lightboxDialog(_ theme.Palette) {
+	open := ui.NewSignal(len(a.imageLightbox.Peek().pics) > 0)
+	ui.Watch(func() bool { return len(a.imageLightbox.Get().pics) > 0 }, func(v, _ bool) { open.Set(v) })
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v {
+			a.imageLightbox.Set(lightboxState{})
+		}
+	})
+	w.ImageViewer(open, func() w.ImageViewerOptions {
+		state := a.imageLightbox.Peek()
+		urls := make([]string, len(state.pics))
+		for i, raw := range state.pics {
+			urls[i] = fullImageURL(raw)
+		}
+		client := a.imageClient
+		return w.ImageViewerOptions{
+			Images: urls, Index: state.index,
+			Load:    func(ctx context.Context, raw string) ([]byte, error) { return fetchOriginal(ctx, client, raw) },
+			OnIndex: func(i int) { state.index = i; a.imageLightbox.Set(state) },
+			Save:    a.saveOriginal, Copy: a.copyImage,
+			External: func(raw string) {
+				if raw != "" {
+					if err := mygo.Shell.OpenExternal(raw); err != nil {
+						a.toast("无法打开浏览器")
+					}
+				}
+			},
+		}
+	})
+}
+
+func (a *App) copyImage(data []byte) {
+	if a.copyingImage {
+		return
+	}
+	a.copyingImage = true
+	go func() {
+		buf, err := clipboardPNG(data)
+		if err == nil {
+			err = mygo.Clipboard.WriteImage(buf)
+		}
+		a.post(func() {
+			a.copyingImage = false
+			if err != nil {
+				a.toast("无法复制图片")
+				return
+			}
+			a.toast("已复制图片")
+		})
+	}()
+}
+
+func clipboardPNG(data []byte) ([]byte, error) {
+	img, format, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if format == "png" {
+		return data, nil
+	}
+	var buf bytes.Buffer
+	err = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, img)
+	return buf.Bytes(), err
+}
+
+func (a *App) saveOriginal(raw string, data []byte) {
+	if a.savingImage.Peek() || raw == "" {
+		return
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return
+	}
+	name := filepath.Base(u.Path)
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
+	switch ext {
+	case "jpg", "jpeg", "png", "webp", "gif", "avif", "bmp":
+	default:
+		name, ext = "image.jpg", "jpg"
+	}
+	a.savingImage.Set(true)
+	dest, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.win, Title: "保存原图", DefaultPath: name, Filters: []mygo.FileFilter{{Name: "图片", Extensions: []string{ext}}}})
+	if err != nil || dest == "" {
+		a.savingImage.Set(false)
+		if err != nil {
+			a.toast("无法打开保存窗口")
+		}
+		return
+	}
+	go func() {
+		err := writeOriginal(data, dest)
+		a.post(func() {
+			a.savingImage.Set(false)
+			if err != nil {
+				a.toast("保存失败 · " + friendlyError(err))
+				return
+			}
+			a.toast("已保存原图")
+		})
+	}()
+}
+
+func fetchOriginal(ctx context.Context, client *http.Client, raw string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Referer", "https://www.bilibili.com/")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "image/") {
+		return nil, fmt.Errorf("无法获取图片 (%s)", resp.Status)
+	}
+	const limit = 50 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 || len(data) > limit {
+		return nil, fmt.Errorf("图片为空或超过 50 MiB")
+	}
+	return data, nil
+}
+
+func writeOriginal(data []byte, dest string) error {
+	f, err := os.CreateTemp(filepath.Dir(dest), ".piliflow-image-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), dest)
+}

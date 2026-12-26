@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/draw"
+	"image/jpeg"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +20,28 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
 )
+
+func TestViewerClipboardPNG(t *testing.T) {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 350, 80)), nil); err != nil {
+		t.Fatal(err)
+	}
+	data, err := clipboardPNG(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil || img.Bounds() != image.Rect(0, 0, 350, 80) {
+		t.Fatal(err)
+	}
+	same, err := clipboardPNG(data)
+	if err != nil || !bytes.Equal(same, data) {
+		t.Fatal("PNG changed", err)
+	}
+	if _, err := clipboardPNG([]byte("not an image")); err == nil {
+		t.Fatal("invalid image accepted")
+	}
+}
 
 func TestDynamicVideoAttribution(t *testing.T) {
 	for _, style := range []string{"flush", "inset"} {
@@ -80,6 +104,7 @@ func TestDynamicLightboxContainsImageEdges(t *testing.T) {
 	netimage.SetClient(server.Client())
 	defer netimage.SetClient(nil)
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	a.imageClient = server.Client()
 	defer a.ctrl.Close()
 	pics := []string{server.URL + "/tall.png@100w.jpg", server.URL + "/wide.png@100w.jpg"}
 	view := ui.NewTester(func() {
