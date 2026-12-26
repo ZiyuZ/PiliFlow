@@ -135,11 +135,13 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(2)).Children(func() {
 				if b.isVOD() {
-					for _, opt := range []struct {
-						size  int
-						label string
-					}{{18, "小 18"}, {25, "标准 25"}} {
-						ui.Button(opt.label).Label("字号 "+opt.label).Style(theme.Caption, s.Padding(3, 4), s.Radius(theme.RadiusSM), s.When(func() bool { return b.vod.dmSize.Get() == opt.size }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { b.vod.dmSize.Set(opt.size) })
+					sizes := []int{18, 25}
+					labels := []string{"小 18", "标准 25"}
+					seg := w.SegmentedControl(p, labels, func() int { return slices.Index(sizes, b.vod.dmSize.Get()) },
+						func(i int) { b.vod.dmSize.Set(sizes[i]) }, 120)
+					seg.Label("弹幕字号")
+					for i, label := range labels {
+						seg.Choice(i).Label("字号 " + label).Style(s.Padding(3, 4))
 					}
 				}
 				ui.Spacer()

@@ -137,6 +137,7 @@ func SettingsRow(title, desc string, control func()) {
 }
 
 type Card struct {
+	OpenFeedback                                  func() string
 	Progress                                      func() float32
 	OnAuthor                                      func()
 	CoverURL                                      string

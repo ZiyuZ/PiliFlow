@@ -202,11 +202,12 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		return drawerLayout(size.Get(), ratio, cfg.DrawerMode, cfg.AdaptiveFallback)
 	}
 	stage.OnPointerMove(func(x, y float32) {
+		bounds := stage.Bounds()
+		a.pointer = ui.Point{X: bounds.X + x, Y: bounds.Y + y}
 		wake()
 		if !a.cfg.Peek().Player.DrawerHoverReveal || a.video(id).DrawerOpen {
 			return
 		}
-		bounds := stage.Bounds()
 		if bounds.W <= 0 {
 			return
 		}

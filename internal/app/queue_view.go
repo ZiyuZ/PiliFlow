@@ -45,7 +45,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 					} else if len(a.queue.Peek()) > 0 && len(a.defaultEpisodes(id)) == 0 {
 						a.playQueued(v, true)
 					} else {
-						a.playTab(a.tabs.OpenVideo(v, false), false)
+						a.playTab(a.openVideoTab(v), false)
 					}
 				}).Style(s.Padding(7, 10), s.Gap(8), s.Cursor(s.CursorPointer)).Children(func() {
 					w.CompactVideoRow(p, w.Card{Title: v.Title}, w.CompactRowOptions{QueueNumber: i + 1, Current: i == current, Meta: v.Author, Trailing: func() { w.Pill(durationLabel(v), p) }})

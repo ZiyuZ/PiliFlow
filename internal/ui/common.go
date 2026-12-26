@@ -19,27 +19,33 @@ func StripWheel(strip *ui.ScrollState, step func() float32) func(ui.ScrollEvent)
 		if ev.DX != 0 || ev.DY == 0 || strip.MaxX() == 0 {
 			return false
 		}
-		x := strip.X()
-		if target, _, ok := strip.Target(); ok {
-			x = target
+		var size float32
+		if step != nil && !ev.Precise {
+			size = step()
 		}
-		if step != nil && !ev.Precise && step() > 0 {
-			size := step()
-			if ev.DY > 0 {
-				x = (float32(math.Floor(float64(x/size+.001))) + 1) * size
-			} else {
-				x = (float32(math.Ceil(float64(x/size-.001))) - 1) * size
-			}
-		} else {
-			x += ev.DY
-		}
-		x = min(strip.MaxX(), max(0, x))
-		if ev.Precise || theme.ReduceMotion.Peek() {
-			strip.ScrollTo(x, 0)
-		} else {
-			strip.ScrollTo(x, 0, theme.AnimTab)
-		}
+		moveStrip(strip, ev.DY, size, ev.Precise)
 		return true
+	}
+}
+
+func moveStrip(strip *ui.ScrollState, delta, step float32, precise bool) {
+	x := strip.X()
+	if target, _, ok := strip.Target(); ok {
+		x = target
+	}
+	switch {
+	case step <= 0:
+		x += delta
+	case delta > 0:
+		x = (float32(math.Floor(float64(x/step+.001))) + 1) * step
+	default:
+		x = (float32(math.Ceil(float64(x/step-.001))) - 1) * step
+	}
+	x = min(strip.MaxX(), max(0, x))
+	if precise || theme.ReduceMotion.Peek() {
+		strip.ScrollTo(x, 0)
+	} else {
+		strip.ScrollTo(x, 0, theme.AnimTab)
 	}
 }
 

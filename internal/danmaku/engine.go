@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 )
@@ -94,8 +95,11 @@ func Process(items []bili.DanmakuItem, opts Options) []Bullet {
 // Treat the result and its slices as immutable.
 type Batch struct {
 	Bullets []Bullet
-	all     []Bullet
-	active  []*cluster
+	// Conservative text extent in em for finding candidates after a seek.
+	// The renderer uses actual shaped advances for movement and expiry.
+	MaxScrollEm float32
+	all         []Bullet
+	active      []*cluster
 }
 
 // Append processes a chronological extension with unchanged options. Rebuild
@@ -299,6 +303,7 @@ func Append(previous Batch, items []bili.DanmakuItem, opts Options) Batch {
 	n := len(previous.all) - len(previous.active)
 	bullets := make([]Bullet, n, n+len(all))
 	copy(bullets, previous.all[:n])
+	maxScrollEm := previous.MaxScrollEm
 	for _, c := range all {
 		raw := c.bestRaw
 		display := raw
@@ -313,6 +318,11 @@ func Append(previous Batch, items []bili.DanmakuItem, opts Options) Batch {
 			}
 			scale = s
 		}
+		var scrollEm float32
+		if c.cat == catScroll {
+			scrollEm = 2 * float32(utf8.RuneCountInString(display)) * scale
+			maxScrollEm = max(maxScrollEm, scrollEm)
+		}
 		bullets = append(bullets, Bullet{
 			ID:          c.item.ID,
 			TimeSec:     c.firstSec,
@@ -324,10 +334,11 @@ func Append(previous Batch, items []bili.DanmakuItem, opts Options) Batch {
 			DisplayText: display,
 			Count:       c.count,
 			Scale:       scale,
+			ScrollEm:    scrollEm,
 		})
 	}
 
-	result := Batch{all: bullets, active: active[head:]}
+	result := Batch{all: bullets, active: active[head:], MaxScrollEm: maxScrollEm}
 	if opts.DensityLimit > 0 {
 		const onScreenSec = 6.0
 		kept := make([]Bullet, 0, len(bullets))

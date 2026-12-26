@@ -27,9 +27,12 @@ func TestRailGroupsAtWindowEdges(t *testing.T) {
 	check := func(height float32) {
 		t.Helper()
 		v.Advance(time.Second)
-		home, history, private, settings := bounds("首页"), bounds("历史"), bounds("无痕模式"), bounds("设置")
-		if home.Y != theme.TitleBarHeight+10 || history.Y+history.H >= private.Y || settings.Y+settings.H != height-10 {
-			t.Fatalf("height %v: home %v, history %v, incognito %v, settings %v", height, home, history, private, settings)
+		if _, ok := v.Find("无痕模式"); ok || v.HasExactText("无痕") {
+			t.Fatal("incognito should only appear in settings")
+		}
+		home, history, settings := bounds("首页"), bounds("历史"), bounds("设置")
+		if home.Y != theme.TitleBarHeight+10 || history.Y+history.H >= settings.Y || settings.Y+settings.H != height-10 {
+			t.Fatalf("height %v: home %v, history %v, settings %v", height, home, history, settings)
 		}
 	}
 	check(820)

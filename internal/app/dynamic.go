@@ -39,6 +39,8 @@ var posts = []post{
 }
 
 func (a *App) refreshDynamic() {
+	a.rememberDynamic()
+	a.tabs.BrowseScroll[tabs.SectionDynamic] = 0
 	if scroll := a.scroll[tabs.SectionDynamic]; scroll != nil {
 		scroll.ScrollTo(0, 0)
 	}
@@ -57,37 +59,95 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 		if cols() == 3 {
 			return a.effectiveContentWidth(size.Get().Width)
 		}
-		return [...]float32{740, 1180}[cols()-1]
+		return a.effectiveContentWidth([...]float32{740, 1180}[cols()-1])
 	}), s.AlignSelf(s.Center))
+	var reading *dynamicReading
+	if a.bili != nil {
+		reading = a.trackDynamicReading(scroll, filter)
+	}
 	page.Children(func() {
 		ui.Row().Style(s.Padding(0, theme.PagePadX), s.Justify(s.Center)).Children(func() {
-			ui.Row().Style(centered, s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text("动态").Style(theme.PageTitle, s.PaddingRight(12))
-				w.SegmentedAuto(p, filter, []string{"全部", "视频投稿", "图文动态", "专栏转发"}).Label("动态类型").OnChange(func() { scroll.ScrollTo(0, 0) })
+			compact := func() bool { return size.Get().Width < 660 }
+			ui.Row().Style(centered, s.Align(s.Center), s.Gap(8), s.When(compact, s.Gap(4))).Children(func() {
+				ui.Text("动态").Style(theme.PageTitle, s.NoShrink(true), s.AlignSelf(s.Baseline), s.When(func() bool { return size.Get().Width >= 630 }, s.PaddingRight(12)))
+				types := w.SegmentedAuto(p, filter, []string{"全部", "视频投稿", "图文动态", "专栏转发"})
+				types.Style(s.AlignSelf(s.Baseline))
+				types.Label("动态类型").OnChange(func() {
+					a.rememberDynamic()
+					a.tabs.BrowseScroll[tabs.SectionDynamic] = 0
+					scroll.ScrollTo(0, 0)
+				})
 				ui.Spacer()
 				if a.bili != nil {
-					ui.DynamicOn(a.dynamicUnread.Get, func(n int) {
+					ui.DynamicOn(func() int {
+						if compact() {
+							return 0
+						}
+						return a.dynamicUnread.Get()
+					}, func(n int) {
 						if n > 0 {
 							label := fmt.Sprintf("有 %d 条新动态 · 刷新", n)
 							ui.ButtonBase().Label(label).OnClick(a.refreshDynamic).Style(s.Height(28), s.Padding(0, 10), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Align(s.Center)).Children(func() {
-								ui.Text(label).Style(theme.Caption, theme.Tabular, s.FontWeight(600), s.TextColor(p.AccentText))
+								ui.Text(func() string {
+									if size.Get().Width < 820 {
+										return fmt.Sprintf("%d 条新动态", n)
+									}
+									return label
+								}).Style(s.MaxLines(1), theme.Caption, theme.Tabular, s.FontWeight(600), s.TextColor(p.AccentText))
 							})
 						}
 					})
-					w.IconButton(w.RefreshCw, "刷新", a.refreshDynamic, s.Size(30), s.TextColor(p.TextSecondary))
+				}
+				a.topButton(p, scroll)
+				if reading != nil {
+					reading.button(p)
+					ui.DynamicOn(func() int {
+						if compact() {
+							return a.dynamicUnread.Get()
+						}
+						return 0
+					}, func(n int) {
+						if n <= 0 {
+							w.IconButton(w.RefreshCw, "刷新", a.refreshDynamic, s.Size(30), s.TextColor(p.TextSecondary))
+							return
+						}
+						label := fmt.Sprintf("有 %d 条新动态 · 刷新", n)
+						ui.ButtonBase().Label("刷新").Tooltip(label).OnClick(a.refreshDynamic).Style(s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Gap(4), s.Padding(0, 6), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Background(p.AccentSoft), s.TextColor(p.AccentText)).Children(func() {
+							ui.Icon(w.RefreshCw).Style(s.Size(14))
+							count := fmt.Sprint(n)
+							if n > 99 {
+								count = "99+"
+							}
+							ui.Text(count).Style(theme.Caption, theme.Tabular)
+						})
+					})
 				}
 				ui.PrimaryButton("").Label("连播动态视频").OnClick(a.startDynamicQueue).Style(s.Padding(7, 12), s.Gap(6), s.Radius(theme.RadiusSM), s.Background(p.Accent), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentHover))).Children(func() {
 					ui.Icon(w.Play).Style(s.Size(16), s.TextColor(p.OnAccent))
-					ui.Text("连播动态视频").Style(theme.Body, s.FontWeight(600), s.TextColor(p.OnAccent))
+					ui.Show(func() bool { return size.Get().Width >= 750 }, func() { ui.Text("连播动态视频").Style(theme.Body, s.FontWeight(600), s.TextColor(p.OnAccent)) })
 				})
 			})
 		})
 		if a.bili != nil && a.auth.Peek().IsSignedIn() {
 			a.followFilters(p)
 		}
-		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(10, theme.PagePadX, 24)).Children(func() {
+		viewport := w.TrackFeed(ui.ScrollView(), scroll).Style(s.Size(s.Fill), s.Padding(10, theme.PagePadX, 24))
+		if reading != nil {
+			reading.viewport = viewport
+		}
+		viewport.Children(func() {
 			ui.Column().Style(centered, s.Gap(theme.CardGap)).Children(func() {
-				ui.DynamicOn(cols, func(n int) {
+				// A zero-width first layout would mistakenly lock a first-row
+				// card as a divider in a temporary single-column waterfall.
+				ui.DynamicOn(func() int {
+					if size.Get().Width <= 0 {
+						return 0
+					}
+					return cols()
+				}, func(n int) {
+					if n == 0 {
+						return
+					}
 					style := ui.NewMemo(func() string {
 						if a.cfg == nil {
 							return ""
@@ -98,7 +158,7 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 						_ = style.Get()
 						i := filter.Get()
 						if a.bili != nil {
-							a.dynamicPostGrid(p, a.feeds[tabs.SectionDynamic].state.Get, i, n)
+							a.dynamicPostGrid(p, a.feeds[tabs.SectionDynamic].state.Get, i, n, reading)
 							return
 						}
 						var items []post
@@ -168,7 +228,7 @@ func (item post) estimatedHeight() int {
 		for line := range strings.SplitSeq(text, "\n") {
 			n += max(1, (utf8.RuneCountInString(line)+25)/26)
 		}
-		return n
+		return min(n, dynamicPreviewLines+1)
 	}
 	// Padding and borders, author, divider, footer and two gaps.
 	h := 26 + 30 + 1 + 28 + 20
@@ -242,7 +302,7 @@ func (a *App) dynamicCardStyle() string {
 }
 
 func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter, cols int) {
-	a.dynamicPostGrid(p, func() *feedData { return d }, filter, cols)
+	a.dynamicPostGrid(p, func() *feedData { return d }, filter, cols, nil)
 }
 
 func (a *App) filteredPosts(d *feedData, filter int) []post {
@@ -276,18 +336,77 @@ func (a *App) filteredPosts(d *feedData, filter int) []post {
 	return items
 }
 
-func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, cols int) {
-	columns := ui.NewMemoFunc(func() [][]post { return distributeWaterfall(a.filteredPosts(get(), filter), cols) }, nil)
-	empty := func() bool { return len(columns.Get()[0]) == 0 }
-	ui.Show(func() bool { return !empty() }, func() {
+func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, cols int, reading *dynamicReading) {
+	// Split in feed order before balancing columns. The saved post always
+	// starts the left column of the second waterfall, even after a resize.
+	type layout struct {
+		above, below [][]post
+		atTop        bool
+	}
+	grid := ui.NewMemoFunc(func() layout {
+		items := a.filteredPosts(get(), filter)
+		cut := len(items)
+		var result layout
+		if reading != nil {
+			if id := reading.anchor.Get(); id != "" {
+				for i, item := range items {
+					if item.live.ID == id {
+						// Keep the first row intact. There is no earlier row to
+						// separate, even if the saved post is in column two.
+						if i < cols {
+							result.atTop = true
+						} else {
+							cut = i
+						}
+						break
+					}
+				}
+			}
+		}
+		if cut > 0 {
+			result.above = distributeWaterfall(items[:cut], cols)
+		}
+		if cut < len(items) {
+			result.below = distributeWaterfall(items[cut:], cols)
+		}
+		return result
+	}, nil)
+	section := func(columns func() [][]post) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap)).Children(func() {
 			for i := range cols {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill), s.Gap(theme.CardGap)).Children(func() {
-					ui.For(func() []post { return columns.Get()[i] }, func(item post) string { return item.live.ID }, func(item post) { a.feedCard(item, p, cols > 1) })
+					ui.For(func() []post {
+						if list := columns(); i < len(list) {
+							return list[i]
+						}
+						return nil
+					}, func(item post) string { return item.live.ID }, func(item post) {
+						card := a.feedCard(item, p, cols > 1)
+						if reading != nil {
+							reading.trackCard(item.live.ID, card)
+						}
+					})
 				})
 			}
 		})
+	}
+	ui.Show(func() bool { return grid.Get().above != nil }, func() {
+		section(func() [][]post { return grid.Get().above })
 	})
+	if reading != nil {
+		ctx := ui.Current()
+		ui.Watch(func() bool { return grid.Get().atTop }, func(top, _ bool) {
+			reading.atTop.Set(top)
+			if top {
+				reading.seeking.Set(false)
+			}
+		})
+		ui.Show(func() bool { return grid.Get().below != nil }, func() {
+			a.holdDynamicDivider(reading.scope, reading.anchor.Peek(), ctx.Now())
+			reading.divider(p)
+			section(func() [][]post { return grid.Get().below })
+		})
+	}
 	load := func() { a.loadFeed(tabs.SectionDynamic, 0, true) }
 	ui.Dynamic(func() {
 		d := get()
@@ -299,7 +418,7 @@ func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, col
 		case d.errText != "" && !d.more:
 			w.StateCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", func() { a.reload(tabs.SectionDynamic) })
 		default:
-			if empty() {
+			if g := grid.Get(); g.above == nil && g.below == nil {
 				ui.Text("暂无此类动态").Style(theme.Body, s.TextColor(p.TextMuted))
 			}
 			pageFooter(p, d, load)

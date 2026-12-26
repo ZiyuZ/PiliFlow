@@ -20,6 +20,9 @@ func (a *queueController) replaceHistory(list []tabs.VideoSnapshot) {
 
 func (a *App) selectHistoryOwner(uid string) {
 	if a.historyUID != uid {
+		a.startedTab = ""
+		a.openedQuery.Set("")
+		a.onlyUnwatched.Set(false)
 		a.historyUID = uid
 		a.paused.Set(false)
 		a.replaceHistory(nil)
@@ -41,7 +44,7 @@ func (a *queueController) recordVideo(v tabs.VideoSnapshot) {
 }
 
 func (a *App) updateHistory(v tabs.VideoSnapshot) {
-	if v.IsLive || !a.canRecordHistory() {
+	if v.IsLive || a.startedTab == "" || a.startedTab != a.tabs.PlayingID.Peek() || !a.canRecordHistory() {
 		return
 	}
 	i := queueIndex(a.history, v.ID)
@@ -67,6 +70,51 @@ func (a *App) updateHistory(v tabs.VideoSnapshot) {
 	a.latestProgress.Set(v)
 }
 
+// Loading and restoring a paused tab do not imply a view.
+func (a *App) playbackStarted() {
+	id := a.tabs.PlayingID.Peek()
+	if id == "" || id == a.startedTab || a.ctrl.Status.Peek() != player.Playing || !a.canRecordHistory() {
+		return
+	}
+	v := a.video(id)
+	media := v.ID
+	if bv := onlineID(v); bv != "" && a.bili != nil {
+		media = bv
+	}
+	if v.ID == "" || v.IsLive || a.ctrl.Source.Peek().ID != a.sourceID(id, media) {
+		return
+	}
+	a.startedTab = id
+	v.PositionSec = a.ctrl.Position.Peek().Seconds()
+	a.recordVideo(v)
+	a.refreshOpened(v, v.ID, true)
+}
+
+func recentMetadata(v tabs.VideoSnapshot) store.RecentVideo {
+	cover, _, _ := strings.Cut(v.CoverURL, "?")
+	return store.RecentVideo{
+		SeasonID: v.SeasonID, EpisodeID: v.EpisodeID,
+		BVID: onlineID(v), AID: v.AID, CID: v.CID, PartIndex: v.PartIndex, Title: v.Title,
+		Author: v.Author, AuthorMID: v.AuthorMID, CoverURL: cover,
+		DurationSec: v.DurationSec, PositionSec: min(v.PositionSec, v.DurationSec), ViewedAt: v.ViewedAt,
+	}
+}
+
+func recentID(v store.RecentVideo) string {
+	if v.EpisodeID > 0 || v.SeasonID > 0 {
+		return seasonSnapshot(v.SeasonID, v.EpisodeID, "").ID
+	}
+	return v.BVID
+}
+
+func recentSnapshot(v store.RecentVideo) tabs.VideoSnapshot {
+	return tabs.VideoSnapshot{
+		ID: recentID(v), IsPGC: v.EpisodeID > 0 || v.SeasonID > 0, SeasonID: v.SeasonID, EpisodeID: v.EpisodeID, BVID: v.BVID, AID: v.AID, CID: v.CID, PartIndex: v.PartIndex, Title: v.Title,
+		Author: v.Author, AuthorMID: v.AuthorMID, CoverURL: v.CoverURL,
+		DurationSec: v.DurationSec, PositionSec: min(v.PositionSec, v.DurationSec), ViewedAt: v.ViewedAt,
+	}
+}
+
 func (a *App) captureRecent(s *store.SessionSnapshot) {
 	s.RecentUID, s.HistoryPaused = a.historyUID, a.paused.Peek()
 	s.RecentVideos = make([]store.RecentVideo, 0, len(a.history))
@@ -75,13 +123,7 @@ func (a *App) captureRecent(s *store.SessionSnapshot) {
 		if id == "" || v.IsLive || v.PositionSec <= 0 || v.DurationSec <= 0 {
 			continue
 		}
-		cover, _, _ := strings.Cut(v.CoverURL, "?")
-		s.RecentVideos = append(s.RecentVideos, store.RecentVideo{
-			SeasonID: v.SeasonID, EpisodeID: v.EpisodeID,
-			BVID: id, AID: v.AID, CID: v.CID, PartIndex: v.PartIndex, Title: v.Title,
-			Author: v.Author, AuthorMID: v.AuthorMID, CoverURL: cover,
-			DurationSec: v.DurationSec, PositionSec: min(v.PositionSec, v.DurationSec), ViewedAt: v.ViewedAt,
-		})
+		s.RecentVideos = append(s.RecentVideos, recentMetadata(v))
 	}
 }
 
@@ -92,15 +134,7 @@ func (a *App) restoreRecent(s store.SessionSnapshot) {
 		if v.BVID == "" || v.DurationSec <= 0 || v.PositionSec <= 0 {
 			continue
 		}
-		key := v.BVID
-		if v.EpisodeID > 0 {
-			key = seasonSnapshot(v.SeasonID, v.EpisodeID, "").ID
-		}
-		a.history = append(a.history, tabs.VideoSnapshot{
-			ID: key, IsPGC: v.EpisodeID > 0, SeasonID: v.SeasonID, EpisodeID: v.EpisodeID, BVID: v.BVID, AID: v.AID, CID: v.CID, PartIndex: v.PartIndex, Title: v.Title,
-			Author: v.Author, AuthorMID: v.AuthorMID, CoverURL: v.CoverURL,
-			DurationSec: v.DurationSec, PositionSec: min(v.DurationSec, v.PositionSec), ViewedAt: v.ViewedAt,
-		})
+		a.history = append(a.history, recentSnapshot(v))
 		if len(a.history) == recentLimit {
 			break
 		}

@@ -33,17 +33,37 @@ type timelineView struct {
 	requestShots func()
 }
 
+func (a *App) currentTimeline(id tabs.TabID) *videoTimeline {
+	b := a.live.Get()
+	if !b.isVOD() || b.id != id || a.bili == nil {
+		return nil
+	}
+	if st := b.stream.Get(); st == nil || st.err != nil || b.vod.preview {
+		return nil
+	}
+	return b.vod.timeline.Get()
+}
+
+const heatExtraHeight = 12
+
+func hasHeat(h *bili.Heatmap, duration time.Duration) bool {
+	return h != nil && len(h.Values) > 1 && h.Step > 0 && duration > 0
+}
+
+// Keep the same clearance above the controls when the heat curve appears.
+func (a *App) aboveControls(id tabs.TabID, bottom float32) func() float32 {
+	return func() float32 {
+		if a.cfg.Get().Player.TimelineHeat {
+			if t := a.currentTimeline(id); t != nil && hasHeat(t.heat.Get(), a.ctrl.Duration.Get()) {
+				return bottom + heatExtraHeight
+			}
+		}
+		return bottom
+	}
+}
+
 func (a *App) bindTimeline(id tabs.TabID) *timelineView {
-	current := ui.NewMemo(func() *videoTimeline {
-		b := a.live.Get()
-		if !b.isVOD() || b.id != id || a.bili == nil {
-			return nil
-		}
-		if st := b.stream.Get(); st == nil || st.err != nil || b.vod.preview {
-			return nil
-		}
-		return b.vod.timeline.Get()
-	})
+	current := ui.NewMemo(func() *videoTimeline { return a.currentTimeline(id) })
 	enabled := ui.NewMemo(func() *videoTimeline {
 		if a.cfg.Get().Player.TimelineHeat {
 			return current.Get()
@@ -124,24 +144,39 @@ func (v *timelineView) preview(position func() float64) {
 	})
 }
 
-func paintHeat(b *ui.Painter, r ui.Rect, mid float32, p theme.Palette, h *bili.Heatmap, duration float64) {
-	if h == nil || duration <= 0 || r.W <= 0 {
+func paintHeat(b *ui.Painter, path *ui.Path, r ui.Rect, mid float32, p theme.Palette, h *bili.Heatmap, duration time.Duration) {
+	if !hasHeat(h, duration) || r.W <= 0 {
 		return
 	}
-	// Collapse each group to its peak, limiting draw calls on long videos.
-	stride := max(1, (len(h.Values)+319)/320)
-	x, y := r.X, mid-4
+	// Keep local peaks at the resolution of the track. Use the time of each
+	// bin's center, including a partial last bin at the end of the video.
+	seconds := duration.Seconds()
+	bins := max(1, int(r.W/4))
+	stride := max(1, (len(h.Values)+bins-1)/bins)
+	base, right := mid-6, r.X+r.W
+	x, y := r.X, base
+	path.Reset().MoveTo(x, y)
 	for i := 0; i < len(h.Values); i += stride {
-		var peak float64
-		for _, value := range h.Values[i:min(len(h.Values), i+stride)] {
-			peak = max(peak, value)
-		}
-		next := r.X + r.W*float32(min(1, float64(i+stride)*h.Step/duration))
-		top := mid - 4 - 6*float32(peak)
-		b.Line(x, y, next, top, 1.5, p.Accent.Alpha(.8))
-		if next >= r.X+r.W {
+		start := float64(i) * h.Step
+		if start >= seconds {
 			break
 		}
-		x, y = next, top
+		j := min(len(h.Values), i+stride)
+		end := min(seconds, float64(j)*h.Step)
+		var peak float64
+		for k := i; k < j && float64(k)*h.Step < seconds; k++ {
+			peak = max(peak, h.Values[k])
+		}
+		nx := r.X + r.W*float32((start+end)/(2*seconds))
+		ny := base - 11*float32(peak)
+		// The midpoint joins give both sides the same tangent. A single
+		// stroke avoids seams from compositing many translucent segments.
+		path.QuadTo(x, y, (x+nx)/2, (y+ny)/2)
+		x, y = nx, ny
 	}
+	endX := r.X + r.W*float32(min(1, float64(len(h.Values))*h.Step/seconds))
+	path.QuadTo(x, y, (x+endX)/2, (y+base)/2).QuadTo(endX, base, right, base)
+	b.StrokePath(path, 1.5, p.Accent.Alpha(.88))
+	path.LineTo(right, mid-3).LineTo(r.X, mid-3).Close()
+	b.FillPathGradient(path, ui.LinearGradient{Angle: 180, From: p.Accent.Alpha(.22), To: p.Accent.Alpha(0)})
 }

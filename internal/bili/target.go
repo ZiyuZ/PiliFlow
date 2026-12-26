@@ -96,8 +96,36 @@ func (c *Client) ResolveVideoTarget(ctx context.Context, input string) (string, 
 // LinkTarget is a validated destination, never a URL to fetch directly.
 type LinkTarget struct {
 	SeasonID, EpisodeID int64
+	ArticleID, OpusID   int64
 	BVID                string
 	AID, RoomID, MID    int64
+}
+
+// Construct external reading links from typed IDs. Never launch a server-supplied URL.
+func (t LinkTarget) ReadingURL() string {
+	switch {
+	case t.ArticleID > 0:
+		return site + "/read/cv" + num(t.ArticleID)
+	case t.OpusID > 0:
+		return site + "/opus/" + num(t.OpusID)
+	}
+	return ""
+}
+
+func readingTarget(path string) (LinkTarget, bool) {
+	kind, raw, ok := strings.Cut(path, "/")
+	if !ok || strings.Contains(raw, "/") {
+		return LinkTarget{}, false
+	}
+	switch kind {
+	case "read":
+		id := pathID(strings.TrimPrefix(raw, "cv"))
+		return LinkTarget{ArticleID: id}, id > 0
+	case "opus":
+		id := pathID(raw)
+		return LinkTarget{OpusID: id}, id > 0
+	}
+	return LinkTarget{}, false
 }
 
 func ParseLink(input string) (LinkTarget, bool) {
@@ -137,6 +165,10 @@ func pgcTarget(id string) (LinkTarget, bool) {
 }
 func resolveLink(ctx context.Context, transport http.RoundTripper, input string, follow bool) (LinkTarget, bool) {
 	input = strings.TrimSpace(input)
+	if len(input) > 2 && strings.EqualFold(input[:2], "cv") && !strings.Contains(input, "/") {
+		id := pathID(input[2:])
+		return LinkTarget{ArticleID: id}, id > 0
+	}
 	if t, ok := pgcTarget(input); ok {
 		return t, true
 	}
@@ -166,7 +198,7 @@ func resolveLink(ctx context.Context, transport http.RoundTripper, input string,
 			if id, ok := strings.CutPrefix(p, "video/"); ok {
 				return videoTarget(id)
 			}
-			return LinkTarget{}, false
+			return readingTarget(p)
 		case "b23.tv", "bili2233.cn":
 			if id, ok := strings.CutPrefix(p, "video/"); ok {
 				return videoTarget(id)

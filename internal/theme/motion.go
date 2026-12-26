@@ -48,7 +48,16 @@ func TransitionPress() *ui.Transition {
 	return transition(ui.Transition{Animation: AnimPress, Pose: true})
 }
 func TransitionTab() *ui.Transition {
-	return transition(ui.Transition{Animation: AnimTab, Position: true, Pose: true, Colors: true, Opacity: true})
+	return transition(ui.Transition{Animation: AnimTab, Colors: true, Opacity: true})
+}
+func TransitionTabOpen() *ui.Transition {
+	return transition(ui.Transition{Animation: spring(165*time.Millisecond, .08), Pose: true, Colors: true, Opacity: true})
+}
+func TransitionTabCue() *ui.Transition {
+	return transition(ui.Transition{Animation: spring(145*time.Millisecond, .12), Pose: true, Opacity: true, ExitDuration: 115 * time.Millisecond, ExitEase: ui.EaseOut})
+}
+func TransitionCoverFeedback() *ui.Transition {
+	return transition(ui.Transition{Animation: fade(90 * time.Millisecond), Opacity: true, ExitDuration: 160 * time.Millisecond, ExitEase: ui.EaseOut})
 }
 func TransitionDrawer() *ui.Transition {
 	return transition(ui.Transition{Animation: AnimDrawer, Pose: true, Position: true, Opacity: true})

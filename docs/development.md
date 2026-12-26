@@ -49,6 +49,7 @@ PowerShell 下可先设置 `$env:GOFLAGS = "-tags=release"` 再执行上述 `go 
 安装包分发规则：
 
 - 将编译出的 `PiliFlow.exe` 重命名为 `*-setup.exe` 即进入安装模式，重命名为 `uninstall.exe` 或传入 `--uninstall` 进入卸载模式。
+- 版本发现与应用内升级相互独立。客户端从 GitHub Releases 按平台选择便携包或更新包，使用附件 ID 通过 HTTPS 下载。没有适用包时仍展示更新说明和发行页入口。
 - 通过 `--restore-session` 参数可在应用内原地更新重启后强制恢复上次标签页。
 
 ## 目录结构
@@ -67,7 +68,7 @@ PowerShell 下可先设置 `$env:GOFLAGS = "-tags=release"` 再执行上述 `go 
 | `internal/theme` | 浅色/深色/影院调色板、强调色、动效与设计 Token |
 | `internal/ui` | 通用原生控件、视频卡片、骨架屏、Markdown 与图片查看器 |
 | `internal/installer` | Windows 安装/卸载逻辑、快捷方式、注册表项、`libmpv` 拉取与系统代理读取 |
-| `internal/updater` | GitHub Releases 检查、SHA-256 校验与 rename-swap 原地更新 |
+| `internal/updater` | GitHub Releases 版本发现、按附件 ID 下载与原地更新 |
 | `internal/version` | 版本号解析与 SemVer 2.0 比较 |
 | `internal/dev` | 仅开发构建包含的组件与动效预览页、Token 热重载 |
 

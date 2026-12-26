@@ -17,10 +17,40 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestDanmakuTraversal(t *testing.T) {
-	for scale, want := range map[float64]float64{-1: 17, 0: 17, .2: 34, .5: 34, 1: 17, 1.25: 13.6, 2.5: 6.8, 4: 6.8} {
-		if got := danmakuTraversal(scale); got != want {
+func TestDanmakuSpeed(t *testing.T) {
+	for scale, want := range map[float64]float64{-1: 96, 0: 96, .2: 48, .5: 48, 1: 96, 1.25: 120, 2.5: 240, 4: 240} {
+		if got := danmakuSpeed(scale); got != want {
 			t.Errorf("scale %g: got %g, want %g", scale, got, want)
+		}
+	}
+}
+
+func TestDanmakuConstantMotion(t *testing.T) {
+	speed := danmakuSpeed(1)
+	for _, view := range []float32{640, 1280, 3840} {
+		for _, width := range []float32{32, 480, 1024} {
+			b := bullet{mode: 1, start: 2, width: width}
+			b.enter(view, speed)
+			if b.scrollX(2, speed) != view || b.scrollX(3, speed)-b.scrollX(5, speed) != 192 || b.scrollX(b.end, speed) != -width {
+				t.Fatalf("unexpected motion for viewport %g, text %g", view, width)
+			}
+			x := b.scrollX(5, speed)
+			b.reframe(5, speed, speed, view*2)
+			if b.scrollX(5, speed) != x {
+				t.Fatal("jump on expansion")
+			}
+			b.reframe(5, speed, speed, 320)
+			if b.scrollX(6, speed) != 224 {
+				t.Fatal("message did not resume at the smaller right edge")
+			}
+		}
+	}
+	for _, mode := range []int{4, 5} {
+		b := bullet{mode: mode, start: 10, width: 80}
+		b.enter(1920, speed)
+		b.reframe(11, speed, speed*2, 640)
+		if b.end != 14 {
+			t.Fatal("fixed duration changed")
 		}
 	}
 }

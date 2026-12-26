@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
@@ -69,10 +70,14 @@ type App struct {
 	ctrl                  *player.Controller
 	full, diag, top, edge *ui.Signal[bool]
 	compiledFilter        *ui.Signal[*filter.Engine]
+	article               *ui.Signal[bili.LinkTarget]
 	imageLightbox         *ui.Signal[lightboxState]
 	settingsPage          *ui.Signal[int]
 	scroll                map[tabs.BrowseSection]*ui.ScrollState
-	strip, catStrip       *ui.ScrollState
+	strip                 *ui.ScrollState
+	filterStrips          map[tabs.BrowseSection]*ui.ScrollState
+	tabCue                *ui.Signal[*tabCue]
+	pointer               ui.Point
 	tabOrigin             map[tabs.TabID]tabs.TabID
 	onClose               func()
 }
@@ -97,11 +102,14 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		cfg:               ui.NewSignalFunc(cfg, nil), path: path, tabs: m,
 		ctrl: player.NewController(backend),
 		full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false),
+		article:       ui.NewSignal(bili.LinkTarget{}),
 		imageLightbox: ui.NewSignalFunc(lightboxState{}, nil),
 		settingsPage:  ui.NewSignal(0),
 		scroll:        make(map[tabs.BrowseSection]*ui.ScrollState),
-		strip:         ui.NewScrollState(), catStrip: ui.NewScrollState(),
-		tabOrigin: make(map[tabs.TabID]tabs.TabID),
+		strip:         ui.NewScrollState(),
+		filterStrips:  make(map[tabs.BrowseSection]*ui.ScrollState),
+		tabCue:        ui.NewSignal((*tabCue)(nil)),
+		tabOrigin:     make(map[tabs.TabID]tabs.TabID),
 	}
 
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
@@ -252,6 +260,7 @@ func (a *App) Run() {
 			}
 		})
 		if a.onClose != nil {
+			a.rememberDynamic()
 			a.onClose()
 		}
 		a.ctrl.CloseAsync(a.finish)
@@ -313,6 +322,11 @@ func (a *App) saveBrowseScroll() {
 		return
 	}
 	sec := a.tabs.BrowseSec.Peek()
+	if sec == tabs.SectionDynamic && a.bili != nil {
+		a.rememberDynamic()
+		delete(a.tabs.BrowseScroll, sec)
+		return
+	}
 	if scroll := a.scroll[sec]; sec != "" && scroll != nil {
 		a.tabs.BrowseScroll[sec] = scroll.Y()
 	}
@@ -326,8 +340,10 @@ func (a *App) jump(sec tabs.BrowseSection) {
 	a.remember()
 	a.tabs.JumpToBrowse(sec)
 	a.recordNav(navEntry{tabs.BrowseTabID, sec})
-	if sec == tabs.SectionDynamic && a.auth.Peek().IsSignedIn() && a.dynamicUnread.Peek() > 0 && a.feeds[sec] != nil && a.feeds[sec].state.Peek() == nil {
-		a.refreshDynamic()
+	if sec == tabs.SectionDynamic && a.auth.Peek().IsSignedIn() && a.dynamicUnread.Peek() > 0 && a.feeds[sec] != nil && a.social.source.Peek() == (dynamicSource{}) {
+		if d := a.feeds[sec].state.Peek(); d == nil || !d.loading {
+			a.refreshDynamic()
+		}
 	}
 	if a.tabs.PlayingID.Peek() != "" {
 		a.background()
@@ -335,9 +351,16 @@ func (a *App) jump(sec tabs.BrowseSection) {
 }
 
 func (a *App) open(v tabs.VideoSnapshot, front bool) {
-	id := a.tabs.OpenVideo(v, false)
+	a.openFrom(v, front, "")
+}
+
+func (a *App) openFrom(v tabs.VideoSnapshot, front bool, cover string) {
+	before := len(a.tabs.Tabs.Peek())
+	id := a.openVideoTab(v)
 	if front {
 		a.activate(id)
+	} else {
+		a.noteBackground(id, before, cover)
 	}
 }
 
@@ -366,8 +389,7 @@ func (a *App) activate(id tabs.TabID) {
 		return
 	}
 	a.tabs.Activate(id)
-	// HybridBackend caches a failed first initialization. Wait for the DLL
-	// before dispatching any real source to it.
+	// Wait for the DLL before dispatching a real source.
 	if m := a.mpvSetup; m != nil && m.missing.Peek() {
 		a.openMPVManager()
 		return
@@ -393,9 +415,7 @@ func (a *App) activate(id tabs.TabID) {
 		a.parkPlayback()
 	}
 	a.chapterLoop.Set(-1)
-	if !v.IsLive && (!v.IsPGC || v.BVID != "") && a.canRecordHistory() {
-		a.recordVideo(v)
-	}
+	a.startedTab = ""
 	if _, ok := a.playIntent[id]; !ok {
 		a.playIntent[id] = resumeOnReturn
 	}
@@ -480,6 +500,13 @@ func (a *App) View() {
 	}
 	a.startupNotices = nil
 	a.watchModes()
+	ui.Watch(func() bool {
+		return a.ctrl.Status.Get() == player.Playing && !a.auth.Get().IsBooting() && !a.paused.Get() && !a.cfg.Get().Player.Incognito
+	}, func(playing, _ bool) {
+		if playing {
+			a.playbackStarted()
+		}
+	})
 	if a.bili != nil {
 		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
 			if status == player.Error {
@@ -508,11 +535,7 @@ func (a *App) View() {
 	ui.Shortcut(ui.Ctrl, ui.KeyT, a.newTab)
 	ui.Shortcut(ui.Ctrl, ui.KeyW, func() { a.closeTab(a.tabs.ActiveID.Peek()) })
 	ui.Shortcut(ui.Ctrl, ui.Key1, func() { a.jump(a.tabs.BrowseSec.Peek()) })
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT, func() {
-		if id, ok := a.tabs.ReopenClosed(); ok {
-			a.activate(id)
-		}
-	})
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT, a.reopenClosed)
 	type appearance struct {
 		p       theme.Palette
 		reduced bool
@@ -531,7 +554,9 @@ func (a *App) View() {
 		return appearance{theme.Resolve(desktop.Dark), theme.ReduceMotion.Get(), theme.Current.Get(), theme.AccentChoice.Get(), theme.LiteMode.Get()}
 	}, func(k appearance) {
 		p := k.p
-		ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Overflow(s.Clip)).Children(func() {
+		ui.Themed(ui.Untrack(p.Theme)).OnPointerMove(func(x, y float32) {
+			a.pointer = ui.Point{X: x, Y: y}
+		}).Style(s.Size(s.Fill), s.Overflow(s.Clip)).Children(func() {
 			video := func() bool { t, ok := a.tabs.ActiveTab(); return ok && t.Kind == tabs.KindVideo }
 			windowHidden := ctx.WindowHidden()
 			ui.Watch(func() bool {
@@ -574,9 +599,11 @@ func (a *App) View() {
 				})
 			})
 			a.titlebar(p, hideTop)
+			a.backgroundCue(p, hideTop)
 			a.accountDialog(p)
 			a.dynamicCommentsDialog(p)
 			a.quickDialog(p)
+			a.articleDialog(p)
 			a.lightboxDialog(p)
 			a.mpvSetupDialog(p)
 		})

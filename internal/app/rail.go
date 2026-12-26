@@ -56,7 +56,13 @@ func (a *App) railItems(p theme.Palette) {
 					s.Opacity(1)),
 				ui.Animate(ui.Untrack(theme.TransitionTab)))
 			ui.Box().Style(s.Size(38)).Children(func() {
-				w.IconButton(info.icon, info.title, func() { a.jump(sec) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+				w.IconButton(info.icon, info.title, func() {
+					if scroll := a.scroll[sec]; active() && scroll != nil && sec != tabs.SectionSettings && sec != tabs.SectionDevPreview {
+						a.scrollTop(scroll)
+						return
+					}
+					a.jump(sec)
+				}, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 				if sec == tabs.SectionSettings {
 					a.updateDot(p, 4, 4)
 				}
@@ -70,8 +76,6 @@ func (a *App) railItems(p theme.Palette) {
 		item(sec)
 	}
 	ui.Spacer()
-	w.IconButton(w.EyeOff, "无痕模式", func() { a.change(func(c *store.Config) { c.Player.Incognito = !c.Player.Incognito }) }, s.When(func() bool { return a.cfg.Get().Player.Incognito }, s.TextColor(p.Accent), s.Background(p.TabHoverBg)))
-	ui.Show(func() bool { return a.cfg.Get().Player.Incognito }, func() { ui.Text("无痕").Style(theme.Micro, s.TextColor(p.Accent)) })
 	if dev.Enabled() {
 		item(tabs.SectionDevPreview)
 	}

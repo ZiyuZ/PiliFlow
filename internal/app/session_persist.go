@@ -81,7 +81,11 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 	}
 	if a != nil {
 		a.dynamicBaseline = initial.DynamicBaseline
+		if initial.OpenedVideos != nil {
+			a.opened.Set(initial.OpenedVideos)
+		}
 		if !a.cfg.Peek().Player.Incognito {
+			a.dynamicMarks = slices.Clone(initial.DynamicMarks)
 			a.searchHistory.Set(initial.SearchHistory)
 			a.restoreRecent(initial)
 		}
@@ -102,12 +106,17 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		private := a != nil && a.cfg.Peek().Player.Incognito
 		snap := mgr.ExportSessionOptions(private)
 		if a == nil {
+			snap.OpenedVideos = initial.OpenedVideos
 			snap.DynamicBaseline = initial.DynamicBaseline
+			snap.DynamicMarks = initial.DynamicMarks
 			snap.SearchHistory = initial.SearchHistory
 			snap.RecentUID, snap.RecentVideos, snap.HistoryPaused = initial.RecentUID, initial.RecentVideos, initial.HistoryPaused
 		} else {
+			// Private sessions neither expose nor overwrite earlier opens.
+			snap.OpenedVideos = a.opened.Peek()
 			snap.DynamicBaseline = a.dynamicBaseline
 			if !private {
+				snap.DynamicMarks = slices.Clone(a.dynamicMarks)
 				snap.SearchHistory = slices.Clone(a.searchHistory.Peek())
 				a.captureSession(&snap)
 			}
@@ -170,6 +179,7 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 			_ = private.Get()
 			_ = a.searchHistory.Get()
 			_ = a.historyVersion.Get()
+			_ = a.opened.Get()
 			_ = a.paused.Get()
 			_ = a.settingsPage.Get()
 			_ = a.ctrl.Status.Get()
@@ -210,7 +220,10 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 func (a *App) captureSession(snap *store.SessionSnapshot) {
 	snap.SettingsPage = a.settingsPage.Peek()
 	sec := a.tabs.BrowseSec.Peek()
-	if scroll := a.scroll[sec]; a.tabs.ActiveID.Peek() == tabs.BrowseTabID && scroll != nil && ui.Untrack(scroll.MaxY) > 0 {
+	if a.bili != nil {
+		delete(snap.BrowseScroll, string(tabs.SectionDynamic))
+	}
+	if scroll := a.scroll[sec]; (sec != tabs.SectionDynamic || a.bili == nil) && a.tabs.ActiveID.Peek() == tabs.BrowseTabID && scroll != nil && ui.Untrack(scroll.MaxY) > 0 {
 		snap.BrowseScroll[string(sec)] = ui.Untrack(scroll.Y)
 	}
 	for i := range snap.Tabs {

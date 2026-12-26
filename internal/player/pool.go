@@ -196,7 +196,7 @@ func (p *PoolBackend) Activate(key string) bool {
 
 	var target *poolSlot
 	for _, s := range p.slots {
-		if s.key == "" && !s.loaded {
+		if !s.loaded {
 			target = s
 			break
 		}
@@ -465,8 +465,10 @@ func (p *PoolBackend) Stop() {
 		return
 	}
 	p.active.backend.Stop()
+	// Stopping the media does not relinquish the tab's reservation. In
+	// particular, stream resolution can stop twice while ColdSlot is pending.
+	// Drop or reassignment invalidates the reservation.
 	p.active.loaded = false
-	p.active.key = ""
 	p.active.src = MediaSource{}
 	p.eng.fireWake()
 }

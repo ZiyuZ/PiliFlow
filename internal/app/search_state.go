@@ -126,27 +126,26 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 	retry := func() { refresh(d.userTab, d.options) }
 	reset := func() { refresh(false, bili.SearchOptions{}) }
 	filtered := d.options.Duration != 0 || d.options.TID != 0
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline), s.MarginBottom(18)).Children(func() {
-		for i, label := range []string{"视频", "UP 主"} {
-			users := i == 1
-			tab := ui.ButtonBase().Label(label).Style(s.Height(48), s.Padding(0, 12), s.Align(s.Center), s.Justify(s.Center),
-				s.TextColor(p.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
-			if users == d.userTab {
-				tab.Style(s.TextColor(p.Text), s.BorderWidth(0, 0, 3, 0), s.BorderColor(p.Accent), s.PaddingTop(3))
-			} else {
-				tab.OnClick(func() { refresh(users, d.options) })
+	compact := func() bool { return !d.userTab && width() < 710 }
+	ui.Row().Style(a.feedContent(), s.Wrap(compact), s.Align(s.Center), s.Gap(10), s.MinHeight(48), s.MarginBottom(18)).Children(func() {
+		w.SegmentedControl(p, []string{"视频", "UP 主"}, func() int {
+			if d.userTab {
+				return 1
 			}
-			tab.Children(func() { ui.Text(label).Style(s.FontSize(16), s.FontWeight(600)) })
-		}
+			return 0
+		}, func(i int) { refresh(i == 1, d.options) }, 140).Label("搜索结果类型")
+		ui.Spacer()
+		a.topButton(p, scroll)
 		if !d.userTab {
-			ui.Spacer()
-			searchFilters(p, d.options, width, func(opts bili.SearchOptions) { refresh(false, opts) })
-			if filtered || d.options.Order != "" {
-				w.IconButton(w.RotateCcw, "重置筛选", reset, s.TextColor(p.TextMuted))
-			}
+			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.When(compact, s.Width(s.Fill), s.PaddingBottom(10))).Children(func() {
+				searchFilters(p, d.options, width, func(opts bili.SearchOptions) { refresh(false, opts) })
+				if filtered || d.options.Order != "" {
+					w.IconButton(w.RotateCcw, "重置筛选", reset, s.TextColor(p.TextMuted))
+				}
+			})
 		}
 	})
-	layout := feedLayout(p, scroll, f, func() { a.moreSearch(f) })
+	layout := a.feedLayout(p, scroll, f, func() { a.moreSearch(f) })
 	if d.userTab {
 		a.userResults(p, f, d, width, retry, layout)
 		return
@@ -196,9 +195,11 @@ func searchFilters(p theme.Palette, options bili.SearchOptions, width func() flo
 
 func (a *App) userResults(p theme.Palette, f *feed, d *feedData, width func() float32, retry func(), layout w.GridLayout) {
 	if d.loading {
-		for range 4 {
-			w.CompactRowSkeleton(p)
-		}
+		ui.Column().Style(layout.Content).Children(func() {
+			for range 4 {
+				w.CompactRowSkeleton(p)
+			}
+		})
 		return
 	}
 	if len(d.users) == 0 {

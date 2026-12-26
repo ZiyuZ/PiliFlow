@@ -14,13 +14,14 @@ import (
 // ImageViewerOptions describes one gallery. Load runs in the background.
 // Action callbacks receive immutable original bytes, never the scaled preview.
 type ImageViewerOptions struct {
-	Images   []string
-	Index    int
-	Load     func(context.Context, string) ([]byte, error)
-	OnIndex  func(int)
-	Save     func(string, []byte)
-	Copy     func([]byte)
-	External func(string)
+	Images        []string
+	Index         int
+	Load          func(context.Context, string) ([]byte, error)
+	OnIndex       func(int)
+	Save          func(string, []byte)
+	Copy          func([]byte)
+	External      func(string)
+	WindowButtons func()
 }
 
 type imageViewer struct {
@@ -55,7 +56,7 @@ func ImageViewer(open *ui.Signal[bool], options func() ImageViewerOptions) {
 			transform: ui.NewSignal(imageTransform{}), visible: ui.NewSignal(true),
 			close: func() { open.Set(false) },
 		}
-		back.Style(s.Background(s.RGBA(9, 10, 14, .94)))
+		back.Style(s.Background(s.Hex("#101116")))
 		panel.Label("图片预览").Style(s.Size(s.Fill), s.Overflow(s.Clip), s.TextColor(theme.OnDark.Text)).
 			OnPointerMove(func(_, _ float32) { v.wake() }).OnClick(v.close)
 		v.canvas()
@@ -331,21 +332,31 @@ func (v *imageViewer) controls() {
 	border := s.RGBA(255, 255, 255, .15)
 	button := s.Of(s.TextColor(p.Text), s.Radius(theme.RadiusPill), s.Hover(s.Background(s.RGBA(255, 255, 255, .16))))
 	floating := s.Of(button, s.Position(s.Absolute), s.Size(40), s.Background(bg), s.BorderWidth(1), s.BorderColor(border))
-	IconButton(X, "关闭图片", v.close, floating, s.Top(14), s.Right(18)).OnHover(v.hover)
 	n := len(v.Images)
+	ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(48), s.PaddingLeft(12), s.Align(s.Center), s.Gap(12)).OnHover(v.hover).Children(func() {
+		IconButton(ChevronLeft, "关闭图片", v.close, button, s.Size(34))
+		if n > 1 {
+			ui.Text(func() string { return fmt.Sprintf("%d / %d", v.index.Get()+1, n) }).Style(theme.Body, theme.Tabular, s.TextColor(p.Text))
+		}
+		ui.Spacer().DragWindow().Style(s.Height(s.Fill))
+		if v.WindowButtons != nil {
+			v.WindowButtons()
+		}
+	})
 	longImage := func() bool { img := v.image.Get(); return img != nil && img.height > 2*img.width }
 	ui.Show(longImage, func() {
-		ui.Row().Style(s.Position(s.Absolute), s.Top(16), s.Left(64), s.Right(64), center).Children(func() {
+		passive := func(float32, float32, ui.Rect) bool { return false }
+		ui.Row().HitTest(passive).Style(s.Position(s.Absolute), s.Top(15), s.Left(146), s.Right(146), center, s.Overflow(s.Clip)).Children(func() {
 			ui.Text(func() string {
 				if v.transform.Get().reading {
 					return "滚轮上下阅读 · 单击还原"
 				}
 				return "单击长图按窗口宽度阅读"
-			}).Style(theme.Caption, s.TextColor(p.TextSecondary))
+			}).HitTest(passive).Style(theme.Caption, s.MaxLines(1), s.TextColor(p.TextSecondary))
 		})
 	})
 	if n > 1 {
-		ui.Text(func() string { return fmt.Sprintf("%d / %d", v.index.Get()+1, n) }).Style(theme.Body, theme.Tabular, s.Position(s.Absolute), s.Top(20), s.Left(24), s.TextColor(p.Text))
+
 		IconButton(ChevronLeft, "上一张", func() { v.pick(v.index.Peek() - 1) }, floating, s.Left(18), s.Top(s.Percent(50)), s.Y(-20)).OnHover(v.hover)
 		IconButton(ChevronRight, "下一张", func() { v.pick(v.index.Peek() + 1) }, floating, s.Right(18), s.Top(s.Percent(50)), s.Y(-20)).OnHover(v.hover)
 	}

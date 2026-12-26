@@ -99,7 +99,7 @@ func main() {
 		}
 		a := app.New(cfg, path, mgr, func() player.Backend {
 			return player.NewPoolBackend(keepAlive, func() player.Backend {
-				return player.NewHybridBackend(player.NewMockBackend(), func() (player.Backend, error) {
+				return player.NewNativeBackend(func() (player.Backend, error) {
 					return mpv.New(mpv.Config{HWDec: hwdec, RenderQuality: quality})
 				})
 			})

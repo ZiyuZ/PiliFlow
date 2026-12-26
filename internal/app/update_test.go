@@ -3,7 +3,6 @@ package app
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -65,13 +64,9 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	mux.HandleFunc("/repos/ZiyuZ/PiliFlow/releases/latest", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"tag_name":"v2.0.0","assets":[{"name":"%s","browser_download_url":"%s/zip"},{"name":"SHA256SUMS","browser_download_url":"%s/sums"}]}`, asset, server.URL, server.URL)
+		fmt.Fprintf(w, `{"tag_name":"v2.0.0","assets":[{"name":"%s","id":42,"size":%d}]}`, asset, buf.Len())
 	})
-	mux.HandleFunc("/zip", func(w http.ResponseWriter, r *http.Request) { w.Write(buf.Bytes()) })
-	mux.HandleFunc("/sums", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(buf.Bytes()), asset)
-	})
-	mux.HandleFunc("/bad", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, "%064d  %s\n", 0, asset) })
+	mux.HandleFunc("/repos/ZiyuZ/PiliFlow/releases/assets/42", func(w http.ResponseWriter, r *http.Request) { w.Write(buf.Bytes()) })
 	a.update.updater.APIBase = server.URL
 	a.update.updater.GOARCH = "amd64"
 	a.checkUpdates(false)
@@ -94,14 +89,11 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 	flush := a.AttachSessionPersistence(sessionPath, "home")
 	defer flush()
 	videoTab := a.tabs.OpenVideo(tabs.VideoSnapshot{ID: "BV1update", BVID: "BV1update", Title: "更新前保留的标签页", PositionSec: 77}, false)
-	a.update.state.Peek().release.ChecksumURL = server.URL + "/bad"
+	a.update.state.Peek().release.AssetSize++
 	a.startUpdateDownload()
 	wait("error")
-	if a.update.state.Peek().errText != updater.ErrChecksumMismatch.Error() {
-		t.Fatal(a.update.state.Peek())
-	}
 	if _, err := os.Stat(target + ".new"); !os.IsNotExist(err) {
-		t.Fatal("staged unverified file")
+		t.Fatal("staged incomplete file")
 	}
 	a.checkUpdates(true)
 	wait("available")
@@ -132,7 +124,7 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 
 func TestUpdateNotWritable(t *testing.T) {
 	a, wait := updateTestApp(t)
-	a.update.state.Set(updateState{status: "available", release: &updater.ReleaseInfo{AssetURL: "test", ChecksumURL: "test"}})
+	a.update.state.Set(updateState{status: "available", release: &updater.ReleaseInfo{AssetID: 42}})
 	a.update.exePath = func() (string, error) { return "", fmt.Errorf("directory: %w", updater.ErrNotWritable) }
 	a.startUpdateDownload()
 	wait("error")
@@ -151,7 +143,7 @@ func TestUpdateSilentFailureAndCancel(t *testing.T) {
 	wait("idle")
 	a.checkUpdates(true)
 	wait("error")
-	a.update.state.Set(updateState{status: "available", release: &updater.ReleaseInfo{AssetURL: server.URL, ChecksumURL: server.URL}})
+	a.update.state.Set(updateState{status: "available", release: &updater.ReleaseInfo{AssetID: 42}})
 	a.startUpdateDownload()
 	a.cancelUpdateDownload()
 	a.checkUpdates(true)
@@ -186,7 +178,7 @@ func TestAboutPageLayout(t *testing.T) {
 				}
 			}
 			check("GitHub 仓库", "复制版本信息", "软件更新", "检查更新", "启动时自动检查更新", "接收预发布版本（Alpha / Beta）", "许可与致谢", "MIT License")
-			info := &updater.ReleaseInfo{Version: "2.0.0-beta.1", Prerelease: true, Body: strings.Repeat("修复播放问题\n", 40)}
+			info := &updater.ReleaseInfo{Version: "2.0.0-beta.1", AssetID: 42, Prerelease: true, Body: strings.Repeat("修复播放问题\n", 40)}
 			a.update.state.Set(updateState{status: "available", release: info})
 			check("发现新版本 v2.0.0-beta.1", "预发布", "下载并更新", "浏览器查看")
 			a.update.state.Set(updateState{status: "downloading", release: info, downloaded: 1 << 20, total: 2 << 20})
@@ -195,6 +187,8 @@ func TestAboutPageLayout(t *testing.T) {
 			check("立即重启并更新")
 			a.update.downloadError(info, updater.ErrNotWritable)
 			check("打开下载页面", "检查更新")
+			a.update.state.Set(updateState{status: "available", release: &updater.ReleaseInfo{Version: "3.0.0"}})
+			check("打开下载页面", "此版本请从发行页下载安装")
 		})
 	}
 }

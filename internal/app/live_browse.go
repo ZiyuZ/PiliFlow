@@ -107,12 +107,14 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18))
 	size := page.Size()
 	page.Children(func() {
-		ui.Row().Style(a.centeredContent(), s.Padding(0, theme.PagePadX), s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("直播").Style(theme.PageTitle, s.TextColor(p.Text), s.MarginRight(12))
-			for _, opt := range bili.LiveAreas {
-				ui.Button(opt.Name).OnClick(func() { reload(opt.ID) }).Style(s.Radius(theme.RadiusPill), s.When(func() bool { return area() == opt.ID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
-			}
-			ui.Spacer()
+		ui.Row().Style(a.feedContent(), s.Gap(14), s.Align(s.Center)).Children(func() {
+			ui.Text("直播").Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text), s.AlignSelf(s.Baseline))
+			w.FilterStrip(a.filterScroll(tabs.SectionLive), "分区", func() {
+				for _, opt := range bili.LiveAreas {
+					w.FilterOption(p, opt.Name, func() bool { return area() == opt.ID }, func() { reload(opt.ID) })
+				}
+			}).Style(s.Width(0), s.Grow(1), s.AlignSelf(s.Baseline))
+			a.topButton(p, scroll)
 			w.ActionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { reload(area()); loadFollowed() })
 		})
 		a.gridViewport(func() {
@@ -120,20 +122,22 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 				if d == nil || len(d.rooms) == 0 || !a.auth.Peek().IsSignedIn() {
 					return
 				}
-				ui.Text("正在直播的关注主播").Style(theme.SectionTitle, s.TextColor(p.Text))
-				w.HorizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
-					for _, r := range d.rooms {
-						ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
-							ui.Box().Style(s.Size(36)).Children(func() {
-								liveAvatar(r, p)
-								ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Size(10), s.Radius(5), s.Background(s.Hex("#ff635e")))
+				ui.Column().Style(a.feedContent()).Children(func() {
+					ui.Text("正在直播的关注主播").Style(theme.SectionTitle, s.TextColor(p.Text))
+					w.HorizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
+						for _, r := range d.rooms {
+							ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
+								ui.Box().Style(s.Size(36)).Children(func() {
+									liveAvatar(r, p)
+									ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Size(10), s.Radius(5), s.Background(s.Hex("#ff635e")))
+								})
+								ui.Text(r.Uname).Style(theme.Body, s.TextColor(p.Text))
 							})
-							ui.Text(r.Uname).Style(theme.Body, s.TextColor(p.Text))
-						})
-					}
-					if d.more {
-						ui.Button("更多关注").Disabled(func() bool { return d.loadingMore }).OnClick(func() { a.loadRooms(followed, 0, true, true) })
-					}
+						}
+						if d.more {
+							ui.Button("更多关注").Disabled(func() bool { return d.loadingMore }).OnClick(func() { a.loadRooms(followed, 0, true, true) })
+						}
+					})
 				})
 			})
 			ui.DynamicOn(func() *feedData {
@@ -151,8 +155,8 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 					w.StateCard(p, w.Radio, title, d.errText, "重试", func() { reload(d.area) })
 					return
 				}
-				ui.Show(func() bool { d := f.state.Get(); return d == nil || d.loading }, func() { w.VideoCardSkeleton(p) })
-				w.VirtualGrid(feedLayout(p, scroll, f, more), func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }, func() []bili.LiveRoom {
+				ui.Show(func() bool { d := f.state.Get(); return d == nil || d.loading }, func() { ui.Column().Style(a.feedContent()).Children(func() { w.VideoCardSkeleton(p) }) })
+				w.VirtualGrid(a.feedLayout(p, scroll, f, more), func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }, func() []bili.LiveRoom {
 					d := f.state.Get()
 					if d == nil || d.loading {
 						return nil

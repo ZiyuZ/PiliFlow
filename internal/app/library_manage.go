@@ -214,9 +214,10 @@ func (a *App) historySearch(scroll *ui.ScrollState) {
 	}, func() { w.IconButton(w.X, "清除历史搜索", func() { input.Set(""); submit() }) })
 }
 
-func (a *App) historyActions(p theme.Palette) {
+func (a *App) historyActions(p theme.Palette, scroll *ui.ScrollState) {
 	ui.OnCleanup(ui.Current().After(0, a.fetchPause))
 	ui.Spacer()
+	a.topButton(p, scroll)
 	ui.DynamicOn(a.paused.Get, func(paused bool) {
 		label := "暂停记录"
 		if paused {
@@ -359,17 +360,18 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 			query = ui.NewSignal(d.query)
 			folderID = d.folderID
 		}
-		row := s.Of(s.Width(s.Fill), s.Padding(0, theme.PagePadX), s.Align(s.Center), s.Gap(8))
+		row := s.Of(s.Width(s.Fill), s.Align(s.Center), s.Gap(8))
 		ui.Row().Style(row).Children(func() {
-			w.HorizontalStrip(ui.NewScrollState()).Style(s.Grow(1), s.Gap(6)).Children(func() {
+			w.FilterStrip(a.filterScroll(tabs.SectionFavorites), "收藏夹", func() {
 				for i, f := range d.folders {
-					ui.Button(fmt.Sprintf("%s (%d)", f.Title, f.MediaCount)).PopoverMenu(menu(f, i == 0)).Style(s.NoShrink(true), s.When(func() bool { return f.ID == d.folderID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() {
+					label := fmt.Sprintf("%s (%d)", f.Title, f.MediaCount)
+					w.FilterOption(p, label, func() bool { return f.ID == d.folderID }, func() {
 						scroll.ScrollTo(0, 0)
 						query.Set("")
 						a.loadPage(tabs.SectionFavorites, f.ID, false, &folderFilter{order: "mtime"})
-					})
+					}).PopoverMenu(menu(f, i == 0))
 				}
-			})
+			}).Style(s.Width(0), s.Grow(1))
 			w.ActionButton(ui.Button(""), w.Plus, "新建收藏夹").OnClick(func() { edit(bili.FavFolder{}) })
 			for i, f := range d.folders {
 				if f.ID == d.folderID {

@@ -183,6 +183,7 @@ func (a *authController) enqueueAuth(cookies bili.AuthCookies, notify func(strin
 }
 
 func (a *App) changeSession(cookies bili.AuthCookies) {
+	a.article.Set(bili.LinkTarget{})
 	a.closeDynamicComments()
 	a.stopDynamicUpdates()
 	atomic.AddUint64(&a.authGen, 1)
@@ -191,6 +192,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	clear(a.followVersion)
 	clear(a.dismissedBVIDs)
 	a.filterVersion.Set(a.filterVersion.Peek() + 1)
+	a.dynamicMarks = nil
 	a.searchHistory.Set(nil)
 	a.followedLive.reset()
 	a.setDynamicBaseline("")
@@ -198,6 +200,10 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.inbox.reset()
 	a.libraryFeed.reset()
 	a.libraryKind.Set(0)
+	a.historyKind.Set(0)
+	a.openedQuery.Set("")
+	a.onlyUnwatched.Set(false)
+	a.startedTab = ""
 	a.social.reset()
 	a.resetCloudRules()
 	a.session, a.stopSession = context.WithCancel(context.Background())
@@ -210,8 +216,9 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 		a.remember()
 		if b.isLive() {
 			a.startLivePlayback(b.id, a.video(b.id))
-		} else {
-			a.startPlayback(b.id, a.video(b.id))
+		} else if b.isVOD() {
+			// A session change may race the shared native engine initialization.
+			a.beginVOD(b.id, a.video(b.id), b.vod.ready)
 		}
 	}
 	a.persistAuth(cookies)

@@ -13,23 +13,57 @@ import (
 
 type dynamicCard struct {
 	like                func(bili.DynamicPost, theme.Palette)
+	openTarget          func(bili.LinkTarget)
 	style               string
-	open                func(tabs.VideoSnapshot, bool)
-	openPreferred       func(tabs.VideoSnapshot)
-	videoCardMenu       func(tabs.VideoSnapshot) func(*ui.Menu)
+	bindCard            func(*w.Card, tabs.VideoSnapshot) *cardAction
 	openUser            func(int64, string, string)
 	openDynamicComments func(bili.DynamicPost)
 	blockDynamicAuthor  func(int64, string)
 	openLightbox        func([]string, int)
 }
 
+const dynamicPreviewLines = 6
+
+// Use the actual line breaks at this column width, including explicit newlines.
+func dynamicParagraph(text string, p theme.Palette, quoted bool) {
+	if text == "" {
+		return
+	}
+	expanded := ui.NewSignal(false)
+	body := ui.Text(text).Selectable().Style(theme.Body, s.Width(s.Fill), s.MinWidth(0), s.LineHeight(1.6), s.When(func() bool { return !expanded.Get() }, s.MaxLines(dynamicPreviewLines)))
+	if quoted {
+		body.Style(s.TextColor(p.TextSecondary))
+	}
+	cut := body.Truncated()
+	ui.Show(func() bool { return expanded.Get() || cut.Get() }, func() {
+		label := func() string {
+			if expanded.Get() {
+				return "收起全文"
+			}
+			return "展开全文"
+		}
+		ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Style(s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText), s.Hover(s.TextColor(p.Accent))).Children(func() {
+			ui.Text(label).Style(theme.Caption, s.FontWeight(600))
+		})
+	})
+}
+
+func dynamicMetric(el ui.Element, icon *ui.SVG, label, count string, p theme.Palette) ui.Element {
+	if count == "" {
+		count = "0"
+	}
+	return el.Label(label+"  "+count).Tooltip(label).Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(28), s.Gap(6), s.Align(s.Center), s.Justify(s.Center), s.TextColor(p.TextMuted), s.Radius(theme.RadiusSM)).Children(func() {
+		ui.Icon(icon).Style(s.Size(15))
+		ui.Text(count).Style(theme.Tabular, s.FontSize(12), s.FontWeight(500))
+	})
+}
+
 func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
 	view := dynamicCard{
 		like:                a.dynamicLikeButton,
+		openTarget:          a.openTarget,
 		style:               a.dynamicCardStyle(),
-		open:                a.open,
-		openPreferred:       a.openPreferred,
-		videoCardMenu:       a.videoCardMenu,
+		bindCard:            a.bindCard,
 		openUser:            a.openUser,
 		openDynamicComments: a.openDynamicComments,
 		blockDynamicAuthor:  a.blockDynamicAuthor,
@@ -55,10 +89,17 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 	}
 	full := s.Of(s.Width(s.Fill), s.MinWidth(0))
 	reference := post.referencedVideo()
+	var action *cardAction
+	if post.video || reference {
+		action = a.bindCard(&c, v)
+		if post.live != nil {
+			action.key += "/" + post.live.ID
+		}
+	}
 	videoLink := func(el ui.Element) ui.Element {
-		return el.Group().Label(v.Title).PopoverMenu(a.videoCardMenu(v)).OnClick(func() { a.openPreferred(v) }).OnPointer(func(e ui.PointerEvent) {
+		return el.Group().Label(v.Title).PopoverMenu(action.menu("")).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
 			if e.Kind == ui.PointerRelease && e.Button == 2 {
-				a.open(v, false)
+				action.click(true)
 			}
 		}).Style(full, s.Cursor(s.CursorPointer))
 	}
@@ -98,25 +139,19 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 			ui.Text(post.when).Style(theme.Caption, theme.Tabular, s.Shrink(0), s.TextColor(p.TextMuted))
 			ui.Spacer()
 			if post.video {
-				w.IconButton(w.Plus, "后台新开", func() { a.open(v, false) }, s.Size(26), s.Shrink(0), s.TextColor(p.TextMuted), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+				w.IconButton(w.Plus, "后台新开", func() { action.click(true) }, s.Size(26), s.Shrink(0), s.TextColor(p.TextMuted), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 			}
 		})
 	}
 	footerBar := func(pad s.Attr) {
 		ui.Row().Style(full, pad).Children(func() {
 			metric := func(icon *ui.SVG, label, count string, interactive bool) {
-				if count == "" {
-					count = "0"
-				}
 				el := ui.Row()
 				if interactive {
 					el.Role(ui.RoleButton)
 					el.OnClick(func() { a.openDynamicComments(*post.live) }).Style(s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 				}
-				el.Label(label+"  "+count).Tooltip(label).Style(s.Width(s.Fill), s.Height(28), s.Gap(6), s.Align(s.Center), s.Justify(s.Center), s.TextColor(p.TextMuted), s.Radius(theme.RadiusSM)).Children(func() {
-					ui.Icon(icon).Style(s.Size(15))
-					ui.Text(count).Style(theme.Tabular, s.FontSize(12), s.FontWeight(500))
-				})
+				dynamicMetric(el, icon, label, count, p)
 			}
 			metric(w.Share, "转发", post.shares, false)
 			metric(w.MessageSquare, "评论", post.replies, post.live != nil && post.live.CommentOID > 0)
@@ -127,8 +162,9 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 			}
 		})
 	}
+	reading := post.live != nil && post.live.Reading.ReadingURL() != ""
 	quoteBlock := func() {
-		if post.quote == "" && !reference {
+		if post.quote == "" && !reference && !reading {
 			return
 		}
 		ui.Column().Style(full, s.Padding(10, 12), s.Gap(8), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(0, 0, 0, 3), s.BorderColor(p.AccentSoft)).Children(func() {
@@ -148,8 +184,21 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 			} else if post.source != "" {
 				ui.Text(post.source).Style(theme.Caption, full, s.FontWeight(500), s.TextColor(p.AccentText))
 			}
-			if post.quote != "" {
-				ui.Text(post.quote).Style(theme.Body, full, s.TextColor(p.TextSecondary), s.LineHeight(1.55))
+			if reading {
+				target := post.live.Reading
+				ui.ButtonBase().Label("阅读原文").Tooltip("阅读原文").OnClick(func() { a.openTarget(target) }).Style(full, s.Cursor(s.CursorPointer), s.Align(s.Center), s.Gap(8), s.TextColor(p.AccentText), s.Hover(s.TextColor(p.Accent))).Children(func() {
+					title := post.live.QuoteTitle
+					if title == "" {
+						title = "阅读原文"
+					}
+					ui.Text(title).Style(theme.CardTitle, s.Width(0), s.Grow(1), s.MaxLines(3))
+					ui.Icon(w.ChevronRight).Style(s.Size(16))
+				})
+				if text := post.live.QuoteText; text != "" && text != post.live.QuoteTitle {
+					dynamicParagraph(text, p, true)
+				}
+			} else if post.quote != "" {
+				dynamicParagraph(post.quote, p, true)
 			}
 			if reference {
 				videoLink(ui.Row()).Style(s.Gap(10), s.Align(s.Center), s.Background(p.Surface), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
@@ -165,9 +214,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 			// Segment 1: Header + optional caption
 			ui.Column().Style(full, s.Padding(12, 16, 10), s.Gap(8)).Children(func() {
 				authorHeader()
-				if post.body != "" {
-					ui.Text(post.body).Style(theme.Body, full, s.LineHeight(1.55))
-				}
+				dynamicParagraph(post.body, p, false)
 			})
 			// Segment 2: Full-bleed edge-to-edge video band (no side padding, no inner corner radius)
 			if post.video && !reference {
@@ -176,7 +223,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 					ui.Column().Style(full, s.Padding(10, 16, 11), s.Gap(4)).Children(videoDetails)
 				})
 			}
-			if reference || post.quote != "" || post.imageCount() > 0 {
+			if reading || reference || post.quote != "" || post.imageCount() > 0 {
 				ui.Column().Style(full, s.Padding(0, 16, 12), s.Gap(10)).Children(func() {
 					quoteBlock()
 					a.renderGallery(post)
@@ -190,9 +237,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 
 	return ui.Column().Style(full, s.Overflow(s.Clip), s.Padding(14, 16, 10), s.Gap(10), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
 		authorHeader()
-		if post.body != "" {
-			ui.Text(post.body).Style(theme.Body, full, s.LineHeight(1.55))
-		}
+		dynamicParagraph(post.body, p, false)
 		if post.video && !reference {
 			var region ui.Element
 			if stacked {

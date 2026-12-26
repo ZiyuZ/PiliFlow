@@ -31,6 +31,8 @@ func (c *Client) UnreadMessages(ctx context.Context) (Unread, error) {
 }
 
 type Message struct {
+	Kind                                MessageKind
+	Business, SecondAuthor              string
 	ID, MID, Time                       int64
 	Author, Avatar, Body, Context, Date string
 	Target                              LinkTarget
@@ -66,14 +68,20 @@ type messageRow struct {
 	}
 }
 
-func (r messageRow) message() Message {
+func (r messageRow) message(kind MessageKind) Message {
 	u := r.User
 	if len(r.Users) > 0 {
 		u = r.Users[0]
 	}
 	v := r.Item
-	m := Message{ID: int64(r.ID), MID: int64(u.MID), Author: u.Nickname, Avatar: u.Avatar, Time: max(r.ReplyTime, r.AtTime, r.LikeTime), Count: r.Counts}
-	for _, s := range []string{v.Source, v.Target, v.Root, v.Title, v.Business} {
+	m := Message{Kind: kind, Business: strings.TrimSpace(v.Business), ID: int64(r.ID), MID: int64(u.MID), Author: u.Nickname, Avatar: u.Avatar, Time: max(r.ReplyTime, r.AtTime, r.LikeTime), Count: r.Counts}
+	if kind == ReceivedLikes && len(r.Users) > 1 {
+		m.SecondAuthor = r.Users[1].Nickname
+		m.Count = max(m.Count, len(r.Users))
+	}
+	// Business describes the action, never the quoted text.
+	for _, s := range []string{v.Source, v.Target, v.Root} {
+		s = strings.TrimSpace(s)
 		if s == "" || s == m.Body {
 			continue
 		}
@@ -84,12 +92,19 @@ func (r messageRow) message() Message {
 			break
 		}
 	}
+	if m.Body == "" {
+		m.Body = strings.TrimSpace(v.Title)
+	}
 	for _, s := range []string{v.URI, v.Native} {
 		if s == "" {
 			continue
 		}
 		if id, ok := strings.CutPrefix(s, "bilibili://video/"); ok {
-			s = "https://www.bilibili.com/video/av" + id
+			s = site + "/video/av" + id
+		} else if id, ok := strings.CutPrefix(s, "bilibili://article/"); ok {
+			s = site + "/read/cv" + id
+		} else if id, ok := strings.CutPrefix(s, "bilibili://opus/"); ok {
+			s = site + "/opus/" + id
 		}
 		if dest, ok := ParseLink(s); ok {
 			m.Target = dest
@@ -141,7 +156,7 @@ func (c *Client) Messages(ctx context.Context, kind MessageKind, cursor MessageC
 	out.More = !list.Cursor.End && out.Next != (MessageCursor{}) && out.Next != cursor
 	seen := map[int64]bool{}
 	for _, r := range list.Items {
-		m := r.message()
+		m := r.message(kind)
 		if !seen[m.ID] {
 			seen[m.ID] = true
 			out.Items = append(out.Items, m)
@@ -169,7 +184,7 @@ func (c *Client) systemMessages(ctx context.Context, cursor MessageCursor) (Mess
 		if json.Unmarshal([]byte(body), &content) == nil && content.Web != "" {
 			body = content.Web
 		}
-		out.Items = append(out.Items, Message{ID: int64(r.ID), Author: r.Title, Body: body, Date: r.Date})
+		out.Items = append(out.Items, Message{Kind: SystemNotices, ID: int64(r.ID), Author: r.Title, Body: body, Date: r.Date})
 		out.Next.ID = int64(r.Cursor)
 		out.ReadCursor = max(out.ReadCursor, out.Next.ID)
 	}

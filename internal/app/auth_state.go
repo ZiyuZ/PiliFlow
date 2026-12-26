@@ -51,6 +51,8 @@ func (a *App) expireAuth(err error) bool {
 	if !errors.As(err, &api) || api.Code != -101 {
 		return false
 	}
+	a.article.Set(bili.LinkTarget{})
+	a.dynamicMarks = nil
 	a.stopDynamicUpdates()
 	a.inbox.reset()
 	a.resetCloudRules()

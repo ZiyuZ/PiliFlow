@@ -21,7 +21,7 @@ func (a *App) libraryTabs(p theme.Palette, scroll *ui.ScrollState) {
 			a.tabs.BrowseScroll[tabs.SectionFavorites] = 0
 			a.libraryKind.Set(i)
 		}
-	}, 282).Label("收藏类型")
+	}, 282).Label("收藏类型").Style(s.AlignSelf(s.Baseline))
 }
 func (a *App) loadLibrary(kind int, more bool) {
 	if a.bili == nil || !a.auth.Peek().IsSignedIn() || a.libraryKind.Peek() != kind {
@@ -78,10 +78,11 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18))
 	size := page.Size()
 	page.Children(func() {
-		ui.Row().Style(a.centeredContent(), s.Width(s.Fill), s.Align(s.Center), s.Padding(0, theme.PagePadX), s.Gap(14)).Children(func() {
-			ui.Text("收藏").Style(theme.PageTitle)
+		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
+			ui.Text("收藏").Style(theme.PageTitle, s.NoShrink(true), s.AlignSelf(s.Baseline))
 			a.libraryTabs(p, scroll)
 			ui.Spacer()
+			a.topButton(p, scroll)
 			w.IconButton(w.RefreshCw, "刷新列表", refresh)
 		})
 		a.gridViewport(func() {
@@ -90,9 +91,11 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 					ui.DynamicOn(f.state.Get, func(d *feedData) {
 						switch {
 						case d == nil || d.loading:
-							for range 3 {
-								w.CompactRowSkeleton(p)
-							}
+							ui.Column().Style(a.feedContent()).Children(func() {
+								for range 3 {
+									w.CompactRowSkeleton(p)
+								}
+							})
 						case d.errText != "":
 							w.StateCard(p, w.Bookmark, "列表加载失败", d.errText, "重试", refresh)
 						case kind == librarySubscriptions:
@@ -103,7 +106,7 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 					})
 					return
 				}
-				layout := feedLayout(p, scroll, f, more)
+				layout := a.feedLayout(p, scroll, f, more)
 				cols := func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }
 				if kind == librarySubscriptions {
 					a.subscriptionGrid(p, f, layout, cols)
@@ -124,7 +127,9 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 					if desc == "" {
 						desc = it.NewEP.Desc
 					}
-					w.VideoCard(p, w.Card{Title: it.Title, Author: desc, CoverURL: it.Cover, Duration: it.Badge}, func(bg bool) { a.open(v, !bg) })
+					c := w.Card{Title: it.Title, Author: desc, CoverURL: it.Cover, Duration: it.Badge}
+					action := a.bindCard(&c, v)
+					w.VideoCard(p, c, func(bg bool) { action.open(!bg) })
 				})
 			})
 		})

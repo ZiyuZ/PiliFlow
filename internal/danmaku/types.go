@@ -64,4 +64,6 @@ type Bullet struct {
 	Count int
 	// Scale is the visual scale factor (1.0 for single bullets).
 	Scale float32
+	// ScrollEm bounds the horizontal extent for seek pruning, zero for fixed text.
+	ScrollEm float32
 }

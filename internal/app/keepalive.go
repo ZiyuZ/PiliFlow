@@ -204,7 +204,11 @@ func (a *App) loadMedia(id tabs.TabID, src player.MediaSource) error {
 	if a.playIntent[id] != resumeOnReturn || (a.tabs.ActiveID.Peek() != id && !a.allowBackgroundPlayback()) {
 		return a.ctrl.LoadPaused(src)
 	}
-	return a.ctrl.Load(src)
+	err := a.ctrl.Load(src)
+	if err == nil {
+		a.playbackStarted()
+	}
+	return err
 }
 
 func (a *App) restorePlay(id tabs.TabID) {
@@ -213,6 +217,7 @@ func (a *App) restorePlay(id tabs.TabID) {
 		return
 	}
 	a.ctrl.Resume()
+	a.playbackStarted()
 	a.rememberEnd(id)
 }
 

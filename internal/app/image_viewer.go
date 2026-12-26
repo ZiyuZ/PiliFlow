@@ -71,9 +71,10 @@ func (a *App) lightboxDialog(_ theme.Palette) {
 		client := a.imageClient
 		return w.ImageViewerOptions{
 			Images: urls, Index: state.index,
-			Load:    func(ctx context.Context, raw string) ([]byte, error) { return fetchOriginal(ctx, client, raw) },
-			OnIndex: func(i int) { a.galleryID++; state.index = i; a.imageLightbox.Set(state) },
-			Save:    a.saveOriginal, Copy: a.copyImage,
+			WindowButtons: func() { a.windowButtons(theme.OnDark) },
+			Load:          func(ctx context.Context, raw string) ([]byte, error) { return fetchOriginal(ctx, client, raw) },
+			OnIndex:       func(i int) { a.galleryID++; state.index = i; a.imageLightbox.Set(state) },
+			Save:          a.saveOriginal, Copy: a.copyImage,
 			External: func(raw string) {
 				if raw != "" {
 					if err := mygo.Shell.OpenExternal(raw); err != nil {

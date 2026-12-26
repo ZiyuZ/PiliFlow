@@ -116,9 +116,7 @@ func (a *App) startSeason(b *playback, v tabs.VideoSnapshot) {
 			b.stream.Set(&streamInfo{err: bili.PlaybackRestriction("本集尚未上线，请在选集中选择其他集")})
 			return
 		}
-		if v.BVID == "" && a.canRecordHistory() {
-			a.recordVideo(x)
-		}
+		a.refreshOpened(x, v.ID, false)
 		a.loadPart(b, 0, x.PositionSec, 0)
 		b.vod.oid = x.AID
 		a.loadComments(b.vod.commentState, commentList{})
@@ -201,19 +199,19 @@ func (a *App) seasonEpisodes(b *playback, p theme.Palette) {
 	state := b.vod.season
 	season := &state.info
 	if len(season.Seasons) > 1 {
-		w.HorizontalStrip(ui.NewScrollState()).Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
+		w.FilterStrip(ui.NewScrollState(), "季度", func() {
 			for _, item := range season.Seasons {
 				title := item.SeasonTitle
 				if title == "" {
 					title = item.Title
 				}
-				ui.Button(title).Style(s.NoShrink(true), s.When(item.ID == season.ID, s.TextColor(p.AccentText), s.Background(p.AccentSoft))).OnClick(func() {
+				w.FilterOption(p, title, func() bool { return item.ID == season.ID }, func() {
 					if item.ID != season.ID {
 						a.openSeasonPart(seasonSnapshot(item.ID, 0, title))
 					}
 				})
 			}
-		})
+		}).Style(s.Width(s.Fill))
 	}
 	section := func(title string, episodes []bili.Episode) {
 		if len(episodes) == 0 {
@@ -244,7 +242,7 @@ func (a *App) seasonEpisodes(b *playback, p theme.Palette) {
 }
 
 func (a *App) openSeasonPart(v tabs.VideoSnapshot) {
-	id := a.tabs.OpenVideo(v, false)
+	id := a.openVideoTab(v)
 	a.tabs.UpdateVideo(id, func(t *tabs.VideoSnapshot) { t.DrawerOpen = true; t.DrawerTab = tabs.DrawerTabEpisodes })
 	a.playTab(id, false)
 }
