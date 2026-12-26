@@ -210,11 +210,13 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() {
 				if f := a.feeds[sec]; f != nil {
-					ui.DynamicOn(f.state.Get, func(d *feedData) {
-						ui.Column().Style(s.Width(s.Fill)).Children(func() {
-							a.liveGrid(p, feedScope(sec), sec, d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadFeed(sec, d.folderID, false) })
-							pageFooter(p, d, func() { a.loadFeed(sec, 0, true) })
+					ui.Column().Style(s.Width(s.Fill)).Children(func() {
+						a.feedGrid(p, feedScope(sec), sec, f.state.Get, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() {
+							if d := f.state.Peek(); d != nil {
+								a.loadFeed(sec, d.folderID, false)
+							}
 						})
+						ui.DynamicOn(f.state.Get, func(d *feedData) { pageFooter(p, d, func() { a.loadFeed(sec, 0, true) }) })
 					})
 					return
 				}

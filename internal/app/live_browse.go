@@ -137,7 +137,13 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 						}
 					})
 				})
-				ui.DynamicOn(f.state.Get, func(d *feedData) {
+				ui.DynamicOn(func() *feedData {
+					d := f.state.Get()
+					if d != nil && !d.loading && len(d.rooms) == 0 {
+						return d
+					}
+					return nil
+				}, func(d *feedData) {
 					if d != nil && !d.loading && len(d.rooms) == 0 {
 						title := "暂时没有直播"
 						if d.errText != "" {
@@ -149,17 +155,20 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 					ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList {
 						return s.Repeat(a.cardColumns(size.Get().Width-2*theme.PagePadX), s.Fr(1))
 					})).Children(func() {
-						if d == nil || d.loading {
+						ui.Show(func() bool { d := f.state.Get(); return d == nil || d.loading }, func() {
 							for range 12 {
 								w.VideoCardSkeleton(p)
 							}
-							return
-						}
-						for _, r := range d.rooms {
-							a.roomCard(r, p)
-						}
+						})
+						ui.For(func() []bili.LiveRoom {
+							d := f.state.Get()
+							if d == nil || d.loading {
+								return nil
+							}
+							return d.rooms
+						}, func(r bili.LiveRoom) int64 { return r.RoomID }, func(r bili.LiveRoom) { a.roomCard(r, p) })
 					})
-					pageFooter(p, d, more)
+					ui.DynamicOn(f.state.Get, func(d *feedData) { pageFooter(p, d, more) })
 				})
 			})
 		})

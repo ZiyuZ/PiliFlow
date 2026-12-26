@@ -8,8 +8,47 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestDarkLivePagePreservesBackground(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	scroll := ui.NewScrollState()
+	view := ui.NewTester(func() { a.browseSection(theme.Dark, tabs.SectionLive, scroll) }, 940, 640)
+	defer view.Close()
+	view.Advance(time.Second)
+	if c := view.Image().RGBAAt(460, 600); c.A < 230 || c.R > 110 || c.G > 110 || c.B > 110 {
+		t.Fatal("unexpected live background", c)
+	}
+}
+
+func TestGridInitialAndIncrementalPages(t *testing.T) {
+	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
+	defer a.ctrl.Close()
+	a.SetBili(bili.NewClient(), func(func()) {})
+	defer a.stopSession()
+	f := newFeed()
+	view := ui.NewTester(func() {
+		a.feedGrid(theme.Light, feedScope(tabs.SectionHome), tabs.SectionHome, f.state.Get, func() float32 { return 980 }, nil)
+	}, 1000, 660)
+	defer view.Close()
+	for _, title := range []string{"第一页", "第二页"} {
+		d := feedData{}
+		if old := f.state.Peek(); old != nil {
+			d = *old
+		}
+		d.appendPage([]bili.VideoItem{{BVID: "BV" + title, Title: title}})
+		f.state.Set(&d)
+		view.Advance(time.Second)
+		for _, row := range d.items {
+			if _, ok := view.Find(row.Title); !ok {
+				t.Fatal(row.Title, view.Texts())
+			}
+		}
+	}
+}
 
 func TestSupersededFeedDispatch(t *testing.T) {
 	dispatch := make(chan func(), 2)

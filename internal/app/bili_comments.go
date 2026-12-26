@@ -369,20 +369,41 @@ func (a *App) loadComments(b *commentState, list commentList) {
 	})
 }
 
-func (a *App) commentRows(b *commentState, list *commentList, p theme.Palette) {
-	for _, c := range list.items {
-		a.commentRow(b, c, 0, p)
+func (a *App) commentRows(b *commentState, p theme.Palette) {
+	// Thread expansion changes independently of the comment payload.
+	type row struct {
+		comment bili.Comment
+		thread  replyThread
 	}
-	switch {
-	case list.loading:
-		w.CommentSkeleton(p)
-	case list.err != nil || list.next != 0:
-		icon, label := w.ChevronDown, "加载更多"
-		if list.err != nil {
-			icon, label = w.RefreshCw, "评论加载失败，重试"
+	ui.For(func() []row {
+		list := b.comments.Get()
+		if list == nil {
+			return nil
 		}
-		actionButton(ui.ButtonBase(), icon, label).Style(s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.Accent)).OnClick(func() { a.loadComments(b, *list) })
-	case len(list.items) == 0:
-		ui.Text("暂无评论").Style(theme.Caption, s.TextColor(p.TextMuted))
-	}
+		rows := make([]row, len(list.items))
+		for i, c := range list.items {
+			rows[i].comment = c
+			if thread := b.threads[c.RPID]; thread != nil {
+				rows[i].thread = *thread
+			}
+		}
+		return rows
+	}, func(r row) int64 { return r.comment.RPID }, func(r row) { a.commentRow(b, r.comment, 0, p) })
+	ui.DynamicOn(b.comments.Get, func(list *commentList) {
+		if list == nil {
+			return
+		}
+		switch {
+		case list.loading:
+			w.CommentSkeleton(p)
+		case list.err != nil || list.next != 0:
+			icon, label := w.ChevronDown, "加载更多"
+			if list.err != nil {
+				icon, label = w.RefreshCw, "评论加载失败，重试"
+			}
+			actionButton(ui.ButtonBase(), icon, label).Style(s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.Accent)).OnClick(func() { a.loadComments(b, *list) })
+		case len(list.items) == 0:
+			ui.Text("暂无评论").Style(theme.Caption, s.TextColor(p.TextMuted))
+		}
+	})
 }

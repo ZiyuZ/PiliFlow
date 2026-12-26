@@ -104,7 +104,7 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 						}
 						i := filter.Get()
 						if a.bili != nil {
-							a.dynamicPosts(p, a.feeds[tabs.SectionDynamic].state.Get(), i, n)
+							a.dynamicPostGrid(p, a.feeds[tabs.SectionDynamic].state.Get, i, n)
 							return
 						}
 						var items []post
@@ -468,6 +468,10 @@ func (a *App) renderGallery(item post) {
 }
 
 func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter, cols int) {
+	a.dynamicPostGrid(p, func() *feedData { return d }, filter, cols)
+}
+
+func (a *App) filteredPosts(d *feedData, filter int) []post {
 	var items []post
 	if d != nil {
 		for i := range d.posts {
@@ -495,21 +499,38 @@ func (a *App) dynamicPosts(p theme.Palette, d *feedData, filter, cols int) {
 			items = append(items, post{live: v, when: v.TimeLabel, body: v.Text, video: v.Video != nil, source: v.QuoteSource, quote: quote, shares: countLabel(v.Shares), replies: countLabel(v.Comments), likes: countLabel(v.Likes)})
 		}
 	}
-	a.waterfall(p, items, cols)
+	return items
+}
+
+func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, cols int) {
+	columns := ui.NewMemoFunc(func() [][]post { return distributeWaterfall(a.filteredPosts(get(), filter), cols) }, nil)
+	empty := func() bool { return len(columns.Get()[0]) == 0 }
+	ui.Show(func() bool { return !empty() }, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap)).Children(func() {
+			for i := range cols {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Width(s.Fill), s.Gap(theme.CardGap)).Children(func() {
+					ui.For(func() []post { return columns.Get()[i] }, func(item post) string { return item.live.ID }, func(item post) { a.feedCard(item, p, cols > 1) })
+				})
+			}
+		})
+	})
 	load := func() { a.loadFeed(tabs.SectionDynamic, 0, true) }
-	switch {
-	case d == nil || d.loading:
-		for range 3 {
-			w.FeedCardSkeleton(p)
+	ui.Dynamic(func() {
+		d := get()
+		switch {
+		case d == nil || d.loading:
+			for range 3 {
+				w.FeedCardSkeleton(p)
+			}
+		case d.errText != "" && !d.more:
+			actionCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", func() { a.reload(tabs.SectionDynamic) })
+		default:
+			if empty() {
+				ui.Text("暂无此类动态").Style(theme.Body, s.TextColor(p.TextMuted))
+			}
+			pageFooter(p, d, load)
 		}
-	case d.errText != "" && !d.more:
-		actionCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", func() { a.reload(tabs.SectionDynamic) })
-	default:
-		if len(items) == 0 {
-			ui.Text("暂无此类动态").Style(theme.Body, s.TextColor(p.TextMuted))
-		}
-		pageFooter(p, d, load)
-	}
+	})
 }
 
 func (a *App) blockedDynamic(p bili.DynamicPost) bool {

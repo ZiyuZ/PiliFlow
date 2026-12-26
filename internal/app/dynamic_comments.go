@@ -76,7 +76,7 @@ func (a *App) dynamicCommentsDialog(p theme.Palette) {
 			ui.Text(d.post.Author+text).Style(theme.Body, s.TextColor(p.TextSecondary), s.MaxLines(2), s.Padding(8, 10), s.Background(p.Bg), s.Radius(theme.RadiusSM))
 			a.commentComposer(b, p)
 			ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.DynamicOn(b.comments.Get, func(list *commentList) { a.commentRows(b, list, p) })
+				a.commentRows(b, p)
 			})
 		})
 	})

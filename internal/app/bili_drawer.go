@@ -168,8 +168,8 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 						}
 					}, 116)
 				})
-				a.commentRows(b.vod.commentState, list, p)
 			})
+			a.commentRows(b.vod.commentState, p)
 		}
 	})
 }

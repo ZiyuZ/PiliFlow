@@ -181,6 +181,30 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 }
 
 func (a *App) liveGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, d *feedData, width func() float32, retry func()) {
+	a.feedGrid(p, scope, sec, func() *feedData { return d }, width, retry)
+}
+
+func (a *App) feedGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, get func() *feedData, width func() float32, retry func()) {
+	// Keep the grid mounted across pagination, rebuilding its shell only
+	// for loading, empty, error or region-fallback transitions.
+	type phase struct {
+		ready  bool
+		empty  *feedData
+		region string
+	}
+	ui.DynamicOn(func() phase {
+		d := get()
+		if d == nil || d.loading || len(d.items) == 0 {
+			return phase{empty: d}
+		}
+		return phase{ready: true, region: d.regionSearch}
+	}, func(_ phase) {
+		a.gridBody(p, scope, sec, get, width, retry)
+	})
+}
+
+func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, get func() *feedData, width func() float32, retry func()) {
+	d := ui.Untrack(get)
 	if d != nil && len(d.items) == 0 && d.errText != "" {
 		title, icon := sections[sec].title+"加载失败", sections[sec].icon
 		if sec == tabs.SectionHome && a.category.Peek() != 0 {
@@ -228,27 +252,40 @@ func (a *App) liveGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 			ui.Dynamic(func() { a.videoRows(p, sec, sortedLater(a.watchLater.Get(), a.watchOrder.Get())) })
 			return
 		}
-		ui.Dynamic(func() {
-			shown := 0
+		type row struct {
+			index int
+			item  bili.VideoItem
+		}
+		rows := ui.NewMemoFunc(func() []row {
+			d := get()
+			if d == nil {
+				return nil
+			}
+			out := make([]row, 0, len(d.items))
 			for i, item := range d.items {
-				v, c := snapshot(item), liveCard(item)
-				if a.blockedIn(scope, v) {
-					continue
-				}
-				if sec == tabs.SectionHistory {
-					c.Progress = a.historyBar(v, watchedFraction(float64(item.ProgressSec), v.DurationSec), item.ViewedAt)
-				}
-				shown++
-				if compact {
-					a.videoRow(p, sec, i, v, c)
-				} else {
-					a.renderSectionCard(p, v, c, sec)
+				if !a.blockedIn(scope, snapshot(item)) {
+					out = append(out, row{i, item})
 				}
 			}
-			if scope == filter.ScopeSearch && shown == 0 {
-				ui.Text("视频已全部过滤").Style(theme.Body, s.TextColor(p.TextMuted))
+			return out
+		}, nil)
+		ui.For(rows.Get, func(r row) int { return r.index }, func(r row) {
+			i, item := r.index, r.item
+			v, c := snapshot(item), liveCard(item)
+			if sec == tabs.SectionHistory {
+				c.Progress = a.historyBar(v, watchedFraction(float64(item.ProgressSec), v.DurationSec), item.ViewedAt)
+			}
+			if compact {
+				a.videoRow(p, sec, i, v, c)
+			} else {
+				a.renderSectionCard(p, v, c, sec)
 			}
 		})
+		if scope == filter.ScopeSearch {
+			ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+				ui.Text("视频已全部过滤").Style(theme.Body, s.TextColor(p.TextMuted))
+			})
+		}
 	})
 }
 
