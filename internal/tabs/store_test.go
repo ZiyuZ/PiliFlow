@@ -40,7 +40,11 @@ func TestBackgroundBatchAndSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.Tabs[0].Video.LocalPath = "https://cdn/stream"
 	m.RestoreSession(s)
+	if m.Tabs.Peek()[1].Video.LocalPath != "" {
+		t.Fatal("restored URL as a local file")
+	}
 	if m.ActiveID.Get() != first || len(m.Tabs.Get()) != 41 || m.PlayingID.Get() != "" || m.BrowseSec.Get() != SectionDynamic || m.BrowseScroll[SectionDynamic] != 123 {
 		t.Fatal("session restore lost state or resumed playback")
 	}

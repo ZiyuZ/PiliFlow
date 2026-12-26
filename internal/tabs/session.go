@@ -71,6 +71,9 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 				continue
 			}
 			t.Video = &VideoSnapshot{ID: v.ID, BVID: v.BVID, CID: v.CID, Title: item.Title, Author: v.Author, AuthorMID: v.AuthorMID, LocalPath: v.LocalPath, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: DrawerTab(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
+			if strings.Contains(t.Video.LocalPath, "://") {
+				t.Video.LocalPath = ""
+			}
 			if matchingVideo(list, *t.Video) != "" {
 				continue
 			}

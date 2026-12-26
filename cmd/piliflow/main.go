@@ -69,22 +69,13 @@ func main() {
 		return
 	}
 	updater.CleanupOldBinary("")
-	cfg := store.DefaultConfig()
-	cfg.Appearance.Theme = "light"
 	var path, sessionPath string
 	if dir, err := os.UserConfigDir(); err == nil {
 		path = filepath.Join(dir, "PiliFlow", "config.toml")
 		sessionPath = filepath.Join(filepath.Dir(path), "session.json")
-		if _, err := os.Stat(path); err == nil {
-			if saved, err := store.Load(path); err == nil {
-				cfg = saved
-			} else {
-				log.Print(err)
-				path = ""
-			}
-		}
 	}
-	initial := app.ReadSession(sessionPath)
+	cfg, path, configNotice := store.LoadForStartup(path, store.Load)
+	initial, sessionPath, sessionNotice := store.LoadForStartup(sessionPath, store.LoadSession)
 	var finalWrites sync.WaitGroup
 	mygo.App.WhenReady(func() {
 		mgr := tabs.NewManager()
@@ -117,6 +108,7 @@ func main() {
 		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})
 		a.SetBili(client, mygo.RunOnMain)
 		a.SetShutdownRunner(finalWrites.Go)
+		a.SetStartupNotices(configNotice, sessionNotice)
 		a.SetOnClose(func() { cleanupDev(); flush() })
 		a.Run()
 	})

@@ -2,6 +2,7 @@ package app
 
 import (
 	"log"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,11 +52,14 @@ func applyStartupPage(mgr *tabs.Manager, snap store.SessionSnapshot, startupPage
 // AttachSessionPersistence captures immutable snapshots on the UI thread.
 // Serialize disk writes so the shutdown snapshot always wins.
 func AttachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string) func() {
-	return attachSessionPersistence(mgr, sessionPath, startupPage, nil, ReadSession(sessionPath), nil)
+	snap, path, _ := store.LoadForStartup(sessionPath, store.LoadSession)
+	return attachSessionPersistence(mgr, path, startupPage, nil, snap, nil)
 }
 
 func (a *App) AttachSessionPersistence(sessionPath, startupPage string) func() {
-	return a.AttachLoadedSession(sessionPath, startupPage, ReadSession(sessionPath), nil)
+	snap, path, notice := store.LoadForStartup(sessionPath, store.LoadSession)
+	a.SetStartupNotices(notice)
+	return a.AttachLoadedSession(path, startupPage, snap, nil)
 }
 
 // AttachLoadedSession schedules the last disk write on exit. The caller must
@@ -104,7 +108,7 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 		} else {
 			snap.DynamicBaseline = a.dynamicBaseline
 			if !private {
-				snap.SearchHistory = a.searchHistory.Peek()
+				snap.SearchHistory = slices.Clone(a.searchHistory.Peek())
 				a.captureSession(&snap)
 			}
 		}
@@ -183,7 +187,7 @@ func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string
 	})
 	if a != nil {
 		// A hot rebuild can terminate the process without running OnClosed.
-		ui.Watch(func() int64 { return int64(a.ctrl.Position.Get() / (3 * time.Second)) }, func(_, _ int64) { schedule() })
+		ui.Watch(func() int64 { return int64(a.ctrl.Position.Get() / (15 * time.Second)) }, func(_, _ int64) { schedule() })
 	}
 	return func() {
 		flush(onExit)

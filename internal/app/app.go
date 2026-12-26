@@ -20,6 +20,7 @@ import (
 )
 
 type App struct {
+	startupNotices  []string
 	lifetime        context.Context
 	endLifetime     context.CancelFunc
 	finish          func(func())
@@ -428,9 +429,21 @@ func (a *App) closeTab(id tabs.TabID) {
 	}
 }
 
+func (a *App) SetStartupNotices(notices ...string) {
+	for _, msg := range notices {
+		if msg != "" {
+			a.startupNotices = append(a.startupNotices, msg)
+		}
+	}
+}
+
 func (a *App) View() {
 	ctx := ui.Current()
 	a.toast = ctx.Toast
+	for i, msg := range a.startupNotices {
+		ui.OnCleanup(ctx.After(time.Duration(i)*4*time.Second, func() { a.toast(msg) }))
+	}
+	a.startupNotices = nil
 	a.watchModes()
 	if a.bili != nil {
 		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {

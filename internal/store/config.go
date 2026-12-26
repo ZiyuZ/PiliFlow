@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -341,6 +342,18 @@ func (ConfigStore) Load(path string) (Config, error) {
 		return DefaultConfig(), err
 	}
 	defaults := DefaultConfig()
+	if !slices.Contains([]string{"system", "dark", "light"}, cfg.Appearance.Theme) {
+		cfg.Appearance.Theme = defaults.Appearance.Theme
+	}
+	if !slices.Contains([]string{"adaptive", "overlay", "squeeze"}, cfg.Player.DrawerMode) {
+		cfg.Player.DrawerMode = defaults.Player.DrawerMode
+	}
+	if !slices.Contains([]string{"overlay", "squeeze"}, cfg.Player.AdaptiveFallback) {
+		cfg.Player.AdaptiveFallback = defaults.Player.AdaptiveFallback
+	}
+	if v := cfg.Player.Volume; math.IsNaN(v) || v < 0 || v > 1 {
+		cfg.Player.Volume = defaults.Player.Volume
+	}
 	if !slices.Contains([]string{"pink", "blue", "green", "amber", "system"}, cfg.Appearance.AccentColor) {
 		cfg.Appearance.AccentColor = defaults.Appearance.AccentColor
 	}

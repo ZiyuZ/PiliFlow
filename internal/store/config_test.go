@@ -436,6 +436,48 @@ func waitForConfig(t *testing.T, path string, want func(Config) bool) Config {
 	}
 }
 
+func TestStartupConfigRecoveryAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	put := func(data string) {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("[broken")
+	c, p, msg := LoadForStartup(path, Load)
+	if p != path || msg == "" || c.Appearance.Theme != "system" {
+		t.Fatal(p, msg)
+	}
+	if err := Save(p, c); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path + ".bak"); err != nil || string(data) != "[broken" {
+		t.Fatal(err, string(data))
+	}
+	put("[appearance]\ntheme='invalid'\n[player]\nvolume=nan\ndrawer_mode='bad'\nadaptive_fallback='bad'")
+	c, err := Load(path)
+	if err != nil || c.Appearance.Theme != "system" || c.Player.DrawerMode != "adaptive" || c.Player.AdaptiveFallback != "squeeze" || c.Player.Volume != 0.8 {
+		t.Fatal(err, c.Player)
+	}
+}
+
+func TestSaverOwnsSnapshotAndIgnoresOldTimer(t *testing.T) {
+	c := DefaultConfig()
+	c.Filter.BlockedKeywords = []string{"before"}
+	s := NewConfigSaver(filepath.Join(t.TempDir(), "config.toml"), time.Hour, nil)
+	defer s.Close(c)
+	s.Schedule(c)
+	old := s.revision
+	s.Schedule(c)
+	c.Filter.BlockedKeywords[0] = "after"
+	c.Shortcuts["mute"] = "changed"
+	c.Player.PlaybackRates[0] = 9
+	s.flushTimer(old)
+	if s.timer == nil || !s.dirty || s.pending.Filter.BlockedKeywords[0] != "before" || s.pending.Shortcuts["mute"] == "changed" || s.pending.Player.PlaybackRates[0] == 9 {
+		t.Fatal("stale timer or shared snapshot")
+	}
+}
+
 func TestConfigSaverCoalescesRapidSchedules(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.toml")
 	saver := NewConfigSaver(path, 40*time.Millisecond, nil)

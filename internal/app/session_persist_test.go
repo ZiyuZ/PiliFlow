@@ -115,4 +115,7 @@ func TestAttachIgnoresCorruptSession(t *testing.T) {
 	if m.ActiveID.Get() != id || len(m.Tabs.Get()) != 2 {
 		t.Fatal("corrupt session file overwrote live state")
 	}
+	if data, err := os.ReadFile(sessionPath + ".bak"); err != nil || string(data) != "{not-json" {
+		t.Fatal("missing session backup", err)
+	}
 }
