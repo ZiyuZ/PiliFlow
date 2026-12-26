@@ -37,8 +37,8 @@ func TestDanmakuClockPauseAndSeek(t *testing.T) {
 
 func TestDanmakuMergeOutOfOrder(t *testing.T) {
 	later := []bili.DanmakuItem{{ID: 2, TimeSec: 360}, {ID: 3, TimeSec: 361}}
-	items := mergeDanmaku(later, []bili.DanmakuItem{later[0], {ID: 1, TimeSec: 351}})
-	if len(items) != 3 || items[0].ID != 1 || items[1].ID != 2 || items[2].ID != 3 || later[0].ID != 2 {
+	items, appended := mergeSegment(later, []bili.DanmakuItem{later[0], {ID: 1, TimeSec: 351}})
+	if appended || len(items) != 3 || items[0].ID != 1 || items[1].ID != 2 || items[2].ID != 3 || later[0].ID != 2 {
 		t.Fatal(items, later)
 	}
 }
@@ -63,5 +63,14 @@ func TestRememberRateAcrossVideos(t *testing.T) {
 	a.open(catalog[2].snapshot(), true)
 	if a.ctrl.Rate.Peek() != 1 || a.cfg.Peek().Player.PlaybackRate != 2.5 {
 		t.Fatal("unexpected rate after disabling memory")
+	}
+}
+
+func TestMergeSegmentPrefix(t *testing.T) {
+	old := []bili.DanmakuItem{{ID: 7, TimeSec: 1}}
+	add := []bili.DanmakuItem{{ID: 8, TimeSec: 4}, {ID: 7, TimeSec: 1}, {ID: 9, TimeSec: 3}, {ID: 9, TimeSec: 3}}
+	got, ok := mergeSegment(old, add)
+	if !ok || len(got) != 3 || got[0] != old[0] || got[1].ID != 9 || add[0].ID != 8 {
+		t.Fatal(got, add)
 	}
 }

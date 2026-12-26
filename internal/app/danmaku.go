@@ -96,7 +96,7 @@ func (a *App) processBulletBatch(b *playback, cache *bulletCache) {
 	b.processingBullets = true
 	raw, o := cache.raw, cache.opts
 	previous := cache.pending.Peek()
-	live := b.isLive()
+	extend := b.isVOD() && previous != nil && b.vod.dmBase == previous.raw
 	type processed struct {
 		batch    danmaku.Batch
 		extended bool
@@ -106,12 +106,8 @@ func (a *App) processBulletBatch(b *playback, cache *bulletCache) {
 			a.scorerMu.Lock()
 			defer a.scorerMu.Unlock()
 		}
-		if !live && previous != nil {
-			old := previous.raw.items
-			n := len(old)
-			if n > 0 && n < len(raw.items) && old[n-1].TimeSec <= raw.items[n].TimeSec && slices.Equal(old, raw.items[:n]) {
-				return processed{danmaku.Append(previous.batch, raw.items[n:], o), true}, nil
-			}
+		if extend {
+			return processed{danmaku.Append(previous.batch, raw.items[len(previous.raw.items):], o), true}, nil
 		}
 		return processed{danmaku.Append(danmaku.Batch{}, raw.items, o), false}, nil
 	}, func(result processed, _ error) {
@@ -148,10 +144,11 @@ func admitBullet(tracks []bullet, item danmaku.Bullet, limit int) bool {
 }
 
 type bullet struct {
-	layout     *ui.TextLayout
-	start, end float64
-	mode       int
-	color      uint32
+	glyphs        []ui.Glyph
+	width, ascent float32
+	start, end    float64
+	mode          int
+	color         uint32
 }
 
 // Only changes affecting lane assignment or text metrics invalidate shaped text.
@@ -202,9 +199,25 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 			var data, incoming *bulletCache
 			var previous laneSettings
 			el := ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(0), s.When(docked, s.Right(theme.DrawerWidth)), s.Overflow(s.Clip))
-			ui.Effect(func() { c.Position.Get(); c.Status.Get(); el.Repaint() })
+			ctx := ui.Current()
+			scale := ctx.Scale()
+			var animating bool
+			var wakeAt float64
+			ui.Effect(func() {
+				status := c.Status.Get()
+				pos := c.Position.Get().Seconds()
+				if incoming == nil || len(incoming.items) == 0 {
+					return
+				}
+				if status != player.Playing || pos < last-.25 || (!animating && pos >= wakeAt) {
+					el.Repaint()
+				}
+			})
+			ui.Watch(c.Status.Get, func(_, _ player.BackendStatus) { el.Repaint() })
 			ui.Effect(func() { incoming = a.processedBullets(b); el.Repaint() })
 			el.Draw(func(p *ui.Painter, r ui.Rect) {
+				animating = false
+				wakeAt = math.Inf(1)
 				cfg := a.cfg.Peek().Player
 
 				if incoming == nil || len(incoming.items) == 0 || !cfg.DanmakuEnabled || c.AudioOnly.Peek() {
@@ -230,7 +243,7 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 						// Expiring old chat rows must not move bullets already in flight.
 						next = sort.Search(len(items), func(i int) bool { return items[i].TimeSec > last })
 					} else {
-						reset = reset || data == nil || len(items) < next || next > 0 && !slices.Equal(items[:next], data.items[:next])
+						reset = true
 					}
 					data = incoming
 				}
@@ -266,36 +279,46 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 						if tracks[lane].end > item.TimeSec {
 							continue
 						}
-						weight := s.FontWeight(500)
+						weight := 500
 						if cfg.DanmakuBold {
-							weight = s.FontWeight(700)
+							weight = 700
 						}
 						fontSize := float32(cfg.DanmakuFontSize)
 						if cfg.DanmakuEnlargeMerged {
 							fontSize *= item.Scale
 						}
-						style := s.Of(s.Font("Microsoft YaHei UI, Segoe UI Variable Text, PingFang SC, sans-serif"), s.FontSize(fontSize), weight, s.MaxLines(1))
-						tracks[lane] = bullet{p.ShapeText(item.DisplayText, style, 0), item.TimeSec, item.TimeSec + life, item.Mode, item.Color}
+						font := ui.Font{Family: "Microsoft YaHei UI, Segoe UI Variable Text, PingFang SC, sans-serif", Size: fontSize, Weight: weight}
+						glyphs := ui.Shape(item.DisplayText, font)
+						if len(glyphs) == 0 {
+							break
+						}
+						tail := glyphs[len(glyphs)-1]
+						tracks[lane] = bullet{glyphs, tail.X + tail.Advance, font.Metrics().Ascent, item.TimeSec, item.TimeSec + life, item.Mode, item.Color}
 						break
 					}
 				}
 				alpha := float32(cfg.DanmakuOpacity)
-				animate := false
+				if next < len(items) {
+					wakeAt = items[next].TimeSec
+				}
+				sc := max(float32(.1), scale.Peek()*ctx.Zoom())
+				align := func(v float32) float32 { return float32(math.Round(float64(v*sc))) / sc }
 				for i, t := range tracks {
-					if t.layout == nil || pos < t.start || pos >= t.end {
+					if t.glyphs == nil || pos < t.start || pos >= t.end {
 						continue
 					}
-					width := t.layout.Width
+					wakeAt = min(wakeAt, t.end)
+					width := t.width
 					x := (r.W - width) / 2
 					if t.mode <= 3 {
 						x = r.W - (r.W+width)*float32((pos-t.start)/lifeScroll)
-						animate = true
+						animating = playing
 					}
 					x += r.X
 					y := r.Y + float32(i)*height + 3
-					drawBullet(p, t, x, y, alpha, cfg.DanmakuOutline)
+					drawBullet(p, t, align(x), align(y+t.ascent), alpha, cfg.DanmakuOutline)
 				}
-				if playing && animate {
+				if animating {
 					p.AnimationFrame()
 				}
 			})
@@ -309,15 +332,14 @@ func drawBullet(p *ui.Painter, t bullet, x, y, alpha float32, outline string) {
 	if 299*int(r)+587*int(g)+114*int(b) < 90000 {
 		edge = s.RGBA(255, 255, 255, alpha)
 	}
+	fill := s.RGBA(r, g, b, alpha)
 	switch outline {
 	case "stroke":
-		for _, off := range [4][2]float32{{-1, 0}, {1, 0}, {0, 1}, {0, -1}} {
-			p.TextColored(t.layout, x+off[0], y+off[1], edge, nil)
-		}
+		p.GlyphStroke(t.glyphs, x, y, fill, 1.6, edge)
 	case "shadow":
-		p.TextColored(t.layout, x+1, y+1, edge, nil)
+		p.Glyphs(t.glyphs, x+1, y+1, edge)
 	}
-	p.TextColored(t.layout, x, y, s.RGBA(r, g, b, alpha), nil)
+	p.Glyphs(t.glyphs, x, y, fill)
 }
 
 func danmakuTraversal(scale float64) float64 {

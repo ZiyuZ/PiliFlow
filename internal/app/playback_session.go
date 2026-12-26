@@ -54,6 +54,7 @@ type vodState struct {
 	lastCID         int64
 	cancelDanmaku   context.CancelFunc
 	dmCtx           context.Context
+	dmBase          *result[bili.DanmakuItem] // immediate predecessor of a chronological append
 	dmCID           int64
 	dmDuration      float64
 	segments        map[int]bool

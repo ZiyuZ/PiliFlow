@@ -371,6 +371,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	b.vod.segments = make(map[int]bool)
 	b.vod.retryAfter = make(map[int]time.Time)
 	b.sending.Set(false)
+	b.vod.dmBase = nil
 	b.dm.Set(nil)
 	a.fetchSegments(b, pos)
 }
@@ -381,6 +382,7 @@ func (a *App) retryDanmaku(b *playback) {
 	}
 	seg := int(a.ctrl.Position.Peek().Seconds()/360) + 1
 	delete(b.vod.retryAfter, seg)
+	b.vod.dmBase = nil
 	b.dm.Set(nil)
 	a.fetchSegment(b, seg)
 }
@@ -426,35 +428,75 @@ func (a *App) fetchSegment(b *playback, seg int) {
 // comment won the race, rebase on the newer snapshot without losing either.
 func (a *App) addDanmakuItems(b *playback, added []bili.DanmakuItem) {
 	base := b.dm.Peek()
-	fetchPlayback(a, b.vod.dmCtx, func(context.Context) ([]bili.DanmakuItem, error) {
+	type merged struct {
+		items    []bili.DanmakuItem
+		appended bool
+	}
+	fetchPlayback(a, b.vod.dmCtx, func(context.Context) (merged, error) {
 		var items []bili.DanmakuItem
 		if base != nil {
 			items = base.items
 		}
-		return mergeDanmaku(items, added), nil
-	}, func(items []bili.DanmakuItem, _ error) {
+		all, appended := mergeSegment(items, added)
+		return merged{all, appended}, nil
+	}, func(m merged, _ error) {
 		if b.dm.Peek() != base {
 			a.addDanmakuItems(b, added)
 			return
 		}
-		b.dm.Set(&result[bili.DanmakuItem]{items: items})
+		b.vod.dmBase = nil
+		if m.appended {
+			b.vod.dmBase = base
+		}
+		b.dm.Set(&result[bili.DanmakuItem]{items: m.items})
 	})
 }
 
-func mergeDanmaku(old, added []bili.DanmakuItem) []bili.DanmakuItem {
-	out := make([]bili.DanmakuItem, 0, len(old)+len(added))
-	seen := make(map[int64]bool, cap(out))
-	for _, batch := range [][]bili.DanmakuItem{old, added} {
-		for _, item := range batch {
-			if item.ID != 0 && seen[item.ID] {
-				continue
-			}
-			seen[item.ID] = true
-			out = append(out, item)
+func mergeSegment(old, added []bili.DanmakuItem) ([]bili.DanmakuItem, bool) {
+	// The published prefix is already sorted and deduplicated. Only index
+	// and sort the arriving segment, including when seeking backwards.
+	delta := make([]bili.DanmakuItem, 0, len(added))
+	ids := make(map[int64]bool, len(added))
+	for _, item := range added {
+		if item.ID != 0 && ids[item.ID] {
+			continue
+		}
+		ids[item.ID] = true
+		delta = append(delta, item)
+	}
+	for _, item := range old {
+		delete(ids, item.ID)
+	}
+	n := 0
+	for _, item := range delta {
+		if item.ID == 0 || ids[item.ID] {
+			delta[n] = item
+			n++
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].TimeSec < out[j].TimeSec })
-	return out
+	delta = delta[:n]
+	if n == 0 {
+		return old, true
+	}
+	less := func(i, j int) bool { return delta[i].TimeSec < delta[j].TimeSec }
+	if !sort.SliceIsSorted(delta, less) {
+		sort.SliceStable(delta, less)
+	}
+	if len(old) == 0 {
+		return delta, false
+	}
+	out := make([]bili.DanmakuItem, 0, len(old)+n)
+	if old[len(old)-1].TimeSec <= delta[0].TimeSec {
+		return append(append(out, old...), delta...), true
+	}
+	for _, item := range delta {
+		for len(old) > 0 && old[0].TimeSec <= item.TimeSec {
+			out = append(out, old[0])
+			old = old[1:]
+		}
+		out = append(out, item)
+	}
+	return append(out, old...), false
 }
 
 func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
