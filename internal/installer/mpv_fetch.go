@@ -19,11 +19,13 @@ import (
 )
 
 const (
-	// DefaultMPVArchiveURL is the slim LGPL libmpv archive published as a
-	// PiliFlow release asset.
-	DefaultMPVArchiveURL = "https://github.com/ZiyuZ/PiliFlow/releases/download/libmpv-slim/libmpv-slim-lgpl-windows-amd64.zip"
-	// DefaultMPVChecksumURL is the SHA256SUMS file for the slim libmpv asset.
-	DefaultMPVChecksumURL = "https://github.com/ZiyuZ/PiliFlow/releases/download/libmpv-slim/SHA256SUMS"
+	// Update the release and its archive digest together. Existing installations
+	// keep their engine unless the user explicitly downloads a replacement.
+	mpvReleaseURL    = "https://github.com/ZiyuZ/PiliFlow/releases/download/libmpv-slim-0.42.0-r1/"
+	mpvArchiveSHA256 = "ce741166c4bae4c2a3954b30e38738c57b4f04c558efab3584edfcdd1cd6fa1d"
+
+	DefaultMPVArchiveURL  = mpvReleaseURL + "libmpv-slim-lgpl-windows-amd64.zip"
+	DefaultMPVChecksumURL = mpvReleaseURL + "SHA256SUMS"
 
 	mpvDLLName        = "libmpv-2.dll"
 	mpvProgressPeriod = 80 * time.Millisecond
@@ -42,8 +44,9 @@ type MPVSource struct {
 // DefaultMPVSource returns the built-in libmpv download source.
 func DefaultMPVSource() MPVSource {
 	return MPVSource{
-		ArchiveURL:  DefaultMPVArchiveURL,
-		ChecksumURL: DefaultMPVChecksumURL,
+		ArchiveURL:     DefaultMPVArchiveURL,
+		ChecksumURL:    DefaultMPVChecksumURL,
+		ExpectedSHA256: mpvArchiveSHA256,
 	}
 }
 

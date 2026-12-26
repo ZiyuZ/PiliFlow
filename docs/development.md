@@ -22,7 +22,7 @@ go tool mygo dev
 
 构建将函数和数据拆到独立节，链接 DLL 时用 `--gc-sections` 删除未引用的节，保留原有优化级别、软硬解码和着色器优化。对比裁剪前后的 `config_components.h`、导出函数和实际播放结果，避免只看文件大小。
 
-引擎工作流留空 `release_tag` 时只构建和测试。发布使用独立标签，例如 `libmpv-slim-0.42.0-r1`，同一上游版本再次构建时递增修订号。保留旧版客户端使用的 `libmpv-slim` 资源。新包发布并核对校验和后，再将 `internal/installer/mpv_fetch.go` 的默认压缩包和校验文件地址一起切到新标签。现有安装默认复用本地 DLL。
+引擎工作流留空 `release_tag` 时只构建和测试。发布使用独立标签，例如 `libmpv-slim-0.42.0-r1`，同一上游版本再次构建时递增修订号。保留旧版客户端使用的 `libmpv-slim` 资源。新包发布并核对校验和后，再将 `internal/installer/mpv_fetch.go` 中的 `mpvReleaseURL` 和 `mpvArchiveSHA256` 一起更新。默认下载直接校验内置摘要。现有安装默认复用本地 DLL。
 
 ## 静态检查与测试
 

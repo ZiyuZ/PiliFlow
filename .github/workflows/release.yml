@@ -22,7 +22,28 @@ defaults:
     shell: bash
 
 jobs:
+  playback:
+    name: Test published engine on Windows
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go run ./scripts/fetch-libmpv
+      - name: Verify Windows playback
+        run: |
+          set -euo pipefail
+          test -s .local/bin/libmpv-2.dll
+          go test -tags=release -count=1 -v ./internal/player/mpv -run '^TestWindows(Playback|SeparateAudioStartup)$'
+          go test -tags=release -count=1 ./internal/app -run '^Test(ColdSlotDiscardAfterTabChange|OnlineColdSlotReady)$'
+
   release:
+    needs: playback
     name: Build & Publish Windows Release
     runs-on: ubuntu-latest
     steps:
