@@ -15,6 +15,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/app"
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
+	"github.com/ZiyuZ/PiliFlow/internal/installer"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/player/mpv"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -31,6 +32,7 @@ type imageTransport struct {
 
 func newImageTransport(headers map[string]string) *imageTransport {
 	base := http.DefaultTransport.(*http.Transport).Clone()
+	base.Proxy = installer.ProxyFunc
 	base.MaxIdleConns = 24
 	base.MaxIdleConnsPerHost = 6
 	base.MaxConnsPerHost = 6
@@ -39,6 +41,9 @@ func newImageTransport(headers map[string]string) *imageTransport {
 }
 
 func (t *imageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !bili.IsAllowedMediaHost(req.URL.String()) {
+		return nil, errors.New("不受支持的图片地址")
+	}
 	r := req.Clone(req.Context())
 	for key, value := range t.headers {
 		r.Header.Set(key, value)
@@ -105,8 +110,8 @@ func main() {
 		}
 		flush := a.AttachLoadedSession(sessionPath, startupPage, initial, finalWrites.Go)
 		cleanupDev := dev.WatchTokens("", mygo.RunOnMain)
-		client := bili.NewClient()
-		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})
+		client := bili.NewClientWithTransport(installer.NewHTTPClient().Transport)
+		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 		a.SetBili(client, mygo.RunOnMain)
 		a.SetShutdownRunner(finalWrites.Go)
 		a.SetMPVPath(exe, mpvPath)

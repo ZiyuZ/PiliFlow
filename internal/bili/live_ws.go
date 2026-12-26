@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha1"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -16,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
@@ -49,6 +49,7 @@ const (
 
 type wsConn struct {
 	conn      net.Conn
+	upgrade   io.Closer
 	br        *bufio.Reader
 	mu        sync.Mutex
 	closed    atomic.Bool
@@ -116,7 +117,11 @@ func (c *wsConn) Close() error {
 			c.closed.Store(true)
 		}
 		_ = c.conn.SetDeadline(time.Now())
-		closeErr = c.conn.Close()
+		if c.upgrade != nil {
+			closeErr = c.upgrade.Close()
+		} else {
+			closeErr = c.conn.Close()
+		}
 	})
 	return closeErr
 }
@@ -216,102 +221,63 @@ func (c *wsConn) readMessage() (byte, []byte, error) {
 }
 
 // dialWS opens a minimal RFC 6455 client connection over ws:// or wss://.
-func dialWS(ctx context.Context, rawURL string, headers http.Header) (*wsConn, error) {
+func dialWS(ctx context.Context, rawURL string, headers http.Header, proxy func(*http.Request) (*url.URL, error)) (*wsConn, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
 	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "ws" && scheme != "wss" {
+	if u.Hostname() == "" || u.User != nil {
+		return nil, errors.New("bili: invalid websocket host")
+	}
+	switch u.Scheme {
+	case "ws":
+		u.Scheme = "http"
+	case "wss":
+		u.Scheme = "https"
+	default:
 		return nil, fmt.Errorf("bili: unsupported websocket scheme %q", u.Scheme)
 	}
-	host := u.Hostname()
-	if host == "" {
-		return nil, errors.New("bili: missing websocket host")
-	}
-	port := u.Port()
-	if port == "" {
-		if scheme == "wss" {
-			port = "443"
-		} else {
-			port = "80"
-		}
-	}
-	netDialer := &net.Dialer{Timeout: 10 * time.Second}
-	addr := net.JoinHostPort(host, port)
+	// Let net/http handle CONNECT, proxy authentication and TLS. Retain
+	// the underlying socket for deadlines, reading via the upgrade body
+	// so frames buffered during the handshake aren't lost.
 	var conn net.Conn
-	if scheme == "wss" {
-		dialer := &tls.Dialer{
-			NetDialer: netDialer,
-			Config:    &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12},
-		}
-		conn, err = dialer.DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = netDialer.DialContext(ctx, "tcp", addr)
-	}
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { conn = info.Conn }}
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, err
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
-	} else {
-		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	}
-	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	fail := func(err error) (*wsConn, error) {
-		stopCancel()
-		_ = conn.Close()
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
 	}
-
-	keyBytes := make([]byte, 16)
-	if _, err := rand.Read(keyBytes); err != nil {
-		return fail(err)
+	key := base64.StdEncoding.EncodeToString(nonce[:])
+	if headers != nil {
+		req.Header = headers.Clone()
 	}
-	key := base64.StdEncoding.EncodeToString(keyBytes)
-	path := u.RequestURI()
-	if path == "" {
-		path = "/"
-	}
-	var reqBuilder strings.Builder
-	fmt.Fprintf(&reqBuilder, "GET %s HTTP/1.1\r\n", path)
-	fmt.Fprintf(&reqBuilder, "Host: %s\r\n", u.Host)
-	reqBuilder.WriteString("Upgrade: websocket\r\n")
-	reqBuilder.WriteString("Connection: Upgrade\r\n")
-	fmt.Fprintf(&reqBuilder, "Sec-WebSocket-Key: %s\r\n", key)
-	reqBuilder.WriteString("Sec-WebSocket-Version: 13\r\n")
-	for k, values := range headers {
-		for _, v := range values {
-			fmt.Fprintf(&reqBuilder, "%s: %s\r\n", k, v)
-		}
-	}
-	reqBuilder.WriteString("\r\n")
-	if _, err := io.WriteString(conn, reqBuilder.String()); err != nil {
-		return fail(err)
-	}
-
-	br := bufio.NewReader(conn)
-	req, _ := http.NewRequest(http.MethodGet, rawURL, nil)
-	res, err := http.ReadResponse(br, req)
+	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Sec-WebSocket-Key", key)
+	req.Header.Set("Sec-WebSocket-Version", "13")
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	tr := &http.Transport{Proxy: proxy, Protocols: protocols, DisableCompression: true,
+		DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 10 * time.Second}
+	defer tr.CloseIdleConnections()
+	res, err := tr.RoundTrip(req)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
-	if res.StatusCode != http.StatusSwitchingProtocols {
-		return fail(fmt.Errorf("bili: websocket handshake failed: HTTP %d", res.StatusCode))
+	if res.StatusCode != http.StatusSwitchingProtocols || conn == nil || !strings.EqualFold(res.Header.Get("Upgrade"), "websocket") {
+		res.Body.Close()
+		return nil, fmt.Errorf("bili: websocket handshake failed: HTTP %d", res.StatusCode)
 	}
 	sum := sha1.Sum([]byte(key + wsGUID))
-	wantAccept := base64.StdEncoding.EncodeToString(sum[:])
-	if !strings.EqualFold(strings.TrimSpace(res.Header.Get("Sec-WebSocket-Accept")), wantAccept) {
-		return fail(errors.New("bili: invalid websocket accept key"))
+	if strings.TrimSpace(res.Header.Get("Sec-WebSocket-Accept")) != base64.StdEncoding.EncodeToString(sum[:]) {
+		res.Body.Close()
+		return nil, errors.New("bili: invalid websocket accept key")
 	}
-	if !stopCancel() {
-		if err := ctx.Err(); err != nil {
-			return fail(err)
-		}
-		return fail(context.Canceled)
-	}
-	_ = conn.SetDeadline(time.Time{})
-	return &wsConn{conn: conn, br: br}, nil
+	return &wsConn{conn: conn, br: bufio.NewReader(res.Body), upgrade: res.Body}, nil
 }
 
 // encodeLivePacket builds a Bilibili live 16-byte-header binary packet.
@@ -543,12 +509,12 @@ func normalizeWSHost(host string) string {
 	return host
 }
 
-func runLiveConn(ctx context.Context, rawHost string, roomID, uid int64, buvid string, info LiveDanmakuInfo, onBatch func([]LiveMessage)) error {
+func runLiveConn(ctx context.Context, proxy func(*http.Request) (*url.URL, error), rawHost string, roomID, uid int64, buvid string, info LiveDanmakuInfo, onBatch func([]LiveMessage)) error {
 	headers := http.Header{}
 	for k, v := range LiveHeaders() {
 		headers.Set(k, v)
 	}
-	conn, err := dialWS(ctx, rawHost, headers)
+	conn, err := dialWS(ctx, rawHost, headers, proxy)
 	if err != nil {
 		return err
 	}
@@ -628,7 +594,7 @@ func runLiveConn(ctx context.Context, rawHost string, roomID, uid int64, buvid s
 // WebSocket frame are delivered together in a single batch callback.
 func ConnectLiveDanmakuBatch(ctx context.Context, roomID, uid int64, buvid string, info LiveDanmakuInfo, onBatch func([]LiveMessage)) error {
 	return connectLive(ctx, info, nil, func(host string, current LiveDanmakuInfo) {
-		_ = runLiveConn(ctx, host, roomID, uid, buvid, current, onBatch)
+		_ = runLiveConn(ctx, http.ProxyFromEnvironment, host, roomID, uid, buvid, current, onBatch)
 	})
 }
 
@@ -639,8 +605,12 @@ func (c *Client) StreamLiveChat(ctx context.Context, roomID, uid int64, onBatch 
 	if err != nil {
 		return err
 	}
+	proxy := http.ProxyFromEnvironment
+	if tr, ok := c.http.Transport.(*http.Transport); ok {
+		proxy = tr.Proxy
+	}
 	return connectLive(ctx, info, refresh, func(host string, current LiveDanmakuInfo) {
-		_ = runLiveConn(ctx, host, roomID, uid, c.Cookies().Buvid3, current, onBatch)
+		_ = runLiveConn(ctx, proxy, host, roomID, uid, c.Cookies().Buvid3, current, onBatch)
 	})
 }
 

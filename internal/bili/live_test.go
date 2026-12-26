@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"runtime"
@@ -192,6 +193,27 @@ func writeServerFrame(w io.Writer, op byte, payload []byte) error {
 		return err
 	}
 	return nil
+}
+
+func TestWSUsesHTTPProxy(t *testing.T) {
+	got := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Method + " " + r.Host
+		w.WriteHeader(http.StatusProxyAuthRequired)
+	}))
+	defer server.Close()
+	u, _ := url.Parse(server.URL)
+	if _, err := dialWS(t.Context(), "wss://example.invalid/sub", nil, http.ProxyURL(u)); err == nil {
+		t.Fatal("ignored proxy failure")
+	}
+	select {
+	case req := <-got:
+		if req != "CONNECT example.invalid:443" {
+			t.Fatal(req)
+		}
+	default:
+		t.Fatal("proxy bypassed")
+	}
 }
 
 func TestConnectLiveDanmakuMockWS(t *testing.T) {

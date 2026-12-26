@@ -261,7 +261,7 @@ func fetchArtwork(ctx context.Context, url string, headers map[string]string) []
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 10 * time.Second}
+	client := http.Client{Transport: mediaClient.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 10 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
 		return nil

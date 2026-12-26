@@ -104,7 +104,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a.initHistory()
 	a.dynamicComments = ui.NewSignal((*dynamicDiscussion)(nil))
 	a.savingImage = ui.NewSignal(false)
-	a.imageClient = http.DefaultClient
+	a.imageClient = mediaClient
 	a.post = mygo.RunOnMain
 	a.toast = func(string) {}
 	a.cfgSaver = store.NewConfigSaver(path, 300*time.Millisecond, func(err error) { a.post(func() { a.toast("保存配置失败 · " + err.Error()) }) })

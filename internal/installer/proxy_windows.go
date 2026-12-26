@@ -3,6 +3,7 @@
 package installer
 
 import (
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,10 +17,13 @@ const internetSettingsKey = `Software\Microsoft\Windows\CurrentVersion\Internet 
 // settings (HTTP_PROXY/HTTPS_PROXY/NO_PROXY) take precedence over the Windows
 // per-user Internet Settings registry values.
 func ProxyFunc(req *http.Request) (*url.URL, error) {
+	if req == nil || req.URL == nil {
+		return nil, nil
+	}
 	if proxy, err := http.ProxyFromEnvironment(req); proxy != nil || err != nil {
 		return proxy, err
 	}
-	if req == nil || req.URL == nil {
+	if strings.EqualFold(req.URL.Hostname(), "localhost") || net.ParseIP(req.URL.Hostname()).IsLoopback() {
 		return nil, nil
 	}
 	key, err := registry.OpenKey(registry.CURRENT_USER, internetSettingsKey, registry.QUERY_VALUE)
