@@ -627,12 +627,35 @@ func runLiveConn(ctx context.Context, rawHost string, roomID, uid int64, buvid s
 // with bounded backoff until ctx is cancelled. All messages decoded from one
 // WebSocket frame are delivered together in a single batch callback.
 func ConnectLiveDanmakuBatch(ctx context.Context, roomID, uid int64, buvid string, info LiveDanmakuInfo, onBatch func([]LiveMessage)) error {
+	return connectLive(ctx, info, nil, func(host string, current LiveDanmakuInfo) {
+		_ = runLiveConn(ctx, host, roomID, uid, buvid, current, onBatch)
+	})
+}
+
+// StreamLiveChat refreshes the token and server list between connection rounds.
+func (c *Client) StreamLiveChat(ctx context.Context, roomID, uid int64, onBatch func([]LiveMessage)) error {
+	refresh := func() (LiveDanmakuInfo, error) { return c.FetchLiveDanmakuInfo(ctx, roomID) }
+	info, err := refresh()
+	if err != nil {
+		return err
+	}
+	return connectLive(ctx, info, refresh, func(host string, current LiveDanmakuInfo) {
+		_ = runLiveConn(ctx, host, roomID, uid, c.Cookies().Buvid3, current, onBatch)
+	})
+}
+
+func liveHosts(info LiveDanmakuInfo) []string {
 	hosts := make([]string, 0, len(info.Hosts))
 	for _, h := range info.Hosts {
 		if norm := normalizeWSHost(h); norm != "" {
 			hosts = append(hosts, norm)
 		}
 	}
+	return hosts
+}
+
+func connectLive(ctx context.Context, info LiveDanmakuInfo, refresh func() (LiveDanmakuInfo, error), connect func(string, LiveDanmakuInfo)) error {
+	hosts := liveHosts(info)
 	if len(hosts) == 0 {
 		return errors.New("bili: no live danmaku hosts")
 	}
@@ -642,7 +665,12 @@ func ConnectLiveDanmakuBatch(ctx context.Context, roomID, uid int64, buvid strin
 			if ctx.Err() != nil {
 				return nil
 			}
-			_ = runLiveConn(ctx, host, roomID, uid, buvid, info, onBatch)
+			start := time.Now()
+			connect(host, info)
+			if time.Since(start) >= 30*time.Second {
+				backoff = time.Second
+				break
+			}
 			if ctx.Err() != nil {
 				return nil
 			}
@@ -657,6 +685,13 @@ func ConnectLiveDanmakuBatch(ctx context.Context, roomID, uid int64, buvid strin
 		backoff *= 2
 		if backoff > 10*time.Second {
 			backoff = 10 * time.Second
+		}
+		if refresh != nil {
+			if updated, err := refresh(); err == nil && updated.Token != "" {
+				if list := liveHosts(updated); len(list) > 0 {
+					info, hosts = updated, list
+				}
+			}
 		}
 	}
 	return nil

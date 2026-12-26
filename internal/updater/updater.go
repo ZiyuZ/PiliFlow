@@ -284,7 +284,7 @@ func (c *Client) toReleaseInfo(r apiRelease) ReleaseInfo {
 }
 
 // DownloadAndStage downloads the release asset, verifies its SHA-256 against
-// SHA256SUMS when available, and extracts the main executable to
+// SHA256SUMS, and extracts the main executable to
 // targetExePath+".new". The returned path is ready for ApplyInPlace.
 func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetExePath string, onProgress func(Progress)) (stagedExePath string, err error) {
 	if strings.TrimSpace(targetExePath) == "" {
@@ -296,6 +296,14 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 
 	if err := probeWritableDir(filepath.Dir(targetExePath)); err != nil {
 		return "", ErrNotWritable
+	}
+
+	if strings.TrimSpace(info.ChecksumURL) == "" {
+		return "", errors.New("更新包缺少 SHA-256 校验地址")
+	}
+	const maxArchive = 512 << 20
+	if info.AssetSize > maxArchive {
+		return "", errors.New("更新包超过 512 MiB")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, info.AssetURL, nil)
@@ -326,6 +334,9 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 	}()
 
 	total := resp.ContentLength
+	if total > maxArchive {
+		return "", errors.New("更新包超过 512 MiB")
+	}
 	if total <= 0 {
 		total = info.AssetSize
 	}
@@ -346,6 +357,9 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 
 	for {
 		n, readErr := resp.Body.Read(buf)
+		if downloaded+int64(n) > maxArchive {
+			return "", errors.New("更新包超过 512 MiB")
+		}
 		if n > 0 {
 			chunk := buf[:n]
 			if _, writeErr := tmp.Write(chunk); writeErr != nil {
@@ -374,7 +388,7 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 	tmpClosed = true
 
 	gotSum := hex.EncodeToString(hasher.Sum(nil))
-	if strings.TrimSpace(info.ChecksumURL) != "" {
+	{
 		wantSum, err := c.fetchChecksum(ctx, info.ChecksumURL, info.AssetName)
 		if err != nil {
 			return "", err
@@ -397,7 +411,6 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 
 	staged := targetExePath + ".new"
 	if err := extractEntry(entry, staged); err != nil {
-		_ = os.Remove(staged)
 		return "", err
 	}
 	return staged, nil
@@ -507,17 +520,25 @@ func findMainExe(files []*zip.File, targetBase string) (*zip.File, error) {
 
 // extractEntry writes a zip entry to dest, syncs it, and sets 0755 mode.
 func extractEntry(f *zip.File, dest string) error {
+	const limit = 256 << 20
+	if f.UncompressedSize64 > limit {
+		return errors.New("更新程序超过 256 MiB")
+	}
 	rc, err := f.Open()
 	if err != nil {
 		return fmt.Errorf("读取更新包中的程序失败: %w", err)
 	}
 	defer rc.Close()
 
-	out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+	out, err := os.CreateTemp(filepath.Dir(dest), ".piliflow-update-*")
 	if err != nil {
 		return fmt.Errorf("写入新版本程序失败: %w", err)
 	}
-	n, copyErr := io.Copy(out, rc)
+	defer os.Remove(out.Name())
+	n, copyErr := io.Copy(out, io.LimitReader(rc, limit+1))
+	if n > limit {
+		copyErr = errors.New("更新程序超过 256 MiB")
+	}
 	if copyErr == nil && n == 0 {
 		copyErr = errors.New("更新包中的程序为空")
 	}
@@ -528,13 +549,13 @@ func extractEntry(f *zip.File, dest string) error {
 	}
 	closeErr := out.Close()
 	if copyErr != nil {
-		_ = os.Remove(dest)
 		return copyErr
 	}
 	if closeErr != nil {
-		_ = os.Remove(dest)
 		return fmt.Errorf("关闭新版本程序失败: %w", closeErr)
 	}
-	_ = os.Chmod(dest, 0755)
-	return nil
+	if err := os.Chmod(out.Name(), 0755); err != nil {
+		return err
+	}
+	return os.Rename(out.Name(), dest)
 }

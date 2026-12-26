@@ -258,6 +258,9 @@ func EnsureLibMPV(ctx context.Context, destDir string, src MPVSource, onProgress
 	if HasLibMPV(destDir) {
 		return nil
 	}
+	if strings.TrimSpace(src.ExpectedSHA256) == "" && strings.TrimSpace(src.ChecksumURL) == "" {
+		return errors.New("installer: missing libmpv checksum")
+	}
 	if strings.TrimSpace(src.ArchiveURL) == "" {
 		return errors.New("installer: libmpv archive URL is empty")
 	}
@@ -299,7 +302,11 @@ func EnsureLibMPV(ctx context.Context, destDir string, src MPVSource, onProgress
 		return fmt.Errorf("installer: download libmpv archive: HTTP %d", resp.StatusCode)
 	}
 
+	const maxArchive = 512 << 20
 	total := resp.ContentLength
+	if total > maxArchive {
+		return errors.New("installer: archive exceeds 512 MiB")
+	}
 	hasher := sha256.New()
 	buf := make([]byte, 32*1024)
 	var downloaded int64
@@ -319,6 +326,9 @@ func EnsureLibMPV(ctx context.Context, destDir string, src MPVSource, onProgress
 			return err
 		}
 		n, readErr := resp.Body.Read(buf)
+		if downloaded+int64(n) > maxArchive {
+			return errors.New("installer: archive exceeds 512 MiB")
+		}
 		if n > 0 {
 			chunk := buf[:n]
 			if _, err := tmpZip.Write(chunk); err != nil {
@@ -366,7 +376,7 @@ func verifyMPVChecksum(ctx context.Context, client *http.Client, src MPVSource, 
 	expected := strings.TrimSpace(src.ExpectedSHA256)
 	if expected == "" {
 		if strings.TrimSpace(src.ChecksumURL) == "" {
-			return nil
+			return errors.New("installer: missing libmpv checksum")
 		}
 		var err error
 		expected, err = fetchMPVChecksum(ctx, client, src.ChecksumURL, src.ArchiveURL)
@@ -484,6 +494,14 @@ func extractMPVArchive(files []*zip.File, destDir string) error {
 }
 
 func extractZipEntryAtomic(f *zip.File, dest string, mode os.FileMode) error {
+	// archive/zip rejects output longer than the declared uncompressed size.
+	limit := uint64(256 << 20)
+	if mode == 0644 {
+		limit = 4 << 20
+	}
+	if f.UncompressedSize64 > limit {
+		return errors.New("installer: oversized ZIP entry")
+	}
 	rc, err := f.Open()
 	if err != nil {
 		return err

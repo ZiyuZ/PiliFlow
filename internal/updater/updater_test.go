@@ -446,6 +446,8 @@ func TestDownloadAndStageMissingChecksumEntryAndBadZip(t *testing.T) {
 		switch r.URL.Path {
 		case "/asset.zip":
 			_, _ = w.Write(zipBytes)
+		case "/bad-sum":
+			fmt.Fprintf(w, "%x  bad.zip\n", sha256.Sum256([]byte("not a zip")))
 		case "/bad.zip":
 			_, _ = w.Write([]byte("not a zip"))
 		case "/SHA256SUMS":
@@ -473,15 +475,42 @@ func TestDownloadAndStageMissingChecksumEntryAndBadZip(t *testing.T) {
 		t.Fatalf(".new leaked: %v", statErr)
 	}
 
-	// No SHA256SUMS URL: bad zip still fails after download and leaks nothing.
+	// A valid archive must also be rejected without a checksum.
+	if _, err := client.DownloadAndStage(t.Context(), ReleaseInfo{AssetURL: srv.URL + "/asset.zip"}, target, nil); err == nil {
+		t.Fatal("missing checksum accepted")
+	}
 	_, err = client.DownloadAndStage(context.Background(), ReleaseInfo{
-		AssetURL: srv.URL + "/bad.zip",
+		AssetURL: srv.URL + "/bad.zip", AssetName: "bad.zip", ChecksumURL: srv.URL + "/bad-sum",
 	}, target, nil)
 	if err == nil {
 		t.Fatal("expected bad zip error")
 	}
 	if _, statErr := os.Stat(target + ".new"); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf(".new leaked after bad zip: %v", statErr)
+	}
+}
+
+func TestExtractFailurePreservesStage(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "app.new")
+	if err := os.WriteFile(dest, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	data := makeZip(t, map[string][]byte{"app.exe": []byte("binary")})
+	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := z.File[0]
+	f.CRC32++
+	if extractEntry(f, dest) == nil {
+		t.Fatal("corrupt entry accepted")
+	}
+	f.UncompressedSize64 = 257 << 20
+	if extractEntry(f, dest) == nil {
+		t.Fatal("oversized executable accepted")
+	}
+	if got, _ := os.ReadFile(dest); string(got) != "old" {
+		t.Fatal("lost staged file")
 	}
 }
 

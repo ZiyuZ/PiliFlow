@@ -623,6 +623,9 @@ func (c *Client) FetchLivePlayStream(ctx context.Context, roomID int64, preferQN
 
 // FetchLiveDanmakuInfo fetches the WBI-signed danmaku token and WebSocket hosts.
 func (c *Client) FetchLiveDanmakuInfo(ctx context.Context, roomID int64) (LiveDanmakuInfo, error) {
+	if err := c.EnsureBuvid(ctx); err != nil {
+		return LiveDanmakuInfo{}, err
+	}
 	params, err := c.SignWBI(ctx, url.Values{"id": {num(roomID)}, "type": {"0"}})
 	if err != nil {
 		return LiveDanmakuInfo{}, err

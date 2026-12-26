@@ -768,9 +768,32 @@ func TestFetchLiveRoomInfo(t *testing.T) {
 	}
 }
 
+func TestReconnectRefreshesLiveCredentials(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	var tokens []string
+	err := connectLive(ctx, LiveDanmakuInfo{Token: "first", Hosts: []string{"wss://first.example/sub"}}, func() (LiveDanmakuInfo, error) {
+		return LiveDanmakuInfo{Token: "second", Hosts: []string{"wss://second.example/sub"}}, nil
+	}, func(host string, info LiveDanmakuInfo) {
+		if !strings.Contains(host, info.Token) {
+			t.Fatal("stale host", host)
+		}
+		tokens = append(tokens, info.Token)
+		if len(tokens) == 2 {
+			cancel()
+		}
+	})
+	if err != nil || len(tokens) != 2 || tokens[1] != "second" {
+		t.Fatal(err, tokens)
+	}
+}
 func TestFetchLiveDanmakuInfo(t *testing.T) {
 	var gotQuery url.Values
 	c := localClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/x/frontend/finger/spi" {
+			fmt.Fprint(w, `{"code":0,"data":{"b_3":"3","b_4":"4"}}`)
+			return
+		}
 		if r.URL.Path != "/xlive/web-room/v1/index/getDanmuInfo" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
@@ -781,7 +804,11 @@ func TestFetchLiveDanmakuInfo(t *testing.T) {
 			{"host":"broadcastlv2.chat.bilibili.com","port":2243,"wss_port":8443}
 		]}}`)
 	})
+	c.SetCookies(AuthCookies{})
 	info, err := c.FetchLiveDanmakuInfo(t.Context(), 12345)
+	if c.Cookies().Buvid3 != "3" {
+		t.Fatal("missing buvid")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -139,11 +139,7 @@ func (a *App) connectLiveChat(b *playback) {
 		uid, _ = strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
 	}
 	fetchPlayback(a, ctx, func(ctx context.Context) (struct{}, error) {
-		info, err := client.FetchLiveDanmakuInfo(ctx, r.RoomID)
-		if err == nil {
-			err = bili.ConnectLiveDanmakuBatch(ctx, r.RoomID, uid, client.Cookies().Buvid3, info, func(batch []bili.LiveMessage) { a.dispatchLiveBatch(ctx, b, batch) })
-		}
-		return struct{}{}, err
+		return struct{}{}, client.StreamLiveChat(ctx, r.RoomID, uid, func(batch []bili.LiveMessage) { a.dispatchLiveBatch(ctx, b, batch) })
 	}, func(_ struct{}, err error) { cancel(); b.live.cancelChat = nil; b.live.chatError.Set(err != nil) })
 }
 

@@ -18,6 +18,16 @@ import (
 	"testing"
 )
 
+func TestMPVRequiresChecksumAndLimitsOutput(t *testing.T) {
+	if err := verifyMPVChecksum(t.Context(), nil, MPVSource{}, ""); err == nil {
+		t.Fatal("missing checksum accepted")
+	}
+	f := &zip.File{FileHeader: zip.FileHeader{UncompressedSize64: 257 << 20}}
+	if err := extractZipEntryAtomic(f, filepath.Join(t.TempDir(), "mpv.dll"), 0755); err == nil {
+		t.Fatal("oversized DLL accepted")
+	}
+}
+
 func mustParseURL(t *testing.T, raw string) *url.URL {
 	t.Helper()
 	u, err := url.Parse(raw)
