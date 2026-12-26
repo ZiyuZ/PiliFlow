@@ -200,6 +200,7 @@ func (a *App) prepareColdSlot(id tabs.TabID) bool {
 }
 
 func (a *App) loadMedia(id tabs.TabID, src player.MediaSource) error {
+	a.ctrl.SetAudioOnly(a.backgroundAudio())
 	if a.playIntent[id] != resumeOnReturn || (a.tabs.ActiveID.Peek() != id && !a.allowBackgroundPlayback()) {
 		return a.ctrl.LoadPaused(src)
 	}

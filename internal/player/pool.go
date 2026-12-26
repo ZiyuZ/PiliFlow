@@ -123,6 +123,9 @@ func (p *PoolBackend) detach(s *poolSlot) {
 	if s == nil || s.backend == nil {
 		return
 	}
+	if setter, ok := s.backend.(videoVisibilitySetter); ok {
+		setter.SetVideoHidden(true)
+	}
 	eng := s.backend.Engine()
 	eng.SetWake(nil)
 	if obs, ok := eng.(frameObserver); ok {
@@ -426,10 +429,10 @@ func (p *PoolBackend) SetRenderQuality(mode string) error {
 }
 
 // SetRenderViewport remembers the visible viewport pixel dimensions and
-// forwards them to every live slot.
+// applies them to the active slot. Warm slots catch up in applySettings.
 func (p *PoolBackend) SetRenderViewport(w, h int) {
 	p.viewW, p.viewH = w, h
-	for _, s := range p.slots {
+	if s := p.active; s != nil {
 		if setter, ok := s.backend.(viewportSetter); ok {
 			setter.SetRenderViewport(w, h)
 		}

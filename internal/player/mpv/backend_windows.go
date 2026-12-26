@@ -44,6 +44,8 @@ type Backend struct {
 	frameMu            sync.Mutex // serializes rendering and GPU-dependent settings
 	eventMu            sync.Mutex // binds loadfile to its playlist ID before consuming START_FILE
 	entryID            int64
+	hiddenGen          uint64
+	deferredVideo      *player.MediaSource
 	started            bool
 	acquireTimeouts    int
 	lib                *library
@@ -391,7 +393,12 @@ func (b *Backend) Seek(t time.Duration) {
 	b.diag.CacheDurationSec = 0
 	b.ended = false
 	loaded, pos := b.loaded, b.pos
+	src, paused, audioOnly := b.deferredVideo, b.paused, b.diag.AudioOnly
 	b.mu.Unlock()
+	if src != nil && !audioOnly {
+		b.restoreVideo(*src, pos, paused)
+		return
+	}
 	if loaded {
 		b.fail(b.command("seek", number(pos.Seconds()), "absolute+exact"))
 	} else {
@@ -447,10 +454,28 @@ func (b *Backend) SetAudioOnly(v bool) {
 	}
 	b.mu.Lock()
 	b.diag.AudioOnly = v
+	src, pos, paused, ended := b.deferredVideo, b.pos, b.paused, b.ended
+	b.forceRedraw = !v
 	b.resetCadence()
 	b.hasFrame = false
 	b.mu.Unlock()
+	if !v && src != nil && !ended {
+		b.restoreVideo(*src, pos, paused)
+	}
 	b.notify()
+}
+func (b *Backend) restoreVideo(src player.MediaSource, pos time.Duration, paused bool) {
+	src.StartAt = pos
+	if err := b.load(src); err != nil {
+		b.fail(err)
+		return
+	}
+	if !paused {
+		b.mu.Lock()
+		b.paused = false
+		b.mu.Unlock()
+		b.fail(b.property("pause", "no"))
+	}
 }
 
 // SetRenderViewport caps the D3D11/software render target to the visible
@@ -489,6 +514,8 @@ func (b *Backend) SetVideoHidden(hidden bool) {
 		return
 	}
 	b.videoHidden = hidden
+	b.hiddenGen++
+	generation := b.hiddenGen
 	b.resetCadence()
 	b.diag.VideoHidden = hidden
 	if !hidden && b.active && b.loaded {
@@ -497,6 +524,9 @@ func (b *Backend) SetVideoHidden(hidden bool) {
 	b.mu.Unlock()
 	if !hidden {
 		b.notify()
+	} else {
+		// Give in-flight composition and rapid tab switches a grace period.
+		time.AfterFunc(750*time.Millisecond, func() { b.trimHidden(generation) })
 	}
 }
 
@@ -576,8 +606,19 @@ func (b *Backend) Load(src player.MediaSource) error {
 		return errClosed
 	}
 	defer b.opMu.RUnlock()
+	return b.load(src)
+}
 
+// load queues loadfile. libmpv performs the network and decoding work.
+// The pool keeps the full DASH source for recovery and warm activation.
+func (b *Backend) load(src player.MediaSource) error {
 	b.stop()
+	var deferred *player.MediaSource
+	if src.Kind != player.KindLive && src.AudioURL != "" && b.Diagnostics().AudioOnly {
+		full := src
+		deferred = &full
+		src.PathOrURL, src.AudioURL = src.AudioURL, ""
+	}
 	if src.PathOrURL == "" {
 		return errors.New("mpv: empty media path")
 	}
@@ -639,6 +680,7 @@ func (b *Backend) Load(src player.MediaSource) error {
 		err = b.lib.check("playlist entry", b.lib.get(b.handle, "playlist/0/id", formatInt, unsafe.Pointer(&id)))
 	}
 	b.mu.Lock()
+	b.deferredVideo = deferred
 	b.entryID = id
 	b.active = err == nil
 	b.paused = true
@@ -661,6 +703,7 @@ func (b *Backend) Stop() {
 func (b *Backend) stop() {
 	b.mu.Lock()
 	active := b.active
+	b.deferredVideo = nil
 	b.started = false
 	b.active, b.loaded, b.buffering, b.ended, b.hasFrame = false, false, false, false, false
 	b.wakePending, b.forceRedraw = false, false

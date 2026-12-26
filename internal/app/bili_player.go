@@ -596,7 +596,8 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 		pos = src.StartAt
 	}
 	expired := b.isVOD() && !b.refreshed && !b.loadedAt.IsZero() && time.Since(b.loadedAt) > 20*time.Minute
-	for !expired && (b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs)) {
+	audioStream := a.backgroundAudio() && src.AudioURL != ""
+	for !expired && (!audioStream && b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs)) {
 		if b.videoIdx+1 < len(b.videoURLs) && !(a.ctrl.AudioOnly.Peek() && b.audioIdx+1 < len(b.audioURLs)) {
 			b.videoIdx++
 			src.PathOrURL = b.videoURLs[b.videoIdx]

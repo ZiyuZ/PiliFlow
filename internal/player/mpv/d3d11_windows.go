@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/egoist/mygo/ui"
@@ -92,6 +93,21 @@ func newDevice() (*device, error) {
 	return d, nil
 }
 
+// A shared texture that is still sampled by the compositor must survive
+// until its keyed mutex is returned. A lost device needs no further wait.
+func (s *slot) releaseIdle() {
+	if s.mutex != nil {
+		hr := s.mutex.call(8, 0, 16)
+		if hr == 0x102 {
+			time.AfterFunc(100*time.Millisecond, s.releaseIdle)
+			return
+		}
+		if hr == 0 {
+			_ = s.mutex.call(9, 0)
+		}
+	}
+	s.close()
+}
 func (s *slot) close() {
 	s.mutex.release()
 	s.texture.release()

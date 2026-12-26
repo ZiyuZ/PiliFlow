@@ -50,7 +50,7 @@ func TestBrowsePlaybackAndDrawer(t *testing.T) {
 		t.Fatal("drawer tab did not change")
 	}
 	click("动态")
-	if m.ActiveID.Peek() != tabs.BrowseTabID || m.BrowseSec.Peek() != tabs.SectionDynamic || a.ctrl.AudioOnly.Peek() || a.ctrl.Status.Peek() != player.Playing {
+	if m.ActiveID.Peek() != tabs.BrowseTabID || m.BrowseSec.Peek() != tabs.SectionDynamic || !a.ctrl.AudioOnly.Peek() || a.audioMode.Peek() || a.ctrl.Status.Peek() != player.Playing {
 		t.Fatal("rail did not preserve background audio")
 	}
 	click("切换后台静音")

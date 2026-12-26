@@ -207,7 +207,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					settingSelect(a, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
 
 					toggle("自动续播上次观看进度", "自动跳转到云端或本地上次观看位置", func(c *store.Config) *bool { return &c.Player.AutoResume })
-					toggle("后台标签保持音频播放", "返回浏览页时继续播放声音并保留视频缓冲", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
+					toggle("后台标签保持音频播放", "返回浏览页时继续播放声音，暂停视频解码", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
 				})
 				group("字幕", func() {
 					choice("自动字幕偏好", "", []string{"关闭", "优先人工字幕", "自动含 AI"}, []string{"off", "prefer_human", "auto"}, func(c *store.Config) *string { return &c.Player.SubtitlePref })

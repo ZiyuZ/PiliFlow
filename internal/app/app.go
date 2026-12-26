@@ -250,11 +250,17 @@ func (a *App) fullscreen() {
 	}
 }
 
+func (a *App) backgroundAudio() bool {
+	id := a.tabs.PlayingID.Peek()
+	return a.audioMode.Peek() || id != "" && a.tabs.ActiveID.Peek() != id && !a.pipOpen.Peek() && a.cfg.Peek().Player.BackgroundAudioOnly
+}
+
 func (a *App) background() {
 	if b := a.live.Peek(); b.isLive() && b.live.cancelChat != nil {
 		b.live.cancelChat()
 		b.live.cancelChat = nil
 	}
+	a.ctrl.SetAudioOnly(a.backgroundAudio())
 	if !a.allowBackgroundPlayback() {
 		a.ctrl.Pause()
 	}
@@ -354,8 +360,8 @@ func (a *App) activate(id tabs.TabID) {
 	if a.coldID == id && a.tabs.PlayingID.Peek() == id {
 		return
 	}
-	a.ctrl.SetAudioOnly(a.audioMode.Peek())
 	if a.tabs.PlayingID.Peek() == id {
+		a.ctrl.SetAudioOnly(a.audioMode.Peek())
 		b := a.live.Peek()
 		if (b == nil && (a.bili == nil || (!v.IsLive && onlineID(v) == ""))) || (b != nil && b.id == id && b.ctx.Err() == nil && (b.stream.Peek() == nil || b.stream.Peek().err == nil)) {
 			if b.isLive() {
@@ -511,6 +517,10 @@ func (a *App) View() {
 		ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Overflow(s.Clip)).Children(func() {
 			video := func() bool { t, ok := a.tabs.ActiveTab(); return ok && t.Kind == tabs.KindVideo }
 			windowHidden := ctx.WindowHidden()
+			ui.Watch(func() bool {
+				id := a.tabs.PlayingID.Get()
+				return a.audioMode.Get() || id != "" && a.tabs.ActiveID.Get() != id && !a.pipOpen.Get() && a.cfg.Get().Player.BackgroundAudioOnly
+			}, func(on, _ bool) { a.ctrl.SetAudioOnly(on) })
 			ui.Effect(func() {
 				if a.pipOpen.Get() {
 					return

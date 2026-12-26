@@ -42,7 +42,7 @@ func (a *App) setAudio(on bool) {
 		a.chapterLoop.Set(-1)
 	}
 	a.audioMode.Set(on)
-	a.ctrl.SetAudioOnly(on)
+	a.ctrl.SetAudioOnly(a.backgroundAudio())
 }
 
 func (a *App) chapters() []bili.VideoChapter {

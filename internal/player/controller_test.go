@@ -37,6 +37,35 @@ func near(t *testing.T, got, want, tol time.Duration, what string) {
 	}
 }
 
+type viewportSpy struct {
+	Backend
+	hidden bool
+	w, h   int
+}
+
+func (s *viewportSpy) SetVideoHidden(v bool)      { s.hidden = v }
+func (s *viewportSpy) SetRenderViewport(w, h int) { s.w, s.h = w, h }
+func TestWarmViewportDeferred(t *testing.T) {
+	p := NewPoolBackend(2, func() Backend { return &viewportSpy{Backend: NewMockBackend()} })
+	defer p.Close()
+	p.SetRenderViewport(640, 360)
+	if err := p.Load(MediaSource{ID: "a", Duration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	first := p.active.backend.(*viewportSpy)
+	if err := p.Load(MediaSource{ID: "b", Duration: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	second := p.active.backend.(*viewportSpy)
+	p.SetRenderViewport(960, 540)
+	if first.w != 640 || !first.hidden || second.hidden || second.w != 960 {
+		t.Fatal(first, second)
+	}
+	if !p.Activate("a") || first.hidden || first.w != 960 || !second.hidden {
+		t.Fatal(first, second)
+	}
+}
+
 func TestResumeCannotReplayBetweenFrames(t *testing.T) {
 	b, engine, clk := newMockRig()
 	ctrl := NewController(b)

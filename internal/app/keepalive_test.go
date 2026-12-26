@@ -33,9 +33,7 @@ type audioSpy struct {
 }
 
 func (s audioSpy) SetAudioOnly(on bool) {
-	if on {
-		*s.enabled = true
-	}
+	*s.enabled = on
 	s.Backend.SetAudioOnly(on)
 }
 
@@ -81,7 +79,7 @@ func TestKeepAliveBrowse(t *testing.T) {
 		id := a.tabs.PlayingID.Peek()
 		a.ctrl.Seek(12 * time.Second)
 		a.jump(tabs.SectionSettings)
-		if enabled || (a.ctrl.Status.Peek() == player.Playing) != bg || a.playIntent[id] != resumeOnReturn {
+		if enabled != bg || a.audioMode.Peek() || (a.ctrl.Status.Peek() == player.Playing) != bg || a.playIntent[id] != resumeOnReturn {
 			t.Fatal(bg, enabled, a.ctrl.Status.Peek())
 		}
 		a.activate(id)

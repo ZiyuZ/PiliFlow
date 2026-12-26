@@ -35,6 +35,68 @@ func ebmlSize(n int) []byte {
 	}
 }
 
+func TestWindowsSeparateAudioStartup(t *testing.T) {
+	path, err := filepath.Abs(filepath.Join("..", "..", "..", ".local", "bin", dllName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(path); os.IsNotExist(err) {
+		t.Skip("local libmpv absent")
+	}
+	b, err := New(Config{LibraryPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	dir := t.TempDir()
+	file, wav := filepath.Join(dir, "v.mkv"), filepath.Join(dir, "a.wav")
+	if err = os.WriteFile(file, buildTestMKV(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Three seconds of mono PCM silence.
+	buf := make([]byte, 44+48000)
+	copy(buf, "RIFF")
+	binary.LittleEndian.PutUint32(buf[4:], uint32(len(buf)-8))
+	copy(buf[8:], "WAVEfmt ")
+	for i, v := range []uint32{16, 1<<16 | 1, 8000, 16000, 16<<16 | 2} {
+		binary.LittleEndian.PutUint32(buf[16+i*4:], v)
+	}
+	copy(buf[36:], "data")
+	binary.LittleEndian.PutUint32(buf[40:], 48000)
+	if err = os.WriteFile(wav, buf, 0600); err != nil {
+		t.Fatal(err)
+	}
+	b.SetAudioOnly(true)
+	if err = b.Load(player.MediaSource{PathOrURL: file, AudioURL: wav, StartAt: time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(video bool) {
+		t.Helper()
+		until := time.Now().Add(6 * time.Second)
+		for time.Now().Before(until) {
+			_, _, ok := b.Frame(time.Now())
+			st, err := b.State()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st == ui.VideoReady && ok == video {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatal("not ready", video, b.Diagnostics())
+	}
+	wait(false)
+	if b.Diagnostics().Width > 0 {
+		t.Fatal("video opened during audio startup")
+	}
+	b.SetAudioOnly(false)
+	wait(true)
+	if b.Position() < 800*time.Millisecond || b.Position() > 1200*time.Millisecond {
+		t.Fatal("position lost", b.Position())
+	}
+}
+
 func ebmlElem(id []byte, payload []byte) []byte {
 	out := make([]byte, 0, len(id)+4+len(payload))
 	out = append(out, id...)
@@ -562,6 +624,10 @@ func TestWindowsViewportAndHiddenSkip(t *testing.T) {
 		t.Fatal("Diagnostics.VideoHidden = false while hidden")
 	}
 
+	b.trimHidden(b.hiddenGen)
+	if b.Diagnostics().RenderWidth != 0 || b.hasFrame {
+		t.Fatal("hidden targets not trimmed")
+	}
 	// Unhide video: next Frame immediately redraws without reloading.
 	b.SetVideoHidden(false)
 	resumed := false

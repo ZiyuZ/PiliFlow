@@ -247,3 +247,34 @@ func (b *Backend) drawSoftware(w, h int) (ui.VideoPicture, error) {
 	}
 	return video.PictureBGRA(pix, int(stride), w, h), nil
 }
+
+// trimHidden detaches reconstructible targets only. Never hold the backend
+// mutex during COM calls or wait for a busy compositor on the UI thread.
+func (b *Backend) trimHidden(generation uint64) {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+	b.frameMu.Lock()
+	b.mu.Lock()
+	if !b.videoHidden || b.hiddenGen != generation {
+		b.mu.Unlock()
+		b.frameMu.Unlock()
+		return
+	}
+	b.picture = ui.VideoPicture{}
+	b.hasFrame = false
+	b.pixels = nil
+	b.diag.RenderWidth, b.diag.RenderHeight = 0, 0
+	b.mu.Unlock()
+	var old device
+	if d := b.gpu; d != nil {
+		old.ring, old.retired = d.ring, d.retired
+		d.ring, d.retired, d.next = [3]slot{}, [3]slot{}, 0
+	}
+	b.frameMu.Unlock()
+	for i := range old.ring {
+		old.ring[i].releaseIdle()
+		old.retired[i].releaseIdle()
+	}
+}
