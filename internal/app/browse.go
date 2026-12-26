@@ -78,7 +78,7 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 			ui.OnCleanup(ctx.After(150*time.Millisecond, a.scheduleSessionSave))
 		})
 	}
-	if sec == tabs.SectionDynamic || sec == tabs.SectionWatchLater || sec == tabs.SectionFavorites || a.bili != nil && sec == tabs.SectionHistory {
+	if sec == tabs.SectionMessages || sec == tabs.SectionDynamic || sec == tabs.SectionWatchLater || sec == tabs.SectionFavorites || a.bili != nil && sec == tabs.SectionHistory {
 		ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
 			if auth.IsBooting() {
 				ui.Column().Style(s.Size(s.Fill), s.Padding(24), s.Gap(14), s.Overflow(s.Clip)).Children(func() {
@@ -114,6 +114,10 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				}))
 			}
 		})
+	}
+	if sec == tabs.SectionMessages {
+		a.messageCenter(p, scroll)
+		return
 	}
 	if sec == tabs.SectionLive {
 		ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Background(p.Bg)).Children(func() { a.liveBrowse(p, scroll) })
@@ -283,6 +287,8 @@ func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
 func (a *App) authGate(p theme.Palette, sec tabs.BrowseSection) {
 	icon, title, subtitle := w.Dynamic, "登录后查看关注动态", "同步你关注的 UP 主最新投稿、图文与专栏动态"
 	switch sec {
+	case tabs.SectionMessages:
+		icon, title, subtitle = w.Bell, "登录后查看消息", "查看回复、提及、收到的赞与系统通知"
 	case tabs.SectionWatchLater:
 		icon, title, subtitle = w.WatchLater, "登录后使用稍后再看", "跨设备同步待看视频清单，支持一键连播"
 	case tabs.SectionHistory:

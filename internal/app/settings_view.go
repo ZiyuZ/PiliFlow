@@ -133,6 +133,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					})
 				})
 				group("侧栏气泡数字", func() {
+					toggle("消息未读数气泡", "", func(c *store.Config) *bool { return &c.Navigation.ShowMessageBadge })
 					toggle("动态未读数气泡", "", func(c *store.Config) *bool { return &c.Navigation.ShowDynamicBadge })
 					toggle("稍后再看数量气泡", "", func(c *store.Config) *bool { return &c.Navigation.ShowWatchLaterBadge })
 					toggle("收藏夹总数气泡", "统计所有收藏夹中的视频数量", func(c *store.Config) *bool { return &c.Navigation.ShowFavoritesBadge })

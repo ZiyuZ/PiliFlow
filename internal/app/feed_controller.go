@@ -184,7 +184,7 @@ func (a *App) startDynamicPolling() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				a.post(func() { a.checkDynamicUpdates(ctx) })
+				a.post(func() { a.checkDynamicUpdates(ctx); a.pollMessages(ctx) })
 			}
 		}
 	}()

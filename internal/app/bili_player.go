@@ -71,6 +71,10 @@ func (a *App) reloadActive() {
 	id := a.tabs.ActiveID.Peek()
 	if id == tabs.BrowseTabID {
 		sec := a.tabs.BrowseSec.Peek()
+		if sec == tabs.SectionMessages {
+			a.loadMessages(false)
+			return
+		}
 		f := a.feeds[sec]
 		if f == nil {
 			return

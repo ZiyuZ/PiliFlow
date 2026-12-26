@@ -20,6 +20,7 @@ const (
 type BrowseSection string
 
 const (
+	SectionMessages   BrowseSection = "messages"
 	SectionHot        BrowseSection = "hot"
 	SectionWatchLater BrowseSection = "watch_later"
 	SectionHome       BrowseSection = "home"

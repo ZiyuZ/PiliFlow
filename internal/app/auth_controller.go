@@ -129,6 +129,7 @@ func (a *App) showAccount(v bili.Account) {
 	for _, u := range a.users {
 		a.loadUserCard(u)
 	}
+	a.pollMessages(a.session)
 	a.startDynamicPolling()
 	a.reload(tabs.SectionHistory)
 	if sec := a.tabs.BrowseSec.Peek(); sec == tabs.SectionFavorites || sec == tabs.SectionWatchLater {
@@ -190,6 +191,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.followedLive.reset()
 	a.setDynamicBaseline("")
 	clear(a.followPending)
+	a.inbox.reset()
 	a.social.reset()
 	a.session, a.stopSession = context.WithCancel(context.Background())
 	if cookies.SESSDATA == "" {

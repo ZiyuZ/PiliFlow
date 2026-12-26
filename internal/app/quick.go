@@ -183,7 +183,7 @@ func (a *App) quickDialog(p theme.Palette) {
 		})
 		ui.Show(func() bool { return strings.TrimSpace(input.Get()) == "" }, func() {
 			ui.Box().Style(s.Width(s.Fill), s.Gap(8), s.Columns(s.Repeat(3, s.Fr(1)))).Children(func() {
-				for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory, tabs.SectionSettings} {
+				for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionMessages, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory, tabs.SectionSettings} {
 					item := sections[sec]
 					w.ActionButton(ui.Button(""), item.icon, item.title).OnClick(func() { a.quick.Set(false); a.jump(sec) })
 				}

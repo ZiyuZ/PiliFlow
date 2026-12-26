@@ -20,6 +20,7 @@ import (
 )
 
 type App struct {
+	inbox           *inboxState
 	quick           *ui.Signal[bool]
 	linkGen         uint64
 	coldID          tabs.TabID
@@ -103,6 +104,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
 	a.finish = func(fn func()) { go fn() }
+	a.inbox = newInbox()
 	a.quick = ui.NewSignal(false)
 	a.initHistory()
 	a.dynamicComments = ui.NewSignal((*dynamicDiscussion)(nil))
@@ -177,6 +179,9 @@ func (a *App) change(fn func(*store.Config)) {
 	}
 	nav := a.cfg.Peek().Navigation
 	a.cfg.Set(c)
+	if !nav.ShowMessageBadge && c.Navigation.ShowMessageBadge {
+		a.pollMessages(a.session)
+	}
 	if (!nav.ShowWatchLaterBadge && c.Navigation.ShowWatchLaterBadge) || (!nav.ShowFavoritesBadge && c.Navigation.ShowFavoritesBadge) {
 		a.loadBadgeCounts()
 	}

@@ -32,6 +32,8 @@ func (s AuthSnapshot) CanSyncHistory() bool { return s.IsSignedIn() }
 
 func (s AuthSnapshot) canBrowse(sec tabs.BrowseSection) bool {
 	switch sec {
+	case tabs.SectionMessages:
+		return s.IsSignedIn()
 	case tabs.SectionDynamic:
 		return s.CanDynamic()
 	case tabs.SectionFavorites:
@@ -50,6 +52,7 @@ func (a *App) expireAuth(err error) bool {
 		return false
 	}
 	a.stopDynamicUpdates()
+	a.inbox.reset()
 	if a.bili != nil && a.bili.IsLoggedIn() {
 		atomic.AddUint64(&a.authGen, 1)
 		c := a.bili.Cookies()

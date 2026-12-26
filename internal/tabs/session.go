@@ -53,7 +53,7 @@ func (m *Manager) ExportSessionOptions(incognito bool) store.SessionSnapshot {
 func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 	sec := BrowseSection(s.BrowseSection)
 	switch sec {
-	case SectionHot, SectionWatchLater, SectionDynamic, SectionFavorites, SectionHistory, SectionSettings, SectionDevPreview, SectionLive:
+	case SectionMessages, SectionHot, SectionWatchLater, SectionDynamic, SectionFavorites, SectionHistory, SectionSettings, SectionDevPreview, SectionLive:
 	default:
 		sec = SectionHome
 	}

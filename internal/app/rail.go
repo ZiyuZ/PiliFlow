@@ -16,7 +16,7 @@ type section struct {
 }
 
 var sections = map[tabs.BrowseSection]section{
-	tabs.SectionHome: {"首页", w.Home}, tabs.SectionHot: {"热榜", w.Flame}, tabs.SectionLive: {"直播", w.Radio}, tabs.SectionDynamic: {"动态", w.Dynamic}, tabs.SectionWatchLater: {"稍后再看", w.WatchLater}, tabs.SectionFavorites: {"收藏", w.Bookmark}, tabs.SectionHistory: {"历史", w.Clock}, tabs.SectionSettings: {"设置", w.Settings}, tabs.SectionDevPreview: {"组件预览", w.Sparkles},
+	tabs.SectionMessages: {"消息", w.Bell}, tabs.SectionHome: {"首页", w.Home}, tabs.SectionHot: {"热榜", w.Flame}, tabs.SectionLive: {"直播", w.Radio}, tabs.SectionDynamic: {"动态", w.Dynamic}, tabs.SectionWatchLater: {"稍后再看", w.WatchLater}, tabs.SectionFavorites: {"收藏", w.Bookmark}, tabs.SectionHistory: {"历史", w.Clock}, tabs.SectionSettings: {"设置", w.Settings}, tabs.SectionDevPreview: {"组件预览", w.Sparkles},
 }
 
 func chromeMotion() s.Attr {
@@ -30,8 +30,8 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 		s.Width(theme.RailWidth),
 		s.Background(p.RailBg),
 		s.Align(s.Center),
-		s.Padding(14, 0),
-		s.Gap(8),
+		s.Padding(10, 0),
+		s.Gap(5), s.Overflow(s.Scroll),
 		s.When(func() bool { return !hideTop() }, s.Top(theme.TitleBarHeight)),
 		s.When(func() bool { return hidden() && !a.edge.Get() }, s.X(-theme.RailWidth+7),
 			s.Opacity(0)),
@@ -53,13 +53,13 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 					if sec == tabs.SectionSettings {
 						a.updateDot(p, 4, 4)
 					}
-					if sec == tabs.SectionDynamic || sec == tabs.SectionFavorites || sec == tabs.SectionWatchLater {
+					if sec == tabs.SectionMessages || sec == tabs.SectionDynamic || sec == tabs.SectionFavorites || sec == tabs.SectionWatchLater {
 						w.CountBadge(p, func() int { return a.badgeCount(sec) })
 					}
 				})
 			})
 		}
-		for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
+		for _, sec := range []tabs.BrowseSection{tabs.SectionHome, tabs.SectionHot, tabs.SectionLive, tabs.SectionDynamic, tabs.SectionMessages, tabs.SectionWatchLater, tabs.SectionFavorites, tabs.SectionHistory} {
 			item(sec)
 		}
 		ui.Spacer()
@@ -116,6 +116,10 @@ func (a *App) badgeCount(sec tabs.BrowseSection) int {
 	nav := a.cfg.Get().Navigation
 	signed := a.auth.Get().IsSignedIn()
 	switch sec {
+	case tabs.SectionMessages:
+		if nav.ShowMessageBadge && signed {
+			return a.inbox.unread.Get().Total()
+		}
 	case tabs.SectionDynamic:
 		if nav.ShowDynamicBadge && signed {
 			return a.dynamicUnread.Get()

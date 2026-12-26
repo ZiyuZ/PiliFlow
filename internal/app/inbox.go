@@ -1,0 +1,241 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type inboxState struct {
+	kind       *ui.Signal[int]
+	unread     *ui.Signal[bili.Unread]
+	page       *ui.Signal[*bili.MessagePage]
+	loading    *ui.Signal[bool]
+	problem    *ui.Signal[string]
+	poll, read uint64
+	cancel     context.CancelFunc
+}
+
+func newInbox() *inboxState {
+	return &inboxState{kind: ui.NewSignal(0), unread: ui.NewSignal(bili.Unread{}), page: ui.NewSignal((*bili.MessagePage)(nil)), loading: ui.NewSignal(false), problem: ui.NewSignal("")}
+}
+func (in *inboxState) stop() {
+	if in.cancel != nil {
+		in.cancel()
+		in.cancel = nil
+	}
+	in.loading.Set(false)
+}
+func (in *inboxState) reset() {
+	in.stop()
+	in.poll++
+	in.read++
+	in.unread.Set(bili.Unread{})
+	in.page.Set(nil)
+	in.kind.Set(0)
+	in.problem.Set("")
+}
+func (a *App) pollMessages(ctx context.Context) {
+	if ctx == nil || ctx.Err() != nil || a.bili == nil || !a.auth.Peek().IsSignedIn() {
+		return
+	}
+	in := a.inbox
+	in.poll++
+	ticket := in.poll
+	fetchPlayback(a, ctx, a.bili.UnreadMessages, func(n bili.Unread, err error) {
+		if ticket != in.poll || !a.auth.Peek().IsSignedIn() {
+			return
+		}
+		if err != nil {
+			a.expireAuth(err)
+			return
+		}
+		in.unread.Set(n)
+	})
+}
+func (a *App) loadMessages(more bool) {
+	in := a.inbox
+	if a.bili == nil || !a.auth.Peek().IsSignedIn() {
+		return
+	}
+	kind := bili.MessageKind(in.kind.Peek())
+	var base *bili.MessagePage
+	var cursor bili.MessageCursor
+	if more {
+		base = in.page.Peek()
+		if base == nil || !base.More || in.loading.Peek() {
+			return
+		}
+		cursor = base.Next
+	} else {
+		in.page.Set(nil)
+	}
+	in.stop()
+	ctx, cancel := context.WithCancel(a.session)
+	in.cancel = cancel
+	in.problem.Set("")
+	in.loading.Set(true)
+	client := a.bili
+	fetchPlayback(a, ctx, func(ctx context.Context) (bili.MessagePage, error) {
+		page, err := client.Messages(ctx, kind, cursor)
+		if err != nil || base == nil {
+			return page, err
+		}
+		seen := make(map[int64]bool, len(base.Items))
+		for _, item := range base.Items {
+			seen[item.ID] = true
+		}
+		rows := base.Items[:len(base.Items):len(base.Items)]
+		for _, item := range page.Items {
+			if !seen[item.ID] {
+				rows = append(rows, item)
+				seen[item.ID] = true
+			}
+		}
+		page.Items = rows
+		return page, nil
+	}, func(page bili.MessagePage, err error) {
+		in.stop()
+		if err != nil {
+			if !a.expireAuth(err) {
+				in.problem.Set(friendlyError(err))
+			}
+			return
+		}
+		in.page.Set(&page)
+		if more {
+			return
+		}
+		n := in.unread.Peek()
+		previous := n[kind]
+		n[kind] = 0
+		in.poll++
+		in.unread.Set(n)
+		if kind != bili.SystemNotices || page.ReadCursor <= 0 || previous <= 0 {
+			return
+		}
+		in.read++
+		gen := in.read
+		fetchPlayback(a, a.session, func(ctx context.Context) (bool, error) { return true, client.MarkSystemRead(ctx, page.ReadCursor) }, func(_ bool, err error) {
+			if err != nil && gen == in.read && a.auth.Peek().IsSignedIn() {
+				current := in.unread.Peek()
+				current[kind] = max(current[kind], previous)
+				in.unread.Set(current)
+				a.writeError(err)
+			}
+		})
+	})
+}
+func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
+	in := a.inbox
+	if a.bili == nil {
+		w.StateCard(p, w.Bell, "暂无消息", "", "", nil)
+		return
+	}
+	ui.OnCleanup(in.stop)
+	ui.OnCleanup(ui.Current().After(0, func() { a.loadMessages(false) }))
+	refresh := func() { scroll.ScrollTo(0, 0); a.loadMessages(false) }
+	ui.Column().Style(s.Size(s.Fill), s.Padding(theme.PagePadY, theme.PagePadX), s.Gap(16)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), a.centeredContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
+			ui.Text("消息").Style(theme.PageTitle)
+			w.HorizontalStrip(ui.NewScrollState()).Style(s.Grow(1), s.Gap(6)).Children(func() {
+				for i, name := range []string{"回复我的", "@我的", "收到的赞", "系统通知"} {
+					ui.ButtonBase().Label(name).Style(s.NoShrink(true), s.Padding(9, 13), s.Radius(theme.RadiusSM), s.Gap(5), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.SurfaceHover)), s.When(func() bool { return in.kind.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { in.kind.Set(i); refresh() }).Children(func() {
+						ui.Text(name).Style(theme.Body)
+						ui.DynamicOn(func() int { return in.unread.Get()[i] }, func(n int) {
+							if n > 0 {
+								w.Badge(p, fmt.Sprint(n))
+							}
+						})
+					})
+				}
+			})
+			w.IconButton(w.RefreshCw, "刷新消息", refresh)
+		})
+		ui.Column().Style(a.centeredContent(), s.Width(s.Fill), s.Height(0), s.Grow(1)).Children(func() {
+			ui.DynamicOn(func() bool { return in.page.Get() != nil && len(in.page.Get().Items) > 0 }, func(has bool) {
+				if !has {
+					ui.Dynamic(func() {
+						switch {
+						case in.loading.Get():
+							for range 4 {
+								w.CompactRowSkeleton(p)
+							}
+						case in.problem.Get() != "":
+							w.StateCard(p, w.Bell, "消息加载失败", in.problem.Get(), "重试", refresh)
+						case in.page.Get() != nil && in.page.Get().More:
+							w.PageFooter(p, false, false, func() { a.loadMessages(true) })
+						default:
+							w.StateCard(p, w.Bell, "暂无消息", "有新消息时会显示在这里", "", nil)
+						}
+					})
+					return
+				}
+				layout := w.GridLayout{Scroll: scroll, Estimate: 120, Footer: func() {
+					ui.Dynamic(func() {
+						if page := in.page.Get(); page != nil && page.More {
+							w.PageFooter(p, in.loading.Get(), in.problem.Get() != "", func() { a.loadMessages(true) })
+						}
+					})
+				}}
+				w.VirtualGrid(layout, func() int { return 1 }, func() []bili.Message {
+					if page := in.page.Get(); page != nil {
+						return page.Items
+					}
+					return nil
+				}, func(m bili.Message) int64 { return m.ID }, func(m bili.Message) { a.notification(p, m) })
+			})
+		})
+	})
+}
+func (a *App) notification(p theme.Palette, m bili.Message) {
+	when := m.Date
+	if m.Time > 0 {
+		when = time.Unix(m.Time, 0).Format("2006-01-02 15:04")
+	}
+	author := m.Author
+	if m.Count > 1 {
+		author += fmt.Sprintf(" 等 %d 人", m.Count)
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Padding(16), s.Background(p.Surface), s.Radius(theme.RadiusMD), theme.CardShadow).Children(func() {
+		avatar := ui.Box()
+		if m.MID > 0 {
+			avatar.Label("查看 " + m.Author + " 的空间").OnClick(func() { a.openUser(m.MID, m.Author, m.Avatar) }).Style(s.Cursor(s.CursorPointer))
+		}
+		avatar.Children(func() { w.Avatar(p, m.Avatar, m.Author, 42) })
+		body := ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(7))
+		if m.Target != (bili.LinkTarget{}) || m.MID > 0 {
+			body.Label("打开消息 " + fmt.Sprint(m.ID)).Style(s.Cursor(s.CursorPointer)).OnClick(func() {
+				dest := m.Target
+				if dest == (bili.LinkTarget{}) {
+					a.openUser(m.MID, m.Author, m.Avatar)
+					return
+				}
+				a.openTarget(dest)
+				if dest.AID != 0 || dest.BVID != "" {
+					id := a.tabs.ActiveID.Peek()
+					a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabComments })
+				}
+			})
+		}
+		body.Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+				ui.Text(author).Style(theme.CardTitle, s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+				ui.Text(when).Style(theme.Caption, s.TextColor(p.TextMuted))
+			})
+			if m.Body != "" {
+				ui.Text(m.Body).Style(theme.Body, s.Width(s.Fill), s.LineHeight(1.45))
+			}
+			if m.Context != "" {
+				ui.Text(m.Context).Style(theme.Caption, s.Width(s.Fill), s.MaxLines(3), s.TextColor(p.TextSecondary), s.Padding(8), s.Background(p.Bg), s.Radius(theme.RadiusSM))
+			}
+		})
+	})
+}
