@@ -64,7 +64,7 @@ func (a *App) pipView() {
 		}
 		a.ctrl.SetVideoHidden(hidden.Get())
 		sz := size.Get()
-		sc := max(float32(1), scale.Get())
+		sc := scale.Get() * ctx.Zoom()
 		if sz.Width > 1 && sz.Height > 1 {
 			a.ctrl.SetRenderViewport(int(math.Ceil(float64(sz.Width*sc))), int(math.Ceil(float64(sz.Height*sc))))
 		}

@@ -97,8 +97,11 @@ func (h *HybridBackend) Load(src MediaSource) error {
 		}
 	}
 	if h.active != target {
-		h.active.Stop()
 		h.active.Engine().SetWake(nil)
+		if obs, ok := h.active.Engine().(frameObserver); ok {
+			obs.SetOnFrame(nil)
+		}
+		h.active.Stop()
 		h.active = target
 		h.eng.syncChild(target.Engine())
 	}

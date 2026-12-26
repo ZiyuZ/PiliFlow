@@ -466,8 +466,10 @@ func (a *App) View() {
 			video := func() bool { t, ok := a.tabs.ActiveTab(); return ok && t.Kind == tabs.KindVideo }
 			windowHidden := ctx.WindowHidden()
 			ui.Effect(func() {
-				pip := a.pipOpen.Get()
-				hidden := !pip && (windowHidden.Get() || a.audioMode.Get() || !video())
+				if a.pipOpen.Get() {
+					return
+				}
+				hidden := windowHidden.Get() || a.audioMode.Get() || !video()
 				a.ctrl.SetVideoHidden(hidden)
 			})
 			hideTop := func() bool {

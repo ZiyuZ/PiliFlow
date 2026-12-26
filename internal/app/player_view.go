@@ -179,7 +179,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			return
 		}
 		sz := size.Get()
-		sc := max(float32(1), scale.Get())
+		sc := scale.Get() * ctx.Zoom()
 		if sz.Width > 1 && sz.Height > 1 {
 			wPx := int(math.Ceil(float64(sz.Width * sc)))
 			hPx := int(math.Ceil(float64(sz.Height * sc)))

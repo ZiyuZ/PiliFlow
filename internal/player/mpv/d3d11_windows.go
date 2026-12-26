@@ -58,6 +58,7 @@ func hresult(op string, hr uint32) error {
 type device struct {
 	dev, ctx *comObject
 	ring     [3]slot
+	retired  [3]slot
 	next     int
 }
 
@@ -103,6 +104,7 @@ func (s *slot) close() {
 func (d *device) close() {
 	for i := range d.ring {
 		d.ring[i].close()
+		d.retired[i].close()
 	}
 	d.ctx.release()
 	d.dev.release()
@@ -158,24 +160,51 @@ func (d *device) target(w, h int) (*slot, error) {
 	next.shared = video.ShareTexture(uintptr(next.handle))
 	next.w, next.h = w, h
 	if s.texture != nil {
-		d.ctx.call(111) // Flush
-		s.close()
+		// Keep the previous generation alive for another ring cycle. Only
+		// retire it after the compositor has released the shared mutex.
+		old := &d.retired[d.next]
+		if old.mutex != nil {
+			if hr := old.mutex.call(8, 0, 0); hr != 0 {
+				next.close()
+				if hr == 0x102 {
+					return nil, errAcquireTimeout
+				}
+				return nil, hresult("retire texture", hr)
+			}
+			_ = old.mutex.call(9, 0)
+			old.close()
+		}
+		*old = *s
 	}
 	*s = next
 	return s, nil
 }
 
 func (d *device) draw(b *Backend, w, h int) (ui.VideoPicture, error) {
-	s, err := d.target(w, h)
-	if err != nil {
-		return ui.VideoPicture{}, err
+	for range d.ring {
+		s, err := d.target(w, h)
+		d.next = (d.next + 1) % len(d.ring)
+		if errors.Is(err, errAcquireTimeout) {
+			continue
+		}
+		if err != nil {
+			return ui.VideoPicture{}, err
+		}
+		pic, err := d.drawSlot(b, s, w, h)
+		if !errors.Is(err, errAcquireTimeout) {
+			return pic, err
+		}
 	}
+	return ui.VideoPicture{}, errAcquireTimeout
+}
+
+func (d *device) drawSlot(b *Backend, s *slot, w, h int) (ui.VideoPicture, error) {
 	// mpv_d3d11_fbo contains one ID3D11Texture2D*.
 	var block int32
 	params := []param{{d3dFBO, unsafe.Pointer(&s.texture)}, {blockForTarget, unsafe.Pointer(&block)}, {}}
 	// Never spend multiple display intervals waiting on the UI compositor.
 	acquire := s.mutex.call(8, 0, 1)
-	if acquire == 0x102 || acquire == 0x80 { // WAIT_TIMEOUT or WAIT_ABANDONED
+	if acquire == 0x102 { // WAIT_TIMEOUT. WAIT_ABANDONED is a real failure.
 		if err := hresult("GetDeviceRemovedReason", d.dev.call(39)); err != nil {
 			return ui.VideoPicture{}, err
 		}
@@ -199,6 +228,5 @@ func (d *device) draw(b *Backend, w, h int) (ui.VideoPicture, error) {
 	if err := b.lib.check("render d3d11", code); err != nil {
 		return ui.VideoPicture{}, err
 	}
-	d.next = (d.next + 1) % len(d.ring)
 	return video.PictureD3D11(s.shared, w, h, nil), nil
 }

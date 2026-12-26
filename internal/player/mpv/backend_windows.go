@@ -42,6 +42,9 @@ type Backend struct {
 	opMu               sync.RWMutex
 	closed             bool
 	frameMu            sync.Mutex // serializes rendering and GPU-dependent settings
+	eventMu            sync.Mutex // binds loadfile to its playlist ID before consuming START_FILE
+	entryID            int64
+	started            bool
 	acquireTimeouts    int
 	lib                *library
 	handle, render, id uintptr
@@ -619,13 +622,20 @@ func (b *Backend) Load(src player.MediaSource) error {
 	if err := b.property("start", start); err != nil {
 		return err
 	}
+	b.eventMu.Lock()
+	defer b.eventMu.Unlock()
+	err := b.command("loadfile", src.PathOrURL, "replace")
+	var id int64
+	if err == nil {
+		err = b.lib.check("playlist entry", b.lib.get(b.handle, "playlist/0/id", formatInt, unsafe.Pointer(&id)))
+	}
 	b.mu.Lock()
-	b.active = true
+	b.entryID = id
+	b.active = err == nil
 	b.paused = true
 	b.live = src.Kind == player.KindLive
 	b.pos, b.duration = src.StartAt, src.Duration
 	b.mu.Unlock()
-	err := b.command("loadfile", src.PathOrURL, "replace")
 	b.fail(err)
 	return err
 }
@@ -642,6 +652,7 @@ func (b *Backend) Stop() {
 func (b *Backend) stop() {
 	b.mu.Lock()
 	active := b.active
+	b.started = false
 	b.active, b.loaded, b.buffering, b.ended, b.hasFrame = false, false, false, false, false
 	b.wakePending, b.forceRedraw = false, false
 	b.pos, b.duration, b.failure = 0, 0, nil

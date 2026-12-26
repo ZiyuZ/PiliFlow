@@ -400,8 +400,6 @@ func TestAcquireTimeoutRecovery(t *testing.T) {
 		t.Skipf("D3D11 unavailable: %v", err)
 	}
 	defer d.close()
-	// Use real shared textures and a deterministic render loop. Fail software
-	// creation to check that no stale GPU frame survives a failed fallback.
 	lib := &library{
 		update:       func(uintptr) uint64 { return 1 },
 		render:       func(uintptr, *param) int32 { return 0 },
@@ -437,14 +435,39 @@ func TestAcquireTimeoutRecovery(t *testing.T) {
 		}
 	}
 	draw()
+	locked := d.next
 	changeKey(0, 1)
-	skip(1)
+	draw() // one locked slot must not stall the ring
+	for i := range d.ring {
+		d.next = i
+		if i != locked {
+			changeKey(0, 1)
+		}
+	}
+	skip(8)
 	changeKey(1, 0)
 	draw()
-	changeKey(0, 1)
-	skip(4)
-	if _, changed, ok := b.Frame(time.Now()); changed || ok || b.hasFrame || b.gpu != nil || b.render != 0 || b.failure == nil {
-		t.Fatal("failed fallback retained GPU state")
+}
+
+func TestEventsBoundToPlaylistEntry(t *testing.T) {
+	b := Backend{active: true, entryID: 2}
+	start := func(id int64) { b.applyEvent(&event{id: 6, data: unsafe.Pointer(&id)}) }
+	end := func(id int64) { b.applyEvent(&event{id: 7, data: unsafe.Pointer(&endFile{playlistID: id})}) }
+	v := int32(1)
+	eof := &event{id: 22, user: 4, data: unsafe.Pointer(&propertyEvent{format: formatFlag, data: unsafe.Pointer(&v)})}
+	start(1)
+	b.applyEvent(&event{id: 8})
+	end(1)
+	start(2)
+	b.applyEvent(eof)
+	end(1)
+	if b.ended || b.loaded || !b.started {
+		t.Fatal("stale event changed playback")
+	}
+	b.applyEvent(&event{id: 8})
+	end(2)
+	if !b.ended || !b.loaded || b.started {
+		t.Fatal("current events ignored")
 	}
 }
 

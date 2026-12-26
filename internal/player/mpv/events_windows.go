@@ -53,45 +53,67 @@ func (b *Backend) events() {
 		if e.id == 1 {
 			return
 		}
+		b.eventMu.Lock()
 		b.mu.Lock()
-		if !b.active {
-			b.mu.Unlock()
-			continue
-		}
-		shouldWake := true
-		switch e.id {
-		case 7: // END_FILE
-			end := (*endFile)(e.data)
-			if end.reason == 4 {
-				b.failure = b.lib.check("playback", end.code)
-			} else if end.reason == 0 {
-				b.ended = true
-			}
-		case 8: // FILE_LOADED
-			b.loaded = true
-		case 22: // PROPERTY_CHANGE
-			shouldWake = false
-			if e.user > 0 && e.user <= uint64(len(properties)) {
-				p := (*propertyEvent)(e.data)
-				prop := properties[e.user-1]
-				if p.format == prop.format && p.data != nil {
-					b.changed(prop.name, p.data)
-					// Playing video already wakes us for each picture. A paused
-					// stream can keep filling its forward buffer without frames.
-					shouldWake = prop.wake || prop.name == "demuxer-cache-duration" && b.paused
-					if prop.name == "time-pos" && !b.paused && !b.cadence.last.IsZero() && time.Since(b.cadence.last) < 50*time.Millisecond {
-						// The render notification samples position too. Keep time
-						// updates for audio-only playback and stalls.
-						shouldWake = false
-					}
-				}
-			}
-		}
+		wake := b.applyEvent(e)
 		b.mu.Unlock()
-		if shouldWake {
+		b.eventMu.Unlock()
+		if wake {
 			b.notify()
 		}
 	}
+}
+
+// START_FILE and END_FILE carry an entry ID. Other events belong to the
+// interval between them. Never count starts: replaced loads may never start.
+func (b *Backend) applyEvent(e *event) bool {
+	if !b.active {
+		return false
+	}
+	if e.id == 6 {
+		b.started = e.data != nil && *(*int64)(e.data) == b.entryID
+		return false
+	}
+	if !b.started {
+		return false
+	}
+	shouldWake := true
+	switch e.id {
+	case 7: // END_FILE
+		end := (*endFile)(e.data)
+		if end == nil || end.playlistID != b.entryID {
+			return false
+		}
+		b.started = false
+		if end.reason == 4 {
+			b.failure = b.lib.check("playback", end.code)
+		} else if end.reason == 0 {
+			b.ended = true
+		}
+	case 8: // FILE_LOADED
+		b.loaded = true
+	case 22: // PROPERTY_CHANGE
+		shouldWake = false
+		if e.user > 0 && e.user <= uint64(len(properties)) {
+			p := (*propertyEvent)(e.data)
+			prop := properties[e.user-1]
+			if prop.name == "eof-reached" && !b.loaded {
+				return false
+			}
+			if p.format == prop.format && p.data != nil {
+				b.changed(prop.name, p.data)
+				// Playing video already wakes us for each picture. A paused
+				// stream can keep filling its forward buffer without frames.
+				shouldWake = prop.wake || prop.name == "demuxer-cache-duration" && b.paused
+				if prop.name == "time-pos" && !b.paused && !b.cadence.last.IsZero() && time.Since(b.cadence.last) < 50*time.Millisecond {
+					// The render notification samples position too. Keep time
+					// updates for audio-only playback and stalls.
+					shouldWake = false
+				}
+			}
+		}
+	}
+	return shouldWake
 }
 
 func (b *Backend) changed(k string, p unsafe.Pointer) {

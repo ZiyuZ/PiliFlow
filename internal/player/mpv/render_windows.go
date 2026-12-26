@@ -178,18 +178,16 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 		if err != nil {
 			if errors.Is(err, errAcquireTimeout) {
 				b.acquireTimeouts++
-				if b.acquireTimeouts < 5 {
-					// update() consumed the notification. Advance the video clock
-					// and request another draw even if this was a paused seek.
-					if due {
-						b.skipFrame()
-					}
-					b.mu.Lock()
-					b.forceRedraw = true
-					b.mu.Unlock()
-					b.notify()
-					return b.picture, false, hasFrame
+				// update() consumed the notification. Advance the video clock
+				// and request another draw even if this was a paused seek.
+				if due {
+					b.skipFrame()
 				}
+				b.mu.Lock()
+				b.forceRedraw = true
+				b.mu.Unlock()
+				time.AfterFunc(8*time.Millisecond, b.notify)
+				return b.picture, false, hasFrame
 			}
 			b.fail(b.fallback(err))
 			return ui.VideoPicture{}, false, false
