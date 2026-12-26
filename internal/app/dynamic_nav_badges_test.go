@@ -204,6 +204,10 @@ func TestOriginalDownload(t *testing.T) {
 		if r.Referer() != "https://www.bilibili.com/" || r.UserAgent() == "" {
 			t.Error("missing image headers")
 		}
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "https://example.org/other", 302)
+			return
+		}
 		if r.URL.Path == "/error" {
 			http.Error(w, "missing", 404)
 			return
@@ -215,16 +219,21 @@ func TestOriginalDownload(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "image.png")
 	downloadOriginal := func(raw, dest string) error {
-		data, err := fetchOriginal(t.Context(), server.Client(), raw)
+		data, err := fetchOriginal(t.Context(), fixtureClient(server), raw)
 		if err != nil {
 			return err
 		}
 		return writeOriginal(data, dest)
 	}
-	if err := downloadOriginal(server.URL, dest); err != nil {
+	for _, raw := range []string{server.URL, fixtureOrigin + "/redirect", "https://i0.hdslb.com.invalid/x"} {
+		if err := downloadOriginal(raw, dest); err == nil {
+			t.Fatal("accepted", raw)
+		}
+	}
+	if err := downloadOriginal(fixtureOrigin, dest); err != nil {
 		t.Fatal(err)
 	}
-	if err := downloadOriginal(server.URL+"/error", dest); err == nil {
+	if err := downloadOriginal(fixtureOrigin+"/error", dest); err == nil {
 		t.Fatal("unexpected success")
 	}
 	data, err := os.ReadFile(dest)

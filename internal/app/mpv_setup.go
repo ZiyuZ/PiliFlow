@@ -78,24 +78,24 @@ func (a *App) installMPV(local string) {
 	m.failure.Set("")
 	m.progress.Set(installer.Progress{})
 	m.busy.Set(true)
-	ctx := a.session
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx, dir, source := a.lifetime, m.dir, m.source
 	go func() {
 		var err error
 		if local != "" {
-			err = installer.InstallLocalLibMPV(local, m.dir)
+			err = installer.InstallLocalLibMPV(local, dir)
 		} else {
-			err = installer.DownloadLibMPV(ctx, m.dir, m.source, func(done, total int64) {
+			err = installer.DownloadLibMPV(ctx, dir, source, func(done, total int64) {
 				a.post(func() {
-					if ctx.Err() == nil {
+					if ctx.Err() == nil && a.mpvSetup == m && m.busy.Peek() {
 						m.progress.Set(installer.Progress{Done: done, Total: total})
 					}
 				})
 			})
 		}
 		a.post(func() {
+			if ctx.Err() != nil || a.mpvSetup != m {
+				return
+			}
 			m.busy.Set(false)
 			if errors.Is(err, context.Canceled) {
 				return

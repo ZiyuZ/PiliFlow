@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"reflect"
@@ -19,6 +20,10 @@ import (
 )
 
 type App struct {
+	lifetime        context.Context
+	endLifetime     context.CancelFunc
+	finish          func(func())
+	galleryID       uint64
 	mpvSetup        *mpvSetup
 	nav             navHistory
 	dynamicComments *ui.Signal[*dynamicDiscussion]
@@ -91,6 +96,8 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		tabOrigin: make(map[tabs.TabID]tabs.TabID),
 	}
 
+	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
+	a.finish = func(fn func()) { go fn() }
 	a.initHistory()
 	a.dynamicComments = ui.NewSignal((*dynamicDiscussion)(nil))
 	a.savingImage = ui.NewSignal(false)
@@ -156,7 +163,7 @@ func effectiveRenderQuality(cfg store.Config) string {
 }
 
 func (a *App) change(fn func(*store.Config)) {
-	c := a.cfg.Peek()
+	c := a.cfg.Peek().Clone()
 	fn(&c)
 	mergeLegacyAuthors(&c.Filter)
 	if !reflect.DeepEqual(a.cfg.Peek().Filter, c.Filter) {
@@ -177,7 +184,8 @@ func (a *App) change(fn func(*store.Config)) {
 	a.cfgSaver.Schedule(c)
 }
 
-func (a *App) SetOnClose(fn func()) { a.onClose = fn }
+func (a *App) SetOnClose(fn func())               { a.onClose = fn }
+func (a *App) SetShutdownRunner(run func(func())) { a.finish = run }
 
 func (a *App) Run() {
 	a.checkMPV()
@@ -190,7 +198,13 @@ func (a *App) Run() {
 	a.scheduleUpdateCheck()
 	a.win.OnClosed(func() {
 		a.update.stop()
-		_ = a.cfgSaver.Close(a.cfg.Peek())
+		a.endLifetime()
+		cfg, saver := a.cfg.Peek().Clone(), a.cfgSaver
+		a.finish(func() {
+			if err := saver.Close(cfg); err != nil {
+				log.Print(err)
+			}
+		})
 		if b := a.live.Peek(); b.isLive() {
 			b.cancel()
 		}
@@ -201,22 +215,28 @@ func (a *App) Run() {
 		if b := a.live.Peek(); b != nil {
 			b.cancel()
 		}
-		if a.lastHeartbeat != nil {
-			select {
-			case <-a.lastHeartbeat:
-			case <-time.After(1500 * time.Millisecond):
+		heartbeat, write, stop := a.lastHeartbeat, a.lastWrite, a.stopSession
+		a.finish(func() {
+			if stop != nil {
+				defer stop()
 			}
-		}
-		if a.bili != nil {
-			if a.lastWrite != nil {
-				<-a.lastWrite
+			timeout := time.NewTimer(1500 * time.Millisecond)
+			defer timeout.Stop()
+			for heartbeat != nil || write != nil {
+				select {
+				case <-heartbeat:
+					heartbeat = nil
+				case <-write:
+					write = nil
+				case <-timeout.C:
+					return
+				}
 			}
-			a.stopSession()
-		}
+		})
 		if a.onClose != nil {
 			a.onClose()
 		}
-		_ = a.ctrl.Close()
+		a.ctrl.CloseAsync(a.finish)
 	})
 }
 

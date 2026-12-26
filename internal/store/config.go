@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -148,6 +149,25 @@ type PlayerConfig struct {
 }
 
 // DefaultShortcuts returns the clean default keyboard shortcut bindings.
+func (c Config) Clone() Config {
+	c.Shortcuts = maps.Clone(c.Shortcuts)
+	c.Filter.BlockedKeywords = slices.Clone(c.Filter.BlockedKeywords)
+	c.Filter.WhitelistKeywords = slices.Clone(c.Filter.WhitelistKeywords)
+	c.Filter.BlockedAuthorMIDs = slices.Clone(c.Filter.BlockedAuthorMIDs)
+	c.Filter.BlockedAuthors = slices.Clone(c.Filter.BlockedAuthors)
+	c.Filter.BlockedAuthorRules = slices.Clone(c.Filter.BlockedAuthorRules)
+	c.Filter.BlockedBVIDs = slices.Clone(c.Filter.BlockedBVIDs)
+	c.Filter.CommentBlockKeywords = slices.Clone(c.Filter.CommentBlockKeywords)
+	c.Filter.CommentBlockUsers = slices.Clone(c.Filter.CommentBlockUsers)
+	c.Filter.DynamicBlockKeywords = slices.Clone(c.Filter.DynamicBlockKeywords)
+	c.Filter.DynamicBlockAuthors = slices.Clone(c.Filter.DynamicBlockAuthors)
+	c.Player.DanmakuBlockKeywords = slices.Clone(c.Player.DanmakuBlockKeywords)
+	c.Player.DanmakuBlockRegex = slices.Clone(c.Player.DanmakuBlockRegex)
+	c.Player.DanmakuBlockUsers = slices.Clone(c.Player.DanmakuBlockUsers)
+	c.Player.PlaybackRates = slices.Clone(c.Player.PlaybackRates)
+	return c
+}
+
 func DefaultShortcuts() map[string]string {
 	return map[string]string{
 		"play_pause":   "Space",

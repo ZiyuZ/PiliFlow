@@ -330,6 +330,27 @@ func (c *Controller) SetLoop(on bool) {
 }
 
 // Screenshot saves the current video frame to path through the backend.
+// PrepareScreenshot resolves the active slot on the UI thread. The worker
+// must never follow a mutable pool or hybrid selection after a tab switch.
+func (c *Controller) PrepareScreenshot() func(string) error {
+	target := c.backend
+	if pool, ok := target.(*PoolBackend); ok && pool.active != nil {
+		target = pool.active.backend
+	}
+	if hybrid, ok := target.(*HybridBackend); ok {
+		target = hybrid.active
+	}
+	if !c.closed {
+		switch b := target.(type) {
+		case interface{ PrepareScreenshot() func(string) error }:
+			return b.PrepareScreenshot()
+		case *MockBackend:
+			return b.Screenshot
+		}
+	}
+	return func(string) error { return errors.New("player: screenshot unavailable") }
+}
+
 func (c *Controller) Screenshot(path string) error {
 	if c.closed {
 		return errors.New("player: controller is closed")
@@ -439,6 +460,23 @@ func (c *Controller) Stop() {
 	c.ErrText.Set("")
 	c.syncDiagnostics(true)
 	c.Status.Set(Idle)
+}
+
+// CloseAsync detaches the UI player before releasing native slot resources.
+func (c *Controller) CloseAsync(run func(func())) {
+	if c.closed {
+		return
+	}
+	if p, ok := c.backend.(*PoolBackend); ok {
+		for _, s := range p.slots {
+			p.detach(s)
+		}
+		p.detached = true
+		_ = c.Close()
+		run(func() { _ = p.releaseSlots() })
+		return
+	}
+	_ = c.Close()
 }
 
 // Close releases the backend and player. It is idempotent.

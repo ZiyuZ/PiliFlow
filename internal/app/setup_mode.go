@@ -683,6 +683,39 @@ func (a *setup) isUpdate(dir string) bool {
 }
 
 func (a *setup) installOptions(p theme.Palette) {
+	view := ui.Current()
+	installed := ui.NewSignal(false)
+	ctx, cancel := context.WithCancel(context.Background())
+	var revision uint64
+	var stop func()
+	ui.OnCleanup(func() {
+		cancel()
+		if stop != nil {
+			stop()
+		}
+	})
+	ui.Effect(func() {
+		dir := a.dir.Get()
+		revision++
+		id := revision
+		installed.Set(false)
+		if stop != nil {
+			stop()
+		}
+		stop = view.After(250*time.Millisecond, func() {
+			go func() {
+				ok := installer.HasLibMPV(dir)
+				if ctx.Err() != nil {
+					return
+				}
+				view.Post(func() {
+					if ctx.Err() == nil && revision == id {
+						installed.Set(ok)
+					}
+				})
+			}()
+		})
+	})
 	btnMotion := ui.Untrack(theme.TransitionCard)
 	a.cardBox(p, func() {
 		// Row 1: Install directory
@@ -704,9 +737,9 @@ func (a *setup) installOptions(p theme.Palette) {
 			ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(2)).Children(func() {
 				ui.Text("播放引擎（libmpv）").Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(p.Text))
 				ui.Text(func() string {
-					dir, local := a.dir.Get(), a.local.Get()
+					local := a.local.Get()
 					switch {
-					case installer.HasLibMPV(dir):
+					case installed.Get():
 						return "目标目录已有播放引擎，无需重复下载"
 					case local != "":
 						return "将使用本地播放引擎：" + filepath.Base(local)

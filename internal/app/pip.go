@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"math"
 	"os"
 	"path/filepath"
@@ -87,17 +88,26 @@ func (a *App) pipView() {
 }
 
 func (a *App) screenshot() {
-	dir := os.TempDir()
-	if home, err := os.UserHomeDir(); err == nil {
-		d := filepath.Join(home, "Pictures", "PiliFlow")
-		if os.MkdirAll(d, 0755) == nil {
-			dir = d
+	capture := a.ctrl.PrepareScreenshot()
+	id, source := a.tabs.PlayingID.Peek(), a.ctrl.Source.Peek()
+	fetchPlayback(a, a.lifetime, func(context.Context) (string, error) {
+		dir := os.TempDir()
+		if home, err := os.UserHomeDir(); err == nil {
+			d := filepath.Join(home, "Pictures", "PiliFlow")
+			if os.MkdirAll(d, 0755) == nil {
+				dir = d
+			}
 		}
-	}
-	path := filepath.Join(dir, "piliflow-"+time.Now().Format("20060102-150405.000")+".png")
-	if err := a.ctrl.Screenshot(path); err != nil {
-		a.toast("截图失败 · " + err.Error())
-		return
-	}
-	a.toast("截图已保存 · " + filepath.Base(path))
+		path := filepath.Join(dir, "piliflow-"+time.Now().Format("20060102-150405.000")+".png")
+		return filepath.Base(path), capture(path)
+	}, func(name string, err error) {
+		if a.tabs.PlayingID.Peek() != id || a.ctrl.Source.Peek().PathOrURL != source.PathOrURL {
+			return
+		}
+		if err != nil {
+			a.toast("截图失败 · " + err.Error())
+			return
+		}
+		a.toast("截图已保存 · " + name)
+	})
 }

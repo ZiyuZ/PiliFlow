@@ -29,6 +29,7 @@ type poolSlot struct {
 // slot is currently active, so switching warm tabs never recreates the
 // player or re-buffers media.
 type PoolBackend struct {
+	detached      bool
 	maxSlots      int
 	factory       func() Backend
 	slots         []*poolSlot // MRU first
@@ -469,6 +470,13 @@ func (p *PoolBackend) Stop() {
 
 // Close closes every live slot and releases the pool.
 func (p *PoolBackend) Close() error {
+	if p.detached {
+		return nil
+	}
+	return p.releaseSlots()
+}
+
+func (p *PoolBackend) releaseSlots() error {
 	p.closing.Wait()
 	var firstErr error
 	for _, s := range p.slots {

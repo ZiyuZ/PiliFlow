@@ -46,8 +46,8 @@ func TestSelectTracksSettingsAndShowsHelp(t *testing.T) {
 }
 
 func TestFullImageURL(t *testing.T) {
-	for _, raw := range []string{"//i.example/p.jpg@320w.jpg", "http://i.example/p.jpg", "https://i.example/p.jpg@320w_320h.webp"} {
-		if got := fullImageURL(raw); got != "https://i.example/p.jpg" {
+	for _, raw := range []string{"//i0.hdslb.com/p.jpg@320w.jpg", "http://i0.hdslb.com/p.jpg", "https://i0.hdslb.com/p.jpg@320w_320h.webp"} {
+		if got := fullImageURL(raw); got != "https://i0.hdslb.com/p.jpg" {
 			t.Fatal(got)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
@@ -39,11 +40,12 @@ func fullImageURL(raw string) string {
 	}
 	u.Scheme = "https"
 	u.Path, _, _ = strings.Cut(u.Path, "@")
-	return u.String()
+	return bili.AllowedMediaURL(u.String())
 }
 
 func (a *App) openLightbox(pics []string, index int) {
 	if index >= 0 && index < len(pics) {
+		a.galleryID++
 		a.imageLightbox.Set(lightboxState{slices.Clone(pics), index})
 	}
 }
@@ -53,6 +55,7 @@ func (a *App) lightboxDialog(_ theme.Palette) {
 	ui.Watch(func() bool { return len(a.imageLightbox.Get().pics) > 0 }, func(v, _ bool) { open.Set(v) })
 	ui.Watch(open.Get, func(v, _ bool) {
 		if !v {
+			a.galleryID++
 			a.imageLightbox.Set(lightboxState{})
 		}
 	})
@@ -66,7 +69,7 @@ func (a *App) lightboxDialog(_ theme.Palette) {
 		return w.ImageViewerOptions{
 			Images: urls, Index: state.index,
 			Load:    func(ctx context.Context, raw string) ([]byte, error) { return fetchOriginal(ctx, client, raw) },
-			OnIndex: func(i int) { state.index = i; a.imageLightbox.Set(state) },
+			OnIndex: func(i int) { a.galleryID++; state.index = i; a.imageLightbox.Set(state) },
 			Save:    a.saveOriginal, Copy: a.copyImage,
 			External: func(raw string) {
 				if raw != "" {
@@ -84,13 +87,20 @@ func (a *App) copyImage(data []byte) {
 		return
 	}
 	a.copyingImage = true
+	id := a.galleryID
 	go func() {
 		buf, err := clipboardPNG(data)
 		if err == nil {
 			err = mygo.Clipboard.WriteImage(buf)
 		}
 		a.post(func() {
+			if a.lifetime.Err() != nil {
+				return
+			}
 			a.copyingImage = false
+			if a.galleryID != id {
+				return
+			}
 			if err != nil {
 				a.toast("无法复制图片")
 				return
@@ -129,6 +139,7 @@ func (a *App) saveOriginal(raw string, data []byte) {
 		name, ext = "image.jpg", "jpg"
 	}
 	a.savingImage.Set(true)
+	id := a.galleryID
 	dest, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.win, Title: "保存原图", DefaultPath: name, Filters: []mygo.FileFilter{{Name: "图片", Extensions: []string{ext}}}})
 	if err != nil || dest == "" {
 		a.savingImage.Set(false)
@@ -140,7 +151,13 @@ func (a *App) saveOriginal(raw string, data []byte) {
 	go func() {
 		err := writeOriginal(data, dest)
 		a.post(func() {
+			if a.lifetime.Err() != nil {
+				return
+			}
 			a.savingImage.Set(false)
+			if a.galleryID != id {
+				return
+			}
 			if err != nil {
 				a.toast("保存失败 · " + friendlyError(err))
 				return
@@ -151,6 +168,10 @@ func (a *App) saveOriginal(raw string, data []byte) {
 }
 
 func fetchOriginal(ctx context.Context, client *http.Client, raw string) ([]byte, error) {
+	raw = bili.AllowedMediaURL(raw)
+	if raw == "" {
+		return nil, fmt.Errorf("图片地址不受支持")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
@@ -159,7 +180,9 @@ func fetchOriginal(ctx context.Context, client *http.Client, raw string) ([]byte
 	}
 	req.Header.Set("Referer", "https://www.bilibili.com/")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
-	resp, err := client.Do(req)
+	safe := *client
+	safe.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := safe.Do(req)
 	if err != nil {
 		return nil, err
 	}

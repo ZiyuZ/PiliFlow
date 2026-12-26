@@ -29,21 +29,34 @@ func preferredSubtitle(tracks []bili.SubtitleTrack, pref string) bili.SubtitleTr
 	return bili.SubtitleTrack{}
 }
 
-func loadSubtitle(b *playback, path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	cues, err := bili.ParseSubtitleFile(path, data)
-	if err != nil {
-		return err
+func (a *App) loadSubtitle(b *playback, path string) {
+	if a.live.Peek() != b || b.ctx.Err() != nil {
+		return
 	}
 	if b.vod.cancelSub != nil {
 		b.vod.cancelSub()
 	}
-	b.vod.activeSub.Set(-1)
-	b.vod.subCues.Set(cues)
-	return nil
+	ctx, cancel := context.WithCancel(b.ctx)
+	b.vod.cancelSub = cancel
+	cid := a.video(b.id).CID
+	fetchPlayback(a, ctx, func(context.Context) ([]bili.SubtitleCue, error) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return bili.ParseSubtitleFile(path, data)
+	}, func(cues []bili.SubtitleCue, err error) {
+		if a.live.Peek() != b || a.video(b.id).CID != cid {
+			return
+		}
+		if err != nil {
+			a.toast("字幕加载失败 · " + err.Error())
+			return
+		}
+		b.vod.activeSub.Set(-1)
+		b.vod.subCues.Set(cues)
+		a.toast("已加载本地字幕")
+	})
 }
 
 func (a *App) importSubtitle(b *playback) {
@@ -55,11 +68,7 @@ func (a *App) importSubtitle(b *playback) {
 	if len(files) == 0 {
 		return
 	}
-	if err := loadSubtitle(b, files[0]); err != nil {
-		a.toast("字幕加载失败 · " + err.Error())
-		return
-	}
-	a.toast("已加载本地字幕")
+	a.loadSubtitle(b, files[0])
 }
 
 func (a *App) selectSubtitle(b *playback, t bili.SubtitleTrack) {

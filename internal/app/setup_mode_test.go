@@ -79,6 +79,14 @@ func TestSetupCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.dir.Set(other)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		v.Advance(300 * time.Millisecond)
+		if _, ok := v.Find("目标目录已有播放引擎，无需重复下载"); ok {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	check("目标目录已有播放引擎，无需重复下载")
 	a.local.Set("")
 	if err := v.Click("创建桌面快捷方式"); err != nil || a.desktop.Peek() {

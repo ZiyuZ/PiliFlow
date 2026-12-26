@@ -17,12 +17,13 @@ type ConfigSaver struct {
 	delay   time.Duration
 	onError func(error)
 
-	mu      sync.Mutex
-	writeMu sync.Mutex
-	timer   *time.Timer
-	pending Config
-	dirty   bool
-	closed  bool
+	mu       sync.Mutex
+	writeMu  sync.Mutex
+	revision uint64
+	timer    *time.Timer
+	pending  Config
+	dirty    bool
+	closed   bool
 }
 
 // NewConfigSaver creates a debounced config saver. A non-positive delay uses
@@ -47,19 +48,25 @@ func (s *ConfigSaver) Schedule(cfg Config) {
 		s.mu.Unlock()
 		return
 	}
-	s.pending = cfg
+	s.pending = cfg.Clone()
 	s.dirty = true
-	if s.timer == nil {
-		s.timer = time.AfterFunc(s.delay, s.flushTimer)
-	} else {
-		s.timer.Reset(s.delay)
+	if s.timer != nil {
+		s.timer.Stop()
 	}
+	s.revision++
+	id := s.revision
+	s.timer = time.AfterFunc(s.delay, func() { s.flushTimer(id) })
 	s.mu.Unlock()
 }
 
-func (s *ConfigSaver) flushTimer() {
+func (s *ConfigSaver) flushTimer(id uint64) {
 	s.writeMu.Lock()
 	s.mu.Lock()
+	if s.revision != id || s.timer == nil {
+		s.mu.Unlock()
+		s.writeMu.Unlock()
+		return
+	}
 	s.timer = nil
 	if s.closed || !s.dirty || s.path == "" {
 		s.mu.Unlock()

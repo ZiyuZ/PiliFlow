@@ -104,7 +104,15 @@ func TestBatch3QueueSleepCapture(t *testing.T) {
 	t.Setenv("HOME", dir)
 	v := ui.NewTester(a.View, 1100, 720)
 	defer v.Close()
+	dispatch := make(chan func(), 1)
+	a.post = func(fn func()) { dispatch <- fn }
 	v.Key(0, ui.KeyS)
+	select {
+	case fn := <-dispatch:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("screenshot timeout")
+	}
 	paths, _ := filepath.Glob(filepath.Join(dir, "Pictures", "PiliFlow", "piliflow-*.png"))
 	if len(paths) != 1 {
 		t.Fatal("missing screenshot")
@@ -149,7 +157,7 @@ func TestBatch3SleepAtEnd(t *testing.T) {
 }
 
 func TestBatch3Subtitle(t *testing.T) {
-	_, b, _ := batchPlayback(t)
+	a, b, dispatch := batchPlayback(t)
 	tracks := []bili.SubtitleTrack{{ID: 1, IsAI: true}, {ID: 2}}
 	if preferredSubtitle(tracks, "prefer_human").ID != 2 || preferredSubtitle(tracks[:1], "auto").ID != 1 || preferredSubtitle(tracks, "off").ID != 0 || preferredSubtitle(tracks[:1], "prefer_human").ID != 0 {
 		t.Fatal("subtitle preference")
@@ -158,8 +166,25 @@ func TestBatch3Subtitle(t *testing.T) {
 	if err := os.WriteFile(path, []byte("1\n00:00:01,000 --> 00:00:03,000\nHello"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := loadSubtitle(b, path); err != nil || b.vod.activeSub.Peek() != -1 || cueLookup(b.vod.subCues.Peek())(2) != "Hello" {
-		t.Fatal("local subtitles", err)
+	apply := func() func() {
+		a.loadSubtitle(b, path)
+		select {
+		case f := <-dispatch:
+			return f
+		case <-time.After(3 * time.Second):
+			t.Fatal("subtitle timeout")
+			return nil
+		}
+	}
+	late := apply()
+	a.selectSubtitle(b, bili.SubtitleTrack{})
+	late()
+	if b.vod.activeSub.Peek() != 0 {
+		t.Fatal("late local subtitle replaced selection")
+	}
+	apply()()
+	if b.vod.activeSub.Peek() != -1 || cueLookup(b.vod.subCues.Peek())(2) != "Hello" {
+		t.Fatal("local subtitles")
 	}
 }
 

@@ -116,6 +116,7 @@ func main() {
 		client := bili.NewClient()
 		netimage.SetClient(&http.Client{Transport: newImageTransport(client.StreamHeaders()), Timeout: 15 * time.Second})
 		a.SetBili(client, mygo.RunOnMain)
+		a.SetShutdownRunner(finalWrites.Go)
 		a.SetOnClose(func() { cleanupDev(); flush() })
 		a.Run()
 	})

@@ -401,26 +401,35 @@ func (b *Backend) Seek(t time.Duration) {
 
 // Screenshot saves the current video frame to path as a PNG.
 func (b *Backend) Screenshot(path string) error {
-	if !b.enter() {
-		return errClosed
-	}
-	defer b.opMu.RUnlock()
+	return b.PrepareScreenshot()(path)
+}
 
-	if strings.TrimSpace(path) == "" {
-		return errors.New("mpv: empty screenshot path")
-	}
+func (b *Backend) PrepareScreenshot() func(string) error {
 	b.mu.Lock()
-	active := b.active
+	id := b.entryID
 	b.mu.Unlock()
-	if !active {
-		return errors.New("mpv: no active media")
-	}
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
+	return func(path string) error {
+		if !b.enter() {
+			return errClosed
 		}
+		defer b.opMu.RUnlock()
+
+		if strings.TrimSpace(path) == "" {
+			return errors.New("mpv: empty screenshot path")
+		}
+		if dir := filepath.Dir(path); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
+		}
+		b.mu.Lock()
+		active := b.active && b.entryID == id
+		b.mu.Unlock()
+		if !active {
+			return errors.New("mpv: no active media")
+		}
+		return b.command("screenshot-to-file", path, "video")
 	}
-	return b.command("screenshot-to-file", path, "video")
 }
 
 func (b *Backend) SetAudioOnly(v bool) {

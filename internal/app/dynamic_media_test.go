@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +88,20 @@ func TestDynamicVideoAttribution(t *testing.T) {
 	}
 }
 
+const fixtureOrigin = "https://i0.hdslb.com"
+
+type imageFixture struct{ server *httptest.Server }
+
+func (f imageFixture) RoundTrip(req *http.Request) (*http.Response, error) {
+	r := req.Clone(req.Context())
+	u, _ := url.Parse(f.server.URL)
+	r.URL.Scheme, r.URL.Host, r.Host = u.Scheme, u.Host, u.Host
+	return f.server.Client().Transport.RoundTrip(r)
+}
+func fixtureClient(server *httptest.Server) *http.Client {
+	return &http.Client{Transport: imageFixture{server}}
+}
+
 func TestDynamicLightboxContainsImageEdges(t *testing.T) {
 	// Green borders disappear along the long axis when a preview is cropped.
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,12 +116,12 @@ func TestDynamicLightboxContainsImageEdges(t *testing.T) {
 		_ = png.Encode(w, img)
 	}))
 	defer server.Close()
-	netimage.SetClient(server.Client())
+	netimage.SetClient(fixtureClient(server))
 	defer netimage.SetClient(nil)
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
-	a.imageClient = server.Client()
+	a.imageClient = fixtureClient(server)
 	defer a.ctrl.Close()
-	pics := []string{server.URL + "/tall.png@100w.jpg", server.URL + "/wide.png@100w.jpg"}
+	pics := []string{fixtureOrigin + "/tall.png@100w.jpg", fixtureOrigin + "/wide.png@100w.jpg"}
 	view := ui.NewTester(func() {
 		ui.Column().Children(func() { a.renderGallery(post{live: &bili.DynamicPost{Images: pics}}) })
 		a.lightboxDialog(theme.Light)
