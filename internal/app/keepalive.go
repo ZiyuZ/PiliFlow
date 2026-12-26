@@ -144,7 +144,7 @@ func (a *App) prepareColdSlot(id tabs.TabID) bool {
 	gen, ctx, post := a.coldGeneration, a.lifetime, a.post
 	v := a.video(id)
 	var ready chan struct{}
-	if a.bili != nil && !v.IsLive && onlineID(v) != "" {
+	if a.bili != nil && !v.IsLive && isOnlineVideo(v) {
 		ready = make(chan struct{})
 		a.beginVOD(id, v, ready)
 	}

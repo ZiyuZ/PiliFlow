@@ -287,6 +287,7 @@ func (c *Client) callWithOptions(ctx context.Context, endpoint string, q, form u
 		Code    *int
 		Message string
 		Data    json.RawMessage
+		Result  json.RawMessage
 	}
 	if err = json.Unmarshal(b, &env); err != nil {
 		return nil, err
@@ -304,6 +305,9 @@ func (c *Client) callWithOptions(ctx context.Context, endpoint string, q, form u
 		return nil, &APIError{*env.Code, env.Message}
 	}
 	if out != nil {
+		if strings.HasPrefix(endpoint, api+"/pgc/") && len(env.Result) > 0 && string(env.Result) != "null" {
+			env.Data = env.Result
+		}
 		if len(env.Data) == 0 || string(env.Data) == "null" {
 			return nil, errors.New("bili: missing data")
 		}

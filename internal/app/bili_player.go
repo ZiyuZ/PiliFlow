@@ -29,6 +29,8 @@ type commentList struct {
 	loading      bool
 }
 
+func isOnlineVideo(v tabs.VideoSnapshot) bool { return v.IsPGC || onlineID(v) != "" }
+
 func onlineID(v tabs.VideoSnapshot) string {
 	if v.LocalPath != "" {
 		return ""
@@ -97,6 +99,10 @@ func (a *App) reloadActive() {
 		case tabs.SectionHome:
 			a.freshIdx++
 		case tabs.SectionFavorites:
+			if k := a.libraryKind.Peek(); k > 0 {
+				a.loadLibrary(k, false)
+				return
+			}
 			if d != nil {
 				a.loadFeed(sec, d.folderID, false)
 				return
@@ -109,7 +115,7 @@ func (a *App) reloadActive() {
 	if a.coldID == id {
 		return
 	}
-	if !v.IsLive && onlineID(v) == "" {
+	if !v.IsLive && !isOnlineVideo(v) {
 		return
 	}
 	if !v.IsLive {
@@ -160,6 +166,10 @@ func (a *App) beginVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan struct{
 	b := newPlayback(ctx, cancel, id)
 	b.vod.ready = ready
 	a.live.Set(b)
+	if v.IsPGC {
+		a.startSeason(b, v)
+		return
+	}
 	client, bvid := a.bili, onlineID(v)
 	var pre *streamPrefetch
 	if v.CID > 0 && v.PartIndex == 0 {
@@ -287,7 +297,10 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		}
 	}
 	fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayerInfo, error) { return client.FetchPlayerInfo(ctx, bvid, cid) }, func(info bili.PlayerInfo, err error) {
-		if err != nil {
+		if state := b.vod.season; state != nil && state.info.Status.Progress.EpisodeID == v.EpisodeID && info.LastPlayTimeMS <= 0 {
+			info.LastPlayTimeMS = int64(state.info.Status.Progress.Time) * 1000
+			info.LastPlayCID = cid
+		} else if err != nil {
 			return
 		}
 		b.vod.chapters.Set(info.Chapters)
@@ -315,7 +328,11 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 			if pre != nil {
 				pre.cancel()
 			}
-			res.stream, res.err = client.FetchPlayStreamWithPrefs(ctx, bvid, cid, qn, codec)
+			if v.IsPGC {
+				res.stream, res.err = client.FetchPGCStream(ctx, v.EpisodeID, cid, bvid, qn, codec)
+			} else {
+				res.stream, res.err = client.FetchPlayStreamWithPrefs(ctx, bvid, cid, qn, codec)
+			}
 		}
 		if ready != nil {
 			select {
@@ -342,6 +359,13 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		}
 		b.videoURLs, b.audioURLs, b.qualities = s.VideoURLs, s.AudioURLs, s.Qualities
 		b.qn = s.Quality
+		b.vod.preview = s.Preview
+		if s.Preview {
+			pos = 0
+			resume = 0
+			b.vod.skipCloudResume = true
+			a.toast("当前仅可试看，请检查会员或购买状态")
+		}
 		a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { t.Quality = s.QualityLabel })
 		err = a.loadMedia(b.id, player.MediaSource{
 			ID: a.sourceID(b.id, bvid), Title: d.Title, Author: d.Author,
@@ -570,6 +594,11 @@ func (a *App) heartbeat(b *playback, flush bool) {
 	b.vod.lastCID, b.vod.lastSec, b.vod.lastBeat = b.vod.dmCID, sec, time.Now()
 	// A final report must survive cancellation of the outgoing stream.
 	session, client, aid, cid := a.session, a.bili, d.AID, b.vod.dmCID
+	var seasonID, episodeID int64
+	var seasonType int
+	if s := b.vod.season; s != nil {
+		seasonID, episodeID, seasonType = s.info.ID, s.current.EpisodeID, s.info.Type
+	}
 	prev, done := a.lastHeartbeat, make(chan struct{})
 	a.lastHeartbeat = done
 	go func() {
@@ -583,7 +612,11 @@ func (a *App) heartbeat(b *playback, flush bool) {
 				return
 			}
 		}
-		_ = client.ReportHeartbeat(ctx, aid, cid, sec)
+		if episodeID > 0 {
+			_ = client.ReportEpisodeHeartbeat(ctx, aid, cid, sec, seasonID, episodeID, seasonType)
+		} else {
+			_ = client.ReportHeartbeat(ctx, aid, cid, sec)
+		}
 	}()
 }
 

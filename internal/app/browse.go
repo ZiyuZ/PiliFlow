@@ -115,6 +115,19 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 			}
 		})
 	}
+	if sec == tabs.SectionFavorites && a.bili != nil {
+		ui.DynamicOn(a.libraryKind.Get, func(kind int) {
+			if kind > 0 {
+				a.seasonLibrary(p, scroll, kind)
+				return
+			}
+			a.browseBody(p, sec, scroll)
+		})
+		return
+	}
+	a.browseBody(p, sec, scroll)
+}
+func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.ScrollState) {
 	if sec == tabs.SectionMessages {
 		a.messageCenter(p, scroll)
 		return
@@ -202,8 +215,12 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 				ui.Text("按播放量排序").Style(theme.Caption, s.TextColor(p.TextMuted))
 			} else {
 				if sec == tabs.SectionFavorites {
+					if a.bili != nil {
+						a.libraryTabs(p, scroll)
+					}
 					ui.Spacer()
 					w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
+					return
 				}
 				ui.Text(map[tabs.BrowseSection]string{tabs.SectionFavorites: "我的收藏", tabs.SectionHistory: "最近观看", tabs.SectionDevPreview: "控件与动效"}[sec]).Style(theme.Caption)
 			}

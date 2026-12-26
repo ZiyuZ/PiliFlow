@@ -54,6 +54,10 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 		case tabs.DrawerTabAuthor:
 			a.authorDrawer(b, d, p)
 		case tabs.DrawerTabOverview:
+			if b.vod.season != nil {
+				a.seasonOverview(b, p)
+				return
+			}
 			ui.Column().Style(s.Gap(5)).Children(func() {
 				ui.Text(d.Title).Style(theme.SectionTitle, s.TextColor(p.Text))
 				meta := "播放 " + countLabel(d.Views)
@@ -82,6 +86,10 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			})
 		case tabs.DrawerTabEpisodes:
 			a.chaptersBlock(b, p)
+			if b.vod.season != nil {
+				a.seasonEpisodes(b, p)
+				return
+			}
 			season := d.Season != nil && len(d.Season.Sections) > 0
 			if season && len(d.Pages) <= 1 {
 				a.seasonBlock(d, p)

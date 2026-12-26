@@ -1,0 +1,114 @@
+package app
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *App) libraryTabs(p theme.Palette, scroll *ui.ScrollState) {
+	w.SegmentedControl(p, []string{"收藏夹", "追番", "追剧"}, a.libraryKind.Get, func(i int) {
+		if i != a.libraryKind.Peek() {
+			scroll.ScrollTo(0, 0)
+			a.tabs.BrowseScroll[tabs.SectionFavorites] = 0
+			a.libraryKind.Set(i)
+		}
+	}, 230).Label("收藏类型")
+}
+func (a *App) loadLibrary(kind int, more bool) {
+	if a.bili == nil || !a.auth.Peek().IsSignedIn() || a.libraryKind.Peek() != kind {
+		return
+	}
+	f := a.libraryFeed
+	base := feedData{}
+	if more {
+		d := f.state.Peek()
+		if d == nil || d.loading || d.loadingMore || !d.more {
+			return
+		}
+		base = *d
+		base.loadingMore = true
+	}
+	mid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
+	client := a.bili
+	a.request(f, base, func(ctx context.Context, d *feedData) error {
+		items, next, err := client.FollowedSeasons(ctx, mid, kind, d.page+1)
+		if err != nil {
+			return err
+		}
+		seen := make(map[int64]bool, len(d.seasons))
+		for _, v := range d.seasons {
+			seen[v.ID] = true
+		}
+		d.seasons = d.seasons[:len(d.seasons):len(d.seasons)]
+		for _, v := range items {
+			if v.ID > 0 && !seen[v.ID] {
+				d.seasons = append(d.seasons, v)
+				seen[v.ID] = true
+			}
+		}
+		d.more = next && len(d.seasons) > len(base.seasons)
+		d.page++
+		return nil
+	}, nil)
+}
+func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
+	f := a.libraryFeed
+	refresh := func() { scroll.ScrollTo(0, 0); a.loadLibrary(kind, false) }
+	more := func() { a.loadLibrary(kind, true) }
+	ui.OnCleanup(f.reset)
+	ui.OnCleanup(ui.Current().After(0, refresh))
+	watchScrollBottom(scroll, f, more)
+	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18))
+	size := page.Size()
+	page.Children(func() {
+		ui.Row().Style(a.centeredContent(), s.Width(s.Fill), s.Align(s.Center), s.Padding(0, theme.PagePadX), s.Gap(14)).Children(func() {
+			ui.Text("收藏").Style(theme.PageTitle)
+			a.libraryTabs(p, scroll)
+			ui.Spacer()
+			w.IconButton(w.RefreshCw, "刷新列表", refresh)
+		})
+		a.gridViewport(func() {
+			ui.DynamicOn(func() bool { return f.state.Get().hasItems() }, func(ready bool) {
+				if !ready {
+					ui.DynamicOn(f.state.Get, func(d *feedData) {
+						switch {
+						case d == nil || d.loading:
+							for range 3 {
+								w.CompactRowSkeleton(p)
+							}
+						case d.errText != "":
+							w.StateCard(p, w.Bookmark, "列表加载失败", d.errText, "重试", refresh)
+						default:
+							w.StateCard(p, w.Bookmark, "还没有追看的作品", "打开剧集后，可在简介中添加追番或追剧", "刷新", refresh)
+						}
+					})
+					return
+				}
+				w.VirtualGrid(feedLayout(p, scroll, f, more), func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }, func() []bili.SeasonBrief {
+					if d := f.state.Get(); d != nil {
+						return d.seasons
+					}
+					return nil
+				}, func(it bili.SeasonBrief) int64 { return it.ID }, func(it bili.SeasonBrief) {
+					v := seasonSnapshot(it.ID, 0, it.Title)
+					v.CoverURL = it.Cover
+					desc := it.Progress
+					if desc == "" {
+						desc = it.NewEP.IndexShow
+					}
+					if desc == "" {
+						desc = it.NewEP.Desc
+					}
+					w.VideoCard(p, w.Card{Title: it.Title, Author: desc, CoverURL: it.Cover, Duration: it.Badge}, func(bg bool) { a.open(v, !bg) })
+				})
+			})
+		})
+	})
+}

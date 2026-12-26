@@ -77,6 +77,7 @@ func (a *App) captureRecent(s *store.SessionSnapshot) {
 		}
 		cover, _, _ := strings.Cut(v.CoverURL, "?")
 		s.RecentVideos = append(s.RecentVideos, store.RecentVideo{
+			SeasonID: v.SeasonID, EpisodeID: v.EpisodeID,
 			BVID: id, AID: v.AID, CID: v.CID, PartIndex: v.PartIndex, Title: v.Title,
 			Author: v.Author, AuthorMID: v.AuthorMID, CoverURL: cover,
 			DurationSec: v.DurationSec, PositionSec: min(v.PositionSec, v.DurationSec), ViewedAt: v.ViewedAt,
@@ -91,8 +92,12 @@ func (a *App) restoreRecent(s store.SessionSnapshot) {
 		if v.BVID == "" || v.DurationSec <= 0 || v.PositionSec <= 0 {
 			continue
 		}
+		key := v.BVID
+		if v.EpisodeID > 0 {
+			key = seasonSnapshot(v.SeasonID, v.EpisodeID, "").ID
+		}
 		a.history = append(a.history, tabs.VideoSnapshot{
-			ID: v.BVID, BVID: v.BVID, AID: v.AID, CID: v.CID, PartIndex: v.PartIndex, Title: v.Title,
+			ID: key, IsPGC: v.EpisodeID > 0, SeasonID: v.SeasonID, EpisodeID: v.EpisodeID, BVID: v.BVID, AID: v.AID, CID: v.CID, PartIndex: v.PartIndex, Title: v.Title,
 			Author: v.Author, AuthorMID: v.AuthorMID, CoverURL: v.CoverURL,
 			DurationSec: v.DurationSec, PositionSec: min(v.DurationSec, v.PositionSec), ViewedAt: v.ViewedAt,
 		})

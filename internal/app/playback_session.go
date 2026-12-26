@@ -34,8 +34,10 @@ type playback struct {
 }
 
 type vodState struct {
-	ready <-chan struct{}
-	tags  *ui.Signal[[]string]
+	season  *seasonPlayback
+	preview bool
+	ready   <-chan struct{}
+	tags    *ui.Signal[[]string]
 	*commentState
 	interactionState
 	airdrops        *ui.Signal[[]danmaku.AirdropPoint]

@@ -192,6 +192,8 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.setDynamicBaseline("")
 	clear(a.followPending)
 	a.inbox.reset()
+	a.libraryFeed.reset()
+	a.libraryKind.Set(0)
 	a.social.reset()
 	a.session, a.stopSession = context.WithCancel(context.Background())
 	if cookies.SESSDATA == "" {

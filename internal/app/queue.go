@@ -108,8 +108,18 @@ func queueIndex(q []tabs.VideoSnapshot, id string) int {
 	return slices.IndexFunc(q, func(v tabs.VideoSnapshot) bool { return v.ID == id })
 }
 
-// Editing the tab list creates a separate queue, leaving the tab strip intact.
+// Keep a manually composed queue intact while an unrelated series plays.
+func (a *App) defaultEpisodes(id tabs.TabID) []tabs.VideoSnapshot {
+	if q := a.seasonQueue(id); len(q) > 0 && queueIndex(a.queue.Get(), a.video(id).ID) < 0 {
+		return q
+	}
+	return nil
+}
+
 func (a *App) queueVideos() []tabs.VideoSnapshot {
+	if q := a.defaultEpisodes(a.tabs.PlayingID.Get()); len(q) > 0 {
+		return q
+	}
 	if q := a.queue.Get(); len(q) > 0 {
 		return q
 	}
@@ -124,7 +134,9 @@ func (a *App) queueVideos() []tabs.VideoSnapshot {
 
 func (a *App) editableQueue() ([]tabs.VideoSnapshot, int) {
 	q := a.queueVideos()
-	if len(a.queue.Peek()) == 0 {
+	if len(a.defaultEpisodes(a.tabs.PlayingID.Peek())) > 0 {
+		a.setQueue("正片", q)
+	} else if len(a.queue.Peek()) == 0 {
 		a.setQueue("标签连播", q)
 	}
 	return slices.Clone(q), queueIndex(q, a.video(a.tabs.PlayingID.Peek()).ID) + 1
@@ -201,6 +213,10 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 		return nextVideo{}
 	}
 	q := a.queue.Get()
+	episodes := a.defaultEpisodes(id)
+	if len(episodes) > 0 {
+		q = episodes
+	}
 	mode := a.cfg.Get().Player.LoopMode
 	if len(q) == 0 && (mode == "list" || mode == "shuffle") {
 		q = a.queueVideos()
@@ -233,6 +249,9 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 			return nextVideo{video: upcoming[skip]}
 		}
 		skip -= len(upcoming)
+	}
+	if len(episodes) > 0 {
+		return nextVideo{}
 	}
 	after := false
 	for _, tab := range a.tabs.Tabs.Get() {

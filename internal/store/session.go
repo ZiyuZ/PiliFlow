@@ -23,6 +23,8 @@ type SessionSnapshot struct {
 
 // RecentVideo stores only the details needed to render and reopen a VOD.
 type RecentVideo struct {
+	SeasonID    int64   `json:"season_id,omitempty"`
+	EpisodeID   int64   `json:"episode_id,omitempty"`
 	BVID        string  `json:"bvid"`
 	AID         int64   `json:"aid,omitempty"`
 	CID         int64   `json:"cid,omitempty"`
@@ -90,6 +92,8 @@ type SessionUser struct {
 	Sort string `json:"sort,omitempty"`
 }
 type SessionVideo struct {
+	SeasonID    int64   `json:"season_id,omitempty"`
+	EpisodeID   int64   `json:"episode_id,omitempty"`
 	ID          string  `json:"id"`
 	BVID        string  `json:"bvid,omitempty"`
 	CID         int64   `json:"cid,omitempty"`

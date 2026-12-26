@@ -46,10 +46,14 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 				if msg == "主播暂未开播" || msg == "直播连接中断" {
 					w.StateCard(p, w.Radio, msg, "稍后可重新连接直播间。", "刷新直播流", func() { a.startLivePlayback(id, a.video(id)) })
 				} else if msg == "无法播放视频" {
-					w.StateCard(p, w.Play, msg, "请检查网络连接和账号的播放权限。", "重试", func() {
+					description := "请检查网络连接和账号的播放权限。"
+					if st := b.stream.Peek(); st != nil && st.err != nil && a.video(id).IsPGC {
+						description = friendlyError(st.err)
+					}
+					w.StateCard(p, w.Play, msg, description, "重试", func() {
 						a.remember()
 						v := a.video(id)
-						if b.vod.detail.Peek() == nil {
+						if v.IsPGC || b.vod.detail.Peek() == nil {
 							a.startPlayback(id, v)
 							return
 						}

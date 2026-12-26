@@ -19,6 +19,9 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, open func() bool) {
 	// Mounting an already ended tab must not restart a cancelled countdown.
 	canAdvance := func() bool {
 		p := a.cfg.Get().Player
+		if b := a.live.Get(); b.isVOD() && b.id == id && b.vod.preview {
+			return false
+		}
 		return !a.sleepStop && a.sleepTimer.Get() != -1 && p.LoopMode != "single" && p.AutoPlayNext != "off"
 	}
 	previous := a.ctrl.Status.Peek()

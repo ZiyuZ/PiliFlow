@@ -23,6 +23,10 @@ func friendlyError(err error) string {
 	if err == nil {
 		return ""
 	}
+	var reason bili.PlaybackRestriction
+	if errors.As(err, &reason) {
+		return reason.Error()
+	}
 	var api *bili.APIError
 	var network net.Error
 	msg := strings.ToLower(err.Error())
@@ -56,6 +60,7 @@ type onlineState struct {
 }
 
 type feedData struct {
+	seasons             []bili.SeasonBrief
 	members             map[int64]bool
 	rooms               []bili.LiveRoom
 	area                int
@@ -79,7 +84,7 @@ type feedData struct {
 }
 
 func (d *feedData) hasItems() bool {
-	return d != nil && (len(d.items) > 0 || len(d.posts) > 0 || len(d.rooms) > 0 || len(d.users) > 0)
+	return d != nil && (len(d.items) > 0 || len(d.posts) > 0 || len(d.rooms) > 0 || len(d.users) > 0 || len(d.seasons) > 0)
 }
 
 type feed struct {
@@ -122,6 +127,9 @@ func (a *App) requestWithContext(parent context.Context, f *feed, initial feedDa
 	f.state.Set(&initial)
 	go func(result feedData) {
 		err := fetch(ctx, &result)
+		if ctx.Err() != nil {
+			return
+		}
 		a.post(func() {
 			defer cancel()
 			if ctx.Err() != nil || gen != f.gen {

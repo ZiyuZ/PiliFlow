@@ -95,8 +95,9 @@ func (c *Client) ResolveVideoTarget(ctx context.Context, input string) (string, 
 
 // LinkTarget is a validated destination, never a URL to fetch directly.
 type LinkTarget struct {
-	BVID             string
-	AID, RoomID, MID int64
+	SeasonID, EpisodeID int64
+	BVID                string
+	AID, RoomID, MID    int64
 }
 
 func ParseLink(input string) (LinkTarget, bool) {
@@ -121,8 +122,24 @@ func pathID(s string) int64 {
 	}
 	return n
 }
+func pgcTarget(id string) (LinkTarget, bool) {
+	if len(id) < 3 || strings.Contains(id, "/") {
+		return LinkTarget{}, false
+	}
+	n := pathID(id[2:])
+	switch strings.ToLower(id[:2]) {
+	case "ep":
+		return LinkTarget{EpisodeID: n}, n > 0
+	case "ss":
+		return LinkTarget{SeasonID: n}, n > 0
+	}
+	return LinkTarget{}, false
+}
 func resolveLink(ctx context.Context, transport http.RoundTripper, input string, follow bool) (LinkTarget, bool) {
 	input = strings.TrimSpace(input)
+	if t, ok := pgcTarget(input); ok {
+		return t, true
+	}
 	if bv, aid, ok := parseID(input); ok {
 		return LinkTarget{BVID: bv, AID: aid}, true
 	}
@@ -143,6 +160,9 @@ func resolveLink(ctx context.Context, transport http.RoundTripper, input string,
 			id, ok := ParseLiveTarget(u.String())
 			return LinkTarget{RoomID: id}, ok
 		case "bilibili.com", "www.bilibili.com", "m.bilibili.com":
+			if id, ok := strings.CutPrefix(p, "bangumi/play/"); ok {
+				return pgcTarget(id)
+			}
 			if id, ok := strings.CutPrefix(p, "video/"); ok {
 				return videoTarget(id)
 			}

@@ -53,6 +53,8 @@ func (a *App) expireAuth(err error) bool {
 	}
 	a.stopDynamicUpdates()
 	a.inbox.reset()
+	a.libraryFeed.reset()
+	a.libraryKind.Set(0)
 	if a.bili != nil && a.bili.IsLoggedIn() {
 		atomic.AddUint64(&a.authGen, 1)
 		c := a.bili.Cookies()

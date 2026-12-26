@@ -20,6 +20,9 @@ func drawerTabs(v tabs.VideoSnapshot, online bool) ([]tabs.DrawerTab, []string) 
 	if v.IsLive {
 		return []tabs.DrawerTab{tabs.DrawerTabDanmaku, tabs.DrawerTabOverview}, []string{"直播聊天", "直播间简介"}
 	}
+	if v.IsPGC {
+		return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabDanmaku, tabs.DrawerTabQueue}, []string{"简介", "评论", "选集", "弹幕", "队列"}
+	}
 	if v.LocalPath != "" {
 		return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabQueue}, []string{"简介", "队列"}
 	}
@@ -82,7 +85,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 	motion := ui.Untrack(theme.TransitionDrawer)
 	motion.Colors = true
 	video := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
-	online := a.bili != nil && onlineID(video) != ""
+	online := a.bili != nil && isOnlineVideo(video)
 	choices, labels := drawerTabs(video, online)
 	index := func() int { return max(0, slices.Index(choices, a.video(id).DrawerTab)) }
 	ui.Themed(ui.Untrack(p.Theme)).Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
@@ -131,7 +134,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 
 func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
-	if tab != tabs.DrawerTabQueue && a.bili != nil && onlineID(v) != "" {
+	if tab != tabs.DrawerTabQueue && a.bili != nil && isOnlineVideo(v) {
 		ui.DynamicOn(a.live.Get, func(b *playback) {
 			if b.isVOD() && b.id == id {
 				a.liveDrawer(b, tab, p)

@@ -181,6 +181,7 @@ type LiveMessage struct {
 }
 
 type PlayStream struct {
+	Preview            bool
 	VideoURL, AudioURL string
 	VideoURLs          []string
 	AudioURLs          []string

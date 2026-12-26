@@ -21,6 +21,8 @@ import (
 
 type App struct {
 	inbox           *inboxState
+	libraryKind     *ui.Signal[int]
+	libraryFeed     *feed
 	quick           *ui.Signal[bool]
 	linkGen         uint64
 	coldID          tabs.TabID
@@ -105,6 +107,8 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
 	a.finish = func(fn func()) { go fn() }
 	a.inbox = newInbox()
+	a.libraryKind = ui.NewSignal(0)
+	a.libraryFeed = newFeed()
 	a.quick = ui.NewSignal(false)
 	a.initHistory()
 	a.dynamicComments = ui.NewSignal((*dynamicDiscussion)(nil))
@@ -371,7 +375,7 @@ func (a *App) activate(id tabs.TabID) {
 	if a.tabs.PlayingID.Peek() == id {
 		a.ctrl.SetAudioOnly(a.audioMode.Peek())
 		b := a.live.Peek()
-		if (b == nil && (a.bili == nil || (!v.IsLive && onlineID(v) == ""))) || (b != nil && b.id == id && b.ctx.Err() == nil && (b.stream.Peek() == nil || b.stream.Peek().err == nil)) {
+		if (b == nil && (a.bili == nil || (!v.IsLive && !isOnlineVideo(v)))) || (b != nil && b.id == id && b.ctx.Err() == nil && (b.stream.Peek() == nil || b.stream.Peek().err == nil)) {
 			if b.isLive() {
 				a.connectLiveChat(b)
 			}
@@ -385,7 +389,7 @@ func (a *App) activate(id tabs.TabID) {
 		a.parkPlayback()
 	}
 	a.chapterLoop.Set(-1)
-	if !v.IsLive && a.canRecordHistory() {
+	if !v.IsLive && (!v.IsPGC || v.BVID != "") && a.canRecordHistory() {
 		a.recordVideo(v)
 	}
 	if _, ok := a.playIntent[id]; !ok {
@@ -397,7 +401,7 @@ func (a *App) activate(id tabs.TabID) {
 	if a.activatePlayback(id, v) {
 		return
 	}
-	if v.LocalPath != "" || a.bili != nil && (v.IsLive || onlineID(v) != "") {
+	if v.LocalPath != "" || a.bili != nil && (v.IsLive || isOnlineVideo(v)) {
 		if a.prepareColdSlot(id) {
 			return
 		}
@@ -410,7 +414,7 @@ func (a *App) startMedia(id tabs.TabID, v tabs.VideoSnapshot) {
 		a.startLivePlayback(id, v)
 		return
 	}
-	if a.bili != nil && onlineID(v) != "" {
+	if a.bili != nil && isOnlineVideo(v) {
 		a.startPlayback(id, v)
 		return
 	}

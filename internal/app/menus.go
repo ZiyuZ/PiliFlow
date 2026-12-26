@@ -180,6 +180,8 @@ func copyVideoItem(m *ui.Menu, v tabs.VideoSnapshot) {
 	label, text := "复制视频链接", v.ID
 	if v.IsLive {
 		label, text = "复制直播间链接", "https://live.bilibili.com/"+strconv.FormatInt(v.RoomID, 10)
+	} else if v.IsPGC {
+		text = "https://www.bilibili.com/bangumi/play/" + v.ID
 	} else if v.LocalPath != "" {
 		label, text = "复制本地路径", v.LocalPath
 	} else if v.BVID != "" {

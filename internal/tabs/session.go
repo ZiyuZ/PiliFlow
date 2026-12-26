@@ -36,7 +36,7 @@ func (m *Manager) ExportSessionOptions(incognito bool) store.SessionSnapshot {
 		}
 		item := store.SessionTab{ID: string(t.ID), Kind: string(t.Kind), Title: t.Title, ScrollY: t.ScrollY}
 		if v := t.Video; v != nil {
-			item.Video = &store.SessionVideo{ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, AuthorMID: v.AuthorMID, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
+			item.Video = &store.SessionVideo{SeasonID: v.SeasonID, EpisodeID: v.EpisodeID, ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, AuthorMID: v.AuthorMID, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
 			if !strings.Contains(v.LocalPath, "://") {
 				item.Video.LocalPath = v.LocalPath
 			}
@@ -70,7 +70,7 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 			if v == nil {
 				continue
 			}
-			t.Video = &VideoSnapshot{ID: v.ID, BVID: v.BVID, CID: v.CID, Title: item.Title, Author: v.Author, AuthorMID: v.AuthorMID, LocalPath: v.LocalPath, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: DrawerTab(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
+			t.Video = &VideoSnapshot{IsPGC: v.EpisodeID > 0 || v.SeasonID > 0, SeasonID: v.SeasonID, EpisodeID: v.EpisodeID, ID: v.ID, BVID: v.BVID, CID: v.CID, Title: item.Title, Author: v.Author, AuthorMID: v.AuthorMID, LocalPath: v.LocalPath, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: DrawerTab(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
 			if strings.Contains(t.Video.LocalPath, "://") {
 				t.Video.LocalPath = ""
 			}

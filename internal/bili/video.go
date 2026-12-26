@@ -116,6 +116,7 @@ type dashTrack struct {
 	Codecs, BaseURL                       string
 	Base                                  string   `json:"base_url"`
 	Backup                                []string `json:"backup_url"`
+	BackupURL                             []string `json:"backupUrl"`
 }
 
 func dedupMediaURLs(values ...string) []string {
@@ -137,7 +138,7 @@ func dedupMediaURLs(values ...string) []string {
 
 func (t dashTrack) urls() []string {
 	values := append([]string{t.BaseURL, t.Base}, t.Backup...)
-	return dedupMediaURLs(values...)
+	return dedupMediaURLs(append(values, t.BackupURL...)...)
 }
 
 func (t dashTrack) url() string { return first(t.urls()...) }

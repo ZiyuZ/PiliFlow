@@ -295,7 +295,7 @@ func supportedLink(input string) bool {
 	return false
 }
 
-var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.|space\.|live\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|av[0-9]+)$`)
+var targetPrefix = regexp.MustCompile(`(?i)^(?:(?:https?:)?//)?(?:(?:www\.|m\.|space\.|live\.)?bilibili\.com|b23\.tv|bili2233\.cn)/|^(?:bv1[0-9a-z]{9}|(?:av|ep|ss)[0-9]+)$`)
 
 func videoFileName(input string) bool {
 	switch strings.ToLower(filepath.Ext(input)) {

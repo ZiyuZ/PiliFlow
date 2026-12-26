@@ -88,6 +88,8 @@ func (a *App) globalKeys(ctx *ui.Context) {
 }
 func (a *App) openSpecial(t bili.LinkTarget) bool {
 	switch {
+	case t.EpisodeID > 0 || t.SeasonID > 0:
+		a.open(seasonSnapshot(t.SeasonID, t.EpisodeID, ""), true)
 	case t.MID > 0:
 		id := a.tabs.OpenUser(tabs.UserSnapshot{MID: t.MID, Name: fmt.Sprintf("UID %d", t.MID), Sort: "pubdate"}, false)
 		a.activate(id)

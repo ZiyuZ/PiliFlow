@@ -53,6 +53,8 @@ const (
 )
 
 type VideoSnapshot struct {
+	IsPGC                              bool
+	SeasonID, EpisodeID                int64
 	ID, BVID                           string
 	CoverURL                           string
 	AID, CID                           int64

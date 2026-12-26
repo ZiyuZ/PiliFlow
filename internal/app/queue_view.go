@@ -17,13 +17,16 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 	}
 	ui.Row().Children(func() {
 		ui.Text(func() string {
+			if sq := a.defaultEpisodes(id); len(sq) > 0 {
+				return fmt.Sprintf("正片 · %d 集", len(sq))
+			}
 			if len(a.queue.Get()) == 0 {
 				return "已打开视频标签"
 			}
 			return fmt.Sprintf("%s · %d 个视频", a.queueSource.Get(), len(a.queue.Get()))
 		}).Style(theme.Caption, s.TextColor(p.Accent), s.Background(p.AccentSoft), s.Padding(5, 8), s.Radius(theme.RadiusXS))
 		ui.Spacer()
-		ui.Show(func() bool { return len(a.queue.Get()) > 0 }, func() {
+		ui.Show(func() bool { return len(a.queue.Get()) > 0 && len(a.defaultEpisodes(id)) == 0 }, func() {
 			w.ActionButton(ui.ButtonBase(), w.Trash2, "清空队列").Style(s.Padding(5, 7), s.TextColor(p.TextSecondary), s.Hover(s.TextColor(p.Danger)), s.Cursor(s.CursorPointer)).OnClick(func() { a.setQueue("", nil) })
 		})
 	})
@@ -39,7 +42,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 				ui.ButtonBase().Label("播放队列中的"+v.Title).OnClick(func() {
 					if i == current {
 						a.userPlay()
-					} else if len(a.queue.Peek()) > 0 {
+					} else if len(a.queue.Peek()) > 0 && len(a.defaultEpisodes(id)) == 0 {
 						a.playQueued(v, true)
 					} else {
 						a.playTab(a.tabs.OpenVideo(v, false), false)

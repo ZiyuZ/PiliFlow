@@ -125,6 +125,12 @@ func matchingVideo(list []Tab, v VideoSnapshot) TabID {
 		if other == nil {
 			continue
 		}
+		if v.IsPGC || other.IsPGC {
+			if v.IsPGC && other.IsPGC && (v.EpisodeID > 0 && v.EpisodeID == other.EpisodeID || v.EpisodeID == 0 && v.SeasonID > 0 && v.SeasonID == other.SeasonID) {
+				return t.ID
+			}
+			continue
+		}
 		if v.IsLive && v.RoomID > 0 {
 			if other.IsLive && other.RoomID == v.RoomID {
 				return t.ID
@@ -140,6 +146,16 @@ func matchingVideo(list []Tab, v VideoSnapshot) TabID {
 func (m *Manager) OpenVideo(v VideoSnapshot, activate bool) TabID {
 	list := m.Tabs.Peek()
 	id := matchingVideo(list, v)
+	// A season link should resume the last visited episode, even after
+	// the user has reordered the tab strip.
+	if id != "" && v.IsPGC && v.EpisodeID == 0 {
+		for i := len(m.recent) - 1; i >= 0; i-- {
+			if j := indexOf(list, m.recent[i]); j >= 0 && matchingVideo(list[j:j+1], v) != "" {
+				id = m.recent[i]
+				break
+			}
+		}
+	}
 	if id == "" {
 		for {
 			m.next++
