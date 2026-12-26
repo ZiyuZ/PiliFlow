@@ -18,7 +18,7 @@
 PiliFlow 是一个基于 [MyGo](https://github.com/egoist/mygo) 构建的第三方哔哩哔哩桌面客户端，面向 Windows。
 
 > [!WARNING]
-> PiliFlow 目前处于 **Alpha 测试阶段**，部分功能尚不稳定，可能出现播放异常、闪退或设置丢失。欢迎通过 [Issues](https://github.com/ZiyuZ/PiliFlow/issues) 反馈问题。
+> PiliFlow 目前处于 **Beta 测试阶段**，部分功能尚不稳定，可能出现播放异常、闪退或设置丢失。欢迎通过 [Issues](https://github.com/ZiyuZ/PiliFlow/issues) 反馈问题。
 
 ## 界面预览
 
