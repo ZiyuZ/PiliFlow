@@ -115,61 +115,50 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 			ui.Spacer()
 			w.ActionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { reload(area()); loadFollowed() })
 		})
-		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), a.centeredContent(), s.Gap(14)).Children(func() {
-				ui.DynamicOn(followed.state.Get, func(d *feedData) {
-					if d == nil || len(d.rooms) == 0 || !a.auth.Peek().IsSignedIn() {
-						return
-					}
-					ui.Text("正在直播的关注主播").Style(theme.SectionTitle, s.TextColor(p.Text))
-					w.HorizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
-						for _, r := range d.rooms {
-							ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
-								ui.Box().Style(s.Size(36)).Children(func() {
-									liveAvatar(r, p)
-									ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Size(10), s.Radius(5), s.Background(s.Hex("#ff635e")))
-								})
-								ui.Text(r.Uname).Style(theme.Body, s.TextColor(p.Text))
+		a.gridViewport(func() {
+			ui.DynamicOn(followed.state.Get, func(d *feedData) {
+				if d == nil || len(d.rooms) == 0 || !a.auth.Peek().IsSignedIn() {
+					return
+				}
+				ui.Text("正在直播的关注主播").Style(theme.SectionTitle, s.TextColor(p.Text))
+				w.HorizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
+					for _, r := range d.rooms {
+						ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
+							ui.Box().Style(s.Size(36)).Children(func() {
+								liveAvatar(r, p)
+								ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Size(10), s.Radius(5), s.Background(s.Hex("#ff635e")))
 							})
-						}
-						if d.more {
-							ui.Button("更多关注").Disabled(func() bool { return d.loadingMore }).OnClick(func() { a.loadRooms(followed, 0, true, true) })
-						}
-					})
-				})
-				ui.DynamicOn(func() *feedData {
-					d := f.state.Get()
-					if d != nil && !d.loading && len(d.rooms) == 0 {
-						return d
-					}
-					return nil
-				}, func(d *feedData) {
-					if d != nil && !d.loading && len(d.rooms) == 0 {
-						title := "暂时没有直播"
-						if d.errText != "" {
-							title = "直播加载失败"
-						}
-						w.StateCard(p, w.Radio, title, d.errText, "重试", func() { reload(d.area) })
-						return
-					}
-					ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList {
-						return s.Repeat(a.cardColumns(size.Get().Width-2*theme.PagePadX), s.Fr(1))
-					})).Children(func() {
-						ui.Show(func() bool { d := f.state.Get(); return d == nil || d.loading }, func() {
-							for range 12 {
-								w.VideoCardSkeleton(p)
-							}
+							ui.Text(r.Uname).Style(theme.Body, s.TextColor(p.Text))
 						})
-						ui.For(func() []bili.LiveRoom {
-							d := f.state.Get()
-							if d == nil || d.loading {
-								return nil
-							}
-							return d.rooms
-						}, func(r bili.LiveRoom) int64 { return r.RoomID }, func(r bili.LiveRoom) { a.roomCard(r, p) })
-					})
-					ui.DynamicOn(f.state.Get, func(d *feedData) { pageFooter(p, d, more) })
+					}
+					if d.more {
+						ui.Button("更多关注").Disabled(func() bool { return d.loadingMore }).OnClick(func() { a.loadRooms(followed, 0, true, true) })
+					}
 				})
+			})
+			ui.DynamicOn(func() *feedData {
+				d := f.state.Get()
+				if d != nil && !d.loading && len(d.rooms) == 0 {
+					return d
+				}
+				return nil
+			}, func(d *feedData) {
+				if d != nil && !d.loading && len(d.rooms) == 0 {
+					title := "暂时没有直播"
+					if d.errText != "" {
+						title = "直播加载失败"
+					}
+					w.StateCard(p, w.Radio, title, d.errText, "重试", func() { reload(d.area) })
+					return
+				}
+				ui.Show(func() bool { d := f.state.Get(); return d == nil || d.loading }, func() { w.VideoCardSkeleton(p) })
+				w.VirtualGrid(feedLayout(p, scroll, f, more), func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }, func() []bili.LiveRoom {
+					d := f.state.Get()
+					if d == nil || d.loading {
+						return nil
+					}
+					return d.rooms
+				}, func(r bili.LiveRoom) int64 { return r.RoomID }, func(r bili.LiveRoom) { a.roomCard(r, p) })
 			})
 		})
 	})

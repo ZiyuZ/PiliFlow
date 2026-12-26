@@ -109,15 +109,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	input, scroll := tab.input, tab.scroll
 	compact := ui.NewSignal(a.bili != nil && (tab.state.Peek() != nil || tab.restoreQuery != ""))
 	var results *feed
-	more := func() {
-		d := results.state.Peek()
-		if !canAppend(d) {
-			return
-		}
-		next := *d
-		next.loadingMore = true
-		a.request(results, next, a.searchPage, nil)
-	}
+	more := func() { a.moreSearch(results) }
 	if a.bili != nil {
 		results = tab.feed
 		if q := tab.restoreQuery; q != "" {
@@ -199,37 +191,58 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	width := func() float32 { return a.effectiveContentWidth(size.Get().Width - 2*theme.PagePadX) }
 	page.Children(func() {
 		a.searchHeader(p, input, compact, suggestions, selected, submit, dismiss)
-		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(0, theme.PagePadX, 32)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() {
-				ui.Dynamic(func() {
-					list := suggestions.Get()
-					if len(list) != 0 {
-						searchSuggestions(p, list, selected, choose)
-					}
-				})
-				if results == nil {
-					ui.DynamicOn(input.Get, func(q string) {
-						if strings.TrimSpace(q) == "" {
-							a.searchDiscovery(p, choose)
-						} else {
-							a.previewSearch(p, q, width)
+		hasResults := ui.NewMemo(func() bool { return results != nil && results.state.Get() != nil })
+		ui.DynamicOn(hasResults.Get, func(active bool) {
+			var body ui.Element
+			if active {
+				body = ui.Column()
+			} else {
+				body = ui.ScrollView().TrackScroll(scroll)
+			}
+			body.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(0, theme.PagePadX, 12)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.When(active, s.Height(s.Fill)), a.centeredContent()).Children(func() {
+					ui.Dynamic(func() {
+						list := suggestions.Get()
+						if len(list) != 0 {
+							searchSuggestions(p, list, selected, choose)
 						}
 					})
-					return
-				}
-				ui.DynamicOn(results.state.Get, func(d *feedData) {
-					if d == nil {
-						a.searchDiscovery(p, choose)
+					if results == nil {
+						ui.DynamicOn(input.Get, func(q string) {
+							if strings.TrimSpace(q) == "" {
+								a.searchDiscovery(p, choose)
+							} else {
+								a.previewSearch(p, q, width)
+							}
+						})
 						return
 					}
-					if keyword(d.query) {
-						a.resultView(p, results, d, width, scroll)
-					} else if d.loading {
-						ui.Text("正在解析链接…").Style(theme.Body, s.TextColor(p.TextMuted), s.AlignSelf(s.Center), s.MarginTop(24))
-					} else {
-						a.liveGrid(p, filter.ScopeSearch, "", d, width, submit)
+					type phase struct {
+						query string
+						users bool
+						opts  bili.SearchOptions
+						empty *feedData
 					}
-					pageFooter(p, d, more)
+					ui.DynamicOn(func() phase {
+						d := results.state.Get()
+						if d == nil || d.loading || !d.hasItems() {
+							return phase{empty: d}
+						}
+						return phase{query: d.query, users: d.userTab, opts: d.options}
+					}, func(_ phase) {
+						d := results.state.Peek()
+						if d == nil {
+							a.searchDiscovery(p, choose)
+							return
+						}
+						if keyword(d.query) {
+							a.resultView(p, results, d, width, scroll)
+						} else if d.loading {
+							ui.Text("正在解析链接…").Style(theme.Body, s.TextColor(p.TextMuted), s.AlignSelf(s.Center), s.MarginTop(24))
+						} else {
+							a.feedGrid(p, filter.ScopeSearch, "", results.state.Get, width, submit, feedLayout(p, scroll, results, more))
+						}
+					})
 				})
 			})
 		})
@@ -373,4 +386,13 @@ func (a *App) searchPage(ctx context.Context, d *feedData) error {
 		d.more = more
 	}
 	return err
+}
+func (a *App) moreSearch(f *feed) {
+	d := f.state.Peek()
+	if !canAppend(d) {
+		return
+	}
+	next := *d
+	next.loadingMore = true
+	a.request(f, next, a.searchPage, nil)
 }

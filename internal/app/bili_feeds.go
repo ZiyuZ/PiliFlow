@@ -184,7 +184,11 @@ func (a *App) liveGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	a.feedGrid(p, scope, sec, func() *feedData { return d }, width, retry)
 }
 
-func (a *App) feedGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, get func() *feedData, width func() float32, retry func()) {
+func (a *App) feedGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, get func() *feedData, width func() float32, retry func(), layouts ...w.GridLayout) {
+	layout := w.GridLayout{Estimate: 246}
+	if len(layouts) > 0 {
+		layout = layouts[0]
+	}
 	// Keep the grid mounted across pagination, rebuilding its shell only
 	// for loading, empty, error or region-fallback transitions.
 	type phase struct {
@@ -199,11 +203,11 @@ func (a *App) feedGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		}
 		return phase{ready: true, region: d.regionSearch}
 	}, func(_ phase) {
-		a.gridBody(p, scope, sec, get, width, retry)
+		a.gridBody(p, scope, sec, get, width, retry, layout)
 	})
 }
 
-func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, get func() *feedData, width func() float32, retry func()) {
+func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, get func() *feedData, width func() float32, retry func(), layout w.GridLayout) {
 	d := ui.Untrack(get)
 	if d != nil && len(d.items) == 0 && d.errText != "" {
 		title, icon := sections[sec].title+"加载失败", sections[sec].icon
@@ -226,13 +230,17 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		ui.Text("分区接口暂不可用，以下为「"+d.regionSearch+"」的搜索结果").Style(theme.Caption, s.TextColor(p.TextMuted), s.Margin(0, 0, 12))
 	}
 	compact := sec == tabs.SectionHot || sec == tabs.SectionWatchLater
-	ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList {
+	cols := func() int {
 		if compact {
-			return s.Repeat(max(1, int((a.effectiveContentWidth(width())+theme.CardGap)/460)), s.Fr(1))
+			return max(1, int((a.effectiveContentWidth(width())+theme.CardGap)/460))
 		}
-		return s.Repeat(a.cardColumns(width()), s.Fr(1))
-	})).Children(func() {
-		if d == nil || d.loading {
+		return a.cardColumns(width())
+	}
+	if compact {
+		layout.Estimate = 110
+	}
+	if d == nil || d.loading {
+		ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList { return s.Repeat(cols(), s.Fr(1)) })).Children(func() {
 			if compact {
 				n := 8
 				if sec == tabs.SectionWatchLater {
@@ -246,47 +254,48 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 					w.VideoCardSkeleton(p)
 				}
 			}
-			return
-		}
-		if sec == tabs.SectionWatchLater {
-			ui.Dynamic(func() { a.videoRows(p, sec, sortedLater(a.watchLater.Get(), a.watchOrder.Get())) })
-			return
-		}
-		type row struct {
-			index int
-			item  bili.VideoItem
-		}
-		rows := ui.NewMemoFunc(func() []row {
-			d := get()
-			if d == nil {
-				return nil
-			}
-			out := make([]row, 0, len(d.items))
-			for i, item := range d.items {
-				if !a.blockedIn(scope, snapshot(item)) {
-					out = append(out, row{i, item})
-				}
-			}
-			return out
-		}, nil)
-		ui.For(rows.Get, func(r row) int { return r.index }, func(r row) {
-			i, item := r.index, r.item
-			v, c := snapshot(item), liveCard(item)
-			if sec == tabs.SectionHistory {
-				c.Progress = a.historyBar(v, watchedFraction(float64(item.ProgressSec), v.DurationSec), item.ViewedAt)
-			}
-			if compact {
-				a.videoRow(p, sec, i, v, c)
-			} else {
-				a.renderSectionCard(p, v, c, sec)
-			}
 		})
-		if scope == filter.ScopeSearch {
-			ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
-				ui.Text("视频已全部过滤").Style(theme.Body, s.TextColor(p.TextMuted))
-			})
+		return
+	}
+	if sec == tabs.SectionWatchLater {
+		videos := ui.NewMemoFunc(func() []tabs.VideoSnapshot { return sortedLater(a.watchLater.Get(), a.watchOrder.Get()) }, nil)
+		w.VirtualGrid(layout, cols, videos.Get, func(v tabs.VideoSnapshot) string { return v.ID }, func(v tabs.VideoSnapshot) { a.videoRow(p, sec, 0, v, card(v)) })
+		return
+	}
+	type row struct {
+		index int
+		item  bili.VideoItem
+	}
+	rows := ui.NewMemoFunc(func() []row {
+		d := get()
+		if d == nil {
+			return nil
+		}
+		out := make([]row, 0, len(d.items))
+		for i, item := range d.items {
+			if !a.blockedIn(scope, snapshot(item)) {
+				out = append(out, row{i, item})
+			}
+		}
+		return out
+	}, nil)
+	w.VirtualGrid(layout, cols, rows.Get, func(r row) int { return r.index }, func(r row) {
+		i, item := r.index, r.item
+		v, c := snapshot(item), liveCard(item)
+		if sec == tabs.SectionHistory {
+			c.Progress = a.historyBar(v, watchedFraction(float64(item.ProgressSec), v.DurationSec), item.ViewedAt)
+		}
+		if compact {
+			a.videoRow(p, sec, i, v, c)
+		} else {
+			a.renderSectionCard(p, v, c, sec)
 		}
 	})
+	if scope == filter.ScopeSearch {
+		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+			ui.Text("视频已全部过滤").Style(theme.Body, s.TextColor(p.TextMuted))
+		})
+	}
 }
 
 func (a *App) addWatchLater(v tabs.VideoSnapshot) {

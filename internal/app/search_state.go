@@ -145,8 +145,9 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 			}
 		}
 	})
+	layout := feedLayout(p, scroll, f, func() { a.moreSearch(f) })
 	if d.userTab {
-		a.userResults(p, d, width, retry)
+		a.userResults(p, f, d, width, retry, layout)
 		return
 	}
 	if !d.loading && len(d.items) == 0 && d.errText == "" {
@@ -157,7 +158,7 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 		}
 		return
 	}
-	a.liveGrid(p, filter.ScopeSearch, "", d, width, retry)
+	a.feedGrid(p, filter.ScopeSearch, "", f.state.Get, width, retry, layout)
 }
 
 func searchFilters(p theme.Palette, options bili.SearchOptions, width func() float32, apply func(bili.SearchOptions)) {
@@ -192,7 +193,7 @@ func searchFilters(p theme.Palette, options bili.SearchOptions, width func() flo
 	ui.Select(region, regions).Label("分区筛选").Style(s.Width(118)).OnChange(func() { opts := options; opts.TID = bili.RegionIDs[region.Peek()]; apply(opts) })
 }
 
-func (a *App) userResults(p theme.Palette, d *feedData, width func() float32, retry func()) {
+func (a *App) userResults(p theme.Palette, f *feed, d *feedData, width func() float32, retry func(), layout w.GridLayout) {
 	if d.loading {
 		for range 4 {
 			w.CompactRowSkeleton(p)
@@ -207,14 +208,16 @@ func (a *App) userResults(p theme.Palette, d *feedData, width func() float32, re
 		}
 		return
 	}
-	ui.Box().Style(s.Width(s.Fill), s.Gap(14), s.Columns(func() s.TrackList {
-		cols := max(1, int(width()/340))
-		return s.Repeat(cols, s.Fr(1))
-	})).Children(func() {
-		for _, u := range d.users {
-			ui.ButtonBase().Label(u.Name).OnClick(func() { a.openUser(u.MID, u.Name, u.Face) }).Style(s.Width(s.Fill), s.Background(p.Surface), s.Hover(s.Background(p.SurfaceHover)), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusMD), s.Padding(16)).Children(func() {
-				w.AuthorHeaderCard(p, u.Face, u.Name, u.Sign, fmt.Sprintf("粉丝 %s  ·  投稿 %s", countLabel(u.Fans), countLabel(u.Videos)), true, nil)
-			})
+	layout.Estimate = 117
+	w.VirtualGrid(layout, func() int { return max(1, int(width()/340)) }, func() []bili.SearchUserItem {
+		d := f.state.Get()
+		if d == nil {
+			return nil
 		}
+		return d.users
+	}, func(u bili.SearchUserItem) int64 { return u.MID }, func(u bili.SearchUserItem) {
+		ui.ButtonBase().Label(u.Name).OnClick(func() { a.openUser(u.MID, u.Name, u.Face) }).Style(s.Width(s.Fill), s.Background(p.Surface), s.Hover(s.Background(p.SurfaceHover)), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusMD), s.Padding(16)).Children(func() {
+			w.AuthorHeaderCard(p, u.Face, u.Name, u.Sign, fmt.Sprintf("粉丝 %s  ·  投稿 %s", countLabel(u.Fans), countLabel(u.Videos)), true, nil)
+		})
 	})
 }

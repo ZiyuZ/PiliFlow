@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
-	"strings"
+
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
@@ -236,38 +236,17 @@ func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *
 }
 
 func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku int64, label string, p theme.Palette) {
-	muted := s.Of(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.MaxLines(1))
 	row := s.Of(s.Padding(8, 6), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	over := ui.NewSignal(false)
 	item := ui.Box().OnHover(over.Set).PopoverMenu(a.videoCardMenu(related))
 	item.Children(func() {
 		ui.ButtonBase().Label(label + "：" + related.Title).OnClick(func() { a.openRelated(related) }).Style(row).Children(func() {
-			cover.Caption = ""
-			ui.Box().Style(s.Width(104), s.Shrink(0), s.Overflow(s.Clip),
-				s.Radius(theme.RadiusSM)).Children(func() { w.CompactCover(cover, 0) })
-			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(3)).Children(func() {
-				ui.Text(related.Title).Style(theme.CardTitle)
-				if related.Author != "" || cover.Date != "" {
-					ui.Row().Style(s.Gap(6)).Children(func() {
-						if related.Author != "" {
-							ui.Text(related.Author).Style(muted, s.MinWidth(0), s.Shrink(1))
-						}
-						if cover.Date != "" {
-							ui.Text(cover.Date).Style(muted, s.Shrink(0))
-						}
-					})
-				}
-				var stats []string
-				if cover.Views != "" {
-					stats = append(stats, cover.Views+" 播放")
-				}
-				if danmaku > 0 {
-					stats = append(stats, countLabel(danmaku)+" 弹幕")
-				}
-				if len(stats) > 0 {
-					ui.Text(strings.Join(stats, " · ")).Style(muted)
-				}
-			})
+			cover.Title, cover.Author, cover.Caption = related.Title, related.Author, ""
+			o := w.CompactRowOptions{Drawer: true}
+			if danmaku > 0 {
+				o.Danmaku = countLabel(danmaku)
+			}
+			w.CompactVideoRow(p, cover, o)
 		})
 		ui.Show(func() bool { return over.Get() || item.FocusWithin() }, func() {
 			ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.OpenRelatedInBackground }, func(bg bool) {

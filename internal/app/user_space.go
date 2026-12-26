@@ -138,10 +138,10 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 	}))
 	more := func() { a.loadUserVideos(u, true) }
 	watchScrollBottom(u.scroll, u.videos, more)
-	page := ui.ScrollView().TrackScroll(u.scroll).Style(s.Size(s.Fill), s.Padding(theme.PagePadY, theme.PagePadX))
+	page := ui.Column().Style(s.Size(s.Fill), s.Padding(theme.PagePadY, theme.PagePadX))
 	size := page.Size()
 	page.Children(func() {
-		ui.Column().Style(s.Width(s.Fill), a.centeredContent(), s.Gap(18)).Children(func() {
+		ui.Column().Style(s.Size(s.Fill), a.centeredContent(), s.Gap(18)).Children(func() {
 			ui.Dynamic(func() {
 				if message := u.cardError.Get(); message != "" {
 					w.StateCard(p, w.User, "空间信息加载失败", message, "重试", func() { a.loadUserCard(u) })
@@ -165,13 +165,18 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 				u.scroll.ScrollTo(0, 0)
 				a.loadUserVideos(u, false)
 			}, 294)
-			ui.DynamicOn(u.videos.state.Get, func(d *feedData) {
+			ui.DynamicOn(func() string {
+				if d := u.videos.state.Get(); d != nil && len(d.items) == 0 {
+					return d.errText
+				}
+				return ""
+			}, func(_ string) {
+				d := u.videos.state.Peek()
 				if d != nil && d.errText != "" && len(d.items) == 0 {
 					w.StateCard(p, w.User, "投稿加载失败", d.errText, "重试", func() { a.loadUserVideos(u, false) })
 					return
 				}
-				a.liveGrid(p, "", "", d, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadUserVideos(u, false) })
-				pageFooter(p, d, more)
+				a.feedGrid(p, "", "", u.videos.state.Get, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() { a.loadUserVideos(u, false) }, feedLayout(p, u.scroll, u.videos, more))
 			})
 		})
 	})

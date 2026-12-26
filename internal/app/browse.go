@@ -2,7 +2,7 @@ package app
 
 import (
 	"cmp"
-	"fmt"
+
 	"slices"
 	"strconv"
 	"strings"
@@ -207,19 +207,18 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 		if a.bili != nil && sec == tabs.SectionFavorites {
 			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() { a.folderActions(p, scroll) })
 		}
+		if f := a.feeds[sec]; f != nil {
+			a.gridViewport(func() {
+				a.feedGrid(p, feedScope(sec), sec, f.state.Get, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() {
+					if d := f.state.Peek(); d != nil {
+						a.loadFeed(sec, d.folderID, false)
+					}
+				}, feedLayout(p, scroll, f, func() { a.loadFeed(sec, 0, true) }))
+			})
+			return
+		}
 		ui.ScrollView().TrackScroll(scroll).Style(s.Size(s.Fill), s.Padding(6, theme.PagePadX, 24)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), a.centeredContent()).Children(func() {
-				if f := a.feeds[sec]; f != nil {
-					ui.Column().Style(s.Width(s.Fill)).Children(func() {
-						a.feedGrid(p, feedScope(sec), sec, f.state.Get, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() {
-							if d := f.state.Peek(); d != nil {
-								a.loadFeed(sec, d.folderID, false)
-							}
-						})
-						ui.DynamicOn(f.state.Get, func(d *feedData) { pageFooter(p, d, func() { a.loadFeed(sec, 0, true) }) })
-					})
-					return
-				}
 				if sec == tabs.SectionWatchLater || sec == tabs.SectionHot {
 					a.videoList(p, sec, func() float32 { return size.Get().Width - 2*theme.PagePadX })
 					return
@@ -326,7 +325,7 @@ func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection, availW func() f
 		return s.Repeat(cols, s.Fr(1))
 	}), s.Gap(12), s.Width(s.Fill)).Children(func() {
 		if sec == tabs.SectionWatchLater {
-			ui.Dynamic(func() { a.videoRows(p, sec, sortedLater(a.watchLater.Get(), a.watchOrder.Get())) })
+			ui.For(func() []tabs.VideoSnapshot { return sortedLater(a.watchLater.Get(), a.watchOrder.Get()) }, func(v tabs.VideoSnapshot) string { return v.ID }, func(v tabs.VideoSnapshot) { a.videoRow(p, sec, 0, v, card(v)) })
 			return
 		}
 		var videos []tabs.VideoSnapshot
@@ -352,26 +351,30 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.Vi
 			a.open(v, false)
 		}
 	}).Style(s.Width(s.Fill), s.Padding(12), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), ui.Animate(ui.Untrack(theme.TransitionHover))).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
-			if sec == tabs.SectionHot {
-				color, bg := p.TextMuted, p.TabHoverBg
-				if i < 3 {
-					color, bg = p.AccentText, p.AccentSoft
-				}
-				ui.Text(fmt.Sprintf("#%d", i+1)).Style(theme.Body, theme.Tabular, s.FontWeight(700), s.Background(bg), s.Radius(theme.RadiusSM), s.Padding(6, 0), s.TextAlign(s.Center), s.TextColor(color), s.Width(36), s.AlignSelf(s.Center))
+		c.Title, c.Author = v.Title, v.Author
+		o := w.CompactRowOptions{}
+		meta := c.Duration
+		if sec == tabs.SectionHot {
+			o.Rank = i + 1
+			if c.Views != "" {
+				meta = c.Views + "播放"
 			}
-			ui.Column().Style(s.Width(136)).Children(func() { w.CompactCover(c, theme.RadiusMD) })
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.AlignSelf(s.Center)).Children(func() {
-				ui.Text(v.Title).Style(theme.CardTitle, s.TextColor(p.Text))
-				meta := c.Duration
-				if sec == tabs.SectionHot && c.Views != "" {
-					meta = c.Views + "播放"
-				}
-				ui.Text(v.Author+"  ·  "+meta).Style(theme.Caption, s.TextColor(p.TextMuted))
-			})
-			if sec == tabs.SectionWatchLater {
+		}
+		o.Meta = v.Author + "  ·  " + meta
+		if sec == tabs.SectionWatchLater {
+			o.Trailing = func() {
 				ui.ButtonBase().Label("移出稍后再看").Tooltip("移出稍后再看").OnClick(func() { a.removeLibraryItem(sec, v) }).Style(s.AlignSelf(s.Center), s.Padding(6), s.Opacity(0), s.GroupHover(s.Opacity(1)), s.Focused(s.Opacity(1)), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted)).Children(func() { ui.Icon(w.X).Style(s.Size(16)) })
 			}
-		})
+		}
+		w.CompactVideoRow(p, c, o)
 	})
+}
+
+func (a *App) gridViewport(content func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(6, theme.PagePadX, 0)).Children(func() {
+		ui.Column().Style(s.Size(s.Fill), a.centeredContent()).Children(content)
+	})
+}
+func feedLayout(p theme.Palette, scroll *ui.ScrollState, f *feed, more func()) w.GridLayout {
+	return w.GridLayout{Scroll: scroll, Estimate: 246, Footer: func() { ui.DynamicOn(f.state.Get, func(d *feedData) { pageFooter(p, d, more) }) }}
 }

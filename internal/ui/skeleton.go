@@ -34,7 +34,7 @@ func VideoCardSkeleton(p theme.Palette) ui.Element {
 // Watch Later and the drawer's related list.
 func CompactRowSkeleton(p theme.Palette) ui.Element {
 	return ui.Row().Style(s.Width(s.Fill), s.Padding(12), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.Gap(16), s.Align(s.Center)).Children(func() {
-		ui.Box().Style(s.Width(152), s.AspectRatio(16.0/9), s.Shrink(0), s.Radius(theme.RadiusMD), s.Background(p.SurfaceHover))
+		ui.Box().Style(s.Width(136), s.AspectRatio(16.0/9), s.Shrink(0), s.Radius(theme.RadiusMD), s.Background(p.SurfaceHover))
 		ui.Column().Style(s.Width(s.Fill), s.Gap(9), s.AlignSelf(s.Center)).Children(func() {
 			skeletonBlock(s.Percent(88), 12, theme.RadiusXS, p.SurfaceHover)
 			skeletonBlock(s.Percent(52), 10, theme.RadiusXS, p.Hairline)

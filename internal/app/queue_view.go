@@ -45,16 +45,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 						a.playTab(a.tabs.OpenVideo(v, false), false)
 					}
 				}).Style(s.Padding(7, 10), s.Gap(8), s.Cursor(s.CursorPointer)).Children(func() {
-					if i == current {
-						ui.Icon(w.Play).Style(s.Size(16), s.TextColor(p.Accent))
-					} else {
-						ui.Text(fmt.Sprint(i+1)).Style(theme.Caption, theme.Tabular, s.Width(16), s.TextAlign(s.Center), s.TextColor(p.TextMuted))
-					}
-					ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-						ui.Text(v.Title).Style(theme.Body, s.MaxLines(1), s.TextColor(p.Text), s.When(i == current, s.TextColor(p.AccentText)))
-						ui.Text(v.Author).Style(theme.Caption, s.MaxLines(1), s.TextColor(p.TextMuted))
-					})
-					w.Pill(durationLabel(v), p)
+					w.CompactVideoRow(p, w.Card{Title: v.Title}, w.CompactRowOptions{QueueNumber: i + 1, Current: i == current, Meta: v.Author, Trailing: func() { w.Pill(durationLabel(v), p) }})
 				})
 				if i > current {
 					ui.Show(func() bool { return over.Get() || row.FocusWithin() }, func() {

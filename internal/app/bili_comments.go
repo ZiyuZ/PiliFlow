@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -369,26 +370,39 @@ func (a *App) loadComments(b *commentState, list commentList) {
 	})
 }
 
+// Replies are copy-on-write. A different backing slice means the parent
+// needs to be rendered again even when its own counts did not change.
+func sameComment(a, b bili.Comment) bool {
+	return a.RPID == b.RPID && a.Author == b.Author && a.AuthorFace == b.AuthorFace && a.AuthorMID == b.AuthorMID && a.AuthorLevel == b.AuthorLevel && a.TimeUnix == b.TimeUnix && a.Content == b.Content && a.Likes == b.Likes && a.Liked == b.Liked && a.UpLiked == b.UpLiked && a.Pinned == b.Pinned && a.ReplyCount == b.ReplyCount && len(a.Replies) == len(b.Replies) && (len(a.Replies) == 0 || &a.Replies[0] == &b.Replies[0]) && slices.Equal(a.Pictures, b.Pictures) && maps.Equal(a.Emotes, b.Emotes)
+}
 func (a *App) commentRows(b *commentState, p theme.Palette) {
 	// Thread expansion changes independently of the comment payload.
 	type row struct {
-		comment bili.Comment
+		comment *bili.Comment
 		thread  replyThread
 	}
+	var previous map[int64]*bili.Comment
 	ui.For(func() []row {
 		list := b.comments.Get()
 		if list == nil {
 			return nil
 		}
+		next := make(map[int64]*bili.Comment, len(list.items))
 		rows := make([]row, len(list.items))
 		for i, c := range list.items {
-			rows[i].comment = c
+			ptr := previous[c.RPID]
+			if ptr == nil || !sameComment(*ptr, c) {
+				ptr = &c
+			}
+			rows[i].comment = ptr
+			next[c.RPID] = ptr
 			if thread := b.threads[c.RPID]; thread != nil {
 				rows[i].thread = *thread
 			}
 		}
+		previous = next
 		return rows
-	}, func(r row) int64 { return r.comment.RPID }, func(r row) { a.commentRow(b, r.comment, 0, p) })
+	}, func(r row) int64 { return r.comment.RPID }, func(r row) { a.commentRow(b, *r.comment, 0, p) })
 	ui.DynamicOn(b.comments.Get, func(list *commentList) {
 		if list == nil {
 			return
