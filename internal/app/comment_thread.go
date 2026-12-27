@@ -245,14 +245,23 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 			})
 			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")).Style(theme.Micro, s.TextColor(p.TextMuted))
 			a.commentContent(c, p)
-			ui.Row().Style(s.Gap(10), s.Wrap(true)).Children(func() {
-				style := s.Of(theme.HoverMotion(), s.MinHeight(26), theme.Caption, s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.AccentText)))
+			ui.Row().Style(s.Align(s.Center), s.Gap(14), s.Wrap(true)).Children(func() {
+				action := func(icon *ui.SVG, label string) ui.Element {
+					return ui.ButtonBase().Label(label).Style(theme.HoverMotion(), theme.Caption,
+						s.Height(26), s.Gap(5), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted),
+						s.Hover(s.TextColor(p.AccentText))).Children(func() {
+						if icon != nil {
+							ui.Icon(icon).Style(s.Size(15))
+						}
+						ui.Text(label).Style(s.MaxLines(1))
+					})
+				}
 				likeLabel := "点赞评论"
 				if c.Liked {
 					likeLabel = "取消评论点赞"
 				}
-				w.ActionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(c.Likes)).Label(likeLabel).Tooltip(likeLabel).Style(style, s.When(func() bool { return c.Liked }, s.TextColor(p.AccentText))).OnClick(func() { a.change(c, root, false) })
-				ui.Text("回复").Style(style).OnClick(func() {
+				action(w.ThumbsUp, countLabel(c.Likes)).Label(likeLabel).Tooltip(likeLabel).Style(s.When(func() bool { return c.Liked }, s.TextColor(p.AccentText))).OnClick(func() { a.change(c, root, false) })
+				action(nil, "回复").OnClick(func() {
 					if a.requireLogin() {
 						b.replyRoot = root
 						if root == 0 {
@@ -262,7 +271,7 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 					}
 				})
 				ui.Show(func() bool { return a.owns(c) }, func() {
-					ui.Text("删除").Style(style, s.TextColor(p.Danger)).OnClick(func() { a.change(c, root, true) })
+					action(nil, "删除").Style(s.TextColor(p.Danger)).OnClick(func() { a.change(c, root, true) })
 				})
 			})
 			if root != 0 {
