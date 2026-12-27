@@ -33,12 +33,10 @@ func (a *App) bindCard(c *w.Card, v tabs.VideoSnapshot) *cardAction {
 		c.Progress = a.historyBar(v, v.CoverProgress, 0)
 	}
 	action := &cardAction{app: a, video: v, key: v.ID}
+	ui.OnCleanup(func() { action.hover(false) })
 	c.OpenFeedback = func() string {
-		cue := a.tabCue.Get()
-		if cue == nil || cue.cover == "" || cue.cover != action.key || a.tabs.ActiveID.Get() != cue.origin {
-			return ""
-		}
-		if _, ok := a.tabs.TabByID(cue.id); !ok {
+		cue := action.background()
+		if cue == nil || a.cfg.Get().Navigation.BackgroundFeedback == "tabs" {
 			return ""
 		}
 		if cue.added == 0 {
@@ -47,6 +45,26 @@ func (a *App) bindCard(c *w.Card, v tabs.VideoSnapshot) *cardAction {
 		return "已在后台打开"
 	}
 	return action
+}
+
+func (c *cardAction) hover(over bool) {
+	if over {
+		c.app.hoveredCard.Set(c)
+	} else if c.app.hoveredCard.Peek() == c {
+		c.app.hoveredCard.Set(nil)
+	}
+}
+
+func (c *cardAction) background() *tabCue {
+	a := c.app
+	cue := a.tabCue.Get()
+	if cue == nil || cue.cover == "" || cue.cover != c.key || a.tabs.ActiveID.Get() != cue.origin {
+		return nil
+	}
+	if _, ok := a.tabs.TabByID(cue.id); !ok {
+		return nil
+	}
+	return cue
 }
 
 func (c *cardAction) open(front bool) {
@@ -65,9 +83,6 @@ func (a *App) noteBackground(id tabs.TabID, before int, cover string) {
 	origin := a.tabs.ActiveID.Peek()
 	if id == "" || id == origin {
 		return
-	}
-	if a.cfg.Peek().Navigation.BackgroundFeedback == "tabs" {
-		cover = ""
 	}
 	a.tabCue.Set(&tabCue{id: id, origin: origin, at: a.pointer, added: len(a.tabs.Tabs.Peek()) - before, cover: cover})
 }
@@ -93,12 +108,29 @@ func (a *App) backgroundCue(p theme.Palette, hidden func() bool) {
 		if text || cue.cover != "" {
 			duration = 900 * time.Millisecond
 		}
-		ui.OnCleanup(ctx.After(duration, func() {
+		expire := func() {
 			if a.tabCue.Peek() == cue {
 				a.tabCue.Set(nil)
 			}
-		}))
-		if mode == "tabs" || cue.cover != "" || cue.at == (ui.Point{}) {
+		}
+		if cue.cover != "" {
+			// A keyboard or menu open may have no hovered card. Keep the normal
+			// timeout in that case, and only use the short grace period on leave.
+			held := ui.NewMemo(func() bool {
+				card := a.hoveredCard.Get()
+				return card != nil && card.background() == cue
+			})
+			ui.Effect(func() {
+				if held.Get() {
+					duration = 350 * time.Millisecond
+					return
+				}
+				ui.OnCleanup(ctx.After(duration, expire))
+			})
+			return
+		}
+		ui.OnCleanup(ctx.After(duration, expire))
+		if mode == "tabs" || cue.at == (ui.Point{}) {
 			return
 		}
 		ui.Show(func() bool {

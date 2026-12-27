@@ -85,7 +85,7 @@ func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card,
 			}
 		}
 	}
-	card := w.ContextMenu(w.VideoCard(p, c, action.click), action.menu(sec))
+	card := w.ContextMenu(w.VideoCard(p, c, action.click).OnHover(action.hover), action.menu(sec))
 	if sec == tabs.SectionHistory || sec == tabs.SectionFavorites {
 		card.Style(libraryMove())
 	}

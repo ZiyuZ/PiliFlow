@@ -85,6 +85,7 @@ type App struct {
 	strip                 *ui.ScrollState
 	filterStrips          map[tabs.BrowseSection]*ui.ScrollState
 	tabCue                *ui.Signal[*tabCue]
+	hoveredCard           *ui.Signal[*cardAction]
 	pointer               ui.Point
 	tabOrigin             map[tabs.TabID]tabs.TabID
 	onClose               func()
@@ -118,6 +119,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		strip:        ui.NewScrollState(),
 		filterStrips: make(map[tabs.BrowseSection]*ui.ScrollState),
 		tabCue:       ui.NewSignal((*tabCue)(nil)),
+		hoveredCard:  ui.NewSignal((*cardAction)(nil)),
 		tabOrigin:    make(map[tabs.TabID]tabs.TabID),
 	}
 

@@ -26,7 +26,7 @@ func (a *App) coverPreview(v tabs.VideoSnapshot, dynamic bool, action *cardActio
 			} else if dynamic {
 				enabled = n.DynamicPreview
 			}
-			return enabled && !hidden.Get()
+			return enabled && !hidden.Get() && (action == nil || action.background() == nil)
 		}, func() {
 			ctx, cancel := context.WithCancel(a.session)
 			ui.OnCleanup(cancel)

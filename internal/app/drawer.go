@@ -293,7 +293,7 @@ func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku 
 	row := s.Of(theme.HoverMotion(), s.Padding(8, 6), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	over := ui.NewSignal(false)
 	action := a.bindCard(&cover, related)
-	item := w.ContextMenu(ui.Box().OnHover(over.Set), action.menu(""))
+	item := w.ContextMenu(ui.Box().OnHover(func(in bool) { over.Set(in); action.hover(in) }), action.menu(""))
 	cover.Title, cover.Author, cover.Caption = related.Title, related.Author, ""
 	o := w.CompactRowOptions{Drawer: true}
 	if danmaku > 0 {

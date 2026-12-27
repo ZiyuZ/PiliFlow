@@ -417,7 +417,7 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.Vi
 	if sec == tabs.SectionWatchLater {
 		motion = libraryMove()
 	}
-	w.ContextMenu(ui.ButtonBase().Group().Label(v.Title), action.menu(sec)).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
+	w.ContextMenu(ui.ButtonBase().Group().Label(v.Title).OnHover(action.hover), action.menu(sec)).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerRelease && e.Button == 2 {
 			action.click(true)
 		}

@@ -292,21 +292,21 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 			row := ui.ButtonBase().Label("播放合集中的" + ep.Title).Selected(func() bool { return ep.BVID == d.BVID }).OnHover(over.Set)
 			row.Style(s.Direction(s.Horizontal), s.Align(s.Center), theme.HoverMotion(), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Gap(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return ep.BVID == d.BVID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.openRelated(v) }).Children(func() {
 				ui.Text(ep.Title).TooltipTruncated().Style(theme.Body, s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
-				ui.Show(func() bool { return over.Get() || row.FocusWithin() }, func() {
-					ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.OpenRelatedInBackground }, func(bg bool) {
-						label := "后台新开"
-						if bg {
-							label = "立即观看"
-						}
-						icon := w.TabPlus
-						if bg {
-							icon = w.Play
-						}
-						w.IconButton(icon, label, func() { a.open(v, bg) }, theme.HintMotion(), s.Size(28), s.NoShrink(true), s.TextColor(p.AccentText))
+				a.partBadge(p, v)
+				showAction := func() bool { return over.Get() || row.FocusWithin() }
+				// The duration still sizes this slot when the alternate action is visible.
+				ui.Box().Style(s.MinWidth(32), s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text(stamp(seconds(float64(ep.DurationSec)))).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.When(showAction, s.Opacity(0)))
+					ui.Show(showAction, func() {
+						ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.OpenRelatedInBackground }, func(bg bool) {
+							label, icon := "后台新开", w.TabPlus
+							if bg {
+								label, icon = "立即观看", w.Play
+							}
+							w.IconButton(icon, label, func() { a.open(v, bg) }, theme.HintMotion(), s.Position(s.Absolute), s.Insets(0), s.Size(s.Fill), s.TextColor(p.AccentText))
+						})
 					})
 				})
-				a.partBadge(p, v)
-				ui.Text(stamp(seconds(float64(ep.DurationSec)))).Style(theme.Micro, s.TextColor(p.TextMuted))
 			})
 		}
 	})

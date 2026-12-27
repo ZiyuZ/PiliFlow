@@ -193,7 +193,7 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 					}
 					c := w.Card{Title: it.Title, Author: desc, CoverURL: it.Cover, Duration: it.Badge}
 					action := a.bindCard(&c, v)
-					w.VideoCard(p, c, func(bg bool) { action.open(!bg) })
+					w.VideoCard(p, c, func(bg bool) { action.open(!bg) }).OnHover(action.hover)
 				})
 			})
 		})

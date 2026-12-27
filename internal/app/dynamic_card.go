@@ -64,7 +64,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 	reference := post.referencedVideo()
 	forwardedRoom := room != nil && post.Type == "forward"
 	videoLink := func(el ui.Element) ui.Element {
-		return w.ContextMenu(el.Group().Role(ui.RoleButton).Focusable().Label(v.Title), action.menu("")).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
+		return w.ContextMenu(el.Group().Role(ui.RoleButton).Focusable().Label(v.Title).OnHover(action.hover), action.menu("")).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
 			if e.Kind == ui.PointerRelease && e.Button == 2 {
 				action.click(true)
 			}
