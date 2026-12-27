@@ -67,7 +67,14 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 					})
 				} else {
 					ui.Column().Style(s.Align(s.Center), s.Gap(10), s.Background(p.OverlaySurface), s.Padding(14, 20), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
-						ui.Text(msg).Style(theme.Body, s.TextColor(p.Text))
+						ui.Text(func() string {
+							if msg == "正在缓冲…" {
+								if speed := cacheSpeed(a.ctrl.Diag.Get()); speed != "" {
+									return "正在缓冲 · " + speed
+								}
+							}
+							return msg
+						}).Style(theme.Body, theme.Tabular, s.TextColor(p.Text))
 						ui.ProgressBar(func() float64 { return -1 }).Style(s.Width(168), s.TextColor(p.Accent))
 					})
 				}

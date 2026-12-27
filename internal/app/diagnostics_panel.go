@@ -10,9 +10,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func formatRateBytes(bps int64) string {
-	if bps <= 0 {
+func cacheSpeed(d player.Diagnostics) string {
+	bps := d.CacheSpeedBps
+	if bps < 0 || bps == 0 && !d.CacheSpeedKnown {
 		return ""
+	}
+	if bps < 1024 {
+		return fmt.Sprintf("%d B/s", bps)
 	}
 	if bps >= 1024*1024 {
 		return fmt.Sprintf("%.2f MB/s", float64(bps)/(1024*1024))
@@ -94,16 +98,16 @@ func diagnosticsPanel(p theme.Palette, c *player.Controller, material func() ui.
 			return fmt.Sprintf("%.1f fps / %d ms", d.RenderFPS, d.MaxFrameGap.Milliseconds())
 		})
 		metric("网络缓冲", func(d player.Diagnostics) string {
+			value := fmt.Sprintf("%.1fs", d.CacheDurationSec)
 			if d.PausedForCache && d.BufferingPct > 0 && d.BufferingPct < 100 {
-				return fmt.Sprintf("%.1fs (%d%%)", d.CacheDurationSec, d.BufferingPct)
-			}
-			if d.CacheDurationSec <= 0 && d.CacheSpeedBps <= 0 {
+				value += fmt.Sprintf(" (%d%%)", d.BufferingPct)
+			} else if d.CacheDurationSec <= 0 && d.CacheSpeedBps <= 0 && !d.PausedForCache {
 				return ""
 			}
-			if speed := formatRateBytes(d.CacheSpeedBps); speed != "" {
-				return fmt.Sprintf("%.1fs · %s", d.CacheDurationSec, speed)
+			if speed := cacheSpeed(d); speed != "" {
+				value += " · " + speed
 			}
-			return fmt.Sprintf("%.1fs", d.CacheDurationSec)
+			return value
 		})
 		metric("累计掉帧", func(d player.Diagnostics) string {
 			return fmt.Sprintf("渲染 %d / 解码 %d", d.DroppedFrames, d.DecoderDroppedFrames)

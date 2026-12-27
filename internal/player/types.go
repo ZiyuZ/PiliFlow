@@ -113,6 +113,7 @@ type Diagnostics struct {
 	CacheEndSec          float64 // absolute media timestamp of the buffered end
 	CacheEOF             bool    // demuxer reached the end, playback may still be running
 	CacheSpeedBps        int64
+	CacheSpeedKnown      bool
 	BufferingPct         int
 	PausedForCache       bool
 	VideoBitrateBps      float64

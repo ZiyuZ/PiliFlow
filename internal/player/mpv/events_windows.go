@@ -145,6 +145,15 @@ func (b *Backend) applyEvent(e *event) bool {
 				b.diag.CacheEndSec, b.diag.CacheDurationSec, b.diag.CacheEOF = end, duration, eof
 				return changed
 			}
+			if prop.name == "cache-speed" {
+				// While stalled there may be no frame or position events to refresh the HUD.
+				b.diag.CacheSpeedKnown = p.format == prop.format && p.data != nil
+				b.diag.CacheSpeedBps = 0
+				if b.diag.CacheSpeedKnown {
+					b.diag.CacheSpeedBps = *(*int64)(p.data)
+				}
+				return b.buffering || !b.loaded || !b.hasFrame && !b.diag.AudioOnly
+			}
 			if p.format == prop.format && p.data != nil {
 				b.changed(prop.name, p.data)
 				shouldWake = prop.wake
@@ -214,8 +223,6 @@ func (b *Backend) changed(k string, p unsafe.Pointer) {
 		b.diag.DroppedFrames = int(*(*int64)(p))
 	case "decoder-frame-drop-count":
 		b.diag.DecoderDroppedFrames = int(*(*int64)(p))
-	case "cache-speed":
-		b.diag.CacheSpeedBps = *(*int64)(p)
 	case "cache-buffering-state":
 		b.diag.BufferingPct = int(*(*int64)(p))
 	case "video-bitrate":

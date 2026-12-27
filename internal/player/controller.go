@@ -565,6 +565,7 @@ func (c *Controller) syncDiagnostics(force bool) {
 	if force || resized || old.BackendName != d.BackendName || old.RenderPath != d.RenderPath ||
 		old.HWDec != d.HWDec || old.VideoCodec != d.VideoCodec || old.AudioOnly != d.AudioOnly ||
 		old.PausedForCache != d.PausedForCache || old.CacheEOF != d.CacheEOF ||
+		(c.Status.Peek() == Loading || c.Status.Peek() == Buffering) && (old.CacheSpeedBps != d.CacheSpeedBps || old.CacheSpeedKnown != d.CacheSpeedKnown) ||
 		!c.playing && (old.CacheDurationSec != d.CacheDurationSec || old.CacheEndSec != d.CacheEndSec) || old.RenderWidth != d.RenderWidth ||
 		old.RenderHeight != d.RenderHeight || old.VideoHidden != d.VideoHidden ||
 		now.Sub(c.lastDiagAt) >= 250*time.Millisecond {
