@@ -9,15 +9,14 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
-	"github.com/ZiyuZ/PiliFlow/internal/theme"
+
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 var loopModes = []string{"off", "single", "list", "shuffle"}
-var loopNames = []string{"顺序", "单曲循环", "列表循环", "随机"}
+var loopNames = []string{"顺序播放", "单曲循环", "列表循环", "随机播放"}
 var aspectModes = []string{"auto", "cover", "fill", "16:9", "4:3"}
 var aspectNames = []string{"自动", "裁切铺满", "拉伸", "16:9", "4:3"}
 
@@ -25,6 +24,25 @@ func (a *App) syncLoop() {
 	on := !a.video(a.tabs.PlayingID.Peek()).IsLive && a.cfg.Peek().Player.LoopMode == "single" && a.sleepTimer.Peek() != -1
 	if on != a.ctrl.Loop.Peek() {
 		a.ctrl.SetLoop(on)
+	}
+}
+
+func loopIcon(mode string) *ui.SVG {
+	switch mode {
+	case "single":
+		return w.Repeat1
+	case "shuffle":
+		return w.Shuffle
+	case "list":
+		return w.Repeat
+	default:
+		return w.ListVideo
+	}
+}
+
+func (a *App) loopMenu(m *w.Menu) {
+	for i, v := range loopModes {
+		m.Radio(loopNames[i], a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
 	}
 }
 
@@ -256,80 +274,6 @@ func (a *App) timerLabel() string {
 		return "定时关闭"
 	}
 	return fmt.Sprintf("定时 %02d:%02d", n/60, n%60)
-}
-
-func (a *App) musicStage(id tabs.TabID, p theme.Palette) {
-	ui.DynamicOn(func() tabs.VideoSnapshot { return a.video(id) }, func(v tabs.VideoSnapshot) { a.musicContent(v, p) })
-}
-
-func (a *App) musicContent(v tabs.VideoSnapshot, p theme.Palette) {
-	current := ui.NewMemo(func() int { return activeChapter(a.chapters(), a.ctrl.Progress.Get().Seconds()) })
-	ui.Show(func() bool { return !a.cfg.Get().Appearance.LiteMode && v.CoverURL != "" }, func() {
-		w.RemoteImage(v.CoverURL, 512).Style(s.Position(s.Absolute), s.Size(s.Fill), s.Opacity(.48))
-		ui.Box().Style(s.Position(s.Absolute), s.Size(s.Fill)).Material(theme.Frosted{})
-	})
-	ui.Row().Style(s.Position(s.Absolute), s.Left(32), s.Right(32), s.Top(12), s.Bottom(114), s.Align(s.Center), s.Justify(s.Center), s.Gap(36)).Children(func() {
-		ui.Column().Style(s.Width(314), s.Align(s.Center), s.Gap(9)).Children(func() {
-			ui.Box().Style(s.Size(220), s.Radius(18), s.Overflow(s.Clip), theme.OverlayShadow).Children(func() {
-				if v.CoverURL != "" {
-					w.RemoteImage(v.CoverURL, 512)
-				} else {
-					w.Cover(card(v))
-				}
-			})
-			ui.Text(v.Title).Style(theme.HUDTitle, s.MaxLines(2), s.TextAlign(s.Center))
-			ui.ButtonBase().Label("UP 主空间").OnClick(func() {
-				if v.AuthorMID > 0 {
-					a.openUser(v.AuthorMID, v.Author, "")
-				}
-			}).Children(func() { ui.Text(v.Author).Style(theme.Body, s.TextColor(p.Accent)) })
-			ui.Text(func() string {
-				ch := a.chapters()
-				if i := current.Get(); i >= 0 && i < len(ch) {
-					return "当前章节：" + ch[i].Content
-				}
-				return ""
-			}).Style(theme.Caption, s.MaxLines(1))
-			ui.Row().Style(s.Gap(6)).Children(func() {
-				ui.Button("返回视频画面").OnClick(a.toggleAudio)
-				if !v.IsLive {
-					ui.ButtonBase().Label("播放模式").OnClick(a.cycleLoop).Children(func() {
-						ui.Text(func() string { return loopNames[max(0, slices.Index(loopModes, a.cfg.Get().Player.LoopMode))] }).Style(theme.Caption, s.Padding(6))
-					})
-				}
-				w.MenuButton(ui.ButtonBase().Label("定时关闭"), a.sleepMenu).Children(func() { ui.Text(a.timerLabel).Style(theme.Caption, s.TextColor(p.Accent)) })
-			})
-		})
-		ui.Dynamic(func() {
-			ch := a.chapters()
-			if len(ch) == 0 {
-				return
-			}
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(408), s.Height(s.Fill), s.MaxHeight(440), s.Padding(16), s.Gap(10), s.Background(p.OverlaySurface), s.Radius(16)).MaterialFunc(func() ui.Material { return theme.PanelMaterial(true) }).Children(func() {
-				ui.Text("章节曲目列表").Style(theme.HUDTitle)
-				ui.ScrollView().Style(s.Size(s.Fill)).Children(func() {
-					for i, c := range ch {
-						active := func() bool { return current.Get() == i }
-						loop := func() bool { return a.chapterLoop.Get() == i }
-						ui.Row().Style(s.Width(s.Fill), s.Radius(8), s.When(active, s.Background(p.OverlayHover))).Children(func() {
-							ui.ButtonBase().Label(c.Content).Style(s.Width(0), s.Grow(1), s.Padding(10), s.Gap(10), s.Cursor(s.CursorPointer)).OnClick(func() { a.chapterLoop.Set(-1); a.seek(seconds(c.From)) }).Children(func() {
-								ui.Text(stamp(seconds(c.From))).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
-								ui.Text(c.Content).Style(theme.Body, s.Width(0), s.Grow(1), s.MaxLines(1), s.When(active, s.TextColor(p.Accent)))
-							})
-							w.IconButton(w.Repeat1, "单段循环", func() {
-								if loop() {
-									a.chapterLoop.Set(-1)
-								} else {
-									a.chapterLoop.Set(i)
-									a.seekWithinChapter(seconds(c.From))
-								}
-							}, s.When(loop, s.TextColor(p.Accent)))
-						})
-					}
-				})
-			})
-		})
-	})
 }
 
 func (a *App) audioQueue(sec tabs.BrowseSection) {

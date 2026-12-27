@@ -66,6 +66,9 @@ func TransitionCoverFeedback() *ui.Transition {
 func TransitionDrawer() *ui.Transition {
 	return transition(ui.Transition{Animation: AnimDrawer, Pose: true, Position: true, Opacity: true})
 }
+func TransitionVideoBar() *ui.Transition {
+	return transition(ui.Transition{Animation: AnimDrawer, Pose: true, Opacity: true, ExitDuration: 75 * time.Millisecond, ExitEase: ui.EaseOut})
+}
 func TransitionOverlay() *ui.Transition {
 	return transition(ui.Transition{Animation: AnimOverlayIn, Opacity: true, ExitDuration: AnimOverlayOut.Duration, ExitEase: AnimOverlayOut.Ease})
 }
@@ -118,6 +121,21 @@ func PopupMotion() s.Attr {
 
 func FadeMotion() s.Attr {
 	return s.Of(s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(ui.Untrack(TransitionCoverFeedback)))
+}
+
+// Let the artwork settle just after the playback controls.
+func AudioMotion(artwork bool) s.Attr {
+	duration, y, scale := 240*time.Millisecond, 12, float32(.985)
+	if artwork {
+		duration, y, scale = 320*time.Millisecond, 6, .955
+	}
+	t := ui.Untrack(func() *ui.Transition {
+		return transition(ui.Transition{Animation: spring(duration, .025), Pose: true, Opacity: true, ExitDuration: 145 * time.Millisecond, ExitEase: ui.EaseOut})
+	})
+	if !t.Pose {
+		return s.Of(s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(t))
+	}
+	return s.Of(s.Enter(s.Opacity(0), s.Y(y), s.Scale(scale)), s.Exit(s.Opacity(0), s.Y(6), s.Scale(.985)), ui.Animate(t))
 }
 
 // A loaded image or list replaces a placeholder once. No outgoing copy

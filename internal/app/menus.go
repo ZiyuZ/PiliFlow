@@ -199,11 +199,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 		if !v.IsLive {
 			m.Submenu("播放倍速", a.speedMenu)
 			m.Submenu("A-B 区间循环", a.rangeMenu)
-			m.Submenu("播放模式", func(m *w.Menu) {
-				for i, v := range loopModes {
-					m.Radio(loopNames[i], a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
-				}
-			})
+			m.Submenu("播放模式", a.loopMenu)
 		}
 		m.Submenu("定时关闭", a.sleepMenu)
 		m.Separator()

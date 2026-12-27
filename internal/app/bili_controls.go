@@ -140,18 +140,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 			}
 			w.MenuButton(ui.ButtonBase().Label("切换清晰度").Tooltip(st.label).Style(button, s.MaxWidth(78)), func(m *w.Menu) {
 				if b.isVOD() && len(b.vod.audioTracks) > 1 {
-					m.Submenu("音轨", func(m *w.Menu) {
-						for _, track := range b.vod.audioTracks {
-							m.Radio(track.Label, track.Kind == b.vod.audioKind).OnClick(func() {
-								if a.live.Peek() != b || b.stream.Peek() != st || b.vod.audioKind == track.Kind {
-									return
-								}
-								b.vod.audioChoice = track.Kind
-								a.rememberEnd(id)
-								a.loadPart(b, a.video(id).PartIndex, a.ctrl.Position.Peek().Seconds(), b.qn)
-							})
-						}
-					})
+					m.Submenu("音轨", a.trackMenu(b, st))
 					m.Separator()
 				}
 				for _, q := range st.options {
@@ -171,4 +160,20 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 			})
 		})
 	})
+}
+
+func (a *App) trackMenu(b *playback, st *streamInfo) func(*w.Menu) {
+	id := b.id
+	return func(m *w.Menu) {
+		for _, track := range b.vod.audioTracks {
+			m.Radio(track.Label, track.Kind == b.vod.audioKind).OnClick(func() {
+				if a.live.Peek() != b || b.stream.Peek() != st || b.vod.audioKind == track.Kind {
+					return
+				}
+				b.vod.audioChoice = track.Kind
+				a.rememberEnd(id)
+				a.loadPart(b, a.video(id).PartIndex, a.ctrl.Position.Peek().Seconds(), b.qn)
+			})
+		}
+	}
 }
