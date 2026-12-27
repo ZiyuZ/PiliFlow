@@ -152,7 +152,7 @@ func (a *App) captureSession(snap *store.SessionSnapshot) {
 				t.Query = tab.restoreQuery
 			}
 		}
-		if t.Video == nil || t.Video.IsLive || t.ID != string(a.tabs.PlayingID.Peek()) {
+		if t.Video == nil || t.Video.IsLive || t.ID != string(a.tabs.PlayingID.Peek()) || a.live.Peek().isPreview() {
 			continue
 		}
 		switch a.ctrl.Status.Peek() {

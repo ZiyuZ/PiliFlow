@@ -210,6 +210,7 @@ func SettingsRow(title, desc string, control func()) ui.Element {
 }
 
 type Card struct {
+	ChargingExclusive                             bool
 	Art                                           func(*ui.Painter, ui.Rect)
 	Preview                                       func(*ui.Signal[float32])
 	PosterScores                                  func() string

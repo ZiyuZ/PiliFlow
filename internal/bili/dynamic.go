@@ -55,6 +55,7 @@ func (b richTextBlock) plainText() string {
 }
 
 type dynamicVideoLink struct {
+	chargingMeta
 	PlaybackPercent              float64   `json:"playback_position"`
 	ID                           flexInt64 `json:"id_str"`
 	BVID, Title, Cover, Duration string
@@ -78,7 +79,8 @@ func (link dynamicVideoLink) video() *VideoItem {
 		return nil
 	}
 	return &VideoItem{
-		BVID: bvid, AID: aid, Title: link.Title, CoverURL: mediaURL(link.Cover),
+		ChargingExclusive: link.exclusive(),
+		BVID:              bvid, AID: aid, Title: link.Title, CoverURL: mediaURL(link.Cover),
 		DurationSec: duration(link.Duration), PlaybackPercent: link.PlaybackPercent,
 	}
 }
@@ -117,6 +119,8 @@ type dynamicRow struct {
 					LiveRcmd *dynamicLiveRcmd `json:"live_rcmd"`
 				} `json:"subscription_new"`
 				Archive struct {
+					chargingMeta
+					Badge                    struct{ Text string }
 					CID                      int64
 					PlaybackPercent          float64 `json:"playback_position"`
 					Aid                      json.Number
@@ -238,7 +242,8 @@ func (r dynamicRow) post() DynamicPost {
 		v := m.Archive
 		aid, _ := v.Aid.Int64()
 		p.Video = &VideoItem{
-			BVID: v.Bvid, CID: v.CID,
+			ChargingExclusive: v.exclusive() || strings.Contains(v.Badge.Text, "充电专属"),
+			BVID:              v.Bvid, CID: v.CID,
 			AID:             aid,
 			Title:           v.Title,
 			Author:          a.Name,

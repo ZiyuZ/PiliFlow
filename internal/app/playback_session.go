@@ -93,6 +93,8 @@ func (b *playback) isLive() bool { return b != nil && b.live != nil }
 
 func (b *playback) isVOD() bool { return b != nil && b.vod != nil }
 
+func (b *playback) isPreview() bool { return b.isVOD() && b.vod.preview }
+
 func (b *playback) colorSignal() *ui.Signal[uint32] {
 	if b.isLive() {
 		return b.live.dmColor

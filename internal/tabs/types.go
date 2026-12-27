@@ -43,6 +43,7 @@ const (
 )
 
 type VideoSnapshot struct {
+	ChargingExclusive        bool     `json:"-"`
 	HomeLikePct              *float64 `json:"-"`
 	IsPGC                    bool
 	SeasonID, EpisodeID      int64

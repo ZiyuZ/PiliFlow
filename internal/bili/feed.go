@@ -76,7 +76,20 @@ func (r *reason) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// List endpoints expose different markers for the same content category.
+// None of these say whether the current viewer has access.
+type chargingMeta struct {
+	Exclusive   bool                 `json:"is_upower_exclusive"`
+	ChargingArc bool                 `json:"is_charging_arc"`
+	ChargingPay struct{ Level *int } `json:"charging_pay"`
+}
+
+func (m chargingMeta) exclusive() bool {
+	return m.Exclusive || m.ChargingArc || m.ChargingPay.Level != nil
+}
+
 type archive struct {
+	chargingMeta
 	ID, Aid, Cid           int64
 	Bvid, Title, Pic, Desc string
 	Duration               int
@@ -97,22 +110,23 @@ func (a archive) item() VideoItem {
 		aid = a.ID
 	}
 	return VideoItem{
-		BVID:            a.Bvid,
-		AID:             aid,
-		CID:             a.Cid,
-		Title:           a.Title,
-		Author:          a.Owner.Name,
-		AuthorMID:       a.Owner.Mid,
-		AuthorFace:      mediaURL(a.Owner.Face),
-		CoverURL:        mediaURL(a.Pic),
-		DurationSec:     a.Duration,
-		ProgressSec:     a.Progress,
-		PlaybackPercent: a.PlaybackPercent,
-		Views:           a.Stat.View,
-		Danmaku:         a.Stat.Danmaku,
-		PubDate:         a.Pubdate,
-		Desc:            a.Desc,
-		Reason:          string(a.RcmdReason),
+		ChargingExclusive: a.exclusive(),
+		BVID:              a.Bvid,
+		AID:               aid,
+		CID:               a.Cid,
+		Title:             a.Title,
+		Author:            a.Owner.Name,
+		AuthorMID:         a.Owner.Mid,
+		AuthorFace:        mediaURL(a.Owner.Face),
+		CoverURL:          mediaURL(a.Pic),
+		DurationSec:       a.Duration,
+		ProgressSec:       a.Progress,
+		PlaybackPercent:   a.PlaybackPercent,
+		Views:             a.Stat.View,
+		Danmaku:           a.Stat.Danmaku,
+		PubDate:           a.Pubdate,
+		Desc:              a.Desc,
+		Reason:            string(a.RcmdReason),
 	}
 }
 

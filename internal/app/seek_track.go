@@ -16,6 +16,7 @@ import (
 )
 
 type seekTrack struct {
+	preview       func() bool
 	marks         func() []store.Bookmark
 	timeline      *timelineView
 	ctrl          *player.Controller
@@ -109,7 +110,13 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 				})
 			})
 		})
-		ui.Text(func() string { return stamp(c.Duration.Get()) }).Style(timestamp, s.TextColor(p.TextMuted))
+		ui.Text(func() string {
+			label := stamp(c.Duration.Get())
+			if a.preview() {
+				return "试看 " + label
+			}
+			return label
+		}).Style(timestamp, s.TextColor(p.TextMuted))
 	})
 }
 func chapterHoverLabel(sec, durationSec float64, chapters []bili.VideoChapter, drops []danmaku.AirdropPoint) string {
@@ -184,7 +191,10 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 					}
 				}
 				for _, mark := range a.marks() {
-					x := r.X + r.W*float32(min(1, float64(mark.Second)/d))
+					if float64(mark.Second) > d {
+						continue
+					}
+					x := r.X + r.W*float32(float64(mark.Second)/d)
 					b.Fill(ui.Rect{X: x - 2, Y: mid - 6, W: 4, H: 12}, s.Hex("#52E4BA"), 2)
 				}
 				for _, ch := range a.chapters() {

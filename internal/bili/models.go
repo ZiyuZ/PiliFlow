@@ -53,6 +53,7 @@ type UserVideosPage struct {
 }
 
 type VideoItem struct {
+	ChargingExclusive       bool
 	HomeLikePct             *float64
 	BVID                    string
 	AID, CID                int64
@@ -137,7 +138,9 @@ type UGCSeasonEpisode struct {
 
 type VideoDetail struct {
 	VideoItem
-	Pages []VideoPage
+	RequiresCharge bool
+	NoTrial        bool
+	Pages          []VideoPage
 
 	Likes, Coins, Favorites, Shares int64
 	Season                          *UGCSeason
@@ -193,6 +196,7 @@ type AudioTrack struct {
 }
 
 type PlayStream struct {
+	MediaDuration      time.Duration
 	AudioTracks        []AudioTrack
 	Preview            bool
 	VideoURL, AudioURL string

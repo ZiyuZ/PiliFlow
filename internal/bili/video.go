@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type rawSeason struct {
@@ -67,8 +68,10 @@ func (c *Client) FetchVideoDetail(ctx context.Context, bvid string) (VideoDetail
 	q := url.Values{"bvid": {bvid}}
 	var d struct {
 		archive
-		Pages  []VideoPage
-		Season *rawSeason `json:"ugc_season"`
+		UpowerPlay    *bool `json:"is_upower_play"`
+		UpowerPreview *bool `json:"is_upower_preview"`
+		Pages         []VideoPage
+		Season        *rawSeason `json:"ugc_season"`
 	}
 	if err := c.get(ctx, "/x/web-interface/view", q, &d); err != nil {
 		return VideoDetail{}, err
@@ -81,6 +84,9 @@ func (c *Client) FetchVideoDetail(ctx context.Context, bvid string) (VideoDetail
 		Shares:    d.Stat.Share,
 		Season:    d.Season.season(),
 	}
+	// A missing entitlement field is not a denial.
+	v.RequiresCharge = v.ChargingExclusive && d.UpowerPlay != nil && !*d.UpowerPlay
+	v.NoTrial = v.RequiresCharge && d.UpowerPreview != nil && !*d.UpowerPreview
 	if d.Stat.Like != nil {
 		v.Likes = *d.Stat.Like
 	}
@@ -171,7 +177,10 @@ func (t dashTrack) betterThan(other dashTrack, qn int, codec string) bool {
 	return t.Bandwidth > other.Bandwidth
 }
 
+var ErrNoPlayableStream = errors.New("bili: no playable stream")
+
 type playData struct {
+	Preview previewFlag `json:"is_preview"`
 	Quality int
 	Accept  []int    `json:"accept_quality"`
 	Labels  []string `json:"accept_description"`
@@ -181,11 +190,13 @@ type playData struct {
 		Display string `json:"display_desc"`
 	} `json:"support_formats"`
 	Dash struct {
+		Duration     float64
 		Video, Audio []dashTrack
 		Dolby        struct{ Audio []dashTrack }
 		Flac         struct{ Audio *dashTrack }
 	}
 	Durl []struct {
+		Length    int64
 		URL       string
 		BackupURL []string `json:"backup_url"`
 	}
@@ -257,7 +268,7 @@ func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 	for _, f := range d.Formats {
 		labels[f.Quality] = first(labels[f.Quality], f.New, f.Display)
 	}
-	var s PlayStream
+	s := PlayStream{Preview: bool(d.Preview)}
 	var video dashTrack
 	available := map[int]bool{}
 	for _, v := range d.Dash.Video {
@@ -271,10 +282,13 @@ func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 		}
 	}
 	if len(s.VideoURLs) > 0 {
+		s.MediaDuration = time.Duration(d.Dash.Duration * float64(time.Second))
 		s.AudioTracks = d.audioTracks()
 		s.SelectAudio("standard")
 		s.Quality, s.Width, s.Height, s.VideoCodec = video.ID, video.Width, video.Height, video.Codecs
 	} else if len(d.Durl) > 0 {
+		// For charging trials timelength describes the full video, not the served clip.
+		s.MediaDuration = time.Duration(d.Durl[0].Length) * time.Millisecond
 		s.VideoURLs = dedupMediaURLs(append([]string{d.Durl[0].URL}, d.Durl[0].BackupURL...)...)
 		s.Quality = d.Quality
 		for _, id := range d.Accept {
@@ -282,7 +296,7 @@ func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 		}
 	}
 	if len(s.VideoURLs) == 0 {
-		return PlayStream{}, errors.New("bili: no playable stream")
+		return PlayStream{}, ErrNoPlayableStream
 	}
 	s.VideoURL = s.VideoURLs[0]
 	s.QualityLabel, s.Qualities = qualityOptions(labels, available, s.Quality)

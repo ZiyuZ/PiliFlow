@@ -124,6 +124,13 @@ func cover(c Card, height s.Attr, radius float32, width, badgeInset int, overlay
 			overlay[0]()
 			return
 		}
+		if c.ChargingExclusive {
+			ui.Row().IgnoreInput(true).Style(s.Position(s.Absolute), s.Top(badgeInset), s.Right(badgeInset),
+				s.Padding(3, 6), s.Gap(2), s.Align(s.Center), s.Radius(theme.RadiusXS), s.Background(p.BadgeBg), s.TextColor(p.Text)).Children(func() {
+				ui.Icon(Zap).Style(s.Size(12), s.TextColor(s.Hex("#FFD36A")))
+				ui.Text("充电专属").Style(theme.Micro, s.FontWeight(600))
+			})
+		}
 		if c.PosterScores != nil {
 			ui.DynamicOn(c.PosterScores, func(scores string) {
 				if scores != "" {

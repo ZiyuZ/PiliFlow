@@ -151,7 +151,10 @@ func (a *App) reloadActive() {
 	}
 	b := a.live.Peek()
 	v.PositionSec = position
-	if !b.isVOD() || b.id != id || b.vod.detail.Peek() == nil {
+	if b.isVOD() && b.id == id && b.isPreview() && a.playIntent[id] == finished {
+		a.playIntent[id] = resumeOnReturn
+	}
+	if !b.isVOD() || b.id != id || b.vod.detail.Peek() == nil || b.vod.detail.Peek().RequiresCharge || b.isPreview() {
 		a.startPlayback(id, v)
 		return
 	}
@@ -263,7 +266,9 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		pos = float64(jump.Seconds)
 	}
 	part, cid, duration := videoPart(v, d, part)
-	if linked && duration > 0 {
+	if d.RequiresCharge && b.vod.dmCID != cid {
+		pos = 0
+	} else if linked && duration > 0 {
 		pos = min(pos, float64(duration))
 	}
 	var next *nextLoad
@@ -289,15 +294,24 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	b.videoIdx, b.audioIdx = 0, 0
 	b.qn = qn
 	b.stream.Set(nil)
+	b.vod.preview = false
 	a.ctrl.Stop()
 	a.startedTab = ""
 	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) {
+		t.ChargingExclusive = d.ChargingExclusive
 		t.AuthorMID = d.AuthorMID
 		t.BVID, t.AID, t.CID, t.PartIndex = bvid, d.AID, cid, part
 		t.Title, t.Author, t.CoverURL = d.Title, d.Author, d.CoverURL
 		t.PositionSec, t.DurationSec = pos, float64(duration)
 	})
 	a.refreshOpened(a.video(b.id), v.ID, false)
+	if d.NoTrial {
+		if pre != nil && pre.cancel != nil {
+			pre.cancel()
+		}
+		b.stream.Set(&streamInfo{err: bili.ErrNoPlayableStream})
+		return
+	}
 	client := a.bili
 	prefs := a.cfg.Peek().Player
 	if qn == 0 {
@@ -418,12 +432,24 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		b.vod.audioTracks = s.AudioTracks
 		b.videoURLs, b.audioURLs, b.qualities = s.VideoURLs, s.AudioURLs, s.Qualities
 		b.qn = s.Quality
+		s.Preview = s.Preview || d.RequiresCharge
 		b.vod.preview = s.Preview
 		if s.Preview {
-			pos = 0
+			if changed || seconds(pos) >= s.MediaDuration {
+				pos = 0
+			}
+			if s.MediaDuration > 0 {
+				b.vod.dmDuration = s.MediaDuration.Seconds()
+			}
 			resume = 0
 			b.vod.skipCloudResume = true
-			a.toast("当前仅可试看，请检查会员或购买状态")
+			if d.ChargingExclusive {
+				if changed {
+					a.toast("充电专属 · 当前仅可试看，完整时长 " + stamp(seconds(float64(duration))))
+				}
+			} else {
+				a.toast("当前仅可试看，请检查会员或购买状态")
+			}
 		}
 		src := streamSource(a.sourceID(b.id, bvid), d.Title, d.Author, duration, seconds(pos), s)
 		if next != nil {
@@ -676,7 +702,7 @@ func cloudResume(info bili.PlayerInfo, cid int64, pos float64, duration int) tim
 }
 
 func (a *App) heartbeat(b *playback, flush bool) {
-	if a.cfg.Peek().Player.Incognito || b == nil || b.isLive() || b.ctx.Err() != nil {
+	if a.cfg.Peek().Player.Incognito || b == nil || b.isLive() || b.isPreview() || b.ctx.Err() != nil {
 		return
 	}
 	st, d := b.stream.Peek(), b.vod.detail.Peek()

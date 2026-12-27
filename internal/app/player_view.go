@@ -465,11 +465,20 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 		a.liveBar(id, p)
 	} else {
 		timeline = a.bindTimeline(id)
-		bar := seekTrack{marks: func() []store.Bookmark { return a.bookmarks.Get()[a.bookmarkKey(id)] }, timeline: timeline, ctrl: c, chapters: a.chapters, timelineDrops: a.timelineDrops, seek: func(t time.Duration) {
-			if a.tabs.PlayingID.Peek() == id {
-				a.seek(t)
-			}
-		}, undoAdvance: func() { a.undoAdvance() }}
+		bar := seekTrack{
+			ctrl: c, timeline: timeline, chapters: a.chapters, timelineDrops: a.timelineDrops,
+			preview: func() bool {
+				b := a.live.Get()
+				return b.isVOD() && b.id == id && b.stream.Get() != nil && b.isPreview()
+			},
+			marks: func() []store.Bookmark { return a.bookmarks.Get()[a.bookmarkKey(id)] },
+			seek: func(t time.Duration) {
+				if a.tabs.PlayingID.Peek() == id {
+					a.seek(t)
+				}
+			},
+			undoAdvance: func() { a.undoAdvance() },
+		}
 		bar.render(p, hidden)
 	}
 	sizeClass := func() int {

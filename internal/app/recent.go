@@ -63,7 +63,7 @@ func (a *App) updateHistory(v tabs.VideoSnapshot) {
 // Loading and restoring a paused tab do not imply a view.
 func (a *App) playbackStarted() {
 	id := a.tabs.PlayingID.Peek()
-	if id == "" || id == a.startedTab || a.ctrl.Status.Peek() != player.Playing || !a.canRecordHistory() {
+	if id == "" || id == a.startedTab || a.ctrl.Status.Peek() != player.Playing || a.live.Peek().isPreview() || !a.canRecordHistory() {
 		return
 	}
 	v := a.video(id)

@@ -164,7 +164,7 @@ func (a *App) watchModes() {
 			id := a.tabs.PlayingID.Peek()
 			v := a.video(id)
 			if id != "" && a.cfg.Peek().Player.AutoRemoveLater && a.canRecordHistory() && a.auth.Peek().IsSignedIn() && a.startedTab == id && !v.IsLive && !v.IsPGC && queueIndex(a.watchLater.Peek(), v.ID) >= 0 {
-				if b := a.live.Peek(); b.isVOD() && b.id == id {
+				if b := a.live.Peek(); b.isVOD() && b.id == id && !b.isPreview() {
 					if d := b.vod.detail.Peek(); d != nil && v.PartIndex+1 >= len(d.Pages) {
 						a.removeLibraryItem(tabs.SectionWatchLater, v)
 					}

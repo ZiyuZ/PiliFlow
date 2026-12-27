@@ -187,10 +187,7 @@ func (c *Client) FetchPGCStream(ctx context.Context, epID, cid int64, bvid strin
 	q.Set("ep_id", num(epID))
 	q.Set("from_client", "BROWSER")
 	var d struct {
-		Video struct {
-			playData
-			Preview previewFlag `json:"is_preview"`
-		} `json:"video_info"`
+		Video   playData    `json:"video_info"`
 		Preview previewFlag `json:"is_preview"`
 	}
 	if err := c.get(ctx, "/pgc/player/web/v2/playurl", q, &d); err != nil {
@@ -200,7 +197,7 @@ func (c *Client) FetchPGCStream(ctx context.Context, epID, cid int64, bvid strin
 	if err != nil {
 		return PlayStream{}, PlaybackRestriction("暂无可用播放地址，请检查会员权益或地区限制")
 	}
-	s.Preview = bool(d.Video.Preview || d.Preview)
+	s.Preview = s.Preview || bool(d.Preview)
 	s.Headers = c.StreamHeaders()
 	return s, nil
 }

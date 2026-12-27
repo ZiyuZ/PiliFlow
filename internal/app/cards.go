@@ -14,7 +14,7 @@ func stamp(t time.Duration) string {
 }
 
 func card(v tabs.VideoSnapshot) w.Card {
-	c := w.Card{Title: v.Title, Author: v.Author, CoverURL: v.CoverURL}
+	c := w.Card{ChargingExclusive: v.ChargingExclusive, Title: v.Title, Author: v.Author, CoverURL: v.CoverURL}
 	if v.DurationSec > 0 {
 		c.Duration = durationLabel(v)
 	}

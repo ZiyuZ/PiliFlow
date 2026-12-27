@@ -145,7 +145,7 @@ func (a *App) loadCoverClip(ctx context.Context, v tabs.VideoSnapshot, show func
 		} else {
 			if v.CID <= 0 {
 				detail, err := client.FetchVideoDetail(ctx, v.BVID)
-				if err != nil || detail.CID <= 0 {
+				if err != nil || detail.CID <= 0 || detail.NoTrial {
 					return
 				}
 				v.CID = detail.CID

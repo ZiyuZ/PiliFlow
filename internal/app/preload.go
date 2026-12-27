@@ -137,7 +137,7 @@ func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.Pla
 		bvid, cid, duration = v.BVID, v.CID, int(v.DurationSec)
 	} else {
 		r.detail, err = client.FetchVideoDetail(ctx, bvid)
-		if err != nil {
+		if err != nil || r.detail.RequiresCharge {
 			return false
 		}
 		_, cid, duration = videoPart(v, &r.detail, initialPart(v, &r.detail))
@@ -189,7 +189,12 @@ func streamSource(id, title, author string, duration int, start time.Duration, s
 	if s.Width > 0 && s.Height > 0 {
 		ratio = float32(s.Width) / float32(s.Height)
 	}
-	return player.MediaSource{ID: id, Title: title, Author: author, PathOrURL: s.VideoURL, AudioURL: s.AudioURL, Headers: s.Headers, Duration: seconds(float64(duration)), StartAt: start, AspectRatio: ratio}
+	length := seconds(float64(duration))
+	if s.Preview {
+		// Unknown clip lengths stay unset until the player reads the stream.
+		length = s.MediaDuration
+	}
+	return player.MediaSource{ID: id, Title: title, Author: author, PathOrURL: s.VideoURL, AudioURL: s.AudioURL, Headers: s.Headers, Duration: length, StartAt: start, AspectRatio: ratio}
 }
 
 func (a *App) useNextLoad(id tabs.TabID, v tabs.VideoSnapshot) bool {

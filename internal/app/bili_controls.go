@@ -4,11 +4,13 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -35,6 +37,18 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 				}
 				return "直播连接中断"
 			}
+			if b.isVOD() {
+				if d := b.vod.detail.Get(); d != nil && d.ChargingExclusive {
+					var api *bili.APIError
+					if d.RequiresCharge && (errors.Is(st.err, bili.ErrNoPlayableStream) ||
+						errors.As(st.err, &api) && (api.Code == -403 || api.Code == -10403)) {
+						return "充电专属视频"
+					}
+					if st.err == nil && b.isPreview() && a.ctrl.Status.Get() == player.Ended {
+						return "试看结束"
+					}
+				}
+			}
 			if st.err != nil || a.ctrl.Status.Get() == player.Error {
 				return "无法播放视频"
 			}
@@ -47,7 +61,13 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 				return
 			}
 			ui.Column().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				if msg == "播放引擎初始化失败" {
+				if msg == "充电专属视频" || msg == "试看结束" {
+					w.StateCard(p, w.Zap, msg, "开通对应充电档位后，按 F5 刷新观看完整版。", "在哔哩哔哩查看", func() {
+						if err := mygo.Shell.OpenExternal("https://www.bilibili.com/video/" + a.video(id).BVID); err != nil {
+							a.toast("无法打开浏览器")
+						}
+					}, w.ExternalLink)
+				} else if msg == "播放引擎初始化失败" {
 					w.StateCard(p, w.Play, msg, "请检查设置中的 libmpv 播放引擎，或重新初始化。", "重试", func() { a.activate(id) })
 				} else if msg == "主播暂未开播" || msg == "直播连接中断" {
 					w.StateCard(p, w.Radio, msg, "稍后可重新连接直播间。", "刷新直播流", func() { a.startLivePlayback(id, a.video(id)) })

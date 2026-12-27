@@ -40,6 +40,7 @@ func (c *Client) FetchUserCard(ctx context.Context, mid int64) (UserCard, error)
 type spaceVideosData struct {
 	List struct {
 		VList []struct {
+			chargingMeta
 			BVID, Title, Author, Pic, Length, Description string
 			AID, MID, Created                             int64
 			Play                                          flexInt64
@@ -98,7 +99,8 @@ func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order string, p
 			v.MID = mid
 		}
 		result.Items = append(result.Items, VideoItem{
-			BVID: v.BVID, AID: v.AID, Title: v.Title, Author: v.Author, AuthorMID: v.MID, CoverURL: mediaURL(v.Pic),
+			ChargingExclusive: v.exclusive(),
+			BVID:              v.BVID, AID: v.AID, Title: v.Title, Author: v.Author, AuthorMID: v.MID, CoverURL: mediaURL(v.Pic),
 			DurationSec: duration(v.Length), PlaybackPercent: v.PlaybackPercent,
 			Views: int64(v.Play), Danmaku: v.VideoReview, PubDate: v.Created, Desc: v.Description,
 		})

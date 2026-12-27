@@ -525,7 +525,8 @@ func snapshot(item bili.VideoItem) tabs.VideoSnapshot {
 		progress = float32(min(1, item.PlaybackPercent/100))
 	}
 	return tabs.VideoSnapshot{
-		ID: item.BVID, BVID: item.BVID, AID: item.AID, CID: item.CID,
+		ChargingExclusive: item.ChargingExclusive,
+		ID:                item.BVID, BVID: item.BVID, AID: item.AID, CID: item.CID,
 		Title: item.Title, Author: item.Author, AuthorMID: item.AuthorMID, CoverURL: item.CoverURL,
 		DurationSec: float64(item.DurationSec), CoverProgress: progress, HomeLikePct: item.HomeLikePct,
 	}

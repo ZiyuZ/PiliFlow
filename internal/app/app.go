@@ -331,7 +331,7 @@ func (a *App) remember() {
 
 // Capture the outgoing tab locally before changing identities or privacy mode.
 func (a *App) rememberPosition() {
-	if b := a.live.Peek(); b != nil && (b.isLive() || b.stream.Peek() == nil || b.stream.Peek().err != nil) {
+	if b := a.live.Peek(); b != nil && (b.isLive() || b.isPreview() || b.stream.Peek() == nil || b.stream.Peek().err != nil) {
 		return
 	}
 	if id := a.tabs.PlayingID.Peek(); id != "" && id != a.coldID {
