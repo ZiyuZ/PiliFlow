@@ -299,11 +299,8 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 					ui.Text(stamp(seconds(float64(ep.DurationSec)))).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.When(showAction, s.Opacity(0)))
 					ui.Show(showAction, func() {
 						ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.OpenRelatedInBackground }, func(bg bool) {
-							label, icon := "后台新开", w.TabPlus
-							if bg {
-								label, icon = "立即观看", w.Play
-							}
-							w.IconButton(icon, label, func() { a.open(v, bg) }, theme.HintMotion(), s.Position(s.Absolute), s.Insets(0), s.Size(s.Fill), s.TextColor(p.AccentText))
+							icon, label, click := alternateVideoAction(bg, func(front bool) { a.open(v, front) })
+							w.IconButton(icon, label, click, theme.HintMotion(), s.Position(s.Absolute), s.Insets(0), s.Size(s.Fill), s.TextColor(p.AccentText))
 						})
 					})
 				})

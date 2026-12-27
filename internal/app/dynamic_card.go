@@ -109,7 +109,10 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 			}
 			ui.Spacer()
 			if post.Video != nil {
-				w.IconButton(w.Plus, "后台新开", func() { action.click(true) }, s.Size(26), s.Shrink(0), s.TextColor(p.TextMuted), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+				ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.ClickOpensInBackground }, func(bg bool) {
+					icon, label, click := alternateVideoAction(bg, action.open)
+					w.IconButton(icon, label, click, s.Size(26), s.Shrink(0), s.TextColor(p.TextMuted), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+				})
 			}
 		})
 	}

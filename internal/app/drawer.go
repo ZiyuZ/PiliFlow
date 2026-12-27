@@ -303,10 +303,7 @@ func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku 
 		if cover.OpenFeedback() != "" || !(over.Get() || item.FocusWithin()) {
 			return nil, "", nil
 		}
-		if a.cfg.Get().Navigation.OpenRelatedInBackground {
-			return w.Play, "立即观看", func() { action.open(true) }
-		}
-		return w.TabPlus, "在后台新标签页打开", func() { action.open(false) }
+		return alternateVideoAction(a.cfg.Get().Navigation.OpenRelatedInBackground, action.open)
 	}
 	item.Children(func() {
 		ui.ButtonBase().Label(label + "：" + related.Title).OnClick(func() {

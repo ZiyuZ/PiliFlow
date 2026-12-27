@@ -79,6 +79,14 @@ func (c *cardAction) click(background bool) {
 	c.open(!background && !c.app.cfg.Peek().Navigation.ClickOpensInBackground)
 }
 
+// The secondary button always offers the opposite of a normal click.
+func alternateVideoAction(defaultBackground bool, open func(front bool)) (*ui.SVG, string, func()) {
+	if defaultBackground {
+		return w.Play, "立即观看", func() { open(true) }
+	}
+	return w.TabPlus, "后台新开", func() { open(false) }
+}
+
 func (a *App) noteBackground(id tabs.TabID, before int, cover string) {
 	origin := a.tabs.ActiveID.Peek()
 	if id == "" || id == origin {
