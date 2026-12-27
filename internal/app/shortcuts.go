@@ -10,7 +10,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var shortcutActions = [][2]string{{"play_pause", "播放 / 暂停"}, {"seek_back", "快退"}, {"seek_forward", "快进"}, {"vol_up", "增大音量"}, {"vol_down", "减小音量"}, {"fullscreen", "切换全屏"}, {"drawer", "切换抽屉"}, {"mute", "静音"}, {"audio_mode", "仅音频"}, {"pip", "画中画"}, {"bookmark", "添加时间书签"}, {"screenshot", "截图"}, {"danmaku", "弹幕"}}
+var shortcutActions = [][2]string{
+	{"play_pause", "播放 / 暂停"},
+	{"seek_back", "快退"},
+	{"seek_forward", "快进"},
+	{"toggle_rate", "切换原速"}, {"frame_back", "上一帧"},
+	{"frame_forward", "下一帧"},
+	{"vol_up", "增大音量"},
+	{"vol_down", "减小音量"},
+	{"fullscreen", "切换全屏"},
+	{"drawer", "切换抽屉"},
+	{"mute", "静音"},
+	{"audio_mode", "仅音频"},
+	{"pip", "画中画"},
+	{"bookmark", "添加时间书签"},
+	{"screenshot", "截图"},
+	{"danmaku", "弹幕"},
+}
 var shortcutKeys = func() map[string]ui.Key {
 	keys := map[string]ui.Key{"Space": ui.KeySpace, "Left": ui.KeyLeft, "Right": ui.KeyRight, "Up": ui.KeyUp, "Down": ui.KeyDown, "Enter": ui.KeyEnter, ",": ui.KeyComma, ".": ui.KeyPeriod, "[": ui.KeyBracketLeft, "]": ui.KeyBracketRight}
 	for i, r := range "ABCDEFGHIJKLMNOPQRSTUVWXYZ" {

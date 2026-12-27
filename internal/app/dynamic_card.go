@@ -6,6 +6,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -30,7 +31,7 @@ func dynamicParagraph(text string, p theme.Palette, quoted bool) {
 			}
 			return "展开全文"
 		}
-		ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Style(theme.HoverMotion(), s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText), s.Hover(s.TextColor(p.Accent))).Children(func() {
+		ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Style(theme.HoverMotion(), s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText), s.Hover(s.Background(p.AccentSoft))).Children(func() {
 			ui.Text(label).Style(theme.Caption, s.FontWeight(600))
 		})
 	})
@@ -56,13 +57,14 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 		v = snapshot(*post.Video)
 		c = liveCard(*post.Video)
 		action = a.bindCard(&c, v)
+		c.Preview = a.coverPreview(v, true, action)
 		action.key += "/" + post.ID
 	}
 	full := s.Of(s.Width(s.Fill), s.MinWidth(0))
 	reference := post.referencedVideo()
 	forwardedRoom := room != nil && post.Type == "forward"
 	videoLink := func(el ui.Element) ui.Element {
-		return w.ContextMenu(el.Group().Label(v.Title), action.menu("")).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
+		return w.ContextMenu(el.Group().Role(ui.RoleButton).Focusable().Label(v.Title), action.menu("")).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
 			if e.Kind == ui.PointerRelease && e.Button == 2 {
 				action.click(true)
 			}
@@ -82,7 +84,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 					m.Item("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.AuthorMID, name) })
 					m.Item("查看 UP 主空间").OnClick(func() { a.openUser(post.AuthorMID, name, face) })
 				})
-				author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.AuthorMID, name, face) }).Style(theme.HoverMotion(), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
+				author.Role(ui.RoleButton).Focusable().Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.AuthorMID, name, face) }).Style(theme.HoverMotion(), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 			}
 			author.Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
 				w.Avatar(p, face, name, 30)
@@ -113,20 +115,31 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 	}
 	footerBar := func(pad s.Attr) {
 		ui.Row().Style(full, pad).Children(func() {
-			metric := func(icon *ui.SVG, label, count string, interactive bool) {
+			metric := func(icon *ui.SVG, label, count string, click func()) {
 				el := ui.Row()
-				if interactive {
+				if click != nil {
 					el.Role(ui.RoleButton)
-					el.OnClick(func() { a.openDynamicComments(*post.DynamicPost) }).Style(theme.TapMotion(), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+					el.OnClick(click).Style(theme.TapMotion(), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 				}
 				dynamicMetric(el, icon, label, count, p)
 			}
-			metric(w.Share, "转发", countLabel(post.Shares), false)
-			metric(w.MessageSquare, "评论", countLabel(post.Comments), post.CommentOID > 0)
+			if post.ID != "" {
+				metric(w.Share, "复制动态链接", countLabel(post.Shares), func() {
+					mygo.Clipboard.WriteText("https://t.bilibili.com/" + post.ID)
+					a.toast("已复制动态链接")
+				})
+			} else {
+				metric(w.Share, "转发", countLabel(post.Shares), nil)
+			}
+			var comments func()
+			if post.CommentOID > 0 {
+				comments = func() { a.openDynamicComments(*post.DynamicPost) }
+			}
+			metric(w.MessageSquare, "评论", countLabel(post.Comments), comments)
 			if post.ID != "" {
 				a.dynamicLikeButton(*post.DynamicPost, p)
 			} else {
-				metric(w.ThumbsUp, "点赞", countLabel(post.Likes), false)
+				metric(w.ThumbsUp, "点赞", countLabel(post.Likes), nil)
 			}
 		})
 	}
@@ -155,7 +168,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 			}
 			if reading {
 				target := post.Reading
-				ui.ButtonBase().Label("阅读原文").Tooltip("阅读原文").OnClick(func() { a.openTarget(target) }).Style(theme.HoverMotion(), full, s.Cursor(s.CursorPointer), s.Align(s.Center), s.Gap(8), s.TextColor(p.AccentText), s.Hover(s.TextColor(p.Accent))).Children(func() {
+				ui.ButtonBase().Label("阅读原文").Tooltip("阅读原文").OnClick(func() { a.openTarget(target) }).Style(theme.HoverMotion(), full, s.Cursor(s.CursorPointer), s.Align(s.Center), s.Gap(8), s.TextColor(p.AccentText), s.Hover(s.Background(p.AccentSoft))).Children(func() {
 					title := post.QuoteTitle
 					if title == "" {
 						title = "阅读原文"

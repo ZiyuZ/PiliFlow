@@ -56,6 +56,7 @@ func (a *App) updateHistory(v tabs.VideoSnapshot) {
 	}
 	v.ViewedAt = time.Now().Unix()
 	a.history[i] = v
+	a.recordPart(v)
 	a.latestProgress.Set(v)
 }
 

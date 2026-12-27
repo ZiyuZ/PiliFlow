@@ -55,14 +55,22 @@ type SessionSnapshot struct {
 
 // SessionHistory is frozen while browsing privately. Embedding keeps the
 // on-disk fields alongside the rest of the session.
+type PartProgress struct {
+	BVID     string  `json:"bv"`
+	Position float64 `json:"pos"`
+	Duration float64 `json:"duration"`
+	Updated  int64   `json:"updated"`
+}
+
 type SessionHistory struct {
-	Queue           *SavedQueue   `json:"queue,omitempty"`
-	DynamicMarks    []DynamicMark `json:"dynamic_marks,omitempty"`
-	DynamicBaseline string        `json:"dynamic_baseline,omitempty"`
-	SearchHistory   []string      `json:"search_history,omitempty"`
-	RecentUID       string        `json:"recent_uid,omitempty"`
-	RecentVideos    []RecentVideo `json:"recent_videos,omitempty"`
-	HistoryPaused   bool          `json:"history_paused,omitempty"`
+	Parts           map[int64]PartProgress `json:"parts,omitempty"`
+	Queue           *SavedQueue            `json:"queue,omitempty"`
+	DynamicMarks    []DynamicMark          `json:"dynamic_marks,omitempty"`
+	DynamicBaseline string                 `json:"dynamic_baseline,omitempty"`
+	SearchHistory   []string               `json:"search_history,omitempty"`
+	RecentUID       string                 `json:"recent_uid,omitempty"`
+	RecentVideos    []RecentVideo          `json:"recent_videos,omitempty"`
+	HistoryPaused   bool                   `json:"history_paused,omitempty"`
 }
 
 // OpenedVideo contains no stream URLs, credentials or local file names.

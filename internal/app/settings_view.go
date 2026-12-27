@@ -24,8 +24,11 @@ var settingsPages = []section{
 
 func (a *App) settings(p theme.Palette) {
 	pages := settingsPages
-	ui.Row().Style(s.Size(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(204), s.Height(s.Fill), s.Background(p.RailBg), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Hairline), s.Padding(20, 12), s.Gap(4)).Children(func() {
+	panel := ui.Row().Style(s.Size(s.Fill))
+	size := panel.Size()
+	compact := func() bool { return size.Get().Width < 770 }
+	panel.Children(func() {
+		ui.Column().Style(s.Width(204), s.NoShrink(true), s.When(compact, s.Width(166)), s.Height(s.Fill), s.Background(p.RailBg), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Hairline), s.Padding(20, 12), s.Gap(4)).Children(func() {
 			ui.Text("设置").Style(theme.PageTitle, s.TextColor(p.Text), s.Padding(0, 12, 16))
 			a.settingsSearch(p, func() {
 				for i, item := range pages {
@@ -39,7 +42,7 @@ func (a *App) settings(p theme.Palette) {
 				}
 			})
 		})
-		ui.ScrollView().TrackScroll(a.scroll[tabs.SectionSettings]).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(24, 32)).Children(func() {
+		ui.ScrollView().TrackScroll(a.scroll[tabs.SectionSettings]).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(24, 32), s.When(compact, s.Padding(20, 16))).Children(func() {
 			a.settingsContent(p, pages)
 		})
 	})
@@ -137,6 +140,10 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					a.glassPreview(p)
 				})
 				group("播放器外观", func() {
+					a.playerLayoutSettings(p)
+					conditionalSettings(func() bool { return !a.cfg.Get().Appearance.LiteMode }, func() {
+						toggle("视频环境光", "用视频画面柔化播放器黑边", func(c *store.Config) *bool { return &c.Appearance.AmbientLight })
+					})
 					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.DrawerMode == "adaptive" }, func() {
 						choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
@@ -149,6 +156,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					floatSlider(a, p, "控制栏自动隐藏", "播放时鼠标停止移动后的等待时间，设为 0 表示不自动隐藏", w.SliderInputOptions{Max: 15, Step: .5, Decimals: 1, Unit: "秒", ZeroLabel: "不自动隐藏"}, 1, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
 				})
 				group("页面与排版", func() {
+					a.homeLayoutSettings(p)
 					a.railSettings(p)
 					a.settingRow("界面缩放", "调整整个应用的显示比例", func() {
 						w.SegmentedControl(p, []string{"85%", "90%", "100%", "110%", "125%", "150%"}, func() int { return scaleIndex(a.cfg.Get().Appearance.UIScale) }, func(i int) { a.setScale(scales[i]) }, 330)
@@ -183,7 +191,12 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					})
 					toggle("折叠连续动态", "同一 UP 主在半小时内连续发布的动态只展开第一条，保留阅读分界", func(c *store.Config) *bool { return &c.Navigation.FoldPosts })
 					toggle("隐藏已看完的视频", "在首页、动态、投稿和收藏中隐藏已有完整观看进度的视频", func(c *store.Config) *bool { return &c.Navigation.HideCompleted })
-					toggle("首页封面悬停预览", "鼠标停留半秒后静音播放前 15 秒，移开即停止，不计入观看历史", func(c *store.Config) *bool { return &c.Navigation.HomeCoverPreview })
+					toggle("折叠已屏蔽评论", "保留一行提示，点击可临时展开，关闭时直接隐藏", func(c *store.Config) *bool { return &c.Navigation.FoldFiltered })
+					toggle("评论树状显示", "按回复关系排列楼中楼，视频和动态评论均生效", func(c *store.Config) *bool { return &c.Navigation.ThreadedReplies })
+					toggle("首页连续观看入口", "在推荐页显示连续观看，用一个标签顺序播放当前推荐", func(c *store.Config) *bool { return &c.Navigation.ContinuousHome })
+					toggle("动态视频悬停预览", "停留半秒后静音分段预览", func(c *store.Config) *bool { return &c.Navigation.DynamicPreview })
+					toggle("直播悬停预览", "停留半秒后静音预览直播，最多 15 秒", func(c *store.Config) *bool { return &c.Navigation.LivePreview })
+					toggle("首页封面悬停预览", "悬停半秒后静音预览，横移鼠标定位片段，移开即停", func(c *store.Config) *bool { return &c.Navigation.HomeCoverPreview })
 				})
 				group("点击打开新标签行为", func() {
 					behavior := func(title string, backgroundFirst bool, field func(*store.Config) *bool) {
@@ -216,6 +229,8 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 
 			case 2:
 				group("播放结束后", func() {
+					toggle("播完退出全屏", "没有下一项且未单曲循环时退出全屏", func(c *store.Config) *bool { return &c.Player.ExitFullscreen })
+					intSlider(a, p, "后台音量", "切到其他页面或最小化后，保留原音量的百分比，画中画除外", w.SliderInputOptions{Min: 0, Max: 100, Step: 5, Unit: "%"}, func(c *store.Config) *int { return &c.Player.BackgroundVolume })
 					choice("自动播放下一个视频", "顺序连播会依次播放队列和右侧标签。推荐连播还会在末尾继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
 					toggle("播完移出稍后再看", "播放结束时，将已加载的稍后再看列表中的当前视频从 B 站移除", func(c *store.Config) *bool { return &c.Player.AutoRemoveLater })
 					toggle("连播时关闭上一页", "关闭后无法后退查看上一条视频的评论", func(c *store.Config) *bool { return &c.Navigation.AutoCloseQueuedTab })
@@ -254,6 +269,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						})
 					})
 					a.rateEditor(p)
+					a.rateRules(p)
 				})
 				group("音轨与进度条", func() {
 					choice("偏好音轨", "下次加载时生效，缺少所选音轨时优先使用标准音轨", []string{"标准", "杜比", "Hi-Res 无损"}, []string{"standard", "dolby", "flac"}, func(c *store.Config) *string { return &c.Player.PreferredAudio })
@@ -262,6 +278,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 
 				group("画面调节与均衡器", func() {
+					toggle("自动响度均衡", "减小不同视频间的音量差异，会增加音频处理开销", func(c *store.Config) *bool { return &c.Player.NormalizeAudio })
 					for i, name := range []string{"亮度", "对比度", "饱和度", "锐化", "低音 · 120 Hz", "中音 · 1 kHz", "高音 · 8 kHz"} {
 						opts := w.SliderInputOptions{Min: -100, Max: 100, Step: 1}
 						if i == 3 {
@@ -275,7 +292,9 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						intSlider(a, p, name, "", opts, func(c *store.Config) *int { return &c.Player.Tuning[i] })
 					}
 					a.settingRow("恢复原始画面和声音", "", func() {
-						ui.Button("重置").OnClick(func() { a.change(func(c *store.Config) { c.Player.Tuning = [7]int{} }) })
+						ui.Button("重置").OnClick(func() {
+							a.change(func(c *store.Config) { c.Player.Tuning = [7]int{}; c.Player.NormalizeAudio = false })
+						})
 					})
 				})
 				group("播放策略", func() {
@@ -305,6 +324,26 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				group("全局快捷键速查", func() { globalShortcuts(p) })
 			case 4:
 				group("显示", func() {
+					a.settingRow("弹幕预设", "一次调整字号、透明度、区域和密度，可继续微调", func() {
+						ui.Row().Style(s.Gap(6)).Children(func() {
+							for _, label := range []string{"清爽", "标准", "热闹"} {
+								ui.Button(label).OnClick(func() {
+									a.change(func(c *store.Config) {
+										d := &c.Player
+										switch label {
+										case "清爽":
+											d.DanmakuFontSize, d.DanmakuOpacity, d.DanmakuArea, d.DanmakuDensity = 19, .76, .30, 24
+										case "热闹":
+											d.DanmakuFontSize, d.DanmakuOpacity, d.DanmakuArea, d.DanmakuDensity = 24, 1, .85, 0
+										default:
+											ref := store.DefaultConfig().Player
+											d.DanmakuFontSize, d.DanmakuOpacity, d.DanmakuArea, d.DanmakuDensity = ref.DanmakuFontSize, ref.DanmakuOpacity, ref.DanmakuArea, ref.DanmakuDensity
+										}
+									})
+								})
+							}
+						})
+					})
 					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
 					floatSlider(a, p, "弹幕不透明度", "调整弹幕文字的可见度", w.SliderInputOptions{Min: 10, Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuOpacity })
 					intSlider(a, p, "字号", "弹幕文字大小", w.SliderInputOptions{Min: 12, Max: 48, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.DanmakuFontSize })
@@ -413,7 +452,7 @@ func (a *App) rateEditor(p theme.Palette) {
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			ui.TextInput(input).Placeholder("输入倍速，如 2.25").OnSubmit(add).Style(s.Width(144))
+			ui.TextInput(input).Placeholder("输入倍速，如 2.25").OnSubmit(add).Label("新增倍速档位").Style(s.Width(144))
 			w.ActionButton(ui.Button(""), w.Plus, "添加").OnClick(add)
 			ui.Spacer()
 			w.ActionButton(ui.Button(""), w.RotateCcw, "恢复默认").OnClick(func() {
@@ -486,11 +525,13 @@ func (a *App) accentSettings(p theme.Palette) {
 		ui.Text("主题强调色").Style(theme.Body, s.FontWeight(500))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Wrap(true)).Children(func() {
 			for _, opt := range []struct{ key, name string }{{"pink", "珊瑚粉"}, {"blue", "冰川蓝"}, {"green", "翠绿"}, {"amber", "琥珀金"}, {"system", "跟随系统"}} {
-				dot := theme.AccentColorFor(opt.key, false, theme.SystemAccent.Peek())
+				dot := theme.AccentColorFor(opt.key, p.Dark, theme.SystemAccent.Peek())
 				ui.ButtonBase().Label("强调色 · "+opt.name).OnClick(func() { a.change(func(c *store.Config) { c.Appearance.AccentColor = opt.key }) }).Style(
 					theme.TapMotion(), s.Height(32), s.Padding(0, 11), s.Gap(6), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)),
 					s.When(func() bool { return theme.AccentChoice.Get() == opt.key }, s.BorderColor(p.Accent), s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() {
-					ui.Box().Style(s.Size(13), s.Radius(theme.RadiusPill), s.Background(dot))
+					ui.Box().Style(s.Size(15), s.Radius(theme.RadiusPill), s.Background(dot), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Show(func() bool { return theme.AccentChoice.Get() == opt.key }, func() { ui.Icon(w.Check).Style(s.Size(12), s.TextColor(p.OnAccent)) })
+					})
 					ui.Text(opt.name).Style(theme.Caption, s.FontWeight(500))
 				})
 			}

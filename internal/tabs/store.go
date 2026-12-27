@@ -107,7 +107,7 @@ func (m *Manager) JumpToBrowse(sec BrowseSection) {
 func matchingVideo(list []Tab, v VideoSnapshot) TabID {
 	for _, t := range list {
 		other := t.Video
-		if other == nil {
+		if t.Sequence || other == nil {
 			continue
 		}
 		if v.IsPGC || other.IsPGC {
@@ -138,6 +138,11 @@ func (m *Manager) addTab(tab Tab, prefix string) TabID {
 			return tab.ID
 		}
 	}
+}
+
+// OpenSequence keeps the temporary playlist independent of matching user tabs.
+func (m *Manager) OpenSequence(v VideoSnapshot) TabID {
+	return m.addTab(Tab{Sequence: true, Kind: KindVideo, Title: v.Title, Video: &v}, "video-")
 }
 
 func (m *Manager) OpenVideo(v VideoSnapshot, activate bool) TabID {
@@ -236,6 +241,7 @@ func (m *Manager) UpdateUser(id TabID, fn func(*UserSnapshot)) {
 }
 
 func (m *Manager) pushClosed(t Tab, index int) {
+	t.Sequence = false
 	if len(m.closed) == maxClosed {
 		m.closed = slices.Delete(m.closed, 0, 1)
 	}

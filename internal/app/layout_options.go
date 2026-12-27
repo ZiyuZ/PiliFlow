@@ -1,0 +1,101 @@
+package app
+
+import (
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"slices"
+)
+
+func visibleLabels(all, order, hidden []string) []string {
+	out := make([]string, 0, len(all))
+	for _, list := range [][]string{order, all} {
+		for _, name := range list {
+			if slices.Contains(all, name) && !slices.Contains(out, name) && !slices.Contains(hidden, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+type layoutList struct {
+	title, desc string
+	labels      []string
+	fields      func(*store.Config) (order, hidden *[]string)
+}
+
+func (a *App) layoutEditor(p theme.Palette, l layoutList) {
+	open := ui.NewSignal(false)
+	a.settingRow(l.title, l.desc, func() { ui.Button("自定义").Label("自定义" + l.title).OnClick(func() { open.Set(true) }) })
+	w.DialogFrame(p, open, l.title, 420, 12, func(panel ui.Element, p theme.Palette) {
+		panel.Style(s.MaxHeight(s.Percent(90)))
+		w.DialogTitle(l.title, "关闭", func() { open.Set(false) }, func() {
+			ui.Button("恢复默认").OnClick(func() {
+				a.change(func(c *store.Config) {
+					order, hidden := l.fields(c)
+					if order != nil {
+						*order = nil
+					}
+					*hidden = nil
+				})
+			})
+		})
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(len(l.labels)*40), s.Gap(4)).Children(func() {
+			ui.Dynamic(func() {
+				c := a.cfg.Get()
+				order, hidden := l.fields(&c)
+				rows := l.labels
+				if order != nil {
+					rows = visibleLabels(rows, *order, nil)
+				}
+				move := func(i, j int) {
+					updated := slices.Clone(rows)
+					updated[i], updated[j] = updated[j], updated[i]
+					a.change(func(c *store.Config) { order, _ := l.fields(c); *order = updated })
+				}
+				for i, name := range rows {
+					ui.Row().Style(theme.ReorderMotion(), s.Height(36), s.Align(s.Center), s.Gap(6), s.Padding(0, 8), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.TabHoverBg))).Children(func() {
+						on := ui.NewSignal(!slices.Contains(*hidden, name))
+						ui.Checkbox(on, name).Disabled(func() bool { return order != nil && name == l.labels[0] }).OnChange(func() {
+							a.change(func(c *store.Config) {
+								_, h := l.fields(c)
+								if on.Peek() {
+									*h = slices.DeleteFunc(*h, func(v string) bool { return v == name })
+								} else {
+									*h = append(*h, name)
+								}
+							})
+							if l.title == "首页分区" && !on.Peek() && categories[a.category.Peek()] == name {
+								a.category.Set(0)
+								a.recommendations = homeBatches{}
+								a.reload(tabs.SectionHome)
+							}
+						})
+						if order != nil {
+							ui.Spacer()
+							w.IconButton(w.ChevronUp, "上移"+name, func() { move(i, i-1) }, s.Size(30)).Disabled(func() bool { return i == 0 })
+							w.IconButton(w.ChevronDown, "下移"+name, func() { move(i, i+1) }, s.Size(30)).Disabled(func() bool { return i == len(rows)-1 })
+						}
+					})
+				}
+			})
+		})
+	})
+}
+
+func (a *App) homeLayoutSettings(p theme.Palette) {
+	a.layoutEditor(p, layoutList{"首页分区", "调整分区的顺序和显示，保留推荐入口", categories, func(c *store.Config) (*[]string, *[]string) {
+		return &c.Navigation.HomeSections, &c.Navigation.HiddenSections
+	}})
+	a.layoutEditor(p, layoutList{"首页视频卡片", "选择封面和标题旁显示的信息", []string{"作者", "播放量", "发布日期", "时长", "观看进度"}, func(c *store.Config) (*[]string, *[]string) { return nil, &c.Navigation.HiddenCardFields }})
+}
+
+func (a *App) playerLayoutSettings(p theme.Palette) {
+	_, labels := drawerTabs(tabs.VideoSnapshot{})
+	a.layoutEditor(p, layoutList{"播放器抽屉页面", "调整视频详情页的顺序和显示，保留简介", labels, func(c *store.Config) (*[]string, *[]string) { return &c.Player.DrawerPages, &c.Player.HiddenDrawer }})
+	a.layoutEditor(p, layoutList{"控制栏按钮", "隐藏不常用的操作，快捷键仍然可用", []string{"下一个", "循环模式", "仅音频", "画中画", "截图", "画面变换", "倍速", "播放诊断"}, func(c *store.Config) (*[]string, *[]string) { return nil, &c.Player.HiddenControls }})
+}

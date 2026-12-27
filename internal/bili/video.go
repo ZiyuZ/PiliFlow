@@ -76,11 +76,13 @@ func (c *Client) FetchVideoDetail(ctx context.Context, bvid string) (VideoDetail
 	v := VideoDetail{
 		VideoItem: d.item(),
 		Pages:     d.Pages,
-		Likes:     d.Stat.Like,
 		Coins:     d.Stat.Coin,
 		Favorites: d.Stat.Favorite,
 		Shares:    d.Stat.Share,
 		Season:    d.Season.season(),
+	}
+	if d.Stat.Like != nil {
+		v.Likes = *d.Stat.Like
 	}
 	if v.CID == 0 && len(v.Pages) > 0 {
 		v.CID = v.Pages[0].CID
@@ -287,10 +289,6 @@ func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 	return s, nil
 }
 
-func (c *Client) FetchPlayStream(ctx context.Context, bvid string, cid int64, preferQN int) (PlayStream, error) {
-	return c.FetchPlayStreamWithPrefs(ctx, bvid, cid, preferQN, "auto")
-}
-
 func playQuery(bvid string, cid int64, qn int) url.Values {
 	if qn <= 0 {
 		qn = 127
@@ -299,7 +297,20 @@ func playQuery(bvid string, cid int64, qn int) url.Values {
 }
 
 func (c *Client) FetchPlayStreamWithPrefs(ctx context.Context, bvid string, cid int64, preferQN int, preferCodec string) (PlayStream, error) {
-	q := playQuery(bvid, cid, preferQN)
+	return c.fetchPlayStream(ctx, playQuery(bvid, cid, preferQN), preferQN, preferCodec)
+}
+
+// Homepage cards use the UGC play endpoint. The preview player limits
+// playback time locally and opens only the selected video representation.
+func (c *Client) FetchCoverPreview(ctx context.Context, bvid string, cid int64) (PlayStream, error) {
+	const qn = 32 // 480p, the web homepage default
+	q := playQuery(bvid, cid, qn)
+	q.Set("gaia_source", "view-card")
+	q.Set("from_client", "BROWSER")
+	return c.fetchPlayStream(ctx, q, qn, "auto")
+}
+
+func (c *Client) fetchPlayStream(ctx context.Context, q url.Values, preferQN int, preferCodec string) (PlayStream, error) {
 	var d playData
 	if err := c.signed(ctx, "/x/player/wbi/playurl", q, &d); err != nil {
 		return PlayStream{}, err

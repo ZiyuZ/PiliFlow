@@ -61,7 +61,7 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 		return nil
 	}
 	tab := n.tab
-	if tab == "" {
+	if tab == "" && id != a.continuousTab {
 		for _, existing := range a.tabs.Tabs.Peek() {
 			if existing.Video != nil && existing.Video.ID == v.ID {
 				tab = existing.ID
@@ -73,7 +73,7 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 	if tab != "" && a.ctrl.HasWarmSlot(string(tab)) {
 		return nil
 	}
-	restart := a.playIntent[tab] == finished || n.tab == "" && queueIndex(a.queue.Peek(), v.ID) >= 0
+	restart := id != a.continuousTab && (a.playIntent[tab] == finished || n.tab == "" && queueIndex(a.queue.Peek(), v.ID) >= 0)
 	if restart {
 		v.PositionSec = 0
 	}

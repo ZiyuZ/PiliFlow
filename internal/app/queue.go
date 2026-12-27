@@ -13,6 +13,9 @@ import (
 )
 
 type queueController struct {
+	continuousTab          tabs.TabID
+	continuousVideos       []tabs.VideoSnapshot
+	wheelUntil             time.Time
 	nextLoad               *nextLoad // owned only during the countdown's play command
 	watchLaterCount        *ui.Signal[int]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
@@ -24,6 +27,7 @@ type queueController struct {
 	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
 	history                []tabs.VideoSnapshot
 	historyUID             string
+	parts                  map[int64]store.PartProgress
 	historyVersion         *ui.Signal[int]
 	startedTab             tabs.TabID
 	opened                 *ui.Signal[map[string][]store.OpenedVideo]
@@ -136,7 +140,7 @@ func (a *App) queueVideos() []tabs.VideoSnapshot {
 	}
 	var q []tabs.VideoSnapshot
 	for _, t := range a.tabs.Tabs.Get() {
-		if t.Video != nil {
+		if t.Video != nil && !t.Sequence {
 			q = append(q, *t.Video)
 		}
 	}
@@ -158,14 +162,20 @@ func (a *queueController) resetShuffle() { a.shuffleCurrent = ""; a.shuffleOrder
 func (a *App) sortQueue(mode string) {
 	q, start := a.editableQueue()
 	a.resetShuffle()
+	order := make(map[string]int, len(a.queueOriginal))
+	for i, v := range a.queueOriginal {
+		order[v.ID] = i
+	}
 	slices.SortStableFunc(q[start:], func(x, y tabs.VideoSnapshot) int {
 		switch mode {
 		case "short":
 			return cmp.Compare(x.DurationSec, y.DurationSec)
 		case "long":
 			return cmp.Compare(y.DurationSec, x.DurationSec)
+		case "reverse":
+			return order[y.ID] - order[x.ID]
 		default:
-			return queueIndex(a.queueOriginal, x.ID) - queueIndex(a.queueOriginal, y.ID)
+			return order[x.ID] - order[y.ID]
 		}
 	})
 	a.queueSort.Set(mode)
@@ -223,6 +233,13 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 	if !ok || t.Video == nil || skip < 0 {
 		return nextVideo{}
 	}
+	if id == a.continuousTab {
+		i := queueIndex(a.continuousVideos, t.Video.ID)
+		if i >= 0 && i+1+skip < len(a.continuousVideos) {
+			return nextVideo{video: a.continuousVideos[i+1+skip]}
+		}
+		return nextVideo{}
+	}
 	q := a.queue.Get()
 	episodes := a.defaultEpisodes(id)
 	if len(episodes) > 0 {
@@ -270,7 +287,7 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 			after = true
 			continue
 		}
-		if !after || tab.Video == nil {
+		if !after || tab.Sequence || tab.Video == nil {
 			continue
 		}
 		// Reusing existing tabs can put already played items after the queue tail.
@@ -293,6 +310,10 @@ func (a *App) playNext(id tabs.TabID, n nextVideo) {
 	if n.video.ID != "" && n.video.ID == a.video(id).ID {
 		a.seek(0)
 		a.userPlay()
+		return
+	}
+	if id == a.continuousTab {
+		a.replaceContinuous(n.video)
 		return
 	}
 	if n.tab != "" {

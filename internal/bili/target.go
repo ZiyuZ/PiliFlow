@@ -65,12 +65,13 @@ func (c *Client) ResolveVideoTarget(ctx context.Context, input string) (string, 
 
 // LinkTarget is a validated destination, never a URL to fetch directly.
 type LinkTarget struct {
-	Part, Seconds       int
-	Timed               bool
-	SeasonID, EpisodeID int64
-	ArticleID, OpusID   int64
-	BVID                string
-	AID, RoomID, MID    int64
+	CommentID, CommentRoot int64
+	Part, Seconds          int
+	Timed                  bool
+	SeasonID, EpisodeID    int64
+	ArticleID, OpusID      int64
+	BVID                   string
+	AID, RoomID, MID       int64
 }
 
 // Construct external reading links from typed IDs. Never launch a server-supplied URL.
@@ -141,6 +142,11 @@ func playbackLink(u *url.URL, t LinkTarget, ok bool) (LinkTarget, bool) {
 	}
 	q := u.Query()
 	if t.BVID != "" || t.AID > 0 {
+		t.CommentID, _ = strconv.ParseInt(strings.TrimPrefix(u.Fragment, "reply"), 10, 64)
+		if t.CommentID == 0 {
+			t.CommentID, _ = strconv.ParseInt(q.Get("rpid"), 10, 64)
+		}
+		t.CommentRoot, _ = strconv.ParseInt(q.Get("root"), 10, 64)
 		if p, e := strconv.ParseUint(q.Get("p"), 10, 31); e == nil {
 			t.Part = int(p)
 		}

@@ -118,7 +118,7 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 			input := ui.NewSignal("")
 			add := func() { a.addBookmark(id, input.Peek()); input.Set("") }
 			ui.Row().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-				ui.TextInput(input).Placeholder("当前位置的备注（可选）").OnSubmit(add).Style(s.Width(0), s.Grow(1))
+				ui.TextInput(input).Placeholder("当前位置的备注（可选）").OnSubmit(add).Label("时间书签备注").Style(s.Width(0), s.Grow(1))
 				ui.Button("添加书签").OnClick(add)
 			})
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.Gap(6)).Children(func() {
@@ -134,7 +134,7 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 						save := func() { a.changeBookmark(id, key, m.Second, strings.TrimSpace(note.Peek()), false) }
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 							ui.Button(stamp(at)).OnClick(func() { a.seek(at) }).Style(theme.Tabular)
-							ui.TextInput(note).Placeholder("添加备注").OnSubmit(save).Style(s.Width(0), s.Grow(1))
+							ui.TextInput(note).Placeholder("添加备注").OnSubmit(save).Label("编辑书签备注").Style(s.Width(0), s.Grow(1))
 							ui.Show(func() bool { return m.Note != note.Get() }, func() { ui.Button("保存").OnClick(save) })
 							if v := a.video(id); v.IsPGC || v.BVID != "" {
 								w.IconButton(w.Share, "复制时间链接", func() { mygo.Clipboard.WriteText(videoLink(v, m.Second)); a.toast("已复制书签链接") })
@@ -151,7 +151,7 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 func (a *App) transcript(b *playback, p theme.Palette) {
 	query, slot := ui.NewSignal(""), ui.NewSignal("主字幕")
 	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.TextInput(query).Placeholder("搜索字幕内容").Style(s.Width(0), s.Grow(1))
+		ui.TextInput(query).Label("搜索字幕内容").Placeholder("搜索字幕内容").Style(s.Width(0), s.Grow(1))
 		ui.Show(func() bool { return b.vod.secondary.activeSub.Get() != 0 }, func() {
 			w.Select(slot, []string{"主字幕", "第二字幕"}).Style(s.Width(102))
 		})

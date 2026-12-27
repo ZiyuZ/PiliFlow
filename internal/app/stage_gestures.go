@@ -22,6 +22,7 @@ const (
 	boost
 	seeking
 	volumeDrag
+	panPicture
 	ignored
 )
 
@@ -73,6 +74,13 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 	})
 	surface := ui.Box().Label("视频画面").Style(s.Position(s.Absolute), s.Insets(0))
 	surface.OnScroll(func(e ui.ScrollEvent) bool {
+		if mode == idle && e.DY != 0 && a.continuousActive() {
+			if time.Now().After(a.wheelUntil) {
+				a.stepContinuous(int(math.Copysign(1, float64(e.DY))))
+			}
+			a.wheelUntil = time.Now().Add(350 * time.Millisecond)
+			return true
+		}
 		if mode != idle || !a.cfg.Peek().Player.WheelVolume || e.DY == 0 {
 			return false
 		}
@@ -118,12 +126,15 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			action()
 		}
 	}
+	var initial pictureView
 	move := func(px, py float64) {
 		dx, dy := px-x, py-y
 		if mode == pressed && math.Hypot(dx, dy) >= 8 {
 			stop(&hold)
 			mode = ignored
-			if a.cfg.Peek().Player.DragGestures {
+			if initial.zoom > 1 {
+				mode = panPicture
+			} else if a.cfg.Peek().Player.DragGestures {
 				if math.Abs(dx) >= math.Abs(dy) {
 					if c.Source.Peek().Kind != player.KindLive {
 						mode = seeking
@@ -143,6 +154,13 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			}
 			target = max(0, target)
 			show(fmt.Sprintf("%s / %s  (%+.0fs)", stamp(target), stamp(d), (target-start).Seconds()), false)
+		case panPicture:
+			v := initial
+			bounds := surface.Bounds()
+			xlim, ylim := bounds.W*(v.zoom-1)/2, bounds.H*(v.zoom-1)/2
+			v.x = min(xlim, max(-xlim, v.x+float32(dx)))
+			v.y = min(ylim, max(-ylim, v.y+float32(dy)))
+			a.picture.Set(v)
 		case volumeDrag:
 			setVolume(volume-dy/260, false)
 		}
@@ -161,6 +179,7 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			}
 			x, y, width = px, py, max(1, float64(surface.Bounds().W))
 			start, volume = c.Position.Peek(), c.Volume.Peek()
+			initial = a.picture.Peek()
 			mode = pressed
 			hold = ctx.After(350*time.Millisecond, func() {
 				if mode != pressed || c.Source.Peek().Kind == player.KindLive {

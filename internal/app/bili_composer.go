@@ -50,6 +50,7 @@ func (a *App) commentComposer(b *commentState, p theme.Palette) {
 				if root == 0 {
 					next.items = append([]bili.Comment{c}, next.items...)
 				} else {
+					c.ParentID = parent
 					next.items = slices.Clone(next.items)
 					for i, v := range next.items {
 						if v.RPID == root {
@@ -118,7 +119,7 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6), s.Radius(theme.RadiusMD), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.TextInput(b.bullet).Placeholder("发送弹幕…").OnSubmit(send).Style(s.Width(s.Fill))
+				ui.TextInput(b.bullet).Placeholder("发送弹幕…").OnSubmit(send).Label("发送弹幕").Style(s.Width(s.Fill))
 				if b.isVOD() {
 					labels := []string{"滚动", "顶部", "底部"}
 					w.MenuButton(ui.ButtonBase().Label("弹幕位置").Style(s.Gap(2), s.Padding(5), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary)), func(m *w.Menu) {

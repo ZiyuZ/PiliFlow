@@ -1,7 +1,6 @@
 package app
 
 import (
-	"math"
 	"slices"
 	"strconv"
 
@@ -100,7 +99,7 @@ func (c *cardAction) menu(sec tabs.BrowseSection) func(*w.Menu) {
 			m.Checked("加入稍后再看", saved).Disabled(saved || v.BVID == "").OnClick(func() { a.addWatchLater(v) })
 		}
 		m.Separator()
-		copyVideoItem(m, v)
+		a.videoMediaItems(m, v)
 	}
 }
 
@@ -158,7 +157,10 @@ func videoLink(v tabs.VideoSnapshot, sec int) string {
 	return url
 }
 
-func copyVideoItem(m *w.Menu, v tabs.VideoSnapshot) {
+func (a *App) videoMediaItems(m *w.Menu, v tabs.VideoSnapshot) {
+	if v.CoverURL != "" && fullImageURL(v.CoverURL) != "" {
+		m.Item("查看封面").OnClick(func() { a.openLightbox([]string{v.CoverURL}, 0) })
+	}
 	label, text := "复制视频链接", v.ID
 	if v.IsLive {
 		label, text = "复制直播间链接", "https://live.bilibili.com/"+strconv.FormatInt(v.RoomID, 10)
@@ -195,12 +197,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 			m.Item("重新加载视频", ui.ShortcutText(ui.Ctrl, ui.KeyR)).OnClick(a.reloadActive)
 		}
 		if !v.IsLive {
-			m.Submenu("播放倍速", func(m *w.Menu) {
-				cur := a.ctrl.Rate.Get()
-				for _, r := range a.cfg.Get().Player.PlaybackRates {
-					m.Radio(rateLabel(r), math.Abs(cur-r) < 0.01).OnClick(func() { a.chooseRate(r) })
-				}
-			})
+			m.Submenu("播放倍速", a.speedMenu)
 			m.Submenu("A-B 区间循环", a.rangeMenu)
 			m.Submenu("播放模式", func(m *w.Menu) {
 				for i, v := range loopModes {
@@ -243,7 +240,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 			m.Item("添加时间书签", ui.ShortcutText(0, a.key("bookmark"))).OnClick(func() { a.addBookmark(id, "") })
 		}
 		m.Item("截图", ui.ShortcutText(0, a.key("screenshot"))).OnClick(a.screenshot)
-		copyVideoItem(m, v)
+		a.videoMediaItems(m, v)
 		if !v.IsLive && (v.IsPGC || v.BVID != "") {
 			m.Item("复制当前时间链接").OnClick(func() {
 				mygo.Clipboard.WriteText(videoLink(v, int(a.ctrl.Position.Peek().Seconds())))

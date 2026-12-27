@@ -135,7 +135,7 @@ func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
 		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
 			ui.Text("消息").Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text), s.AlignSelf(s.Baseline))
 			w.FilterStrip(p, a.filterScroll(tabs.SectionMessages), "消息分类", func(add w.FilterButton) {
-				for i, name := range []string{"回复我的", "@我的", "收到的赞", "系统通知"} {
+				for i, name := range messageKinds {
 					add(name, func() bool { return in.kind.Get() == i }, func() { in.kind.Set(i); refresh() }, func() {
 						ui.DynamicOn(func() int { return in.unread.Get()[i] }, func(n int) {
 							if n > 0 {
@@ -154,9 +154,9 @@ func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
 					ui.Dynamic(func() {
 						switch {
 						case in.loading.Get():
-							ui.Column().Style(a.feedContent()).Children(func() {
-								for range 4 {
-									w.CompactRowSkeleton(p)
+							ui.Column().Label("正在加载消息").Style(a.feedContent(), s.Gap(theme.CardGap), s.Overflow(s.Clip)).Children(func() {
+								for range 5 {
+									ui.Box().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(16), s.Radius(theme.RadiusMD), s.Background(p.Surface)).Children(func() { w.CommentSkeleton(p) })
 								}
 							})
 						case in.problem.Get() != "":

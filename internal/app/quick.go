@@ -143,6 +143,14 @@ func (a *App) openTarget(t bili.LinkTarget) {
 	}
 	if id != "" {
 		a.openLinkedVideo(tabs.VideoSnapshot{ID: id, BVID: id, AID: t.AID, Title: id, Author: "哔哩哔哩"}, t)
+		if t.CommentID > 0 {
+			tab := a.tabs.ActiveID.Peek()
+			a.pendingComment[tab] = commentTarget{t.CommentRoot, t.CommentID}
+			a.tabs.UpdateVideo(tab, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabComments })
+			if b := a.live.Peek(); b.isVOD() && b.id == tab && b.vod.oid > 0 {
+				a.openVideoComments(b)
+			}
+		}
 	} else {
 		a.toast(errResolveLink.Error())
 	}
@@ -181,7 +189,7 @@ func (a *App) resolveInput(q string, interactive bool) {
 func (a *App) quickDialog(p theme.Palette) {
 	w.DialogFrame(p, a.quick, "快捷搜索与跳转", 660, 16, func(panel ui.Element, p theme.Palette) {
 		input, selected := ui.NewSignal(""), ui.NewSignal(-1)
-		stop, list, suggest := a.autocomplete()
+		stop, list, suggest := a.autocomplete(nil)
 		ui.OnCleanup(stop)
 		dismiss := func() { stop(); list.Set(nil); selected.Set(-1) }
 		ui.Watch(input.Get, func(q, _ string) { dismiss(); suggest(strings.TrimSpace(q)) })
@@ -235,7 +243,7 @@ func (a *App) quickDialog(p theme.Palette) {
 			choose(input.Peek())
 		}
 		w.DialogTitle("快捷搜索与跳转", "关闭快捷搜索", func() { a.quick.Set(false) }, nil)
-		w.SearchBar(p, input, ui.NewSignal(true), list, selected, submit, dismiss, nil, keyword)
+		w.SearchBar(p, input, ui.NewSignal(true), list, selected, submit, dismiss, nil, keyword, nil)
 		ui.Dynamic(func() {
 			hits := matches()
 			if len(hits) == 0 {

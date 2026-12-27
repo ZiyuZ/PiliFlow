@@ -8,10 +8,10 @@ import (
 )
 
 type reply struct {
-	Rpid, Ctime, Like int64
-	Rcount            int `json:"rcount"`
-	Action            int `json:"action"`
-	UpAction          struct {
+	Rpid, Parent, Ctime, Like int64
+	Rcount                    int `json:"rcount"`
+	Action                    int `json:"action"`
+	UpAction                  struct {
 		Like bool `json:"like"`
 	} `json:"up_action"`
 	Member struct {
@@ -36,6 +36,7 @@ type reply struct {
 func commentFromReply(r reply, pinned bool) Comment {
 	c := Comment{
 		RPID:        r.Rpid,
+		ParentID:    r.Parent,
 		TimeUnix:    r.Ctime,
 		Likes:       r.Like,
 		Author:      r.Member.Uname,

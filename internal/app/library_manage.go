@@ -104,6 +104,11 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 		}
 	}, func(ok bool) {
 		if ok && sec == tabs.SectionHistory {
+			for cid, part := range a.parts {
+				if part.BVID == v.BVID {
+					delete(a.parts, cid)
+				}
+			}
 			a.replaceHistory(without(a.history))
 		}
 		if current := f.state.Peek(); current != &next {
@@ -148,6 +153,7 @@ func (a *App) clearLibrary(sec tabs.BrowseSection, work func(context.Context) er
 			return
 		}
 		if sec == tabs.SectionHistory {
+			a.parts = nil
 			a.replaceHistory(nil)
 		}
 		if sec == tabs.SectionWatchLater {
@@ -287,6 +293,7 @@ func (a *App) deleteFolder(id int64) {
 		if !ok {
 			return
 		}
+		a.clearFolderRule(id)
 		d := f.state.Peek()
 		if d == nil || d.loading || d.loadingMore {
 			a.reload(tabs.SectionFavorites)
@@ -333,9 +340,15 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 		})
 	})
 	confirm := w.ConfirmDialog(p, "删除收藏夹", "将删除此收藏夹及其全部收藏记录，此操作无法撤销。", func() { a.deleteFolder(removing.ID) })
+	configureRule, organize := a.folderRuleDialog(p), a.organizeFolderDialog(p)
 	menu := func(folder bili.FavFolder, first bool) func(*w.Menu) {
 		return func(m *w.Menu) {
 			m.Item("编辑收藏夹").OnClick(func() { edit(folder) })
+			m.Item("自动整理规则").OnClick(func() { configureRule(folder) })
+			if d := a.feeds[tabs.SectionFavorites].state.Peek(); d != nil && d.folderID == folder.ID {
+				m.Item("整理已加载的视频…").Disabled(len(d.items) == 0).OnClick(func() { organize(d) })
+			}
+			m.Separator()
 			m.Item("清理失效视频").OnClick(func() {
 				a.libraryWrite(func(ctx context.Context) error { return a.bili.CleanInvalidFavs(ctx, folder.ID) }, func(ok bool) {
 					if ok {
@@ -387,8 +400,17 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 			}
 			w.SegmentedControl(p, []string{"最近收藏", "最多播放", "最新发布"}, func() int { return max(0, slices.Index(orders, d.order)) }, func(i int) { apply(orders[i], d.query) }, 270)
 			ui.Spacer()
-			ui.TextInput(query).Placeholder("搜索当前收藏夹…").OnSubmit(func() { apply(d.order, query.Peek()) }).Label("搜索当前收藏夹").Style(s.Width(216))
-			w.IconButton(w.X, "清除收藏夹搜索", func() { query.Set(""); apply(d.order, "") }, s.Size(28))
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Width(246), s.MaxWidth(s.Fill)).Children(func() {
+				submit := func() { apply(d.order, query.Peek()) }
+				ui.TextInput(query).Placeholder("搜索当前收藏夹…").OnSubmit(submit).Label("搜索当前收藏夹").Style(s.Width(0), s.Grow(1))
+				ui.DynamicOn(func() bool { return d.query != "" && query.Get() == d.query }, func(applied bool) {
+					if applied {
+						w.IconButton(w.X, "清除收藏夹搜索", func() { query.Set(""); apply(d.order, "") }, s.Size(28))
+						return
+					}
+					w.IconButton(w.Search, "搜索收藏夹视频", submit, s.Size(28)).Disabled(func() bool { return d.loading || strings.TrimSpace(query.Get()) == d.query })
+				})
+			})
 		})
 	})
 }

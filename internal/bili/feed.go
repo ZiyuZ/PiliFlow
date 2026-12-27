@@ -84,8 +84,11 @@ type archive struct {
 	PlaybackPercent        float64 `json:"playback_position"`
 	Pubdate                int64
 	Owner                  owner
-	Stat                   struct{ View, Danmaku, Like, Coin, Favorite, Share int64 }
-	RcmdReason             reason `json:"rcmd_reason"`
+	Stat                   struct {
+		View, Danmaku, Coin, Favorite, Share int64
+		Like                                 *int64
+	}
+	RcmdReason reason `json:"rcmd_reason"`
 }
 
 func (a archive) item() VideoItem {
@@ -114,11 +117,21 @@ func (a archive) item() VideoItem {
 }
 
 func videos(rows []archive) []VideoItem {
+	return archiveItems(rows, false)
+}
+
+func archiveItems(rows []archive, home bool) []VideoItem {
 	items := make([]VideoItem, 0, len(rows))
-	for _, a := range rows {
-		if a.Bvid != "" {
-			items = append(items, a.item())
+	for _, r := range rows {
+		if r.Bvid == "" {
+			continue
 		}
+		v := r.item()
+		if home && v.Views > 0 && r.Stat.Like != nil && *r.Stat.Like >= 0 {
+			pct := 100 * float64(*r.Stat.Like) / float64(v.Views)
+			v.HomeLikePct = &pct
+		}
+		items = append(items, v)
 	}
 	return items
 }
@@ -134,7 +147,7 @@ func (c *Client) HomeFeed(ctx context.Context, freshIdx int) ([]VideoItem, error
 	if err := c.signed(ctx, "/x/web-interface/wbi/index/top/feed/rcmd", q, &d); err != nil {
 		return nil, err
 	}
-	return videos(d.Item), nil
+	return archiveItems(d.Item, true), nil
 }
 
 // The ranking is a single snapshot. Only the legacy archive listing has pages.

@@ -59,6 +59,10 @@ func (a *App) dropWarm(id tabs.TabID) {
 }
 
 func (a *App) forgetTab(id tabs.TabID) {
+	if a.continuousTab == id {
+		a.continuousTab = ""
+		a.continuousVideos = nil
+	}
 	delete(a.linkJump, id)
 	delete(a.pendingComment, id)
 	if a.coldID == id {

@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -21,7 +23,7 @@ type feedController struct {
 	feeds                  map[tabs.BrowseSection]*feed
 	searches               map[tabs.TabID]*searchTab
 	users                  map[tabs.TabID]*userSpaceState
-	freshIdx               int
+	recommendations        homeBatches
 	dynamicFilter          *ui.Signal[int]
 	liveFollowedStrip      *ui.ScrollState
 	dynamicUnread          *ui.Signal[int]
@@ -41,17 +43,19 @@ type feedController struct {
 	hotSession             context.Context
 	searchHistory          *ui.Signal[[]string]
 	stopDynamicPoll        context.CancelFunc
+	homeSource             *ui.Signal[string]
+	guest                  *bili.Client
 	category               *ui.Signal[int]
 	liveFeed, followedLive *feed
 }
 
 func newFeedController() feedController {
 	return feedController{
-		cloudRules:        ui.NewSignal((*bili.DanmakuRules)(nil)),
-		social:            newSocial(),
-		favoritesCount:    ui.NewSignal(-1),
-		searches:          make(map[tabs.TabID]*searchTab),
-		category:          ui.NewSignal(0),
+		cloudRules:     ui.NewSignal((*bili.DanmakuRules)(nil)),
+		social:         newSocial(),
+		favoritesCount: ui.NewSignal(-1),
+		searches:       make(map[tabs.TabID]*searchTab),
+		category:       ui.NewSignal(0), homeSource: ui.NewSignal("默认推荐"), guest: bili.NewClient(),
 		dismissedBVIDs:    make(map[string]bool),
 		filterVersion:     ui.NewSignal(0),
 		dynamicFilter:     ui.NewSignal(0),
@@ -122,7 +126,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 		// Only commit the recommendation cursor on success. A retry uses
 		// the same page even after a rapid burst of refreshes.
 		if rid == 0 && same {
-			idx = a.freshIdx + 1
+			idx = a.recommendations.freshIdx + 1
 		} else if data.seasonType != 0 && same && old.more {
 			data.page = old.page
 		}
@@ -130,6 +134,11 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
 	source := a.social.source.Peek()
 	c := a.bili
+	homeSource := a.homeSource.Peek()
+	if sec == tabs.SectionHome && rid == 0 && homeSource == "游客推荐" {
+		c = a.guest
+		data.options.Guest = true
+	}
 	a.request(f, data, func(ctx context.Context, d *feedData) error {
 		var err error
 		var rows []bili.VideoItem
@@ -143,7 +152,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 				}
 				return err
 			}
-			rows, d.more, err = loadHome(ctx, c, d, category, rid, idx)
+			rows, d.more, err = loadHome(ctx, c, d, category, rid, idx, homeSource)
 		case tabs.SectionHot:
 			rows, err = c.Popular(ctx, d.page+1)
 			d.more = len(rows) > 0
@@ -184,7 +193,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 			a.setDynamicBaseline(baseline)
 		}
 		if sec == tabs.SectionHome && rid == 0 {
-			a.freshIdx = idx
+			a.recommendations.freshIdx = idx
 		}
 		if sec == tabs.SectionWatchLater {
 			videos := make([]tabs.VideoSnapshot, 0, len(d.items))
@@ -259,9 +268,37 @@ func (a *App) checkDynamicUpdates(ctx context.Context) {
 	}()
 }
 
-func loadHome(ctx context.Context, c *bili.Client, d *feedData, category string, rid, idx int) ([]bili.VideoItem, bool, error) {
+func loadHome(ctx context.Context, c *bili.Client, d *feedData, category string, rid, idx int, source string) ([]bili.VideoItem, bool, error) {
 	if rid == 0 {
+		switch source {
+		case "热门视频":
+			rows, err := c.Popular(ctx, idx+1)
+			return rows, len(rows) > 0, err
+		case "关注投稿":
+			page, err := c.VideoFeed(ctx, d.offset)
+			if err != nil {
+				return nil, false, err
+			}
+			var rows []bili.VideoItem
+			for _, p := range page.Posts {
+				if p.Video != nil && p.Type != "forward" {
+					rows = append(rows, *p.Video)
+				}
+			}
+			more := page.HasMore && page.Offset != "" && page.Offset != d.offset
+			d.offset = page.Offset
+			return rows, more, nil
+		}
 		rows, err := c.HomeFeed(ctx, idx)
+		if source == "高赞优先" {
+			rate := func(v bili.VideoItem) float64 {
+				if v.HomeLikePct == nil {
+					return -1
+				}
+				return *v.HomeLikePct
+			}
+			slices.SortStableFunc(rows, func(a, b bili.VideoItem) int { return cmp.Compare(rate(b), rate(a)) })
+		}
 		return rows, len(rows) > 0, err
 	}
 	if d.regionSearch == "" {

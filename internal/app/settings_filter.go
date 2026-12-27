@@ -24,10 +24,11 @@ func (a *App) filterSettings(p theme.Palette, group func(string, func())) {
 		a.settingsToggle("评论区", "", func(c *store.Config) *bool { return &c.Filter.Scopes.Comments })
 	})
 	group("视频过滤", func() {
+		intSlider(a, p, "首页最低点赞率", "隐藏点赞数占播放量比例低于此值的推荐，缺少数据时保留", w.SliderInputOptions{Max: 20, Step: 1, Unit: "%", ZeroLabel: "不限"}, func(c *store.Config) *int { return &c.Filter.HomeMinLikePct })
 		intSlider(a, p, "隐藏过短视频（秒）", "", w.SliderInputOptions{Max: 600, Step: 10, ZeroLabel: "不限"}, func(c *store.Config) *int { return &c.Filter.MinDurationSec })
 		intSlider(a, p, "隐藏过长视频（分钟）", "", w.SliderInputOptions{Max: 240, Step: 5, ZeroLabel: "不限"}, func(c *store.Config) *int { return &c.Filter.MaxDurationMin })
 		a.filterRules(p, "标题关键词黑名单", "", func(f *store.FilterConfig) *[]string { return &f.BlockedKeywords }, false)
-		a.filterRules(p, "标题关键词白名单", "命中白名单时跳过关键词、UP 主名称匹配和时长规则", func(f *store.FilterConfig) *[]string { return &f.WhitelistKeywords }, false)
+		a.filterRules(p, "标题关键词白名单", "命中后跳过关键词、UP 主名称、时长和点赞率规则", func(f *store.FilterConfig) *[]string { return &f.WhitelistKeywords }, false)
 		a.filterRules(p, "UP 主名称规则", "", func(f *store.FilterConfig) *[]string { return &f.BlockedAuthorRules }, false)
 		a.authorChips(p, "已屏蔽 UP 主", videoAuthors)
 		a.filterRules(p, "已屏蔽视频（BV 号）", "", func(f *store.FilterConfig) *[]string { return &f.BlockedBVIDs }, true)
@@ -37,6 +38,21 @@ func (a *App) filterSettings(p theme.Palette, group func(string, func())) {
 		a.settingsToggle("隐藏带图评论", "", func(c *store.Config) *bool { return &c.Filter.CommentHidePictures })
 		a.filterRules(p, "评论关键词黑名单", "", func(f *store.FilterConfig) *[]string { return &f.CommentBlockKeywords }, false)
 		a.authorChips(p, "已屏蔽评论用户", commentUsers)
+		sample := ui.NewSignal("")
+		a.settingRow("试用评论关键词", "模拟 6 级用户发布的纯文字评论，仅在本地匹配", func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.TextInput(sample).Label("试用评论关键词").Placeholder("输入一段评论").Style(s.Width(186))
+				ui.Text(func() string {
+					if sample.Get() == "" {
+						return ""
+					}
+					if a.filterEngine().MatchComment(filter.CommentInput{AuthorLevel: 6, Content: sample.Get()}) {
+						return "会屏蔽"
+					}
+					return "会显示"
+				}).Style(theme.Caption, s.TextColor(p.AccentText))
+			})
+		})
 	})
 	group("动态过滤", func() {
 		a.settingsToggle("隐藏转发动态", "", func(c *store.Config) *bool { return &c.Filter.DynamicHideForward })

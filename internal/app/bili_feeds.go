@@ -93,6 +93,7 @@ func (d *feedData) hasItems() bool {
 }
 
 type feed struct {
+	guestSearch   bool
 	autoFillPages int
 	state         *ui.Signal[*feedData]
 	cancel        context.CancelFunc
@@ -102,13 +103,17 @@ type feed struct {
 func newFeed() *feed { return &feed{state: ui.NewSignal((*feedData)(nil))} }
 
 func (f *feed) reset() {
+	f.stopRequest()
 	f.autoFillPages = 0
+	f.state.Set(nil)
+}
+
+func (f *feed) stopRequest() {
 	if f.cancel != nil {
 		f.cancel()
 		f.cancel = nil
 	}
 	f.gen++
-	f.state.Set(nil)
 }
 
 func (a *App) request(f *feed, initial feedData, fetch func(context.Context, *feedData) error, done func(*feedData)) {
@@ -117,12 +122,9 @@ func (a *App) request(f *feed, initial feedData, fetch func(context.Context, *fe
 
 // Only the main thread changes feed state. Each request owns its result until dispatch.
 func (a *App) requestWithContext(parent context.Context, f *feed, initial feedData, fetch func(context.Context, *feedData) error, done func(*feedData)) {
-	if f.cancel != nil {
-		f.cancel()
-	}
+	f.stopRequest()
 	ctx, cancel := context.WithCancel(parent)
 	f.cancel = cancel
-	f.gen++
 	gen := f.gen
 	initial.loading = !initial.loadingMore
 	initial.errText, initial.errTitle = "", ""
@@ -163,7 +165,7 @@ func (a *App) requestWithContext(parent context.Context, f *feed, initial feedDa
 			}
 			result.loading, result.loadingMore = false, false
 			if err != nil {
-				if a.auth.Peek().IsSignedIn() && a.expireAuth(err) {
+				if !initial.options.Guest && a.auth.Peek().IsSignedIn() && a.expireAuth(err) {
 					if gen != f.gen {
 						return
 					}
@@ -189,8 +191,16 @@ func (a *App) requestWithContext(parent context.Context, f *feed, initial feedDa
 			}
 			if retained != "" {
 				f.autoFillPages = 0
+				scroll := a.scroll[retained]
+				if retained == tabs.SectionHome && pending.homeCategory == 0 && result.hasItems() {
+					y := a.tabs.BrowseScroll[retained]
+					if scroll != nil {
+						y = scroll.Y()
+					}
+					a.recommendations.remember(&pending, y)
+				}
 				a.tabs.BrowseScroll[retained] = 0
-				if scroll := a.scroll[retained]; scroll != nil {
+				if scroll != nil {
 					scroll.ScrollTo(0, 0)
 				}
 			}
@@ -517,7 +527,7 @@ func snapshot(item bili.VideoItem) tabs.VideoSnapshot {
 	return tabs.VideoSnapshot{
 		ID: item.BVID, BVID: item.BVID, AID: item.AID, CID: item.CID,
 		Title: item.Title, Author: item.Author, AuthorMID: item.AuthorMID, CoverURL: item.CoverURL,
-		DurationSec: float64(item.DurationSec), CoverProgress: progress,
+		DurationSec: float64(item.DurationSec), CoverProgress: progress, HomeLikePct: item.HomeLikePct,
 	}
 }
 

@@ -11,6 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+var messageKinds = [4]string{"回复我的", "@我的", "收到的赞", "系统通知"}
+
 func (a *App) railSettings(p theme.Palette) {
 	open := ui.NewSignal(false)
 	a.settingRow("侧边栏", "调整页面顺序、可见性和数字气泡", func() {
@@ -23,6 +25,7 @@ func (a *App) railSettings(p theme.Palette) {
 				a.change(func(c *store.Config) {
 					nav, defaults := &c.Navigation, store.DefaultConfig().Navigation
 					nav.RailOrder, nav.HiddenRailItems = nil, nil
+					nav.OmitMessages = [4]bool{}
 					for _, field := range railBadges {
 						*field(nav) = *field(&defaults)
 					}
@@ -31,6 +34,17 @@ func (a *App) railSettings(p theme.Palette) {
 		})
 		ui.Text("拖动页面或点击箭头排序。隐藏后仍可按 Ctrl+K 打开。").Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill))
 		a.railEditor(p)
+		conditionalSettings(func() bool { return a.cfg.Get().Navigation.ShowMessageBadge }, func() {
+			ui.Text("计入消息角标").Style(theme.Caption, s.TextColor(p.TextMuted))
+			ui.Row().Style(s.Wrap(true), s.Gap(12), s.PaddingTop(6)).Children(func() {
+				for i, name := range messageKinds {
+					enabled := func() bool { return !a.cfg.Get().Navigation.OmitMessages[i] }
+					on := ui.NewSignal(ui.Untrack(enabled))
+					ui.Watch(enabled, func(v, _ bool) { on.Set(v) })
+					ui.Checkbox(on, name).OnChange(func() { a.change(func(c *store.Config) { c.Navigation.OmitMessages[i] = !on.Peek() }) })
+				}
+			})
+		})
 	})
 }
 

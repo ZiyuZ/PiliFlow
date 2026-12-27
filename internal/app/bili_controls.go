@@ -76,21 +76,34 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 	})
 }
 
-func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
+func (a *App) toggleBullets() {
+	a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled })
+}
+
+func (a *App) openDanmakuDrawer(id tabs.TabID) {
+	if a.requireLogin() {
+		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabDanmaku })
+	}
+}
+
+func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
 		if b == nil || b.id != id {
 			return
 		}
 		button := s.Of(theme.TapMotion(), s.Padding(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
-		ui.ButtonBase().Label("切换弹幕").Style(button).OnClick(func() { a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled }) }).Children(func() {
-			ui.Text("弹").Style(theme.Body, s.FontWeight(600), s.TextColor(p.TextMuted), s.When(func() bool { return a.cfg.Get().Player.DanmakuEnabled }, s.TextColor(p.Accent)))
-		})
-		w.IconButton(w.Send, "发送弹幕", func() {
-			if !a.requireLogin() {
-				return
+		if !small {
+			bulletLabel := func() string {
+				if a.cfg.Get().Player.DanmakuEnabled {
+					return "关闭弹幕"
+				}
+				return "开启弹幕"
 			}
-			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabDanmaku })
-		}, s.Size(26), s.TextColor(p.TextSecondary), s.Hover(s.TextColor(p.Accent)))
+			ui.ButtonBase().Label(bulletLabel).Tooltip(bulletLabel).Style(button).OnClick(a.toggleBullets).Children(func() {
+				ui.Text("弹").Style(theme.Body, s.FontWeight(600), s.TextColor(p.TextMuted), s.When(func() bool { return a.cfg.Get().Player.DanmakuEnabled }, s.TextColor(p.Accent)))
+			})
+			w.IconButton(w.Send, "发送弹幕", func() { a.openDanmakuDrawer(id) }, s.Size(28), s.TextColor(p.TextSecondary), s.Hover(s.TextColor(p.Accent)))
+		}
 		if b.isVOD() {
 			a.subtitleButton(b, p)
 		}
@@ -98,7 +111,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
 			if st == nil || len(st.options) == 0 {
 				return
 			}
-			w.MenuButton(ui.ButtonBase().Label("切换清晰度").Style(button), func(m *w.Menu) {
+			w.MenuButton(ui.ButtonBase().Label("切换清晰度").Tooltip(st.label).Style(button, s.MaxWidth(78)), func(m *w.Menu) {
 				if b.isVOD() && len(b.vod.audioTracks) > 1 {
 					m.Submenu("音轨", func(m *w.Menu) {
 						for _, track := range b.vod.audioTracks {

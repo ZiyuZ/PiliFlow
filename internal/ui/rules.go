@@ -24,7 +24,7 @@ func RemovableChip(p theme.Palette, name, removeLabel string, activate, remove f
 			ui.Text(name).Style(theme.Body, theme.Tabular, s.Padding(6, 8))
 		}
 		if remove != nil {
-			IconButton(X, removeLabel, remove, s.Size(22), s.Radius(11), s.TextColor(p.TextFaint), s.Hover(s.TextColor(p.Danger), s.Background(p.Hairline)))
+			IconButton(X, removeLabel, remove, s.Size(26), s.Radius(13), s.TextColor(p.TextFaint), s.Hover(s.TextColor(p.Danger), s.Background(p.Hairline)))
 		}
 	})
 }

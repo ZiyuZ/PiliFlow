@@ -24,6 +24,11 @@ func FilterStrip(p theme.Palette, strip *ui.ScrollState, name string, content fu
 			track.Children(func() {
 				content(func(label string, selected func() bool, choose func(), trailing ...func()) ui.Element {
 					button := filterOption(p, label, selected, choose, !static, trailing...)
+					ui.Effect(func() {
+						if selected() && viewport.Get().Width > 0 {
+							button.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+						}
+					})
 					if !static {
 						buttons = append(buttons, button)
 						states = append(states, selected)
@@ -53,8 +58,8 @@ func FilterStrip(p theme.Palette, strip *ui.ScrollState, name string, content fu
 				moveStrip(strip, direction*min(180, viewport.Get().Width), 0, false)
 			}
 			ui.Row().Style(s.NoShrink(true)).Children(func() {
-				IconButton(ChevronLeft, "向左查看"+name, func() { move(-1) }, s.Size(26), s.When(func() bool { return strip.X() <= 0 }, s.Opacity(.35)))
-				IconButton(ChevronRight, "向右查看"+name, func() { move(1) }, s.Size(26), s.When(func() bool { return strip.X() >= strip.MaxX() }, s.Opacity(.35)))
+				NavButton(p, ChevronLeft, "向左查看"+name, func() bool { return strip.X() > .5 }, func() { move(-1) })
+				NavButton(p, ChevronRight, "向右查看"+name, func() bool { return strip.X() < strip.MaxX()-.5 }, func() { move(1) })
 			})
 		})
 	})

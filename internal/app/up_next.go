@@ -13,19 +13,12 @@ import (
 
 const upNextWidth = 310
 
-func upNextPose(stageW float32, bar ui.Size, open, overlay bool) s.Transform {
-	pose := s.Transform{Scale: 1}
-	if open {
-		pose.X = -drawerWidth()
-		if overlay {
-			pose.X -= 12
-		}
-	}
-	controls := controlsPose(stageW, open, overlay)
-	right := stageW/2 + controls.X + bar.Width*controls.Scale/2
+func upNextPose(stageW float32, bar ui.Size, layout controlLayout) s.Transform {
+	pose := s.Transform{Scale: 1, X: -layout.inset}
+	right := stageW/2 + layout.x + bar.Width/2
 	left := stageW - 20 + pose.X - upNextWidth
 	if left < right+12 {
-		pose.Y = -bar.Height*(1+controls.Scale)/2 - 12
+		pose.Y = -bar.Height - 12
 	}
 	return pose
 }
@@ -42,13 +35,15 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, pose func() s.Transform) {
 		if b := a.live.Get(); b.isVOD() && b.id == id && b.vod.preview {
 			return false
 		}
-		return !a.sleepStop && a.sleepTimer.Get() != -1 && p.LoopMode != "single" && p.AutoPlayNext != "off"
+		return !a.sleepStop && a.sleepTimer.Get() != -1 && p.LoopMode != "single" && (id == a.continuousTab || p.AutoPlayNext != "off")
 	}
 	previous := a.ctrl.Status.Peek()
 	ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
-		if status == player.Ended && previous != player.Ended && a.playIntent[id] == resumeOnReturn && canAdvance() {
-			if _, _, ok := a.resolveNextVideo(id); ok {
+		if status == player.Ended && previous != player.Ended && a.playIntent[id] == resumeOnReturn {
+			if canAdvance() && a.nextAt(id, 0) != (nextVideo{}) {
 				skip.Set(0)
+			} else if a.full.Peek() && a.cfg.Peek().Player.ExitFullscreen && a.cfg.Peek().Player.LoopMode != "single" && a.tabs.ActiveID.Peek() == id {
+				a.fullscreen()
 			}
 		} else {
 			cancel()

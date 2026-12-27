@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,6 +18,10 @@ import (
 )
 
 type commentThread struct {
+	fold             func() bool
+	openLink         func(string)
+	videoURL         string
+	threaded         func() bool
 	seek             func(time.Duration)
 	duration         float64
 	state            *commentState
@@ -33,11 +38,21 @@ type commentThread struct {
 }
 
 func (a *App) thread(b *commentState) commentThread {
+	var base string
 	var seek func(time.Duration)
 	if v := a.live.Peek(); v.isVOD() && v.vod.commentState == b {
 		seek = a.seek
+		item := a.video(v.id)
+		if item.BVID != "" && !item.IsPGC {
+			base = videoLink(item, -1)
+		}
 	}
-	return commentThread{seek: seek, duration: a.ctrl.Duration.Peek().Seconds(),
+	return commentThread{fold: func() bool { return a.cfg.Get().Navigation.FoldFiltered }, videoURL: base, openLink: func(raw string) {
+		if d := a.dynamicComments.Peek(); d != nil && d.state == b {
+			a.closeDynamicComments()
+		}
+		a.openContentLink(raw)
+	}, threaded: func() bool { return a.cfg.Get().Navigation.ThreadedReplies }, seek: seek, duration: a.ctrl.Duration.Peek().Seconds(),
 		state:          b,
 		compose:        func(p theme.Palette) { a.commentComposer(b, p) },
 		openLightbox:   a.openLightbox,
@@ -68,11 +83,24 @@ func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 	if a.seek != nil {
 		modes = append(modes, "带时间点")
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.NoShrink(true)).Children(func() {
-		ui.TextInput(b.search).Placeholder("搜索已加载评论").Style(s.Width(0), s.Grow(1))
-		if len(modes) > 1 {
-			w.Select(b.filter, modes).Label("评论筛选").Style(s.Width(114))
-		}
+	toolbar := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.NoShrink(true))
+	size := toolbar.Size()
+	compact := func() bool { return len(modes) > 1 && size.Get().Width < 412 }
+	toolbar.Style(s.When(compact, s.Direction(s.Vertical))).Children(func() {
+		ui.Row().Style(s.Width(0), s.Grow(1), s.Align(s.Center), s.Gap(4),
+			s.When(compact, s.Width(s.Fill), s.Grow(0))).Children(func() {
+			ui.TextInput(b.search).Label("搜索已加载评论").Placeholder("搜索已加载评论").Style(s.Width(0), s.Grow(1))
+			ui.Show(func() bool { return b.search.Get() != "" }, func() {
+				w.IconButton(w.X, "清除评论搜索", func() { b.search.Set("") }, s.Size(28))
+			})
+		})
+		ui.Row().Style(s.Gap(6), s.NoShrink(true), s.When(compact, s.Width(s.Fill))).Children(func() {
+			flex := s.When(compact, s.Width(0), s.Grow(1))
+			w.Select(b.localOrder, []string{"默认顺序", "点赞最多", "回复最多", "最早发布"}).Label("已加载评论排序").Style(s.Width(106), flex)
+			if len(modes) > 1 {
+				w.Select(b.filter, modes).Label("评论筛选").Style(s.Width(114), flex)
+			}
+		})
 	})
 	if scroll != nil {
 		ui.ScrollView().TrackScroll(scroll).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(p) })
@@ -118,50 +146,54 @@ func (a commentThread) commentContent(c bili.Comment, p theme.Palette) {
 		rest = rest[start+len(key):]
 	}
 	if len(parts) == 0 {
-		ui.Text(c.Content).Style(theme.Body, s.LineHeight(1.5))
+		linkedText(c.Content, p, a.openLink).Style(theme.Body, s.Width(s.Fill), s.LineHeight(1.5))
 	} else {
 		ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(2)).Children(func() {
 			for _, part := range parts {
 				if part.text != "" {
-					ui.Text(part.text).Style(theme.Body)
+					linkedText(part.text, p, a.openLink).Style(theme.Body, s.MaxWidth(s.Percent(100)))
 				}
 				ui.Box().Style(s.Size(20)).Children(func() { w.RemoteImage(part.url, 64) })
 			}
 			if rest != "" {
-				ui.Text(rest).Style(theme.Body)
+				linkedText(rest, p, a.openLink).Style(theme.Body, s.MaxWidth(s.Percent(100)))
 			}
 		})
 	}
-	if a.seek != nil {
-		if times := danmaku.CommentTimes(c.Content, a.duration); len(times) > 0 {
-			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
-				for _, sec := range times {
-					at := seconds(sec)
-					w.ActionButton(ui.ButtonBase(), w.Play, stamp(at)).OnClick(func() { a.seek(at) }).Style(theme.TapMotion(), theme.Caption, theme.Tabular, s.Padding(3, 6), s.Background(p.AccentSoft), s.TextColor(p.AccentText), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer))
-				}
-			})
-		}
-	}
+	timeLinks(c.Content, a.duration, a.seek, p)
 	w.PhotoGrid(len(c.Pictures), true, func(i int) { a.openLightbox(c.Pictures, i) }, func(i, side int) { w.RemoteImageContain(fullImageURL(c.Pictures[i]), side) })
 }
 
 func (a commentThread) commentRow(c bili.Comment, root int64, p theme.Palette) {
 	ui.Show(func() bool {
 		if a.blockedComment(c) {
-			return false
+			return a.fold() && a.matches(c)
 		}
 		if a.matches(c) {
 			return true
 		}
-		return slices.ContainsFunc(c.Replies, func(r bili.Comment) bool { return !a.blockedComment(r) && a.matches(r) })
-	}, func() { a.visibleComment(c, root, p) })
+		return slices.ContainsFunc(c.Replies, func(r bili.Comment) bool { return (a.fold() || !a.blockedComment(r)) && a.matches(r) })
+	}, func() { a.visibleComment(c, root, 0, p) })
 }
 
-func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palette) {
+func (a commentThread) visibleComment(c bili.Comment, root int64, depth int, p theme.Palette) {
+	reveal := ui.NewSignal(false)
+	ui.DynamicOn(func() bool { return !reveal.Get() && a.blockedComment(c) }, func(blocked bool) {
+		if blocked {
+			ui.ButtonBase().Label("展开已屏蔽评论").OnClick(func() { reveal.Set(true) }).Style(theme.TapMotion(), s.Padding(8, 4), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted)).Children(func() { ui.Text("已屏蔽一条评论 · 点击展开").Style(theme.Caption) })
+			return
+		}
+		a.expandedComment(c, root, depth, p)
+	})
+}
+func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p theme.Palette) {
 	b := a.state
 	row := s.Of(s.Padding(12, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline))
 	if root != 0 {
 		row = s.Of(s.Padding(4, 0))
+		if depth > 0 {
+			row = s.Of(row, s.MarginLeft(min(depth, 3)*12), s.PaddingLeft(8), s.BorderWidth(0, 0, 0, 1), s.BorderColor(p.HairlineStrong))
+		}
 	}
 	author := func() { a.openAuthor(c) }
 	el := ui.Row().Style(s.When(func() bool { return b.focus.Get() == c.RPID }, s.Background(p.AccentSoft)))
@@ -179,17 +211,30 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 	})
 	w.ContextMenu(el, func(m *w.Menu) {
 		m.Item("复制评论内容").OnClick(func() { mygo.Clipboard.WriteText(c.Content) })
+		if a.videoURL != "" && c.RPID > 0 {
+			m.Item("复制评论链接").OnClick(func() {
+				u := a.videoURL
+				if root > 0 {
+					sep := "?"
+					if strings.Contains(u, "?") {
+						sep = "&"
+					}
+					u += fmt.Sprintf("%sroot=%d", sep, root)
+				}
+				mygo.Clipboard.WriteText(fmt.Sprintf("%s#reply%d", u, c.RPID))
+			})
+		}
 		if c.AuthorMID > 0 {
 			m.Item("查看主页").OnClick(author)
 			m.Item("屏蔽该评论用户").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
 		}
 	}).Style(s.Align(s.Start), s.Gap(10), row).Children(func() {
-		ui.Box().Style(s.Cursor(s.CursorPointer)).OnClick(author).Children(func() { w.Avatar(p, c.AuthorFace, c.Author, 34) })
+		ui.ButtonBase().Label("打开"+c.Author+"的主页").Style(s.Cursor(s.CursorPointer), s.Radius(theme.RadiusPill)).OnClick(author).Children(func() { w.Avatar(p, c.AuthorFace, c.Author, 34) })
 		ui.Column().Style(s.Width(0), s.MinWidth(0), s.Grow(1), s.Gap(5)).Children(func() {
 			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
-				ui.Text(c.Author).Style(theme.HoverMotion(), theme.Body, s.FontWeight(600), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).OnClick(author)
+				ui.Text(c.Author).Style(theme.HoverMotion(), theme.Body, s.FontWeight(600), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText))).OnClick(author)
 				badge := func(label string) {
-					ui.Text(label).Style(theme.Micro, s.TextColor(p.Accent), s.Background(p.AccentSoft), s.Padding(2, 5), s.Radius(8))
+					ui.Text(label).Style(theme.Micro, s.TextColor(p.AccentText), s.Background(p.AccentSoft), s.Padding(2, 5), s.Radius(8))
 				}
 				if c.Pinned {
 					badge("置顶")
@@ -201,8 +246,12 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")).Style(theme.Micro, s.TextColor(p.TextMuted))
 			a.commentContent(c, p)
 			ui.Row().Style(s.Gap(10), s.Wrap(true)).Children(func() {
-				style := s.Of(theme.HoverMotion(), theme.Caption, s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Accent)))
-				w.ActionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(c.Likes)).Style(style, s.When(func() bool { return c.Liked }, s.TextColor(p.Accent))).OnClick(func() { a.change(c, root, false) })
+				style := s.Of(theme.HoverMotion(), s.MinHeight(26), theme.Caption, s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.AccentText)))
+				likeLabel := "点赞评论"
+				if c.Liked {
+					likeLabel = "取消评论点赞"
+				}
+				w.ActionButton(ui.ButtonBase(), w.ThumbsUp, countLabel(c.Likes)).Label(likeLabel).Tooltip(likeLabel).Style(style, s.When(func() bool { return c.Liked }, s.TextColor(p.AccentText))).OnClick(func() { a.change(c, root, false) })
 				ui.Text("回复").Style(style).OnClick(func() {
 					if a.requireLogin() {
 						b.replyRoot = root
@@ -227,7 +276,7 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 				}
 				visible := make([]bili.Comment, 0, len(rows))
 				for _, r := range rows {
-					if !a.blockedComment(r) && a.matches(r) {
+					if (a.fold() || !a.blockedComment(r)) && a.matches(r) {
 						visible = append(visible, r)
 					}
 				}
@@ -235,13 +284,17 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 					return
 				}
 				ui.Column().Style(s.Width(s.Fill), s.Padding(6, 10), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(0, 0, 0, 2), s.BorderColor(p.HairlineStrong)).Children(func() {
-					for _, reply := range visible {
-						a.visibleComment(reply, c.RPID, p)
+					if !a.threaded() || len(visible) == 1 {
+						for _, reply := range visible {
+							a.visibleComment(reply, c.RPID, 0, p)
+						}
+						return
 					}
+					walkReplies(visible, func(reply bili.Comment, depth int) { a.visibleComment(reply, c.RPID, depth, p) })
 				})
 			})
 			link := func(label string, click func()) {
-				ui.Text(label).Style(theme.Caption, s.TextColor(p.Accent), s.Cursor(s.CursorPointer)).OnClick(click)
+				ui.Text(label).Style(theme.Caption, s.TextColor(p.AccentText), s.Cursor(s.CursorPointer)).OnClick(click)
 			}
 			if thread != nil && thread.expanded {
 				if thread.loading {
@@ -265,10 +318,49 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 	})
 }
 
+// Group only loaded, visible replies. A filtered or unpaged parent must
+// never hide its children. Keep server order among siblings.
+func walkReplies(rows []bili.Comment, visit func(bili.Comment, int)) {
+	children := make(map[int64][]int)
+	for _, r := range rows {
+		if r.RPID != 0 {
+			children[r.RPID] = nil
+		}
+	}
+	var roots []int
+	for i, r := range rows {
+		if _, ok := children[r.ParentID]; ok {
+			children[r.ParentID] = append(children[r.ParentID], i)
+		} else {
+			roots = append(roots, i)
+		}
+	}
+	seen := make([]bool, len(rows))
+	var walk func(int, int)
+	walk = func(i, depth int) {
+		if seen[i] {
+			return
+		}
+		seen[i] = true
+		visit(rows[i], depth)
+		for _, child := range children[rows[i].RPID] {
+			walk(child, depth+1)
+		}
+	}
+	for _, i := range roots {
+		walk(i, 0)
+	}
+	for i := range rows {
+		if !seen[i] {
+			walk(i, 0)
+		}
+	}
+}
+
 // Replies are copy-on-write. A different backing slice means the parent
 // needs to be rendered again even when its own counts did not change.
 func sameComment(a, b bili.Comment) bool {
-	return a.RPID == b.RPID &&
+	return a.RPID == b.RPID && a.ParentID == b.ParentID &&
 		a.Author == b.Author &&
 		a.AuthorFace == b.AuthorFace &&
 		a.AuthorMID == b.AuthorMID &&
@@ -311,6 +403,24 @@ func (a commentThread) commentRows(p theme.Palette) {
 			}
 		}
 		previous = next
+		if order := b.localOrder.Get(); order != "默认顺序" {
+			slices.SortStableFunc(rows, func(x, y row) int {
+				l, r := x.comment, y.comment
+				if l.Pinned != r.Pinned {
+					if l.Pinned {
+						return -1
+					}
+					return 1
+				}
+				switch order {
+				case "点赞最多":
+					return cmp.Compare(r.Likes, l.Likes)
+				case "回复最多":
+					return cmp.Compare(r.ReplyCount, l.ReplyCount)
+				}
+				return cmp.Compare(l.TimeUnix, r.TimeUnix)
+			})
+		}
 		return rows
 	}, func(r row) int64 { return r.comment.RPID }, func(r row) { a.commentRow(*r.comment, 0, p) })
 	ui.DynamicOn(b.comments.Get, func(list *commentList) {
@@ -325,7 +435,7 @@ func (a commentThread) commentRows(p theme.Palette) {
 			if list.err != nil {
 				icon, label = w.RefreshCw, "评论加载失败，重试"
 			}
-			w.ActionButton(ui.ButtonBase(), icon, label).Style(s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.Accent)).OnClick(func() { a.load(*list) })
+			w.ActionButton(ui.ButtonBase(), icon, label).Style(s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText)).OnClick(func() { a.load(*list) })
 		case len(list.items) == 0:
 			ui.Text("暂无评论").Style(theme.Caption, s.TextColor(p.TextMuted))
 		}
@@ -346,4 +456,17 @@ func (a commentThread) matches(c bili.Comment) bool {
 	}
 	q := strings.TrimSpace(b.search.Get())
 	return q == "" || strings.Contains(strings.ToLower(c.Author+" "+c.Content), strings.ToLower(q))
+}
+
+func timeLinks(text string, duration float64, seek func(time.Duration), p theme.Palette) {
+	if seek != nil {
+		if times := danmaku.CommentTimes(text, duration); len(times) > 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
+				for _, sec := range times {
+					at := seconds(sec)
+					w.ActionButton(ui.ButtonBase(), w.Play, stamp(at)).OnClick(func() { seek(at) }).Style(theme.TapMotion(), theme.Caption, theme.Tabular, s.Padding(3, 6), s.Background(p.AccentSoft), s.TextColor(p.AccentText), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer))
+				}
+			})
+		}
+	}
 }

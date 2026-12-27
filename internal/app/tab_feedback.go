@@ -22,9 +22,10 @@ type tabCue struct {
 // Keep the source identity when a virtualized row moves (e.g. recent opens).
 // A repost can share a video with another card in the same feed.
 type cardAction struct {
-	app   *App
-	video tabs.VideoSnapshot
-	key   string
+	previewTime func() time.Duration
+	app         *App
+	video       tabs.VideoSnapshot
+	key         string
 }
 
 func (a *App) bindCard(c *w.Card, v tabs.VideoSnapshot) *cardAction {
@@ -49,7 +50,11 @@ func (a *App) bindCard(c *w.Card, v tabs.VideoSnapshot) *cardAction {
 }
 
 func (c *cardAction) open(front bool) {
-	c.app.openFrom(c.video, front, c.key)
+	v := c.video
+	if c.previewTime != nil {
+		v.PositionSec = c.previewTime().Seconds()
+	}
+	c.app.openFrom(v, front, c.key)
 }
 
 func (c *cardAction) click(background bool) {

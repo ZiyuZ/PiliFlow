@@ -272,6 +272,9 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		pre = nil
 	}
 	bvid := onlineID(v)
+	if v.CID != 0 && v.CID != cid {
+		a.rememberPosition()
+	}
 	a.heartbeat(b, true)
 	if b.cancelStream != nil {
 		b.cancelStream()
@@ -309,6 +312,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		b.vod.skipCloudResume = true
 	}
 	if changed {
+		b.vod.entryProgress = a.parts[cid]
 		a.selectSubtitle(b, bili.SubtitleTrack{})
 		b.vod.infoLoaded = false
 		b.vod.subtitles.Set(nil)
@@ -448,6 +452,8 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	if b.vod.cancelDanmaku != nil {
 		b.vod.cancelDanmaku()
 		a.resetRate()
+	} else if rate := a.videoRate(a.video(b.id)); rate > 0 {
+		a.ctrl.SetRate(rate)
 	}
 	b.vod.dmCtx, b.vod.cancelDanmaku = context.WithCancel(b.ctx)
 	b.vod.airdrops.Set(nil)

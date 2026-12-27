@@ -49,6 +49,11 @@ func moveStrip(strip *ui.ScrollState, delta, step float32, precise bool) {
 	}
 }
 
+func NavButton(p theme.Palette, icon *ui.SVG, label string, enabled func() bool, click func()) {
+	disabled := func() bool { return !enabled() }
+	IconButton(icon, label, click, s.Size(26), s.Shrink(0), s.TextColor(p.TextSecondary), s.Radius(theme.RadiusSM), s.When(disabled, s.Opacity(.35))).Disabled(disabled)
+}
+
 func ActionButton(button ui.Element, icon *ui.SVG, label string) ui.Element {
 	return button.Label(label).Style(s.Gap(6), s.NoShrink(true)).Children(func() {
 		ui.Icon(icon).Style(s.Size(16))

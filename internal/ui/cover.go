@@ -65,8 +65,8 @@ func CompactCover(c Card, radius float32) {
 	cover(c, s.AspectRatio(16.0/9), radius, 320, compactBadgeInset)
 }
 
-func LiveCover(url string, radius float32, badges func()) {
-	cover(Card{CoverURL: url}, s.AspectRatio(16.0/9), radius, 640, 8, badges)
+func LiveCover(url string, radius float32, preview func(*ui.Signal[float32]), badges func()) {
+	cover(Card{CoverURL: url, Preview: preview}, s.AspectRatio(16.0/9), radius, 640, 8, badges)
 }
 
 func cover(c Card, height s.Attr, radius float32, width, badgeInset int, overlay ...func()) {
@@ -86,15 +86,6 @@ func cover(c Card, height s.Attr, radius float32, width, badgeInset int, overlay
 		}
 		if !theme.ReduceMotion.Peek() {
 			image.Style(s.GroupHover(s.Scale(1.025)), ui.Animate(ui.Untrack(theme.TransitionCard)))
-		}
-		if c.Preview != nil {
-			over := ui.NewSignal(false)
-			box.OnHover(over.Set)
-			ui.Show(over.Get, c.Preview)
-		}
-		if len(overlay) > 0 {
-			overlay[0]()
-			return
 		}
 		if c.OpenFeedback != nil {
 			defer ui.DynamicOn(c.OpenFeedback, coverFeedback)
@@ -118,6 +109,20 @@ func cover(c Card, height s.Attr, radius float32, width, badgeInset int, overlay
 					ui.Box().Style(s.Height(s.Fill), s.Width(s.Percent(100*min(1, progress))), s.Background(s.Palette.Accent))
 				})
 			})
+		}
+		if c.Preview != nil {
+			over := ui.NewSignal(false)
+			pointer := ui.NewSignal(float32(-1))
+			box.OnHover(over.Set).OnPointerMove(func(x, _ float32) {
+				if w := box.Bounds().W; w > 0 {
+					pointer.Set(max(0, min(1, x/w)))
+				}
+			})
+			ui.Show(over.Get, func() { c.Preview(pointer) })
+		}
+		if len(overlay) > 0 {
+			overlay[0]()
+			return
 		}
 		if c.PosterScores != nil {
 			ui.DynamicOn(c.PosterScores, func(scores string) {

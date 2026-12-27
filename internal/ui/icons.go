@@ -73,6 +73,8 @@ var (
 	Plug          = glyph("M8 3v6m8-6v6M4 9h16M6 9v4a6 6 0 0 0 12 0V9m-6 10v3")
 	Share         = glyph("M4 19c1-7 4-10 11-10V4l7 8-7 8v-5c-5 0-8 1-11 4Z")
 	MessageSquare = glyph("M3 4h18v14H8l-5 4Z")
+	viewerSaveAll = glyph("M3 16v5h14M7 3h14v14H7zM14 6v8m-3-3 3 3 3-3")
+	PictureTools  = glyph("M3 8V4h5m8 0h5v4m0 8v4h-5M8 20H3v-4M8 9h8v6H8z")
 	ListVideo     = glyph("M3 5h18M3 11h8M3 17h6m5-7 7 5-7 5Z")
 	Compass       = glyph("M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 8l-2 6-6 2 2-6Z")
 	Search        = glyph("M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6")

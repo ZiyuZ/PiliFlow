@@ -64,13 +64,27 @@ func (a *App) recentVideoCard(p theme.Palette, v tabs.VideoSnapshot) {
 }
 
 func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card, sec tabs.BrowseSection) {
-	if sec == tabs.SectionHome && !c.Poster && v.BVID != "" && v.CID > 0 && a.bili != nil {
-		c.Preview = func() { a.homeCoverPreview(v.BVID, v.CID) }
-	}
 	if v.AuthorMID > 0 {
 		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
 	}
 	action := a.bindCard(&c, v)
+	if sec == tabs.SectionHome && !c.Poster {
+		c.Preview = a.coverPreview(v, false, action)
+		for _, field := range a.cfg.Peek().Navigation.HiddenCardFields {
+			switch field {
+			case "作者":
+				c.Author = ""
+			case "播放量":
+				c.Views = ""
+			case "发布日期":
+				c.Date = ""
+			case "时长":
+				c.Duration = ""
+			case "观看进度":
+				c.Progress = nil
+			}
+		}
+	}
 	card := w.ContextMenu(w.VideoCard(p, c, action.click), action.menu(sec))
 	if sec == tabs.SectionHistory || sec == tabs.SectionFavorites {
 		card.Style(libraryMove())
@@ -114,7 +128,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			results.reset()
 		}
 	})
-	stopSuggest, suggestions, suggest := a.autocomplete()
+	stopSuggest, suggestions, suggest := a.autocomplete(results)
 	ui.OnCleanup(stopSuggest)
 	selected := ui.NewSignal(-1)
 	dismiss := func() {
@@ -178,7 +192,21 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		if dev.Enabled() {
 			openFile = a.openFile
 		}
-		w.SearchBar(p, input, compact, suggestions, selected, submit, dismiss, openFile, keyword)
+		w.SearchBar(p, input, compact, suggestions, selected, submit, dismiss, openFile, keyword, func() {
+			guest := ui.NewSignal(results.guestSearch)
+			ui.Checkbox(guest, "游客搜索").Tooltip("当前标签的搜索与联想不使用登录账号").OnChange(func() {
+				results.guestSearch = guest.Peek()
+				dismiss()
+				if d := results.state.Peek(); d != nil && keyword(d.query) {
+					scroll.ScrollTo(0, 0)
+					opts := d.options
+					opts.Guest = guest.Peek()
+					a.filterSearch(results, d.query, d.userTab, opts)
+				} else {
+					suggest(input.Peek())
+				}
+			})
+		})
 		hasResults := ui.NewMemo(func() bool { return results.state.Get() != nil })
 		ui.DynamicOn(hasResults.Get, func(active bool) {
 			var body ui.Element
@@ -325,7 +353,8 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 	}
 	var target bili.LinkTarget
 	client := a.bili
-	a.request(f, feedData{query: q}, func(ctx context.Context, d *feedData) error {
+	opts := bili.SearchOptions{Guest: f.guestSearch}
+	a.request(f, feedData{query: q, options: opts}, func(ctx context.Context, d *feedData) error {
 		if strings.Contains(input, "://") && (!isWebLink(input) || !supportedLink(input)) {
 			return errUnsupportedLink
 		}
@@ -347,8 +376,12 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 }
 
 func (a *App) searchPage(ctx context.Context, d *feedData) error {
+	client := a.bili
+	if d.options.Guest {
+		client = a.guest
+	}
 	if d.userTab {
-		users, more, err := a.bili.SearchUsers(ctx, d.query, d.page+1)
+		users, more, err := client.SearchUsers(ctx, d.query, d.page+1)
 		if err == nil {
 			before := len(d.users)
 			d.users = mergePage(d.users, users, func(u bili.SearchUserItem) (int64, bool) { return u.MID, u.MID > 0 })
@@ -359,7 +392,7 @@ func (a *App) searchPage(ctx context.Context, d *feedData) error {
 	}
 	opts := d.options
 	opts.Keyword, opts.Page = d.query, d.page+1
-	rows, more, err := a.bili.SearchVideosFiltered(ctx, opts)
+	rows, more, err := client.SearchVideosFiltered(ctx, opts)
 	if err == nil {
 		before := len(d.items)
 		d.appendPage(rows)

@@ -74,7 +74,7 @@ func (a *App) lightboxDialog(_ theme.Palette) {
 			WindowButtons: func() { a.windowButtons(theme.OnDark) },
 			Load:          func(ctx context.Context, raw string) ([]byte, error) { return fetchOriginal(ctx, client, raw) },
 			OnIndex:       func(i int) { a.galleryID++; state.index = i; a.imageLightbox.Set(state) },
-			Save:          a.saveOriginal, Copy: a.copyImage,
+			Save:          a.saveOriginal, SaveAll: a.saveGallery, Copy: a.copyImage,
 			External: func(raw string) {
 				if raw != "" {
 					if err := mygo.Shell.OpenExternal(raw); err != nil {
@@ -127,21 +127,74 @@ func clipboardPNG(data []byte) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-func (a *App) saveOriginal(raw string, data []byte) {
-	if a.savingImage.Peek() || raw == "" {
+func (a *App) saveGallery(urls []string, cached map[string][]byte) {
+	if a.savingImage.Peek() {
 		return
 	}
+	dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Directory: true, Title: "选择原图保存位置"})
+	if err != nil || len(dirs) == 0 {
+		return
+	}
+	a.savingImage.Set(true)
+	ctx, client := a.lifetime, a.imageClient
+	a.toast("正在批量保存原图")
+	go func() {
+		dir, err := os.MkdirTemp(dirs[0], "PiliFlow-"+time.Now().Format("20060102-150405")+"-")
+		saved := 0
+		if err == nil {
+			for i, raw := range urls {
+				if ctx.Err() != nil {
+					return
+				}
+				data := cached[raw]
+				if len(data) == 0 {
+					data, err = fetchOriginal(ctx, client, raw)
+					if err != nil {
+						continue
+					}
+				}
+				_, ext := originalName(raw)
+				if writeOriginal(data, filepath.Join(dir, fmt.Sprintf("%03d.%s", i+1, ext))) == nil {
+					saved++
+				}
+			}
+			if saved == 0 {
+				_ = os.Remove(dir)
+			}
+		}
+		a.post(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			a.savingImage.Set(false)
+			if saved == 0 {
+				a.toast("批量保存失败")
+				return
+			}
+			a.toast(fmt.Sprintf("已保存 %d/%d 张原图 · %s", saved, len(urls), filepath.Base(dir)))
+		})
+	}()
+}
+
+func originalName(raw string) (string, string) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return
+		return "image.jpg", "jpg"
 	}
 	name := filepath.Base(u.Path)
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
 	switch ext {
 	case "jpg", "jpeg", "png", "webp", "gif", "avif", "bmp":
-	default:
-		name, ext = "image.jpg", "jpg"
+		return name, ext
 	}
+	return "image.jpg", "jpg"
+}
+
+func (a *App) saveOriginal(raw string, data []byte) {
+	if a.savingImage.Peek() || raw == "" {
+		return
+	}
+	name, ext := originalName(raw)
 	a.savingImage.Set(true)
 	id := a.galleryID
 	dest, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.win, Title: "保存原图", DefaultPath: name, Filters: []mygo.FileFilter{{Name: "图片", Extensions: []string{ext}}}})

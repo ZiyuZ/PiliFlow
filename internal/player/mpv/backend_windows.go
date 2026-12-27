@@ -37,7 +37,8 @@ var (
 )
 
 type Backend struct {
-	tuning [7]int
+	tuning     [7]int
+	normalized bool
 	// opMu pins native resources for each operation. Never re-enter it:
 	// Close may be waiting for the write lock.
 	opMu               sync.RWMutex
@@ -107,8 +108,8 @@ func New(cfg Config) (*Backend, error) {
 	}
 	if cfg.Preview {
 		b.preview = true
-		b.viewW, b.viewH = 640, 360
-		options["length"] = "15"
+		// Preserve the native size of landscape and portrait preview tracks.
+		b.viewW, b.viewH = 1280, 1280
 		options["hwdec"] = "no"
 		options["cache-secs"] = "2"
 		options["demuxer-max-bytes"] = "1MiB"
@@ -795,16 +796,27 @@ func (b *Backend) Close() error {
 	return b.closeErr
 }
 
-// The slim build includes FFmpeg's equalizer. Change the chain only when
-// a band changes, keeping playback untouched during picture adjustments.
-func (b *Backend) SetTuning(values [7]int) {
+func (b *Backend) StepFrame(back bool) error {
+	if !b.enter() {
+		return nil
+	}
+	defer b.opMu.RUnlock()
+	if back {
+		return b.command("frame-back-step")
+	}
+	return b.command("frame-step")
+}
+
+// Update audio only when the EQ bands or the loudness setting changes.
+func (b *Backend) SetTuning(t player.Tuning) {
+	values := t.Bands
 	if !b.enter() {
 		return
 	}
 	defer b.opMu.RUnlock()
 	b.frameMu.Lock()
 	defer b.frameMu.Unlock()
-	if b.tuning == values {
+	if b.tuning == values && b.normalized == t.NormalizeAudio {
 		return
 	}
 	for i, name := range []string{"brightness", "contrast", "saturation", "sharpen"} {
@@ -821,7 +833,7 @@ func (b *Backend) SetTuning(values [7]int) {
 		}
 		b.tuning[i] = values[i]
 	}
-	if b.tuning[4] == values[4] && b.tuning[5] == values[5] && b.tuning[6] == values[6] {
+	if b.normalized == t.NormalizeAudio && b.tuning[4] == values[4] && b.tuning[5] == values[5] && b.tuning[6] == values[6] {
 		return
 	}
 	var filters []string
@@ -831,6 +843,10 @@ func (b *Backend) SetTuning(values [7]int) {
 			filters = append(filters, "equalizer=f="+freq+":t=o:w=2:g="+strconv.Itoa(gain))
 		}
 	}
+	if t.NormalizeAudio {
+		// Return dynamic loudnorm's high-rate output to the playback rate.
+		filters = append(filters, "loudnorm=I=-16:TP=-1.5:LRA=11", "aresample=48000")
+	}
 	chain := ""
 	if len(filters) > 0 {
 		chain = "lavfi=[" + strings.Join(filters, ",") + "]"
@@ -839,5 +855,6 @@ func (b *Backend) SetTuning(values [7]int) {
 		log.Print(err)
 		return
 	}
+	b.normalized = t.NormalizeAudio
 	copy(b.tuning[4:], values[4:])
 }

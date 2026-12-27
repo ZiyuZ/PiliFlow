@@ -107,6 +107,9 @@ func (a *App) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 	case mygo.MediaNext:
 		a.next(id)
 	case mygo.MediaPrevious:
+		if a.stepContinuous(-1) {
+			return
+		}
 		if a.undoAdvance() || a.stepChapter(-1) {
 			return
 		}

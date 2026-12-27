@@ -20,6 +20,7 @@ type ImageViewerOptions struct {
 	Load          func(context.Context, string) ([]byte, error)
 	OnIndex       func(int)
 	Save          func(string, []byte)
+	SaveAll       func([]string, map[string][]byte)
 	Copy          func([]byte)
 	External      func(string)
 	WindowButtons func()
@@ -398,6 +399,21 @@ func (v *imageViewer) controls() {
 			}
 			if v.Save != nil {
 				IconButton(viewerSave, "保存原图", v.save, button).Disabled(func() bool { return len(v.original.Get()) == 0 })
+			}
+			if v.SaveAll != nil && len(v.Images) > 1 {
+				IconButton(viewerSaveAll, "批量保存原图", func() {
+					cached := map[string][]byte{}
+					for key, r := range v.cache.requests {
+						select {
+						case <-r.done:
+							if r.err == nil {
+								cached[key] = r.data
+							}
+						default:
+						}
+					}
+					v.SaveAll(v.Images, cached)
+				}, button)
 			}
 			if v.External != nil {
 				IconButton(ExternalLink, "浏览器打开原图", func() { v.External(v.Images[v.index.Peek()]) }, button)

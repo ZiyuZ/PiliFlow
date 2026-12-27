@@ -31,7 +31,7 @@ type poolSlot struct {
 // slot is currently active, so switching warm tabs never recreates the
 // player or re-buffers media.
 type PoolBackend struct {
-	tuning       [7]int
+	tuning       Tuning
 	detached     bool
 	maxSlots     int
 	factory      func() Backend
@@ -627,7 +627,7 @@ func (e *poolEngine) SetMuted(on bool) {
 
 func (e *poolEngine) Close() error { return e.p.Close() }
 
-func (p *PoolBackend) SetTuning(values [7]int) {
+func (p *PoolBackend) SetTuning(values Tuning) {
 	p.tuning = values
 	if p.active != nil {
 		if backend, ok := p.active.backend.(tuner); ok {

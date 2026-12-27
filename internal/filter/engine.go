@@ -27,6 +27,7 @@ const (
 
 // VideoInput describes a video card in any feed.
 type VideoInput struct {
+	HomeLikePct *float64
 	BVID        string
 	Title       string
 	Author      string
@@ -128,6 +129,7 @@ func (m matcher) match(text string) bool {
 // Engine evaluates filter rules. It is immutable after New and safe for
 // concurrent reads.
 type Engine struct {
+	homeMinLikePct      int
 	scopes              store.FilterScopes
 	minDurationSec      int
 	maxDurationMin      int
@@ -152,6 +154,7 @@ type Engine struct {
 func New(cfg store.FilterConfig) *Engine {
 	e := &Engine{
 		scopes:              cfg.Scopes,
+		homeMinLikePct:      cfg.HomeMinLikePct,
 		minDurationSec:      cfg.MinDurationSec,
 		maxDurationMin:      cfg.MaxDurationMin,
 		commentMinLevel:     cfg.CommentMinLevel,
@@ -244,6 +247,9 @@ func (e *Engine) MatchVideo(scope Scope, v VideoInput) bool {
 	}
 	if e.whitelist.match(v.Title) {
 		return false
+	}
+	if scope == ScopeHome && v.HomeLikePct != nil && *v.HomeLikePct < float64(e.homeMinLikePct) {
+		return true
 	}
 	if e.blockedAuthorRules.match(v.Author) {
 		return true

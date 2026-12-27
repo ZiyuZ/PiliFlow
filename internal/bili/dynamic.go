@@ -117,6 +117,7 @@ type dynamicRow struct {
 					LiveRcmd *dynamicLiveRcmd `json:"live_rcmd"`
 				} `json:"subscription_new"`
 				Archive struct {
+					CID                      int64
 					PlaybackPercent          float64 `json:"playback_position"`
 					Aid                      json.Number
 					Bvid, Title, Cover, Desc string
@@ -237,7 +238,7 @@ func (r dynamicRow) post() DynamicPost {
 		v := m.Archive
 		aid, _ := v.Aid.Int64()
 		p.Video = &VideoItem{
-			BVID:            v.Bvid,
+			BVID: v.Bvid, CID: v.CID,
 			AID:             aid,
 			Title:           v.Title,
 			Author:          a.Name,
@@ -320,6 +321,12 @@ type DynamicFeedPage struct {
 const dynamicFeedFeatures = "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,onlyfansAssetsV2,forwardListHidden,ugcDelete"
 
 func (c *Client) DynamicFeedByHost(ctx context.Context, offset string, mid int64) (DynamicFeedPage, error) {
+	return c.dynamicFeed(ctx, offset, mid, "all")
+}
+func (c *Client) VideoFeed(ctx context.Context, offset string) (DynamicFeedPage, error) {
+	return c.dynamicFeed(ctx, offset, 0, "video")
+}
+func (c *Client) dynamicFeed(ctx context.Context, offset string, mid int64, kind string) (DynamicFeedPage, error) {
 	var d struct {
 		Items          []dynamicRow
 		Offset         string
@@ -328,7 +335,7 @@ func (c *Client) DynamicFeedByHost(ctx context.Context, offset string, mid int64
 	}
 	q := url.Values{
 		"offset":          {offset},
-		"type":            {"all"},
+		"type":            {kind},
 		"timezone_offset": {"-480"},
 		"features":        {dynamicFeedFeatures},
 	}

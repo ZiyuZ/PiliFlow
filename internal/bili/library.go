@@ -3,7 +3,9 @@ package bili
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 )
 
 func (c *Client) RemoveWatchLater(ctx context.Context, aid int64) error {
@@ -70,6 +72,23 @@ func (c *Client) CleanInvalidFavs(ctx context.Context, mediaID int64) error {
 	return c.postInteraction(ctx, "/x/v3/fav/resource/clean", url.Values{
 		"media_id": {num(mediaID)}, "platform": {"web"},
 	}, nil)
+}
+
+// CopyFavVideos batches archives by destination and never changes the source.
+func (c *Client) CopyFavVideos(ctx context.Context, uid string, source, target int64, aids []int64) error {
+	for batch := range slices.Chunk(aids, 20) {
+		resources := make([]string, len(batch))
+		for i, id := range batch {
+			resources[i] = num(id) + ":2"
+		}
+		if err := c.postInteraction(ctx, "/x/v3/fav/resource/copy", url.Values{
+			"src_media_id": {num(source)}, "tar_media_id": {num(target)}, "mid": {uid},
+			"resources": {strings.Join(resources, ",")}, "platform": {"web"},
+		}, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *Client) RemoveFavVideo(ctx context.Context, mediaID, aid int64) error {

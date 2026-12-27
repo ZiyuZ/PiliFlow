@@ -245,8 +245,9 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.watchLaterCount.Set(-1)
 	a.favoritesCount.Set(-1)
 	a.folderRequest = nil
-	a.freshIdx = 0
+	a.recommendations = homeBatches{}
 	a.category.Set(0)
+	a.homeSource.Set("默认推荐")
 	a.reload(tabs.SectionHome)
 	if a.tabs.BrowseSec.Peek() == tabs.SectionHot {
 		a.reload(tabs.SectionHot)
@@ -420,10 +421,26 @@ func (a *App) liveQR(p theme.Palette) {
 	ui.OnCleanup(func() { stop() })
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 		ui.DynamicOn(state.Get, func(v *qrView) {
-			ui.Box().Style(s.Size(216), s.Radius(theme.RadiusMD), s.Background(s.Hex("#ffffff")), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				if v.bitmap != nil {
-					drawQR(v.bitmap)
+			window := ui.Current().Size()
+			ui.DynamicOn(func() int {
+				h := window.Get().Height
+				if h < 440 {
+					return 142
 				}
+				if h < 540 {
+					return 182
+				}
+				return 216
+			}, func(side int) {
+				ui.Box().Style(s.Size(side), s.Radius(theme.RadiusMD), s.Background(s.Hex("#ffffff")), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					if v.bitmap != nil {
+						drawQR(v.bitmap, side-4)
+					} else if v.failed {
+						ui.Icon(w.RefreshCw).Style(s.Size(30), s.TextColor(theme.Light.TextMuted))
+					} else {
+						ui.Spinner().Label("正在生成二维码").Style(s.Size(30), s.TextColor(theme.Light.AccentText))
+					}
+				})
 			})
 			color, label := p.Text, "刷新二维码"
 			if v.scanned {
@@ -432,15 +449,19 @@ func (a *App) liveQR(p theme.Palette) {
 			if v.failed {
 				color, label = p.Danger, "重试"
 			}
-			ui.Text(v.message).Style(theme.Body, s.TextColor(color))
-			w.ActionButton(ui.Button(""), w.RefreshCw, label).OnClick(refresh)
+			ui.Row().Style(s.Align(s.Center), s.Gap(12), s.Wrap(true), s.Justify(s.Center)).Children(func() {
+				ui.Text(v.message).Style(theme.Body, s.TextColor(color))
+				if v != loading {
+					w.ActionButton(ui.Button(""), w.RefreshCw, label).OnClick(refresh)
+				}
+			})
 		})
 	})
 }
 
-func drawQR(bits [][]bool) {
+func drawQR(bits [][]bool, limit int) {
 	// Bitmap already includes the required quiet zone. Use whole pixels per module.
-	scale := max(1, 212/len(bits))
+	scale := max(1, limit/len(bits))
 	side := len(bits) * scale
 	w.QRCard(side, func(cp *ui.Painter) {
 		cp.Fill(ui.Rect{W: float32(side), H: float32(side)}, s.Hex("#ffffff"), 0)

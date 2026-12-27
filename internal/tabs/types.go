@@ -43,6 +43,7 @@ const (
 )
 
 type VideoSnapshot struct {
+	HomeLikePct              *float64 `json:"-"`
 	IsPGC                    bool
 	SeasonID, EpisodeID      int64
 	ID, BVID                 string
@@ -65,10 +66,11 @@ type UserSnapshot struct {
 	Sign, Sort string
 }
 type Tab struct {
-	ID     TabID
-	Kind   TabKind
-	Title  string
-	Pinned bool
-	Video  *VideoSnapshot
-	User   *UserSnapshot
+	Sequence bool // Only the live continuous-view tab owns the temporary list.
+	ID       TabID
+	Kind     TabKind
+	Title    string
+	Pinned   bool
+	Video    *VideoSnapshot
+	User     *UserSnapshot
 }

@@ -28,8 +28,9 @@ func mediaSourceEqual(a, b MediaSource) bool {
 // after every command and, while frames tick, from the engine's Frame
 // callback on the main thread.
 type Controller struct {
-	backend Backend
-	player  *ui.VideoPlayer
+	attenuation float64
+	backend     Backend
+	player      *ui.VideoPlayer
 
 	loaded        bool
 	playing       bool
@@ -128,7 +129,7 @@ func (c *Controller) load(src MediaSource, autoplay bool, prepared *Prepared) er
 	c.playing = autoplay
 	c.resetDropWindow()
 	c.ErrText.Set("")
-	c.player.SetVolume(c.Volume.Peek()).SetMuted(c.Muted.Peek()).SetRate(c.Rate.Peek())
+	c.player.SetVolume(c.Volume.Peek() * (1 - c.attenuation)).SetMuted(c.Muted.Peek()).SetRate(c.Rate.Peek())
 	c.player.SetLoop(c.Loop.Peek())
 	c.backend.SetAudioOnly(c.AudioOnly.Peek())
 	// If the previous video ended, MyGo's player still remembers VideoEnded
@@ -251,8 +252,17 @@ func (c *Controller) SetVolume(v float64) {
 	if v > 1 {
 		v = 1
 	}
-	c.player.SetVolume(v)
-	c.Volume.Set(c.player.Volume())
+	c.player.SetVolume(v * (1 - c.attenuation))
+	c.Volume.Set(v)
+}
+
+// SetVolumeFactor leaves the user-facing volume untouched.
+func (c *Controller) SetVolumeFactor(factor float64) {
+	attenuation := 1 - min(1, max(0, factor))
+	if attenuation != c.attenuation {
+		c.attenuation = attenuation
+		c.SetVolume(c.Volume.Peek())
+	}
 }
 
 // ToggleMute flips the mute state.
@@ -342,10 +352,7 @@ func (c *Controller) SetLoop(on bool) {
 // PrepareScreenshot resolves the active slot on the UI thread. The worker
 // must never follow a mutable pool selection after a tab switch.
 func (c *Controller) PrepareScreenshot() func(string) error {
-	target := c.backend
-	if pool, ok := target.(*PoolBackend); ok && pool.active != nil {
-		target = pool.active.backend
-	}
+	target := c.activeBackend()
 	if !c.closed {
 		switch b := target.(type) {
 		case interface{ PrepareScreenshot() func(string) error }:
@@ -630,9 +637,33 @@ func (c *Controller) statusFor(st ui.VideoState) BackendStatus {
 	return Paused
 }
 
-type tuner interface{ SetTuning([7]int) }
+func (c *Controller) activeBackend() Backend {
+	if pool, ok := c.backend.(*PoolBackend); ok && pool.active != nil {
+		return pool.active.backend
+	}
+	return c.backend
+}
 
-func (c *Controller) SetTuning(values [7]int) {
+// Frame stepping follows decoded timestamps, including variable-rate video.
+func (c *Controller) StepFrame(back bool) error {
+	if c.closed || !c.loaded || c.Source.Peek().Kind == KindLive || c.AudioOnly.Peek() {
+		return nil
+	}
+	stepper, ok := c.activeBackend().(interface{ StepFrame(bool) error })
+	if !ok {
+		return errors.New("player: frame stepping unavailable")
+	}
+	return stepper.StepFrame(back)
+}
+
+type Tuning struct {
+	Bands          [7]int
+	NormalizeAudio bool
+}
+
+type tuner interface{ SetTuning(Tuning) }
+
+func (c *Controller) SetTuning(values Tuning) {
 	if backend, ok := c.backend.(tuner); ok && !c.closed {
 		backend.SetTuning(values)
 	}

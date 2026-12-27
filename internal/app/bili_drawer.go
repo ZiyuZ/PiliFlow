@@ -76,7 +76,8 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			a.interactionBar(b, d, p)
 			if desc := strings.TrimSpace(d.Desc); desc != "" && desc != "-" {
 				ui.Box().Style(s.Height(1), s.Background(p.Hairline))
-				ui.Text(desc).Style(theme.Body, s.LineHeight(1.55), s.TextColor(p.TextSecondary))
+				linkedText(desc, p, a.openContentLink).Selectable().Style(theme.Body, s.Width(s.Fill), s.LineHeight(1.55), s.TextColor(p.TextSecondary))
+				timeLinks(desc, a.ctrl.Duration.Peek().Seconds(), a.seek, p)
 			}
 			ui.Dynamic(func() {
 				tags := b.vod.tags.Get()
@@ -105,17 +106,35 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			if len(d.Pages) == 1 {
 				ui.Text("共 1 集").Style(muted)
 			}
+			if len(d.Pages) > 1 {
+				a.lastPartButton(p, func(yield func(int64) bool) {
+					for _, v := range d.Pages {
+						if !yield(v.CID) {
+							return
+						}
+					}
+				}, func(cid int64, pos float64) {
+					for i, v := range d.Pages {
+						if v.CID == cid {
+							a.playIntent[b.id] = resumeOnReturn
+							a.loadPart(b, i, pos, b.qn)
+							break
+						}
+					}
+				})
+			}
 			for i, page := range d.Pages {
 				title := page.Part
 				if len(d.Pages) == 1 && d.Title != "" {
 					title = d.Title
 				}
-				ui.Row().Style(row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() {
+				ui.ButtonBase().Label(fmt.Sprintf("播放 P%d %s", page.Page, title)).Selected(func() bool { return a.video(b.id).CID == page.CID }).Style(s.Direction(s.Horizontal), s.Align(s.Center), row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() {
 					a.playIntent[b.id] = resumeOnReturn
-					a.loadPart(b, i, 0, b.qn)
+					a.loadPart(b, i, a.partResume(page.CID), b.qn)
 				}).Children(func() {
 					ui.Text(fmt.Sprintf("P%d", page.Page)).Style(theme.Mono)
 					ui.Text(title).Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+					a.partBadge(p, tabs.VideoSnapshot{ID: d.BVID, BVID: d.BVID, CID: page.CID, DurationSec: float64(page.DurationSec)})
 					ui.Text(stamp(seconds(float64(page.DurationSec)))).Style(muted)
 				})
 			}
@@ -245,6 +264,20 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 			ui.PrimaryButton("全部加入队列").OnClick(func() { a.setQueue(season.Title, videos); a.toast("已将合集加入播放队列") })
 		})
 	})
+	a.lastPartButton(p, func(yield func(int64) bool) {
+		for _, v := range videos {
+			if !yield(v.CID) {
+				return
+			}
+		}
+	}, func(cid int64, pos float64) {
+		for _, v := range videos {
+			if v.CID == cid {
+				a.openLinkedVideo(v, bili.LinkTarget{Timed: true, Seconds: int(pos)})
+				return
+			}
+		}
+	})
 	if len(season.Sections) > 1 {
 		w.FilterStrip(p, ui.NewScrollState(), "合集分区", func(add w.FilterButton) {
 			for i, sec := range season.Sections {
@@ -256,17 +289,23 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 		for _, ep := range season.Sections[index].Episodes {
 			v := episodeSnapshot(ep)
 			over := ui.NewSignal(false)
-			ui.Row().OnHover(over.Set).Style(theme.HoverMotion(), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Gap(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return ep.BVID == d.BVID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.openRelated(v) }).Children(func() {
-				ui.Text(ep.Title).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2))
-				ui.Show(over.Get, func() {
+			row := ui.ButtonBase().Label("播放合集中的" + ep.Title).Selected(func() bool { return ep.BVID == d.BVID }).OnHover(over.Set)
+			row.Style(s.Direction(s.Horizontal), s.Align(s.Center), theme.HoverMotion(), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Gap(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return ep.BVID == d.BVID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.openRelated(v) }).Children(func() {
+				ui.Text(ep.Title).TooltipTruncated().Style(theme.Body, s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ui.Show(func() bool { return over.Get() || row.FocusWithin() }, func() {
 					ui.DynamicOn(func() bool { return a.cfg.Get().Navigation.OpenRelatedInBackground }, func(bg bool) {
 						label := "后台新开"
 						if bg {
 							label = "立即观看"
 						}
-						ui.ButtonBase().Label(label).OnClick(func() { a.open(v, bg) }).Style(theme.HintMotion(), s.Padding(4, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText)).Children(func() { ui.Text(label).Style(theme.Micro) })
+						icon := w.TabPlus
+						if bg {
+							icon = w.Play
+						}
+						w.IconButton(icon, label, func() { a.open(v, bg) }, theme.HintMotion(), s.Size(28), s.NoShrink(true), s.TextColor(p.AccentText))
 					})
 				})
+				a.partBadge(p, v)
 				ui.Text(stamp(seconds(float64(ep.DurationSec)))).Style(theme.Micro, s.TextColor(p.TextMuted))
 			})
 		}

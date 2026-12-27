@@ -201,7 +201,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 	})
 	group("软件更新", func() {
 		a.settingsToggle("启动时自动检查更新", "启动后静默检查，发现新版本时在设置旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
-		a.settingsToggle("接收预发布版本（Alpha / Beta）", "预发布版本可能不稳定", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
+		a.settingsToggle("接收预发布版本", "同时接收 GitHub 上标为预发布的版本", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
 		ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
 			ui.DynamicOn(func() string { return a.update.state.Get().status }, func(status string) {
 				st := a.update.state.Peek()

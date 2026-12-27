@@ -42,31 +42,29 @@ func drawerLayout(size ui.Size, ratio float32, mode, fallback string) (s.Transfo
 	}, false
 }
 
-// Glide the bottom control bar on the same GPU Pose spring as the drawer so it
-// never teleports or gets clipped by the drawer at narrower window widths.
-// When the right margin already clears the drawer, keep the bar centered.
-func controlsPose(stageW float32, open, overlay bool) s.Transform {
-	if !open || stageW <= 0 {
-		return s.Transform{Scale: 1}
-	}
-	drawerSpan := float32(drawerWidth())
-	if overlay {
-		drawerSpan += 12
-	}
-	barW := min(max(float32(1), stageW-28), 740)
-	availW := max(float32(260), stageW-drawerSpan-28)
-	if availW >= barW {
-		rightMargin := (stageW - barW) / 2
-		need := drawerSpan + 14
-		if rightMargin >= need {
-			return s.Transform{Scale: 1}
+// Keep type, seek handles and hit targets at the user's chosen scale.
+// The drawer leaves room underneath when even compact controls won't fit beside it.
+type controlLayout struct {
+	width, x, inset float32
+	stacked         bool
+}
+
+func controlsLayout(stageW float32, open, overlay bool) controlLayout {
+	const maxWidth, margins, narrowest = 740, 28, 400
+	var layout controlLayout
+	if open {
+		layout.inset = drawerWidth()
+		if overlay {
+			layout.inset += 12
 		}
-		return s.Transform{X: -(need - rightMargin), Scale: 1}
+		if stageW-margins-layout.inset < narrowest {
+			layout.stacked = true
+			layout.inset = 0
+		}
 	}
-	return s.Transform{
-		X:     -drawerSpan / 2,
-		Scale: min(float32(1), availW/barW),
-	}
+	layout.width = min(maxWidth, max(1, stageW-margins-layout.inset))
+	layout.x = min(0, (stageW-layout.width-margins)/2-layout.inset)
+	return layout
 }
 
 func (a *App) video(id tabs.TabID) tabs.VideoSnapshot {
@@ -93,6 +91,9 @@ func (a *App) stageVideoReady(id tabs.TabID) bool {
 }
 
 func (a *App) next(id tabs.TabID) {
+	if id == a.continuousTab && a.stepContinuous(1) {
+		return
+	}
 	if a.stepChapter(1) {
 		return
 	}
@@ -122,6 +123,16 @@ func (a *App) playerView(id tabs.TabID, appDark bool) {
 	a.readyPlayerView(id, appDark)
 }
 
+// Blur a fifth-size view of the same decoded frame before scaling it up.
+// The foreground player stays mounted when the ambient layer is hidden.
+func ambientLight(video *ui.VideoPlayer) {
+	ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() {
+		ui.Box().Style(s.Width(s.Percent(20)), s.Height(s.Percent(20)), s.Scale(5.6), s.Opacity(.38)).Children(func() {
+			ui.Video(video).Fit(ui.Cover).IgnoreInput(true).Style(s.Size(s.Fill), s.Blur(12))
+		})
+	})
+}
+
 func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	c := a.ctrl
 	p := ui.Untrack(theme.ResolveCinema)
@@ -149,9 +160,6 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			wake()
 		}
 	})
-	hidden := func() bool {
-		return !a.audioMode.Get() && c.Status.Get() == player.Playing && !recent.Get() && !hover.Get()
-	}
 	// Only explicit opens belong to the tab snapshot. D pins a hover preview.
 	preview := ui.NewSignal(false)
 	open := func() bool { return a.video(id).DrawerOpen || preview.Get() }
@@ -165,27 +173,56 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		preview.Set(false)
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
 	}
-	ui.DynamicOn(func() [13]ui.Key {
-		return [13]ui.Key{a.key("audio_mode"), a.key("pip"), a.key("screenshot"), a.key("danmaku"), a.key("play_pause"), a.key("seek_back"), a.key("seek_forward"), a.key("vol_up"), a.key("vol_down"), a.key("fullscreen"), a.key("drawer"), a.key("mute"), a.key("bookmark")}
-	}, func(keys [13]ui.Key) {
-		for key, fn := range map[ui.Key]func(){
-			keys[0]: a.toggleAudio, keys[1]: a.togglePip, keys[2]: a.screenshot, keys[3]: func() { a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled }) },
-			keys[4]: func() { a.toggleVideo(id) },
-			keys[5]: func() { a.seekStep(-1) }, keys[6]: func() { a.seekStep(1) },
-			keys[7]: func() { a.volumeStep(1) }, keys[8]: func() { a.volumeStep(-1) },
-			keys[9]: a.fullscreen, keys[10]: toggle, keys[11]: c.ToggleMute, keys[12]: func() { a.addBookmark(id, "") }, ui.KeyEscape: func() {
-				if open() {
-					dismiss()
-				} else if a.full.Peek() {
-					a.fullscreen()
-				}
-			}} {
+	bind := func(action string, fn func()) {
+		ui.DynamicOn(func() ui.Key { return a.key(action) }, func(key ui.Key) {
 			ui.Shortcut(0, key, func() { wake(); fn() })
+		})
+	}
+	bind("toggle_rate", a.toggleOriginalRate)
+	bind("audio_mode", a.toggleAudio)
+	bind("pip", a.togglePip)
+	bind("screenshot", a.screenshot)
+	bind("danmaku", a.toggleBullets)
+	bind("play_pause", func() { a.toggleVideo(id) })
+	bind("seek_back", func() { a.seekStep(-1) })
+	bind("seek_forward", func() { a.seekStep(1) })
+	step := func(back bool) {
+		if !a.stageVideoReady(id) || c.Source.Peek().Kind == player.KindLive {
+			return
+		}
+		a.userPause()
+		if err := c.StepFrame(back); err != nil {
+			a.toast("当前视频无法逐帧播放")
+			return
+		}
+		a.afterSeek()
+	}
+	bind("frame_back", func() { step(true) })
+	bind("frame_forward", func() { step(false) })
+	bind("vol_up", func() {
+		if !a.stepContinuous(-1) {
+			a.volumeStep(1)
+		}
+	})
+	bind("vol_down", func() {
+		if !a.stepContinuous(1) {
+			a.volumeStep(-1)
+		}
+	})
+	bind("fullscreen", a.fullscreen)
+	bind("drawer", toggle)
+	bind("mute", c.ToggleMute)
+	bind("bookmark", func() { a.addBookmark(id, "") })
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		wake()
+		if open() {
+			dismiss()
+		} else if a.full.Peek() {
+			a.fullscreen()
 		}
 	})
 	stage := ui.Themed(ui.Untrack(p.Theme)).Label("放映区").Style(s.Size(s.Fill), s.Overflow(s.Clip),
-		s.Background(p.CinemaBg),
-		s.When(hidden, s.Cursor(s.CursorNone)))
+		s.Background(p.CinemaBg))
 	w.ContextMenu(stage, a.stageMenu(id, toggle))
 	size := stage.Size()
 	scale := ctx.Scale()
@@ -216,6 +253,14 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		}
 		return drawerLayout(size.Get(), ratio, cfg.DrawerMode, cfg.AdaptiveFallback)
 	}
+	layoutBar := ui.NewMemo(func() controlLayout {
+		_, overlay := layout()
+		return controlsLayout(size.Get().Width, open(), overlay)
+	})
+	hidden := func() bool {
+		return !layoutBar.Get().stacked && !a.audioMode.Get() && c.Status.Get() == player.Playing && !recent.Get() && !hover.Get() && !w.MenuOpen(ctx) && !ctx.PopoverMenuOpen()
+	}
+	stage.Style(s.When(hidden, s.Cursor(s.CursorNone)))
 	stage.OnPointerMove(func(x, y float32) {
 		bounds := stage.Bounds()
 		a.pointer = ui.Point{X: bounds.X + x, Y: bounds.Y + y}
@@ -275,19 +320,44 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 					fit = ui.FillBox
 				}
 				ui.Box().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ratio := float32(0)
+					switch mode {
+					case "16:9":
+						ratio = 16.0 / 9
+					case "4:3":
+						ratio = 4.0 / 3
+					}
+					ui.Show(func() bool {
+						cfg := a.cfg.Get().Appearance
+						if !cfg.AmbientLight || cfg.LiteMode || mode == "cover" || !a.stageVideoReady(id) {
+							return false
+						}
+						sz, r := size.Get(), ratio
+						if r == 0 {
+							v := c.VideoSize.Get()
+							r = float32(v.Width) / float32(max(1, v.Height))
+						}
+						if open() {
+							if _, overlay := layout(); !overlay {
+								return true
+							}
+						}
+						return math.Abs(float64(sz.Width-sz.Height*r)) > 2
+					}, func() { ambientLight(c.VideoPlayer()) })
 					video := ui.Video(c.VideoPlayer()).Fit(fit)
 					video.Style(s.Size(s.Fill), s.Pose(func() s.Transform {
-						if !open() {
-							return s.Transform{Scale: 1}
+						pose := s.Transform{Scale: 1}
+						if open() {
+							pose, _ = layout()
 						}
-						pose, _ := layout()
-						return pose
+						r := ratio
+						if r <= 0 {
+							d := c.VideoSize.Get()
+							r = float32(d.Width) / float32(max(1, d.Height))
+						}
+						return a.picture.Get().apply(pose, size.Get(), r)
 					}), s.When(func() bool { return !a.stageVideoReady(id) }, s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionDrawer)))
-					if mode == "16:9" || mode == "4:3" {
-						ratio := float32(16.0 / 9)
-						if mode == "4:3" {
-							ratio = 4.0 / 3
-						}
+					if ratio > 0 {
 						video.Style(s.Width(func() float32 { v := size.Get(); return min(v.Width, v.Height*ratio) }), s.Height(func() float32 { v := size.Get(); return min(v.Height, v.Width/ratio) }))
 					}
 				})
@@ -331,21 +401,21 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		ui.Show(a.diag.Get, func() {
 			diagnosticsPanel(p, a.ctrl, theme.ControlMaterial, func() { a.diag.Set(false) })
 		})
-		ui.Box().Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
-			s.When(func() bool { return open() || hidden() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
+		trigger := ui.Box().IgnoreInput(open).AccessHidden(open)
+		trigger.Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
+			s.When(func() bool { return open() || hidden() && !trigger.FocusWithin() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
 			w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(theme.ControlMaterial).OnHover(hover.Set)
 		})
 		var controlsSize func() ui.Size
 		ui.Row().Style(s.Position(s.Absolute), s.Bottom(20), s.Left(14), s.Right(14),
 			s.Justify(s.Center),
 			s.Pose(func() s.Transform {
-				_, isOverlay := layout()
-				return controlsPose(size.Get().Width, open(), isOverlay)
+				return s.Transform{X: layoutBar.Get().x, Scale: 1}
 			}),
 			ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
 			bar := ui.Column().Label("播放控制栏").OnPointer(blockStage).Style(s.Width(s.Fill),
-				s.MaxWidth(740),
-				s.Padding(8, 14, 10),
+				s.MaxWidth(func() float32 { return layoutBar.Get().width }),
+				s.Padding(8, 14, 10), s.When(func() bool { return layoutBar.Get().width < 510 }, s.Padding(8, 8, 10)),
 				s.Radius(theme.RadiusLG),
 				s.Background(p.OverlaySurface),
 				s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow,
@@ -353,100 +423,185 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 					s.Opacity(0), s.Y(12)), chromeMotion())
 			bar.MaterialFunc(theme.ControlMaterial).OnHover(hover.Set)
 			controlsSize = bar.Size().Get
-			bar.Children(func() { a.controls(id, p, hidden) })
+			ui.Effect(func() {
+				if bar.FocusWithin() {
+					wake()
+				}
+			})
+			bar.Children(func() { a.controls(id, p, hidden, layoutBar.Get) })
 		})
 		a.watchAirdrops(id)
 		a.airdropPrompt(id, p, open)
+		a.drawer(id, open, dismiss, appDark, func() bool { _, overlay := layout(); return overlay }, func() float32 {
+			if layoutBar.Get().stacked {
+				return controlsSize().Height + 32
+			}
+			return 0
+		})
 		if !ui.Untrack(func() bool { return a.video(id).IsLive }) {
 			a.upNext(id, p, func() s.Transform {
-				_, overlay := layout()
-				return upNextPose(size.Get().Width, controlsSize(), open(), overlay)
+				return upNextPose(size.Get().Width, controlsSize(), layoutBar.Get())
 			})
 		} else {
-			ui.Show(func() bool { return !hidden() && !a.audioMode.Get() }, func() {
+			ui.Show(func() bool { return !open() && !hidden() && !a.audioMode.Get() }, func() {
 				ui.Text(func() string {
 					v := a.video(id)
 					if v.Author == "" {
 						return v.Title
 					}
 					return v.Author + "  ·  " + v.Title
-				}).MaterialFunc(theme.ControlMaterial).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Top(16), s.Left(20), s.MaxWidth(500), s.MaxLines(1), theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Radius(8), s.Padding(6, 10))
+				}).MaterialFunc(theme.ControlMaterial).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Top(16), s.Left(20), s.MaxWidth(func() float32 { return max(1, min(500, size.Get().Width-40)) }), s.MaxLines(1), theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Radius(8), s.Padding(6, 10))
 			})
 		}
-		a.drawer(id, open, dismiss, appDark, func() bool { _, overlay := layout(); return overlay })
 	})
 }
 
-func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
+func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layout func() controlLayout) {
 	c := a.ctrl
 	live := ui.Untrack(func() bool { return a.video(id).IsLive })
+	visible := func(name string) bool { return !slices.Contains(a.cfg.Peek().Player.HiddenControls, name) }
+	var timeline *timelineView
 	if live {
 		a.liveBar(id, p)
 	} else {
-		bar := seekTrack{marks: func() []store.Bookmark { return a.bookmarks.Get()[a.bookmarkKey(id)] }, timeline: a.bindTimeline(id), ctrl: c, chapters: a.chapters, timelineDrops: a.timelineDrops, seek: func(t time.Duration) {
+		timeline = a.bindTimeline(id)
+		bar := seekTrack{marks: func() []store.Bookmark { return a.bookmarks.Get()[a.bookmarkKey(id)] }, timeline: timeline, ctrl: c, chapters: a.chapters, timelineDrops: a.timelineDrops, seek: func(t time.Duration) {
 			if a.tabs.PlayingID.Peek() == id {
 				a.seek(t)
 			}
 		}, undoAdvance: func() { a.undoAdvance() }}
 		bar.render(p, hidden)
 	}
-	ui.Row().Style(s.Gap(5)).Children(func() {
-		ui.DynamicOn(func() bool { return c.Status.Get() == player.Playing }, func(playing bool) {
-			if playing {
-				w.IconButton(w.Pause, "暂停", a.togglePlaying, theme.HintMotion())
-			} else {
-				w.IconButton(w.Play, "播放", func() { a.toggleVideo(id) }, theme.HintMotion())
-			}
-		})
-		if !live {
-			ui.Show(a.audioMode.Get, func() {
-				w.IconButton(w.SkipBack, "上一首", func() { a.mediaCommand(mygo.MediaPrevious, 0) }, s.Size(26))
-			})
-			w.IconButton(w.SkipForward, "下一个", func() { a.next(id) })
+	sizeClass := func() int {
+		w := layout().width
+		switch {
+		case w < 510:
+			return 2
+		case w < 700:
+			return 1
+		default:
+			return 0
 		}
-		ui.DynamicOn(c.Muted.Get, func(muted bool) {
-			if muted {
-				w.IconButton(w.VolumeX, "取消静音", c.ToggleMute, theme.HintMotion())
-			} else {
-				w.IconButton(w.Volume2, "静音", c.ToggleMute, theme.HintMotion())
-			}
-		})
-		volume := ui.NewSignal(c.Volume.Peek())
-		track(volume, p, nil, hidden).Label("音量").Style(s.Width(52)).OnChange(func() { c.SetVolume(volume.Peek()) })
-		ui.Spacer()
-		ui.Watch(c.Volume.Get, func(v, _ float64) { volume.Set(v) })
-		if !live {
-			ui.DynamicOn(func() string { return a.cfg.Get().Player.LoopMode }, func(mode string) {
-				icon := w.Repeat
-				if mode == "single" {
-					icon = w.Repeat1
-				} else if mode == "shuffle" {
-					icon = w.Shuffle
+	}
+	pictureMenu := a.pictureMenu(id, p, timeline)
+	ui.DynamicOn(sizeClass, func(mode int) {
+		compact, small := mode > 0, mode == 2
+		gap, button, volumeWidth := float32(5), float32(34), float32(52)
+		if compact {
+			gap, button = 4, 30
+		}
+		if small {
+			gap, button, volumeWidth = 3, 28, 34
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Gap(gap), s.Align(s.Center)).Children(func() {
+			ui.DynamicOn(func() bool { return c.Status.Get() == player.Playing }, func(playing bool) {
+				if playing {
+					w.IconButton(w.Pause, "暂停", a.togglePlaying, theme.HintMotion(), s.Size(button))
+				} else {
+					w.IconButton(w.Play, "播放", func() { a.toggleVideo(id) }, theme.HintMotion(), s.Size(button))
 				}
-				w.IconButton(icon, loopNames[max(0, slices.Index(loopModes, mode))], a.cycleLoop, s.Size(26), s.When(func() bool { return mode != "off" }, s.TextColor(p.Accent)))
 			})
-		}
-		w.IconButton(w.Headphones, "仅音频", a.toggleAudio, s.Size(26), s.When(a.audioMode.Get, s.TextColor(p.Accent)))
-		w.IconButton(w.PictureInPicture2, "画中画", a.togglePip, s.Size(26))
-		w.IconButton(w.Camera, "截图", a.screenshot, s.Size(26))
-		a.streamControls(id, p)
-		if !live {
-			ui.ButtonBase().Label("播放速度").Tooltip("切换播放速度").OnClick(func() {
-				rates := a.cfg.Peek().Player.PlaybackRates
-				a.chooseRate(rates[(slices.Index(rates, c.Rate.Peek())+1)%len(rates)])
-			}).Style(s.Padding(8),
-				s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
-				theme.TapMotion(), s.Hover(s.Background(p.OverlayHover))).Children(func() {
-				ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Style(theme.Body, s.FontWeight(600))
-			})
-		}
-		w.IconButton(w.Info, "播放诊断", func() { a.diag.Set(!a.diag.Peek()) }, s.When(a.diag.Get, s.TextColor(p.Accent)))
-		ui.DynamicOn(a.full.Get, func(full bool) {
-			if full {
-				w.IconButton(w.Minimize2, "退出全屏", a.fullscreen, theme.HintMotion())
-			} else {
-				w.IconButton(w.Maximize2, "全屏", a.fullscreen, theme.HintMotion())
+			if !live {
+				ui.Show(a.audioMode.Get, func() {
+					w.IconButton(w.SkipBack, "上一首", func() { a.mediaCommand(mygo.MediaPrevious, 0) }, s.Size(26))
+				})
+				if visible("下一个") {
+					w.IconButton(w.SkipForward, "下一个", func() { a.next(id) }, s.Size(button))
+				}
 			}
+			ui.DynamicOn(c.Muted.Get, func(muted bool) {
+				if muted {
+					w.IconButton(w.VolumeX, "取消静音", c.ToggleMute, theme.HintMotion(), s.Size(button))
+				} else {
+					w.IconButton(w.Volume2, "静音", c.ToggleMute, theme.HintMotion(), s.Size(button))
+				}
+			})
+			volume := ui.NewSignal(c.Volume.Peek())
+			track(volume, p, nil, hidden).Label("音量").Style(s.Width(volumeWidth)).OnChange(func() { c.SetVolume(volume.Peek()) })
+			ui.Spacer()
+			ui.Watch(c.Volume.Get, func(v, _ float64) { volume.Set(v) })
+			toolStyle := s.Of(theme.TapMotion(), s.Size(28), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)))
+			if compact {
+				hasTools := visible("仅音频") || visible("画中画") || visible("截图") || visible("画面变换") || visible("播放诊断") || !live && visible("循环模式")
+				if hasTools || small && (live || isOnlineVideo(ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) }))) {
+					w.MenuButton(ui.ButtonBase().Label("更多播放操作").Tooltip("更多播放操作"), func(m *w.Menu) {
+						if small {
+							if b := a.live.Get(); b != nil && b.id == id {
+								m.Checked("显示弹幕", a.cfg.Get().Player.DanmakuEnabled).OnClick(a.toggleBullets)
+								m.Item("发送弹幕").OnClick(func() { a.openDanmakuDrawer(id) })
+								if hasTools {
+									m.Separator()
+								}
+							}
+						}
+						if !live && visible("循环模式") {
+							m.Submenu("循环模式", func(m *w.Menu) {
+								for i, v := range loopModes {
+									m.Radio(loopNames[i], a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
+								}
+							})
+						}
+						if visible("仅音频") {
+							m.Checked("仅音频", a.audioMode.Get()).OnClick(a.toggleAudio)
+						}
+						if visible("画中画") {
+							m.Checked("画中画", a.pipOpen.Get()).OnClick(a.togglePip)
+						}
+						if visible("截图") {
+							m.Item("截图").OnClick(a.screenshot)
+						}
+						if visible("画面变换") {
+							m.Submenu("画面变换", pictureMenu)
+						}
+						if visible("播放诊断") {
+							m.Checked("播放诊断", a.diag.Get()).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
+						}
+					}).Style(toolStyle).Children(func() { ui.Icon(w.Settings).Style(s.Size(18)) })
+				}
+			} else {
+				if !live && visible("循环模式") {
+					ui.DynamicOn(func() string { return a.cfg.Get().Player.LoopMode }, func(mode string) {
+						icon := w.Repeat
+						if mode == "single" {
+							icon = w.Repeat1
+						} else if mode == "shuffle" {
+							icon = w.Shuffle
+						}
+						w.IconButton(icon, loopNames[max(0, slices.Index(loopModes, mode))], a.cycleLoop, s.Size(26), s.When(func() bool { return mode != "off" }, s.TextColor(p.Accent)))
+					})
+				}
+				if visible("仅音频") {
+					w.IconButton(w.Headphones, "仅音频", a.toggleAudio, s.Size(26), s.When(a.audioMode.Get, s.TextColor(p.Accent)))
+				}
+				if visible("画中画") {
+					w.IconButton(w.PictureInPicture2, "画中画", a.togglePip, s.Size(26))
+				}
+				if visible("截图") {
+					w.IconButton(w.Camera, "截图", a.screenshot, s.Size(26))
+				}
+				if visible("画面变换") {
+					w.MenuButton(ui.ButtonBase().Label("画面变换").Tooltip("缩放、旋转与画面速览"), pictureMenu).Style(toolStyle).Children(func() { ui.Icon(w.PictureTools).Style(s.Size(17)) })
+				}
+
+			}
+			a.streamControls(id, p, small)
+			if !live && visible("倍速") {
+				w.MenuButton(ui.ButtonBase().Label("播放速度").Tooltip("选择播放倍速"), a.speedMenu).Style(s.Padding(8, 6),
+					s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
+					theme.TapMotion(), s.Hover(s.Background(p.OverlayHover))).Children(func() {
+					ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Style(theme.Body, s.FontWeight(600))
+				})
+			}
+			if !compact && visible("播放诊断") {
+				w.IconButton(w.Info, "播放诊断", func() { a.diag.Set(!a.diag.Peek()) }, s.When(a.diag.Get, s.TextColor(p.Accent)))
+			}
+			ui.DynamicOn(a.full.Get, func(full bool) {
+				if full {
+					w.IconButton(w.Minimize2, "退出全屏", a.fullscreen, theme.HintMotion(), s.Size(button))
+				} else {
+					w.IconButton(w.Maximize2, "全屏", a.fullscreen, theme.HintMotion(), s.Size(button))
+				}
+			})
 		})
 	})
 }

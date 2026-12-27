@@ -11,25 +11,25 @@ import (
 )
 
 type commentState struct {
-	search, filter *ui.Signal[string]
-	scroll         *ui.ScrollState
-	focus          *ui.Signal[int64]
-	upMID          int64
-	ctx            context.Context
-	oid            int64
-	typ            int
-	threads        map[int64]*replyThread
-	replyRoot      int64
-	commentPending bool
-	cancelComments context.CancelFunc
-	comments       *ui.Signal[*commentList]
-	comment        *ui.Signal[string]
-	replying       *ui.Signal[*bili.Comment]
-	posting        *ui.Signal[bool]
+	search, filter, localOrder *ui.Signal[string]
+	scroll                     *ui.ScrollState
+	focus                      *ui.Signal[int64]
+	upMID                      int64
+	ctx                        context.Context
+	oid                        int64
+	typ                        int
+	threads                    map[int64]*replyThread
+	replyRoot                  int64
+	commentPending             bool
+	cancelComments             context.CancelFunc
+	comments                   *ui.Signal[*commentList]
+	comment                    *ui.Signal[string]
+	replying                   *ui.Signal[*bili.Comment]
+	posting                    *ui.Signal[bool]
 }
 
 func newCommentState(ctx context.Context, oid int64, typ int) *commentState {
-	return &commentState{ctx: ctx, oid: oid, typ: typ, search: ui.NewSignal(""), filter: ui.NewSignal("全部"), scroll: ui.NewScrollState(), focus: ui.NewSignal(int64(0)),
+	return &commentState{ctx: ctx, oid: oid, typ: typ, search: ui.NewSignal(""), filter: ui.NewSignal("全部"), localOrder: ui.NewSignal("默认顺序"), scroll: ui.NewScrollState(), focus: ui.NewSignal(int64(0)),
 		threads:  make(map[int64]*replyThread),
 		comments: ui.NewSignal((*commentList)(nil)),
 		comment:  ui.NewSignal(""),

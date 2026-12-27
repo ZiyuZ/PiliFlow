@@ -6,6 +6,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo/ui"
 )
@@ -34,6 +35,7 @@ type playback struct {
 }
 
 type vodState struct {
+	entryProgress          store.PartProgress
 	timeline               *ui.Signal[*videoTimeline]
 	audioChoice, audioKind string
 	audioTracks            []bili.AudioTrack

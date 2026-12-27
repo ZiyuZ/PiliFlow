@@ -19,6 +19,7 @@ import (
 )
 
 type App struct {
+	lastRate        float64
 	viewing         *ui.Signal[map[string]map[string]store.ViewingDay]
 	bookmarkVideos  map[string]store.SavedVideo
 	savedHistory    store.SessionHistory
@@ -72,6 +73,7 @@ type App struct {
 	path                  string
 	cfgSaver              *store.Saver[store.Config]
 	tabs                  *tabs.Manager
+	picture               *ui.Signal[pictureView]
 	ctrl                  *player.Controller
 	full, diag, top, edge *ui.Signal[bool]
 	compiledFilter        *ui.Signal[*filter.Engine]
@@ -107,7 +109,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		queueController:   newQueueController(),
 		desktopController: newDesktopController(),
 		cfg:               ui.NewSignalFunc(cfg, nil), path: path, tabs: m,
-		ctrl: player.NewController(backend),
+		ctrl: player.NewController(backend), picture: ui.NewSignal(pictureView{}),
 		full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false),
 		article:       ui.NewSignal(bili.LinkTarget{}),
 		imageLightbox: ui.NewSignalFunc(lightboxState{}, nil),
@@ -152,6 +154,11 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 
 func (a *App) resetRate() {
 	p := a.cfg.Peek().Player
+	a.lastRate = 0
+	if r := a.videoRate(a.video(a.tabs.PlayingID.Peek())); r > 0 {
+		a.ctrl.SetRate(r)
+		return
+	}
 	if p.RememberRate {
 		a.ctrl.SetRate(p.PlaybackRate)
 	} else {
@@ -162,7 +169,7 @@ func (a *App) resetRate() {
 // Temporary gesture overrides go directly to the controller.
 func (a *App) chooseRate(rate float64) {
 	a.ctrl.SetRate(rate)
-	if a.cfg.Peek().Player.RememberRate {
+	if a.cfg.Peek().Player.RememberRate && a.videoRate(a.video(a.tabs.PlayingID.Peek())) == 0 {
 		a.change(func(c *store.Config) { c.Player.PlaybackRate = rate })
 	}
 }
@@ -518,7 +525,10 @@ func (a *App) View() {
 	a.startupNotices = nil
 	a.watchModes()
 	a.watchViewingTime()
-	tuning := ui.NewMemo(func() [7]int { return a.cfg.Get().Player.Tuning })
+	tuning := ui.NewMemo(func() player.Tuning {
+		cfg := a.cfg.Get().Player
+		return player.Tuning{Bands: cfg.Tuning, NormalizeAudio: cfg.NormalizeAudio}
+	})
 	ui.Effect(func() {
 		values := tuning.Get()
 		ui.OnCleanup(ctx.After(100*time.Millisecond, func() { a.ctrl.SetTuning(values) }))

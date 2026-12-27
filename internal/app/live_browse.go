@@ -176,10 +176,14 @@ func (a *App) roomLink(r bili.LiveRoom, p theme.Palette, flush bool) {
 	if flush {
 		radius, titleStyle = 0, s.Of(theme.CardTitle, s.Padding(0, 16, 11), s.MaxLines(2))
 	}
-	ui.Column().Group().Role(ui.RoleButton).Label(r.Title).Tooltip(r.Title).OnClick(func() {
+	ui.Column().Group().Role(ui.RoleButton).Focusable().Label(r.Title).Tooltip(r.Title).OnClick(func() {
 		a.openLiveRoom(r, true)
 	}).Style(theme.CardMotion(), s.Width(s.Fill), s.Cursor(s.CursorPointer), s.Gap(8), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() {
-		w.LiveCover(r.Cover, radius, func() {
+		var preview func(*ui.Signal[float32])
+		if r.LiveStatus == 1 || r.Badge == "" {
+			preview = a.coverPreview(tabs.VideoSnapshot{IsLive: true, RoomID: r.RoomID}, false, nil)
+		}
+		w.LiveCover(r.Cover, radius, preview, func() {
 			badge := s.Of(s.Position(s.Absolute), theme.Micro, s.TextColor(s.Hex("#ffffff")), s.Padding(3, 7), s.Radius(theme.RadiusPill))
 			label, bg := r.Badge, s.Hex("#e94b50")
 			if label == "" {

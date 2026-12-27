@@ -17,15 +17,24 @@ type Profile struct {
 	UID  string `toml:"uid"`
 	Name string `toml:"name"`
 }
+type FavoriteRule struct {
+	UID      string `toml:"uid"`
+	FolderID int64  `toml:"folder_id"`
+	Authors  string `toml:"authors"`
+	Keywords string `toml:"keywords"`
+	Triple   bool   `toml:"triple"`
+}
+
 type Config struct {
-	Profiles   []Profile         `toml:"profiles,omitempty"`
-	Bangumi    BangumiConfig     `toml:"bangumi"`
-	Appearance AppearanceConfig  `toml:"appearance"`
-	Navigation NavigationConfig  `toml:"navigation"`
-	Player     PlayerConfig      `toml:"player"`
-	Filter     FilterConfig      `toml:"filter"`
-	Shortcuts  map[string]string `toml:"shortcuts"`
-	Update     UpdateConfig      `toml:"update"`
+	FavoriteRules []FavoriteRule    `toml:"favorite_rules,omitempty"`
+	Profiles      []Profile         `toml:"profiles,omitempty"`
+	Bangumi       BangumiConfig     `toml:"bangumi"`
+	Appearance    AppearanceConfig  `toml:"appearance"`
+	Navigation    NavigationConfig  `toml:"navigation"`
+	Player        PlayerConfig      `toml:"player"`
+	Filter        FilterConfig      `toml:"filter"`
+	Shortcuts     map[string]string `toml:"shortcuts"`
+	Update        UpdateConfig      `toml:"update"`
 }
 
 type BangumiConfig struct {
@@ -59,6 +68,7 @@ func DefaultFilterScopes() FilterScopes {
 }
 
 type FilterConfig struct {
+	HomeMinLikePct       int             `toml:"home_min_like_pct"`
 	Scopes               FilterScopes    `toml:"scopes"`
 	MinDurationSec       int             `toml:"min_duration_sec"`
 	MaxDurationMin       int             `toml:"max_duration_min"`
@@ -85,6 +95,7 @@ const (
 )
 
 type AppearanceConfig struct {
+	AmbientLight     bool    `toml:"ambient_light"`
 	UIScale          float64 `toml:"ui_scale"`
 	Theme            string  `toml:"theme"`
 	ReduceMotion     bool    `toml:"reduce_motion"`
@@ -98,6 +109,15 @@ type AppearanceConfig struct {
 	DynamicCardStyle string  `toml:"dynamic_card_style"`
 }
 type NavigationConfig struct {
+	OmitMessages            [4]bool  `toml:"omit_messages"`
+	ContinuousHome          bool     `toml:"continuous_home"`
+	DynamicPreview          bool     `toml:"dynamic_preview"`
+	LivePreview             bool     `toml:"live_preview"`
+	HomeSections            []string `toml:"home_sections,omitempty"`
+	HiddenSections          []string `toml:"hidden_sections,omitempty"`
+	HiddenCardFields        []string `toml:"hidden_card_fields,omitempty"`
+	FoldFiltered            bool     `toml:"fold_filtered"`
+	ThreadedReplies         bool     `toml:"threaded_replies"`
 	RailOrder               []string `toml:"rail_order,omitempty"`
 	HiddenRailItems         []string `toml:"hidden_rail_items,omitempty"`
 	FoldPosts               bool     `toml:"fold_posts"`
@@ -119,9 +139,22 @@ type NavigationConfig struct {
 	ShowWatchLaterBadge     bool     `toml:"show_watch_later_badge"`
 	ShowFavoritesBadge      bool     `toml:"show_favorites_badge"`
 }
+type RateRule struct {
+	Author bool    `toml:"author"`
+	Key    string  `toml:"key"`
+	Rate   float64 `toml:"rate"`
+}
+
 type PlayerConfig struct {
-	Tuning          [7]int `toml:"tuning"`
-	AutoRemoveLater bool   `toml:"auto_remove_later"`
+	RateRules        []RateRule `toml:"rate_rules,omitempty"`
+	BackgroundVolume int        `toml:"background_percent"`
+	ExitFullscreen   bool       `toml:"exit_fullscreen"`
+	DrawerPages      []string   `toml:"drawer_pages,omitempty"`
+	HiddenDrawer     []string   `toml:"hidden_drawer,omitempty"`
+	HiddenControls   []string   `toml:"hidden_controls,omitempty"`
+	NormalizeAudio   bool       `toml:"normalize_audio"`
+	Tuning           [7]int     `toml:"tuning"`
+	AutoRemoveLater  bool       `toml:"auto_remove_later"`
 
 	DanmakuFontSize       int       `toml:"danmaku_font_size"`
 	DanmakuSpeedScale     float64   `toml:"danmaku_speed_scale"`
@@ -191,6 +224,7 @@ type PlayerConfig struct {
 // DefaultShortcuts returns the clean default keyboard shortcut bindings.
 func (c Config) Clone() Config {
 	c.Profiles = slices.Clone(c.Profiles)
+	c.FavoriteRules = slices.Clone(c.FavoriteRules)
 	c.Navigation.RailOrder = slices.Clone(c.Navigation.RailOrder)
 	c.Navigation.HiddenRailItems = slices.Clone(c.Navigation.HiddenRailItems)
 	c.Shortcuts = maps.Clone(c.Shortcuts)
@@ -207,6 +241,13 @@ func (c Config) Clone() Config {
 	c.Player.DanmakuBlockKeywords = slices.Clone(c.Player.DanmakuBlockKeywords)
 	c.Player.DanmakuBlockRegex = slices.Clone(c.Player.DanmakuBlockRegex)
 	c.Player.DanmakuBlockUsers = slices.Clone(c.Player.DanmakuBlockUsers)
+	c.Player.RateRules = slices.Clone(c.Player.RateRules)
+	c.Player.DrawerPages = slices.Clone(c.Player.DrawerPages)
+	c.Player.HiddenDrawer = slices.Clone(c.Player.HiddenDrawer)
+	c.Player.HiddenControls = slices.Clone(c.Player.HiddenControls)
+	c.Navigation.HomeSections = slices.Clone(c.Navigation.HomeSections)
+	c.Navigation.HiddenSections = slices.Clone(c.Navigation.HiddenSections)
+	c.Navigation.HiddenCardFields = slices.Clone(c.Navigation.HiddenCardFields)
 	c.Player.PlaybackRates = slices.Clone(c.Player.PlaybackRates)
 	c.Player.CommunityAuto = slices.Clone(c.Player.CommunityAuto)
 	return c
@@ -214,18 +255,22 @@ func (c Config) Clone() Config {
 
 func DefaultShortcuts() map[string]string {
 	return map[string]string{
-		"play_pause":   "Space",
-		"seek_back":    "Left",
-		"seek_forward": "Right",
-		"vol_up":       "Up",
-		"vol_down":     "Down",
-		"fullscreen":   "F",
-		"drawer":       "D",
-		"mute":         "M",
-		"audio_mode":   "A",
-		"pip":          "P",
-		"screenshot":   "S", "bookmark": "K",
-		"danmaku": "B",
+		"play_pause":    "Space",
+		"seek_back":     "Left",
+		"frame_back":    ",",
+		"frame_forward": ".",
+		"toggle_rate":   "R",
+		"seek_forward":  "Right",
+		"vol_up":        "Up",
+		"vol_down":      "Down",
+		"fullscreen":    "F",
+		"drawer":        "D",
+		"mute":          "M",
+		"audio_mode":    "A",
+		"pip":           "P",
+		"screenshot":    "S",
+		"bookmark":      "K",
+		"danmaku":       "B",
 	}
 }
 
@@ -318,6 +363,7 @@ func clampInt(v, lo, hi int) int {
 func normalizeFilter(f FilterConfig) FilterConfig {
 	return FilterConfig{
 		Scopes:               f.Scopes,
+		HomeMinLikePct:       clampInt(f.HomeMinLikePct, 0, 20),
 		MinDurationSec:       clampInt(f.MinDurationSec, 0, 3600),
 		MaxDurationMin:       clampInt(f.MaxDurationMin, 0, 600),
 		BlockedKeywords:      normalizeUniqueFold(f.BlockedKeywords),
@@ -342,7 +388,7 @@ func DefaultConfig() Config {
 		Navigation: NavigationConfig{ClickOpensInBackground: true, BackgroundFeedback: "auto", OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit", ShowMessageBadge: true, ShowDynamicBadge: true, ShowWatchLaterBadge: false, ShowFavoritesBadge: false},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .95, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
 			DanmakuFontSize: 22, DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", DanmakuBold: true, RememberRate: true,
-			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
+			BackgroundVolume: 100, PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", GlassStrength: 65, AutoPlayNext: "queue", DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
 			PreferredAudio: "standard", DanmakuAvoidSubs: true, TimelineHeat: true, TimelineShots: true,

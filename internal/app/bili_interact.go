@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
@@ -138,14 +139,45 @@ func boolCount(v bool) int64 {
 	return 0
 }
 
-func (a *App) changeRelation(b *playback, write func(context.Context, bili.VideoRelation) (bili.VideoRelation, error), success string) {
+type relationAction string
+
+const (
+	likeAction     relationAction = ""
+	coinAction     relationAction = "投币成功"
+	tripleAction   relationAction = "一键三连成功"
+	favoriteAction relationAction = "收藏已更新"
+)
+
+func (a *App) changeRelation(b *playback, write func(context.Context, bili.VideoRelation) (bili.VideoRelation, error), action relationAction) {
 	if !a.requireLogin() || b.vod.busy.Peek() || b.ctx.Err() != nil {
 		return
 	}
 	old := b.vod.relation.Peek()
 	b.vod.relationGen++
 	b.vod.busy.Set(true)
-	fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.VideoRelation, error) { return write(ctx, old) }, func(next bili.VideoRelation, err error) {
+	var destinations []int64
+	var aid int64
+	client := a.bili
+	if action == tripleAction && !old.Favorited {
+		item := b.vod.detail.Peek().VideoItem
+		aid = item.AID
+		for id := range a.matchingFolders(item, true) {
+			destinations = append(destinations, id)
+		}
+	}
+	type result struct {
+		next      bili.VideoRelation
+		folderErr error
+	}
+	fetchPlayback(a, b.ctx, func(ctx context.Context) (result, error) {
+		next, err := write(ctx, old)
+		r := result{next: next}
+		if err == nil && next.Favorited && len(destinations) > 0 {
+			r.folderErr = client.EditFavorite(ctx, aid, destinations, nil)
+		}
+		return r, err
+	}, func(r result, err error) {
+		next := r.next
 		b.vod.busy.Set(false)
 		if err != nil {
 			a.writeError(err)
@@ -158,13 +190,18 @@ func (a *App) changeRelation(b *playback, write func(context.Context, bili.Video
 		b.vod.relation.Set(next)
 		b.vod.favOpen.Set(false)
 		b.vod.detail.Set(&d)
-		if old.Favorited != next.Favorited || success == "收藏已更新" {
+		if old.Favorited != next.Favorited || action == favoriteAction {
 			a.feeds[tabs.SectionFavorites].reset()
 			a.favoritesCount.Set(-1)
 			a.loadBadgeCounts()
 		}
-		if success != "" {
-			a.toast(success)
+		switch {
+		case r.folderErr != nil:
+			a.toast("三连成功，自动整理失败 · " + friendlyError(r.folderErr))
+		case len(destinations) > 0 && next.Favorited:
+			a.toast(fmt.Sprintf("三连成功，已整理到 %d 个收藏夹", len(destinations)))
+		case action != "":
+			a.toast(string(action))
 		}
 	})
 }
@@ -191,14 +228,14 @@ func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) 
 			a.changeRelation(b, func(ctx context.Context, r bili.VideoRelation) (bili.VideoRelation, error) {
 				r.Liked = !r.Liked
 				return r, client.LikeVideo(ctx, bvid, r.Liked)
-			}, "")
+			}, likeAction)
 		})
 		coin := func(n int, like bool) {
 			a.changeRelation(b, func(ctx context.Context, r bili.VideoRelation) (bili.VideoRelation, error) {
 				r.Coins += n
 				r.Liked = r.Liked || like
 				return r, client.CoinVideo(ctx, bvid, n, like)
-			}, "投币成功")
+			}, coinAction)
 		}
 		w.MenuButton(button(w.Coins, "投币", countLabel(d.Coins), func(r bili.VideoRelation) bool { return r.Coins > 0 }), func(m *w.Menu) {
 			n := b.vod.relation.Get().Coins
@@ -221,10 +258,10 @@ func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) 
 				next.Liked = next.Liked || r.Liked
 				next.Favorited = next.Favorited || r.Favorited
 				return next, err
-			}, "一键三连成功")
+			}, tripleAction)
 		})
 	})
-	a.favDialog(b, d.AID, p)
+	a.favDialog(b, d.VideoItem, p)
 }
 
 func (a *App) pickFolders(b *playback, aid int64) {
@@ -247,7 +284,8 @@ func (a *App) pickFolders(b *playback, aid int64) {
 	})
 }
 
-func (a *App) favDialog(b *playback, aid int64, p theme.Palette) {
+func (a *App) favDialog(b *playback, item bili.VideoItem, p theme.Palette) {
+	aid := item.AID
 	w.DialogFrame(p, b.vod.favOpen, "选择收藏夹", 360, 16, func(panel ui.Element, p theme.Palette) {
 		panel.Style(s.Background(p.DrawerSurface))
 		w.DialogTitle("选择收藏夹", "关闭收藏夹", func() { b.vod.favOpen.Set(false) }, nil)
@@ -264,11 +302,20 @@ func (a *App) favDialog(b *playback, aid int64, p theme.Palette) {
 				ui.Text("暂无收藏夹")
 				return
 			}
+			var matched map[int64]bool
+			if !slices.ContainsFunc(r.items, func(f bili.FavFolderWithState) bool { return f.Favored }) {
+				matched = a.matchingFolders(item, false)
+			}
 			choices := make([]*ui.Signal[bool], len(r.items))
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(min(288, len(r.items)*40)), s.Gap(10)).Children(func() {
 				for i, f := range r.items {
-					choices[i] = ui.NewSignal(f.Favored)
-					ui.Checkbox(choices[i], fmt.Sprintf("%s (%d)", f.Title, f.MediaCount))
+					label := fmt.Sprintf("%s (%d)", f.Title, f.MediaCount)
+					auto := matched[f.ID] && !f.Favored
+					if auto {
+						label += " · 规则匹配"
+					}
+					choices[i] = ui.NewSignal(f.Favored || auto)
+					ui.Checkbox(choices[i], label)
 				}
 			})
 			ui.PrimaryButton("保存").Disabled(b.vod.busy.Get).OnClick(func() {
@@ -293,7 +340,7 @@ func (a *App) favDialog(b *playback, aid int64, p theme.Palette) {
 				a.changeRelation(b, func(ctx context.Context, r bili.VideoRelation) (bili.VideoRelation, error) {
 					r.Favorited = anySelected
 					return r, client.EditFavorite(ctx, aid, add, del)
-				}, "收藏已更新")
+				}, favoriteAction)
 			})
 		})
 	})

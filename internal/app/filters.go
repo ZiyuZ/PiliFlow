@@ -17,7 +17,7 @@ func (a *App) filterEngine() *filter.Engine {
 }
 func (a *App) blockedIn(scope filter.Scope, v tabs.VideoSnapshot) bool {
 	a.filterVersion.Get()
-	return a.dismissedBVIDs[videoKey(v)] || a.filterEngine().MatchVideo(scope, filter.VideoInput{BVID: v.BVID, Title: v.Title, Author: v.Author, AuthorMID: v.AuthorMID, DurationSec: v.DurationSec})
+	return a.dismissedBVIDs[videoKey(v)] || a.filterEngine().MatchVideo(scope, filter.VideoInput{BVID: v.BVID, Title: v.Title, Author: v.Author, AuthorMID: v.AuthorMID, DurationSec: v.DurationSec, HomeLikePct: v.HomeLikePct})
 }
 
 func (a *App) blocked(v tabs.VideoSnapshot) bool { return a.blockedIn(filter.ScopeHome, v) }

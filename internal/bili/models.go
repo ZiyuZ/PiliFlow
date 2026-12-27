@@ -53,6 +53,7 @@ type UserVideosPage struct {
 }
 
 type VideoItem struct {
+	HomeLikePct             *float64
 	BVID                    string
 	AID, CID                int64
 	Title, Author           string
@@ -91,6 +92,7 @@ type FavFolder struct {
 }
 
 type SearchOptions struct {
+	Guest    bool
 	Keyword  string
 	Order    string
 	Duration int
@@ -205,7 +207,7 @@ type PlayStream struct {
 }
 
 type Comment struct {
-	RPID               int64
+	RPID, ParentID     int64
 	Author, AuthorFace string
 	AuthorMID          int64
 	AuthorLevel        int

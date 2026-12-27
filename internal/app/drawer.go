@@ -26,7 +26,7 @@ func drawerTabs(v tabs.VideoSnapshot) ([]tabs.DrawerTab, []string) {
 	return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabRelated, tabs.DrawerTabAuthor, tabs.DrawerTabDanmaku, tabs.DrawerTabMarks, tabs.DrawerTabQueue}, []string{"简介", "评论", "选集", "推荐", "投稿", "弹幕", "书签", "队列"}
 }
 
-func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), appDark bool, overlay func() bool) {
+func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), appDark bool, overlay func() bool, bottom func() float32) {
 	ui.DynamicOn(func() theme.Palette {
 		p := theme.ResolveDrawer(a.cfg.Get().Player.DrawerTheme, appDark)
 		if theme.Liquid() {
@@ -37,7 +37,24 @@ func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), appDark bo
 		}
 		return p
 	}, func(p theme.Palette) {
-		a.drawerPanel(id, open, dismiss, p, overlay)
+		// A direct action (for example a comment link) may target a hidden page.
+		ui.DynamicOn(func() tabs.DrawerTab {
+			v := a.video(id)
+			if !v.DrawerOpen || v.IsLive {
+				return ""
+			}
+			tab := v.DrawerTab
+			if tab == tabs.DrawerTabTranscript {
+				tab = tabs.DrawerTabMarks
+			}
+			all, names := drawerTabs(v)
+			if j := slices.Index(all, tab); j >= 0 && slices.Contains(a.cfg.Get().Player.HiddenDrawer, names[j]) {
+				return tab
+			}
+			return ""
+		}, func(extra tabs.DrawerTab) {
+			a.drawerPanel(id, open, dismiss, p, overlay, bottom, extra)
+		})
 	})
 }
 
@@ -97,7 +114,7 @@ func drawerSelector(p theme.Palette, name string, labels []string, selected func
 	})
 }
 
-func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p theme.Palette, overlay func() bool) {
+func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p theme.Palette, overlay func() bool, bottom func() float32, extra tabs.DrawerTab) {
 	border := s.RGBA(255, 255, 255, .12)
 	if !p.Dark {
 		border = s.RGBA(15, 23, 42, .12)
@@ -113,6 +130,19 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 	motion.Position = false
 	video := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
 	choices, labels := drawerTabs(video)
+	if !video.IsLive {
+		cfg := a.cfg.Peek().Player
+		pages := visibleLabels(labels, cfg.DrawerPages, cfg.HiddenDrawer)
+		tabsByName := make([]tabs.DrawerTab, 0, len(pages))
+		for _, name := range pages {
+			tabsByName = append(tabsByName, choices[slices.Index(labels, name)])
+		}
+		if j := slices.Index(choices, extra); j >= 0 {
+			tabsByName = append(tabsByName, extra)
+			pages = append(pages, labels[j])
+		}
+		choices, labels = tabsByName, pages
+	}
 	index := func() int {
 		t := a.video(id).DrawerTab
 		if t == tabs.DrawerTabTranscript {
@@ -123,11 +153,19 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 	// Keep the inset inside the existing rail so the video, controls and
 	// hover target use the same width even in adaptive mode.
 	dockedGlass := func() bool { return !overlay() && theme.Liquid() }
-	panel := ui.Themed(ui.Untrack(p.Theme)).Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
+	panel := ui.Themed(ui.Untrack(p.Theme)).Label("视频详情").IgnoreInput(func() bool { return !open() }).AccessHidden(func() bool { return !open() }).OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(func() float32 {
+		if inset := bottom(); inset > 0 {
+			return inset
+		}
+		if overlay() || theme.Liquid() {
+			return 12
+		}
+		return 0
+	}),
 		s.Width(drawerWidth()),
 		s.Background(func() s.Color { return a.drawerBackground(p.Dark) }),
 		s.BorderWidth(0, 0, 0, 1), s.BorderColor(border),
-		s.When(func() bool { return overlay() || theme.Liquid() }, s.Top(12), s.Right(12), s.Bottom(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1)),
+		s.When(func() bool { return overlay() || theme.Liquid() }, s.Top(12), s.Right(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1)),
 		s.When(dockedGlass, s.Width(drawerWidth()-20)), theme.OverlayShadow,
 		s.When(func() bool { return !open() }, s.Pose(s.Transform{X: drawerWidth() + 12}),
 			s.Opacity(0)),

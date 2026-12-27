@@ -48,8 +48,11 @@ func (a *App) dynamicCommentsDialog(p theme.Palette) {
 				a.closeDynamicComments()
 			}
 		})
-		w.DialogFrame(p, open, "动态评论", 620, 12, func(panel ui.Element, p theme.Palette) {
-			panel.Style(s.MaxWidth(s.Percent(90)), s.Height(s.Percent(82)), s.MaxHeight(720), s.Padding(18))
+		w.DialogFrame(p, open, "动态评论", 620, 9, func(panel ui.Element, p theme.Palette) {
+			window := ui.Current().Size()
+			short := func() bool { return window.Get().Height < 510 }
+			panel.Style(s.MaxWidth(s.Percent(90)), s.Height(s.Percent(82)), s.MaxHeight(720), s.Padding(18),
+				s.When(short, s.Height(s.Percent(94)), s.Padding(12, 16)))
 			b := d.state
 			scroll := ui.NewScrollState()
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
@@ -74,7 +77,8 @@ func (a *App) dynamicCommentsDialog(p theme.Palette) {
 			if text != "" {
 				text = " · " + text
 			}
-			ui.Text(d.post.Author+text).Style(theme.Body, s.TextColor(p.TextSecondary), s.MaxLines(2), s.Padding(8, 10), s.Background(p.Bg), s.Radius(theme.RadiusSM))
+			summary := d.post.Author + text
+			ui.Text(summary).Style(theme.Body, s.TextColor(p.TextSecondary), s.MaxLines(2), s.Padding(8, 10), s.Background(p.Bg), s.Radius(theme.RadiusSM), s.When(short, s.MaxLines(1), s.Padding(4, 8)))
 			a.thread(b).render(p, scroll)
 		})
 	})

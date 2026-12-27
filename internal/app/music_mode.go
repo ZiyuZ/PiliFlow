@@ -116,9 +116,17 @@ func (a *App) rangeMenu(m *w.Menu) {
 		a.loopRange.Set(r)
 		a.seek(r.from)
 	})
-	m.Item("清除区间").Disabled(!r.set).OnClick(func() { a.loopRange.Set(loopRange{}) })
+	m.Item("清除区间").Disabled(!r.set).OnClick(func() { a.picture.Set(pictureView{}); a.loopRange.Set(loopRange{}) })
 }
 func (a *App) watchModes() {
+	hidden := ui.Current().WindowHidden()
+	ui.Effect(func() {
+		factor := 1.0
+		if !a.pipOpen.Get() && (hidden.Get() || a.tabs.ActiveID.Get() != a.tabs.PlayingID.Get()) {
+			factor = float64(a.cfg.Get().Player.BackgroundVolume) / 100
+		}
+		a.ctrl.SetVolumeFactor(factor)
+	})
 	type mediaPart struct {
 		id  tabs.TabID
 		cid int64

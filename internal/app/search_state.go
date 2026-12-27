@@ -88,7 +88,7 @@ func (a *App) loadHotSearch() {
 	}()
 }
 
-func (a *App) autocomplete() (func(), *ui.Signal[[]string], func(string)) {
+func (a *App) autocomplete(f *feed) (func(), *ui.Signal[[]string], func(string)) {
 	items := ui.NewSignalFunc([]string(nil), nil)
 	var cancel context.CancelFunc
 	stop := func() {
@@ -106,6 +106,9 @@ func (a *App) autocomplete() (func(), *ui.Signal[[]string], func(string)) {
 		ctx, end := context.WithCancel(a.session)
 		cancel = end
 		client := a.bili
+		if f != nil && f.guestSearch {
+			client = a.guest
+		}
 		go func() {
 			select {
 			case <-ctx.Done():
@@ -138,7 +141,7 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 		a.filterSearch(f, d.query, users, opts)
 	}
 	retry := func() { refresh(d.userTab, d.options) }
-	reset := func() { refresh(false, bili.SearchOptions{}) }
+	reset := func() { refresh(false, bili.SearchOptions{Guest: d.options.Guest}) }
 	filtered := d.options.Duration != 0 || d.options.TID != 0
 	compact := func() bool { return !d.userTab && width() < 710 }
 	ui.Row().Style(a.feedContent(), s.Wrap(compact), s.Align(s.Center), s.Gap(10), s.MinHeight(48), s.MarginBottom(18)).Children(func() {
@@ -147,6 +150,7 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 			kind = 1
 		}
 		w.SegmentedChoice(p, []string{"视频", "UP 主"}, ui.NewSignal(kind), func(i int) { refresh(i == 1, d.options) }, 140).Label("搜索结果类型")
+
 		ui.Spacer()
 		a.topButton(p, scroll)
 		if !d.userTab {

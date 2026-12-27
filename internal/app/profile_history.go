@@ -34,12 +34,12 @@ func (a *App) saveHistory() store.SessionHistory {
 		return a.savedHistory
 	}
 	h := store.SessionHistory{
-		DynamicBaseline: a.dynamicBaseline,
-		DynamicMarks:    slices.Clone(a.dynamicMarks),
-		SearchHistory:   a.searchHistory.Peek(),
+		Parts: maps.Clone(a.parts), DynamicBaseline: a.dynamicBaseline,
+		DynamicMarks:  slices.Clone(a.dynamicMarks),
+		SearchHistory: a.searchHistory.Peek(),
 	}
 	a.captureRecent(&h)
-	if q := a.savedQueue; q != nil && a.startedTab != "" && a.startedTab == a.tabs.PlayingID.Peek() && !a.paused.Peek() {
+	if q := a.savedQueue; q != nil && a.startedTab != a.continuousTab && a.startedTab != "" && a.startedTab == a.tabs.PlayingID.Peek() && !a.paused.Peek() {
 		v := a.video(a.startedTab)
 		if v.ID != "" && (q.Current == v.ID || queueIndex(a.queue.Peek(), v.ID) >= 0) {
 			cursor := store.QueueCursor{Current: v.ID, CID: v.CID, PartIndex: v.PartIndex}
@@ -68,6 +68,7 @@ func (a *App) restoreHistory(h store.SessionHistory) {
 	a.dynamicBaseline = h.DynamicBaseline
 	a.dynamicMarks = slices.Clone(h.DynamicMarks)
 	a.searchHistory.Set(h.SearchHistory)
+	a.parts = maps.Clone(h.Parts)
 	a.restoreRecent(h)
 	if q := h.Queue; q != nil && !a.cfg.Peek().Player.Incognito {
 		videos := make([]tabs.VideoSnapshot, 0, len(q.Videos))

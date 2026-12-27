@@ -67,40 +67,67 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 	ui.Column().OnHover(a.edge.Set).Style(s.ZIndex(1), s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0),
 		s.Width(theme.RailWidth),
 		s.Background(p.RailBg), s.TextColor(p.Text),
-		s.Overflow(s.Scroll),
+		s.Overflow(s.Clip),
 		s.When(func() bool { return !hideTop() }, s.Top(theme.TitleBarHeight)),
 		s.When(func() bool { return hidden() && !a.edge.Get() }, s.X(-theme.RailWidth+7),
 			s.Opacity(0)),
 		s.When(a.full.Get, s.X(-theme.RailWidth),
 			s.Opacity(0)), chromeMotion()).MaterialFunc(theme.FloatingChrome(p.Dark, hidden)).Children(func() {
-		// The scroll axis is unbounded. Give the spacer at least the viewport
-		// height to distribute, while allowing the buttons to overflow on short windows.
-		ui.Column().Style(s.Width(s.Fill), s.MinHeight(s.Fill), s.Align(s.Center), s.Padding(10, 0), s.Gap(5)).Children(func() {
-			a.railItems(p)
+		column := ui.Column().Style(s.Size(s.Fill), s.Align(s.Center), s.Padding(6, 0), s.Gap(3))
+		room := column.Size()
+		column.Children(func() {
+			a.railItems(p, func() float32 { return room.Get().Height })
 		})
 	})
 }
 
-func (a *App) railItems(p theme.Palette) {
+func (a *App) railItems(p theme.Palette, available func() float32) {
+	navList := ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.Height(0), s.MinHeight(0), s.Grow(1), s.Gap(3))
+	room := navList.Size()
+	visible := ui.NewMemoFunc(func() []tabs.BrowseSection {
+		nav := a.cfg.Get().Navigation
+		order := railOrder(nav)
+		if len(nav.HiddenRailItems) == 0 {
+			return order
+		}
+		return slices.DeleteFunc(slices.Clone(order), func(sec tabs.BrowseSection) bool { return !railVisible(nav, sec) })
+	}, slices.Equal[[]tabs.BrowseSection])
+	// Keep the account, appearance and settings reachable at every zoom level.
+	height := func() float32 {
+		n := len(visible.Get())
+		if dev.Enabled() {
+			n++
+		}
+		// Three fixed actions share the same spacing and target height.
+		return min(38, max(26, (available()-12+3)/float32(n+3)-3))
+	}
 	item := func(sec tabs.BrowseSection) {
 		active := func() bool { return a.tabs.ActiveID.Get() == tabs.BrowseTabID && a.tabs.BrowseSec.Get() == sec }
 		info := sections[sec]
-		ui.Row().Style(theme.ReorderMotion(), s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
-			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(10), s.Size(3, 18),
+		row := ui.Row().Style(theme.ReorderMotion(), s.Width(s.Fill), s.Justify(s.Center))
+		if sec != tabs.SectionSettings {
+			ui.Effect(func() {
+				if active() && room.Get().Height > 0 {
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+				}
+			})
+		}
+		row.Children(func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(func() float32 { return (height() - 18) / 2 }), s.Size(3, 18),
 				s.Radius(theme.RadiusXS),
 				s.Background(p.Accent),
 				s.Opacity(0),
 				s.When(active,
 					s.Opacity(1)),
 				ui.Animate(ui.Untrack(theme.TransitionTab)))
-			ui.Box().Style(s.Size(38)).Children(func() {
+			ui.Box().Style(s.Width(38), s.Height(height)).Children(func() {
 				w.IconButton(info.icon, info.title, func() {
 					if scroll := a.scroll[sec]; active() && scroll != nil && sec != tabs.SectionSettings && sec != tabs.SectionDevPreview {
 						a.scrollTop(scroll)
 						return
 					}
 					a.jump(sec)
-				}, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+				}, s.Width(38), s.Height(height), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 				if sec == tabs.SectionSettings {
 					a.updateDot(p, 4, 4)
 				}
@@ -110,23 +137,16 @@ func (a *App) railItems(p theme.Palette) {
 			})
 		})
 	}
-	visible := ui.NewMemoFunc(func() []tabs.BrowseSection {
-		nav := a.cfg.Get().Navigation
-		order := railOrder(nav)
-		if len(nav.HiddenRailItems) == 0 {
-			return order
+	navList.Children(func() {
+		ui.For(visible.Get, func(sec tabs.BrowseSection) tabs.BrowseSection { return sec }, item)
+		if dev.Enabled() {
+			item(tabs.SectionDevPreview)
 		}
-		return slices.DeleteFunc(slices.Clone(order), func(sec tabs.BrowseSection) bool { return !railVisible(nav, sec) })
-	}, slices.Equal[[]tabs.BrowseSection])
-	ui.For(visible.Get, func(sec tabs.BrowseSection) tabs.BrowseSection { return sec }, item)
-	ui.Spacer()
-	if dev.Enabled() {
-		item(tabs.SectionDevPreview)
-	}
+	})
 	ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
 		info := auth.Account
 		if auth.IsBooting() {
-			ui.Box().Style(s.Size(30), s.Radius(theme.RadiusPill), s.Background(p.TabHoverBg))
+			ui.Box().Style(s.Width(26), s.Height(height), s.Radius(theme.RadiusPill), s.Background(p.TabHoverBg))
 			return
 		}
 		if !auth.IsSignedIn() {
@@ -134,12 +154,12 @@ func (a *App) railItems(p theme.Palette) {
 			if auth.Reason != "" {
 				tip = auth.Reason
 			}
-			w.IconButton(w.User, tip, func() { a.loginOpen.Set(true) }, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
+			w.IconButton(w.User, tip, func() { a.loginOpen.Set(true) }, s.Width(38), s.Height(height), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
 			return
 		}
 		tip := info.displayName()
 		ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(func() { a.loginOpen.Set(true) }).Style(
-			s.Size(38), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer),
+			s.Width(38), s.Height(height), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(p.TabHoverBg)),
 			ui.Animate(ui.Untrack(theme.TransitionHover)),
 		).Children(func() {
@@ -155,7 +175,7 @@ func (a *App) railItems(p theme.Palette) {
 			icon, tip, next = w.Moon, "外观：夜间模式（点击切至跟随系统）", "system"
 		}
 		change := func() { a.change(func(c *store.Config) { c.Appearance.Theme = next }) }
-		w.IconButton(icon, tip, change, s.Size(38), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
+		w.IconButton(icon, tip, change, s.Width(38), s.Height(height), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
 	})
 	item(tabs.SectionSettings)
 }
@@ -172,7 +192,13 @@ func (a *App) badgeCount(sec tabs.BrowseSection) int {
 	switch sec {
 	case tabs.SectionMessages:
 		if nav.ShowMessageBadge && signed {
-			return a.inbox.unread.Get().Total()
+			n := 0
+			for i, v := range a.inbox.unread.Get() {
+				if !nav.OmitMessages[i] {
+					n += v
+				}
+			}
+			return n
 		}
 	case tabs.SectionDynamic:
 		if nav.ShowDynamicBadge && signed {

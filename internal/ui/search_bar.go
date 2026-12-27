@@ -12,7 +12,7 @@ import (
 
 const searchBarWidth = 760
 
-func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[bool], suggestions *ui.Signal[[]string], selected *ui.Signal[int], submit, dismiss, openFile func(), keyword func(string) bool) {
+func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[bool], suggestions *ui.Signal[[]string], selected *ui.Signal[int], submit, dismiss, openFile func(), keyword func(string) bool, extra func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(18, theme.PagePadX, 22), s.Shrink(0),
 		s.When(compact.Get, s.Padding(14, theme.PagePadX, 10))).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(searchBarWidth), s.Height(58), s.Align(s.Center), s.Gap(10), s.Padding(6, 6, 6, 18),
@@ -57,6 +57,9 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 			ui.Show(func() bool { return input.Get() != "" }, func() {
 				IconButton(X, "清除搜索", func() { input.Set(""); field.Focus() }, theme.HintMotion(), s.Size(28), s.Radius(theme.RadiusPill), s.TextColor(p.TextMuted))
 			})
+			if extra != nil {
+				extra()
+			}
 			if openFile != nil {
 				IconButton(FolderOpen, "打开本地视频…", openFile, s.Size(30), s.TextColor(p.TextMuted))
 			}

@@ -71,51 +71,54 @@ func (a *App) accountSettings(p theme.Palette) {
 func (a *App) accountDialog(p theme.Palette) {
 	w.DialogFrame(p, a.loginOpen, "哔哩哔哩账号", 420, 16, func(panel ui.Element, p theme.Palette) {
 		ui.OnCleanup(func() { a.addingAccount.Set(false) })
-		panel.Style(s.When(func() bool { return a.auth.Get().IsSignedIn() && !a.addingAccount.Get() }, s.Width(380)))
+		window := ui.Current().Size()
+		panel.Style(s.MaxHeight(s.Percent(94)), s.When(func() bool { return window.Get().Height < 540 }, s.Padding(14, 22)), s.When(func() bool { return a.auth.Get().IsSignedIn() && !a.addingAccount.Get() }, s.Width(380)))
 		closeButton := func() {
 			w.IconButton(w.X, "关闭账号弹窗", func() { a.loginOpen.Set(false) }, s.TextColor(p.TextMuted), s.Radius(theme.RadiusSM))
 		}
-		ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
-			if auth.IsSignedIn() && !a.addingAccount.Peek() {
-				a.profile(p, auth, closeButton)
-				return
-			}
-			ui.Row().Style(s.Width(s.Fill)).Children(func() {
-				ui.Text("登录哔哩哔哩").Style(s.FontSize(18), s.FontWeight(700), s.TextColor(p.Text))
-				ui.Spacer()
-				closeButton()
-			})
-			if auth.IsBooting() {
-				ui.Text("正在读取账号…").Style(theme.Body, s.TextColor(p.TextMuted))
-				return
-			}
-			if auth.Status == AuthExpired {
-				ui.Text(auth.Reason).Style(theme.Body, s.TextColor(p.Danger))
-			} else if auth.Reason != "" {
-				w.StateCard(p, w.User, "账号信息读取失败", "请检查网络连接。若登录已过期，请退出后重新扫码。", "重试", func() { a.loadAccount(true) })
-				a.logoutButton(p)
-				return
-			}
-			method := ui.NewSignal(0)
-			w.SegmentedControl(p, []string{"扫码登录", "短信登录", "Cookie 登录"}, method.Get, method.Set, 374)
-			ui.DynamicOn(method.Get, func(i int) {
-				if i == 2 {
-					raw := ui.NewSignal("")
-					ui.TextInput(raw).Password(true).Label("Cookie").Placeholder("粘贴浏览器 Cookie（需包含 SESSDATA）…").Style(s.Width(s.Fill))
-					ui.PrimaryButton("验证并登录").OnClick(func() {
-						if a.cookieLogin(raw.Peek()) {
-							raw.Set("")
-						}
-					})
+		ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Gap(16), s.When(func() bool { return window.Get().Height < 540 }, s.Gap(9))).Children(func() {
+			ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
+				if auth.IsSignedIn() && !a.addingAccount.Peek() {
+					a.profile(p, auth, closeButton)
 					return
 				}
-				if i == 0 {
-					a.liveQR(p)
-				} else {
-					a.smsLogin(p)
+				ui.Row().Style(s.Width(s.Fill)).Children(func() {
+					ui.Text("登录哔哩哔哩").Style(s.FontSize(18), s.FontWeight(700), s.TextColor(p.Text))
+					ui.Spacer()
+					closeButton()
+				})
+				if auth.IsBooting() {
+					ui.Text("正在读取账号…").Style(theme.Body, s.TextColor(p.TextMuted))
+					return
 				}
+				if auth.Status == AuthExpired {
+					ui.Text(auth.Reason).Style(theme.Body, s.TextColor(p.Danger))
+				} else if auth.Reason != "" {
+					w.StateCard(p, w.User, "账号信息读取失败", "请检查网络连接。若登录已过期，请退出后重新扫码。", "重试", func() { a.loadAccount(true) })
+					a.logoutButton(p)
+					return
+				}
+				method := ui.NewSignal(0)
+				w.SegmentedControl(p, []string{"扫码登录", "短信登录", "Cookie 登录"}, method.Get, method.Set, 374)
+				ui.DynamicOn(method.Get, func(i int) {
+					if i == 2 {
+						raw := ui.NewSignal("")
+						ui.TextInput(raw).Password(true).Label("Cookie").Placeholder("粘贴浏览器 Cookie（需包含 SESSDATA）…").Style(s.Width(s.Fill))
+						ui.PrimaryButton("验证并登录").OnClick(func() {
+							if a.cookieLogin(raw.Peek()) {
+								raw.Set("")
+							}
+						})
+						return
+					}
+					if i == 0 {
+						a.liveQR(p)
+					} else {
+						a.smsLogin(p)
+					}
+				})
+				ui.Text("登录凭据保存在本机系统凭据库").Style(theme.Micro, s.TextColor(p.TextMuted))
 			})
-			ui.Text("登录凭据保存在本机系统凭据库").Style(theme.Micro, s.TextColor(p.TextMuted))
 		})
 	})
 }
@@ -160,12 +163,14 @@ func (a *App) smsLogin(p theme.Palette) {
 	sms := a.newSMSAttempt()
 	country, phone, code := ui.NewSignal("+86"), ui.NewSignal(""), ui.NewSignal("")
 	msg := ui.NewSignal("请先完成安全验证，再接收短信验证码")
+	problem := ui.NewSignal(false)
 	recipient, captchaKey := "", ""
 	cid := func() int { v, _ := strconv.Atoi(strings.TrimPrefix(country.Peek(), "+")); return v }
-	fail := func(reason string) { busy.Set(false); msg.Set(reason) }
+	fail := func(reason string) { busy.Set(false); problem.Set(true); msg.Set(reason) }
 	number := func() string { return strings.TrimSpace(phone.Peek()) }
 	validate := func() bool {
 		if !validPhone(country.Peek(), number()) {
+			problem.Set(true)
 			msg.Set("请检查区号和手机号")
 			return false
 		}
@@ -176,15 +181,18 @@ func (a *App) smsLogin(p theme.Palette) {
 			return
 		}
 		if recipient != country.Peek()+number() {
+			problem.Set(true)
 			msg.Set("请先获取验证码")
 			return
 		}
 		value := strings.TrimSpace(code.Peek())
 		if !digits(value, 6) {
+			problem.Set(true)
 			msg.Set("请输入 6 位短信验证码")
 			return
 		}
 		busy.Set(true)
+		problem.Set(false)
 		msg.Set("正在登录…")
 		sms.login(cid(), number(), value, captchaKey, fail)
 	}
@@ -206,6 +214,7 @@ func (a *App) smsLogin(p theme.Palette) {
 			}
 			target := country.Peek() + number()
 			busy.Set(true)
+			problem.Set(false)
 			msg.Set("请在安全验证窗口中完成验证…")
 			sms.send(cid(), number(), func(key string) {
 				busy.Set(false)
@@ -216,7 +225,7 @@ func (a *App) smsLogin(p theme.Palette) {
 			}, fail)
 		})
 	})
-	ui.Text(msg.Get).Style(theme.Caption, s.TextColor(p.TextMuted))
+	ui.Text(msg.Get).Style(theme.Caption, s.TextColor(p.TextMuted), s.When(problem.Get, s.TextColor(p.Danger)))
 	w.ActionButton(ui.PrimaryButton(""), w.LogIn, "登录").Style(s.Width(s.Fill)).Disabled(busy.Get).OnClick(login)
 }
 

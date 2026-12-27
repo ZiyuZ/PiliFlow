@@ -187,20 +187,31 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 }
 
 func SettingsRow(title, desc string, control func()) ui.Element {
-	return ui.Row().Style(s.MinHeight(48), s.Align(s.Center), s.Padding(0, 16), s.Gap(12)).Children(func() {
-		ui.Column().Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Gap(3), s.Padding(8, 0)).Children(func() {
+	row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(48), s.Align(s.Center), s.Padding(8, 16), s.Gap(12))
+	room := row.Size()
+	var actions func() ui.Size
+	stacked := func() bool {
+		const labelWidth, insets, gap = 158, 32, 12
+		width := room.Get().Width
+		return actions != nil && width < actions().Width+labelWidth+insets+gap
+	}
+	row.Style(s.When(stacked, s.Direction(s.Vertical), s.Align(s.Start), s.Gap(8)))
+	return row.Children(func() {
+		ui.Column().Style(s.Width(0), s.MinWidth(0), s.Grow(1), s.Gap(4), s.When(stacked, s.Width(s.Fill), s.Grow(0))).Children(func() {
 			ui.Text(title).Style(theme.Body, s.FontWeight(500))
 			if desc != "" {
-				ui.Text(desc).Style(theme.Caption, s.Width(s.Fill), s.TextColor(s.Palette.TextMuted))
+				ui.Text(desc).Style(theme.Caption, s.LineHeight(1.45), s.Width(s.Fill), s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		control()
+		buttons := ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MaxWidth(s.Fill), s.NoShrink(true), s.Wrap(true))
+		actions = buttons.Size().Get
+		buttons.Children(control)
 	})
 }
 
 type Card struct {
 	Art                                           func(*ui.Painter, ui.Rect)
-	Preview                                       func()
+	Preview                                       func(*ui.Signal[float32])
 	PosterScores                                  func() string
 	Poster                                        bool
 	OpenFeedback                                  func() string
@@ -211,7 +222,7 @@ type Card struct {
 }
 
 func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
-	return ui.Column().Group().Label(c.Title).OnClick(func() { open(false) }).OnPointer(func(e ui.PointerEvent) {
+	return ui.Column().Group().Role(ui.RoleButton).Focusable().Label(c.Title).OnClick(func() { open(false) }).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerRelease && e.Button == 2 {
 			open(true)
 		}
@@ -223,18 +234,25 @@ func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
 		theme.CardMotion()).Children(func() {
 		Cover(c)
 		ui.Column().Style(s.Gap(4), s.Padding(0, 3, 6)).Children(func() {
-			ui.Text(c.Title).Style(theme.CardTitle, s.TextColor(p.Text))
-			meta := c.Author
+			ui.Text(c.Title).Tooltip(c.Title).Style(theme.CardTitle, s.TextColor(p.Text))
+			var parts []string
+			if c.Author != "" {
+				parts = append(parts, c.Author)
+			}
 			if c.Views != "" {
-				meta = fmt.Sprintf("%s  ·  %s播放", c.Author, c.Views)
+				parts = append(parts, c.Views+"播放")
 			}
 			if c.Date != "" {
-				meta += "  ·  " + c.Date
+				parts = append(parts, c.Date)
 			}
+			if len(parts) == 0 {
+				return
+			}
+			meta := strings.Join(parts, "  ·  ")
 			if c.OnAuthor != nil && c.Author != "" {
 				ui.Row().Tooltip(meta).Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-					ui.ButtonBase().Label(c.Author).OnClick(c.OnAuthor).Style(theme.HoverMotion(), s.MaxWidth(s.Percent(55)), s.Shrink(1), s.MinWidth(0), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.AccentText))).Children(func() { ui.Text(c.Author).Style(theme.Caption, s.MaxLines(1)) })
-					ui.Text(meta[len(c.Author):]).Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
+					ui.ButtonBase().Label(c.Author).OnClick(c.OnAuthor).Style(theme.HoverMotion(), s.MaxWidth(s.Percent(60)), s.Shrink(1), s.MinWidth(0), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.AccentText))).Children(func() { ui.Text(c.Author).Style(theme.Caption, s.MaxLines(1)) })
+					ui.Text(meta[len(c.Author):]).Style(theme.Caption, s.MinWidth(0), s.Shrink(1), s.TextColor(p.TextMuted), s.MaxLines(1))
 				})
 				return
 			}
