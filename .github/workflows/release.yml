@@ -45,7 +45,8 @@ jobs:
   release:
     needs: playback
     name: Build & Publish Windows Release
-    runs-on: ubuntu-latest
+    # MyGo resolves the Windows-only bootstrap entry point on the build host.
+    runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -62,6 +63,7 @@ jobs:
         id: meta
         env:
           INPUT_TAG: ${{ inputs.tag || github.ref_name }}
+          PUBLIC_RELEASE_TAG: ${{ vars.PUBLIC_RELEASE_TAG }}
         run: |
           set -euo pipefail
           tag="$INPUT_TAG"
@@ -69,7 +71,7 @@ jobs:
             echo "::error::Release tag must start with 'v': $tag"
             exit 1
           fi
-          if [[ "$tag" == *-* ]]; then
+          if [[ "$tag" == *-* && "$tag" != "$PUBLIC_RELEASE_TAG" ]]; then
             prerelease=true
           else
             prerelease=false
@@ -93,6 +95,8 @@ jobs:
           args=(--title "$TAG" --notes-from-tag)
           if [[ "$PRERELEASE" == "true" ]]; then
             args+=(--prerelease)
+          else
+            args+=(--latest)
           fi
           # Read the annotated tag from the checkout. --notes-from-tag
           # requires gh to infer the repository from the local remote.

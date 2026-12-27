@@ -46,6 +46,8 @@ go run ./scripts/package v0.1.0
 
 发布时用带注释的版本标签保存面向用户的更新说明。将 Markdown 正文写入本地文件后，用 `git tag -a <版本号> --cleanup=verbatim -F <说明文件>` 创建标签并推送。Release 工作流从标签注释读取正文，直接提交到主分支的改动也能写入发布说明。
 
+带有 Alpha、Beta 等后缀的标签默认发布为预发布版本。若某一版需要作为普通 Release 并设为 Latest，在推送标签前将 GitHub Actions 仓库变量 `PUBLIC_RELEASE_TAG` 设为该完整标签名。其他版本仍按默认规则发布。
+
 安装包分发规则：
 
 - 传入 `--portable`、`--install` 或 `--uninstall` 可跳过运行方式选择。脚本只需原地展开时使用 `--portable --no-launch`，示例见[使用说明](usage.md#命令行部署)。
