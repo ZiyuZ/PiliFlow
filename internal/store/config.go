@@ -385,13 +385,18 @@ func normalizeFilter(f FilterConfig) FilterConfig {
 func DefaultConfig() Config {
 	return Config{
 		Appearance: AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, DynamicLayout: "auto", DynamicCardStyle: "flush"},
-		Navigation: NavigationConfig{ClickOpensInBackground: true, BackgroundFeedback: "auto", OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit", ShowMessageBadge: true, ShowDynamicBadge: true, ShowWatchLaterBadge: false, ShowFavoritesBadge: false},
+		Navigation: NavigationConfig{
+			ClickOpensInBackground: true, BackgroundFeedback: "auto",
+			StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit",
+			ShowMessageBadge: true, ShowDynamicBadge: true,
+			ThreadedReplies: true, FoldPosts: true,
+		},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .95, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
-			DanmakuFontSize: 22, DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", DanmakuBold: true, RememberRate: true,
+			DanmakuFontSize: 24, DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", DanmakuBold: true, RememberRate: true,
 			BackgroundVolume: 100, PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
-			OverlayMaterial: "liquid", GlassStrength: 65, AutoPlayNext: "queue", DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
-			PreferredAudio: "standard", DanmakuAvoidSubs: true, TimelineHeat: true, TimelineShots: true,
+			OverlayMaterial: "liquid", GlassStrength: 65, AutoPlayNext: "queue", ExitFullscreen: true, DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
+			PreferredAudio: "standard", DanmakuAvoidSubs: true, DanmakuCloud: true, TimelineHeat: true, TimelineShots: true,
 			CommunityAuto: []string{"sponsor", "interaction", "padding"}, CommunityHighlights: true,
 			PreferredQuality: 0, PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5,
 			LoopMode: "off", AspectMode: "auto", SubtitleFontSize: 18, SubtitleBgOpacity: 0.72, SubtitleBottomPx: 34, SubtitlePref: "off", Incognito: false, KeepAliveTabs: 3},

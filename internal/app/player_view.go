@@ -586,7 +586,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 			}
 			a.streamControls(id, p, small)
 			if !live && visible("倍速") {
-				w.MenuButton(ui.ButtonBase().Label("播放速度").Tooltip("选择播放倍速"), a.speedMenu).Style(s.Padding(8, 6),
+				w.MenuButton(ui.ButtonBase().Label("播放速度").Tooltip("选择播放倍速"), a.speedMenu, s.MinWidth(96)).Style(s.Padding(8, 6),
 					s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
 					theme.TapMotion(), s.Hover(s.Background(p.OverlayHover))).Children(func() {
 					ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Style(theme.Body, s.FontWeight(600))

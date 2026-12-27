@@ -78,18 +78,19 @@ func ContextMenu(target ui.Element, build func(*Menu)) ui.Element {
 	return target
 }
 
-func MenuButton(target ui.Element, build func(*Menu)) ui.Element {
+func MenuButton(target ui.Element, build func(*Menu), panelStyle ...s.Attr) ui.Element {
 	open := ui.NewSignal(false)
-	attachMenu(target.MenuBase(open), open, build)
+	attachMenu(target.MenuBase(open), open, build, panelStyle...)
 	return target
 }
 
-func attachMenu(parts *ui.MenuParts, open *ui.Signal[bool], build func(*Menu)) {
+func attachMenu(parts *ui.MenuParts, open *ui.Signal[bool], build func(*Menu), panelStyle ...s.Attr) {
 	parts.Popup(func(panel ui.Element) {
 		if open != nil {
 			trackPopup(open)
 		}
 		menuPanel(panel)
+		panel.Style(panelStyle...)
 		build(&Menu{parts})
 	})
 }
