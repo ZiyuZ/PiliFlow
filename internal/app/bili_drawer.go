@@ -146,8 +146,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				})
 				ui.List(r.items, func(item danmaku.Bullet) int64 { return item.ID }, func(item danmaku.Bullet, _ ui.ListRow) {
 					at := seconds(item.TimeSec)
-					ui.Row().Style(row, s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(10), s.Align(s.Center)).PopoverMenu(func(m *ui.Menu) {
-						styleMenu(m)
+					w.ContextMenu(ui.Row().Style(row, s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(10), s.Align(s.Center)), func(m *w.Menu) {
 						m.Item("跳转到此时间").OnClick(func() { a.seek(at) })
 						m.Item("复制弹幕文本").OnClick(func() { mygo.Clipboard.WriteText(item.RawText) })
 						m.Item("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })

@@ -47,11 +47,11 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 	m := a.tabs
 	ui.Row().OnHover(a.top.Set).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(theme.TitleBarHeight), s.PaddingLeft(8),
 		s.Gap(4),
-		s.Background(p.TitleBarBg),
+		s.Background(p.TitleBarBg), s.TextColor(p.Text),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline),
 		s.When(hidden, s.Shadow(s.BoxShadow{Y: 3, Blur: 10, Color: s.RGBA(0, 0, 0, .20)})),
 		s.When(func() bool { return hidden() && !a.top.Get() }, s.Y(-theme.TitleBarHeight+12),
-			s.Opacity(0)), chromeMotion()).Children(func() {
+			s.Opacity(0)), chromeMotion()).MaterialFunc(theme.FloatingChrome(p.Dark, hidden)).Children(func() {
 		navButton := func(icon *ui.SVG, label string, enabled func() bool, click func()) {
 			disabled := func() bool { return !enabled() }
 			w.IconButton(icon, label, click, s.Size(26), s.Shrink(0), s.TextColor(p.TextSecondary), s.Radius(theme.RadiusSM), s.When(disabled, s.Opacity(.35))).Disabled(disabled)
@@ -216,7 +216,7 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 				cue := a.tabCue.Get()
 				return cue != nil && cue.id == l.id && m.ActiveID.Get() == cue.origin
 			}
-			el := strip.Tab().Group().Label("切换到"+l.title).Tooltip(l.title).PopoverMenu(a.tabMenu(l.id)).Style(pill,
+			el := w.ContextMenu(strip.Tab().Group().Label("切换到"+l.title).Tooltip(l.title), a.tabMenu(l.id)).Style(pill,
 				s.MinWidth(theme.TabMinWidth),
 				s.MaxWidth(theme.TabMaxWidth),
 				s.Width(width), s.Shrink(0), s.PaddingRight(4),

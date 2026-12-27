@@ -66,13 +66,13 @@ func chromeMotion() s.Attr {
 func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 	ui.Column().OnHover(a.edge.Set).Style(s.ZIndex(1), s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0),
 		s.Width(theme.RailWidth),
-		s.Background(p.RailBg),
+		s.Background(p.RailBg), s.TextColor(p.Text),
 		s.Overflow(s.Scroll),
 		s.When(func() bool { return !hideTop() }, s.Top(theme.TitleBarHeight)),
 		s.When(func() bool { return hidden() && !a.edge.Get() }, s.X(-theme.RailWidth+7),
 			s.Opacity(0)),
 		s.When(a.full.Get, s.X(-theme.RailWidth),
-			s.Opacity(0)), chromeMotion()).Children(func() {
+			s.Opacity(0)), chromeMotion()).MaterialFunc(theme.FloatingChrome(p.Dark, hidden)).Children(func() {
 		// The scroll axis is unbounded. Give the spacer at least the viewport
 		// height to distribute, while allowing the buttons to overflow on short windows.
 		ui.Column().Style(s.Width(s.Fill), s.MinHeight(s.Fill), s.Align(s.Center), s.Padding(10, 0), s.Gap(5)).Children(func() {

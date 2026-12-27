@@ -121,10 +121,9 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 				ui.TextInput(b.bullet).Placeholder("发送弹幕…").OnSubmit(send).Style(s.Width(s.Fill))
 				if b.isVOD() {
 					labels := []string{"滚动", "顶部", "底部"}
-					ui.ButtonBase().Label("弹幕位置").Style(s.Gap(2), s.Padding(5), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary)).PopoverMenuButton(func(m *ui.Menu) {
-						styleMenu(m)
+					w.MenuButton(ui.ButtonBase().Label("弹幕位置").Style(s.Gap(2), s.Padding(5), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary)), func(m *w.Menu) {
 						for i, label := range labels {
-							m.Item(label).Radio(i == b.vod.mode.Get()).OnClick(func() { b.vod.mode.Set(i) })
+							m.Radio(label, i == b.vod.mode.Get()).OnClick(func() { b.vod.mode.Set(i) })
 						}
 					}).Children(func() {
 						ui.Text(func() string { return labels[b.vod.mode.Get()] }).Style(theme.Caption)

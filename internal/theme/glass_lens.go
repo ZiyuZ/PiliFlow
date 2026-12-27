@@ -1,4 +1,4 @@
-package app
+package theme
 
 import (
 	_ "embed"
@@ -14,23 +14,16 @@ import (
 var lensSource string
 
 var (
-	playerLens = shader.MustCompile(lensSource)
-	lensShape  = playerLens.Uniform("Shape")
-	lensTint   = playerLens.Uniform("Tint")
-	lensLight  = playerLens.Uniform("Light")
+	surfaceLens = shader.MustCompile(lensSource)
+	lensShape   = surfaceLens.Uniform("Shape")
+	lensTint    = surfaceLens.Uniform("Tint")
+	lensRim     = surfaceLens.Uniform("Rim")
 )
 
 func (g liquidOverlay) paintLens(p *ui.Painter, box ui.Rect, radius, bezel, bend, blur, rim float32, tint [4]float32) {
-	var light, clarity float32
-	if !g.dark {
-		light = 1
-	}
-	if g.drawer {
-		clarity = g.strength
-	}
-	values := playerLens.NewValues()
+	values := surfaceLens.NewValues()
 	values.Vec4(lensShape, radius, bezel, bend, g.strength)
 	values.Vec4(lensTint, tint[0], tint[1], tint[2], tint[3])
-	values.Vec3(lensLight, light, rim, clarity)
-	playerLens.Draw(p, box, shader.Options{Radius: radius, BackdropBlur: blur, Values: values})
+	values.Float(lensRim, rim)
+	surfaceLens.Draw(p, box, shader.Options{Radius: radius, BackdropBlur: blur, Values: values})
 }

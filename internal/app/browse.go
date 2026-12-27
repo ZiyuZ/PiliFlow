@@ -165,7 +165,12 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 		return
 	}
 	if f := a.feeds[sec]; f != nil {
-		watchScrollBottom(scroll, f, func() { a.loadFeed(sec, 0, true) })
+		more := func() { a.loadFeed(sec, 0, true) }
+		if sec == tabs.SectionHome {
+			watchNearBottom(scroll, f, more)
+		} else {
+			watchScrollBottom(scroll, f, more)
+		}
 		if f.state.Peek() == nil {
 			ui.OnCleanup(ui.Current().After(0, func() {
 				if f.state.Peek() == nil {
@@ -232,7 +237,7 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 			} else if sec == tabs.SectionWatchLater {
 				ui.Spacer()
 				a.topButton(p, scroll)
-				ui.Select(a.watchOrder, []string{"默认顺序", "时长升序", "时长降序"}).Label("稍后再看排序").Style(s.Width(116))
+				w.Select(a.watchOrder, []string{"默认顺序", "时长升序", "时长降序"}).Label("稍后再看排序").Style(s.Width(116))
 				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.When(narrowLater, s.Width(s.Fill))).Children(func() {
 					if a.bili != nil {
 						a.laterActions(p)
@@ -472,7 +477,7 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.Vi
 	if sec == tabs.SectionWatchLater {
 		motion = libraryMove()
 	}
-	ui.ButtonBase().Group().Label(v.Title).PopoverMenu(action.menu(sec)).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
+	w.ContextMenu(ui.ButtonBase().Group().Label(v.Title), action.menu(sec)).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerRelease && e.Button == 2 {
 			action.click(true)
 		}
@@ -502,6 +507,18 @@ func (a *App) gridViewport(content func()) {
 func (a *App) feedLayout(p theme.Palette, scroll *ui.ScrollState, f *feed, more func()) w.GridLayout {
 	layout := feedLayout(p, scroll, f, more)
 	layout.Content = a.feedContent()
+	if f == a.feeds[tabs.SectionHome] {
+		lastCount := -1
+		layout.WatchFill = func(visible func() bool, count func() int) {
+			watchAutoFill(f, func() bool {
+				// Stop if the previous automatic page added no visible cards.
+				return visible() && scroll.Y() <= 40 && (f.autoFillPages == 0 || count() != lastCount)
+			}, func() {
+				lastCount = count()
+				more()
+			})
+		}
+	}
 	return layout
 }
 

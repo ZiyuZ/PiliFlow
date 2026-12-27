@@ -46,25 +46,16 @@ func (a *App) relatedIndex(id tabs.TabID, offset int) int {
 func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), appDark bool, overlay func() bool) {
 	ui.DynamicOn(func() theme.Palette {
 		p := theme.ResolveDrawer(a.cfg.Get().Player.DrawerTheme, appDark)
-		if a.liquidDrawer() {
+		if theme.Liquid() {
 			// Let the same backdrop show through the profile, action and
 			// chapter cards without running another blur for each one.
-			if p.Dark {
-				p.Bg = s.RGBA(226, 237, 255, .065)
-				p.TabActiveBg = s.RGBA(235, 244, 255, .18)
-			} else {
-				p.Bg = s.RGBA(255, 255, 255, .46)
-			}
+			p.Bg = s.RGBA(226, 237, 255, .065)
+			p.TabActiveBg = s.RGBA(235, 244, 255, .18)
 		}
 		return p
 	}, func(p theme.Palette) {
 		a.drawerPanel(id, open, dismiss, p, overlay)
 	})
-}
-
-func (a *App) liquidDrawer() bool {
-	cfg := a.cfg.Get()
-	return !cfg.Appearance.LiteMode && cfg.Player.OverlayMaterial == "liquid"
 }
 
 func drawerTint(dark bool, opacity float64) s.Color {
@@ -79,41 +70,30 @@ func drawerTint(dark bool, opacity float64) s.Color {
 }
 
 func (a *App) drawerBackground(dark bool) s.Color {
-	if a.liquidDrawer() {
+	if theme.Liquid() {
 		return drawerTint(dark, 1)
 	}
 	return drawerTint(dark, a.cfg.Get().Player.DrawerOpacity)
 }
 
 func (a *App) drawerMaterial(dark bool) ui.Material {
-	if a.liquidDrawer() {
-		return a.drawerLens(dark, false)
+	if !theme.Liquid() && a.cfg.Get().Player.DrawerOpacity >= .995 {
+		return nil
 	}
-	cfg := a.cfg.Get()
-	if !cfg.Appearance.LiteMode && cfg.Player.OverlayMaterial == "frosted" && cfg.Player.DrawerOpacity < .995 {
-		return frostedOverlay{tint: a.drawerBackground(dark)}
-	}
-	return nil
-}
-
-func (a *App) drawerLens(dark, docked bool) liquidOverlay {
-	k := float32(a.cfg.Get().Player.GlassStrength) / 100
-	// Use the control bar's curve, with more backing under long text.
-	alpha := glassTintAlpha(k) + .15
-	if docked {
-		alpha += .62 * (1 - alpha)
-	}
-	return liquidOverlay{strength: k, tint: drawerTint(dark, 1).Alpha(alpha), dark: dark, drawer: true}
+	return theme.SurfaceMaterial(a.drawerBackground(dark))
 }
 
 func (a *App) reflectDrawer() bool {
-	return a.liquidDrawer() && a.cfg.Get().Player.GlassStrength > 0 && !theme.ReduceMotion.Get()
+	return theme.Liquid() && theme.GlassStrength() > 0 && !theme.ReduceMotion.Get()
 }
 
-func (a *App) drawerReflectionLens(dark bool) {
+// Dim only the mirrored video behind a docked drawer, not the lens.
+const reflectionOpacity = .38
+
+func drawerReflectionLens() {
 	ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).
 		Style(s.Position(s.Absolute), s.Insets(0), s.Radius(theme.RadiusLG)).
-		MaterialFunc(func() ui.Material { return a.drawerLens(dark, true) })
+		MaterialFunc(theme.ControlMaterial)
 }
 
 // App.View rebuilds the shell when the development theme tokens change.
@@ -154,12 +134,12 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 	index := func() int { return max(0, slices.Index(choices, a.video(id).DrawerTab)) }
 	// Keep the inset inside the existing rail so the video, controls and
 	// hover target use the same width even in adaptive mode.
-	dockedGlass := func() bool { return !overlay() && a.liquidDrawer() }
+	dockedGlass := func() bool { return !overlay() && theme.Liquid() }
 	panel := ui.Themed(ui.Untrack(p.Theme)).Label("视频详情").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0),
 		s.Width(drawerWidth()),
 		s.Background(func() s.Color { return a.drawerBackground(p.Dark) }),
 		s.BorderWidth(0, 0, 0, 1), s.BorderColor(border),
-		s.When(func() bool { return overlay() || a.liquidDrawer() }, s.Top(12), s.Right(12), s.Bottom(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1)),
+		s.When(func() bool { return overlay() || theme.Liquid() }, s.Top(12), s.Right(12), s.Bottom(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1)),
 		s.When(dockedGlass, s.Width(drawerWidth()-20)), theme.OverlayShadow,
 		s.When(func() bool { return !open() }, s.Pose(s.Transform{X: drawerWidth() + 12}),
 			s.Opacity(0)),
@@ -177,8 +157,8 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 		}, func() {
 			passive := func(float32, float32, ui.Rect) bool { return false }
 			ui.Video(a.ctrl.VideoPlayer()).Fit(ui.Cover).ObjectPosition(1, .5).HitTest(passive).
-				Style(s.Position(s.Absolute), s.Insets(0), s.Pose(s.Transform{ScaleX: -1}))
-			a.drawerReflectionLens(p.Dark)
+				Style(s.Position(s.Absolute), s.Insets(0), s.Opacity(reflectionOpacity), s.Pose(s.Transform{ScaleX: -1}))
+			drawerReflectionLens()
 		})
 		drawerSelector(p, "详情分页", labels, index, func(i int) {
 			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = choices[i] })
@@ -321,7 +301,7 @@ func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku 
 	row := s.Of(theme.HoverMotion(), s.Padding(8, 6), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	over := ui.NewSignal(false)
 	action := a.bindCard(&cover, related)
-	item := ui.Box().OnHover(over.Set).PopoverMenu(action.menu(""))
+	item := w.ContextMenu(ui.Box().OnHover(over.Set), action.menu(""))
 	cover.Title, cover.Author, cover.Caption = related.Title, related.Author, ""
 	o := w.CompactRowOptions{Drawer: true}
 	if danmaku > 0 {

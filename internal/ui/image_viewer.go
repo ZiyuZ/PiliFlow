@@ -357,14 +357,14 @@ func (v *imageViewer) controls() {
 	})
 	if n > 1 {
 
-		IconButton(ChevronLeft, "上一张", func() { v.pick(v.index.Peek() - 1) }, floating, s.Left(18), s.Top(s.Percent(50)), s.Y(-20)).OnHover(v.hover)
-		IconButton(ChevronRight, "下一张", func() { v.pick(v.index.Peek() + 1) }, floating, s.Right(18), s.Top(s.Percent(50)), s.Y(-20)).OnHover(v.hover)
+		IconButton(ChevronLeft, "上一张", func() { v.pick(v.index.Peek() - 1) }, floating, s.Left(18), s.Top(s.Percent(50)), s.Y(-20)).MaterialFunc(theme.ControlMaterial).OnHover(v.hover)
+		IconButton(ChevronRight, "下一张", func() { v.pick(v.index.Peek() + 1) }, floating, s.Right(18), s.Top(s.Percent(50)), s.Y(-20)).MaterialFunc(theme.ControlMaterial).OnHover(v.hover)
 	}
 	ui.Column().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Bottom(16), s.Left(0), s.Right(0), s.Align(s.Center), s.Gap(12)).Children(func() {
 		if n > 1 {
 			v.thumbnails()
 		}
-		ui.Row().Label("图片工具栏").OnHover(v.hover).OnPointer(func(ui.PointerEvent) {}).Style(s.Gap(3), s.Padding(5, 9), s.Radius(theme.RadiusPill), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center)).Children(func() {
+		ui.Row().Label("图片工具栏").MaterialFunc(theme.ControlMaterial).OnHover(v.hover).OnPointer(func(ui.PointerEvent) {}).Style(s.Gap(3), s.Padding(5, 9), s.Radius(theme.RadiusPill), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center)).Children(func() {
 			sep := func() { ui.Box().Style(s.Size(1, 18), s.Margin(0, 5), s.Background(border)) }
 			IconButton(Minus, "缩小", v.zoomButton(1/1.2), button)
 			size := v.stage.Size()

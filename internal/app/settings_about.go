@@ -317,7 +317,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 				}
 			})
 		}
-		w.DialogFrame(p, show, selected.LicenseTitle, s.Percent(84), func(panel ui.Element) {
+		w.DialogFrame(p, show, selected.LicenseTitle, s.Percent(84), 16, func(panel ui.Element, p theme.Palette) {
 			panel.Style(s.MaxWidth(880), s.Height(s.Percent(82)))
 			w.DialogTitle(selected.LicenseTitle, "关闭许可证", func() { show.Set(false) }, func() {
 				ui.Button("复制许可证").OnClick(func() { mygo.Clipboard.WriteText(selected.LicenseText); a.toast("已复制许可证") })

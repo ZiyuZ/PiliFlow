@@ -80,7 +80,7 @@ func (a *App) bangumiSettings(p theme.Palette) {
 			w.SettingsRow("Bangumi 账号", "查看评分无需登录。连接后可管理想看、在看和看过。", func() {
 				ui.Button("连接账号").Disabled(g.busy.Get).OnClick(func() { open.Set(true) })
 			})
-			w.DialogFrame(p, open, "连接 Bangumi 账号", 430, func(panel ui.Element) {
+			w.DialogFrame(p, open, "连接 Bangumi 账号", 430, 16, func(panel ui.Element, p theme.Palette) {
 				panel.Style(s.TextColor(p.Text))
 				w.DialogTitle("连接 Bangumi", "关闭连接窗口", func() { open.Set(false) }, nil)
 				ui.Text("在 Bangumi 生成个人访问令牌后粘贴到下方。令牌只保存在本机系统凭据库。").Style(theme.Body, s.TextColor(p.TextSecondary))

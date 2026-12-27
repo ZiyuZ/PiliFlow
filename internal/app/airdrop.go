@@ -148,7 +148,7 @@ func (a *App) airdropPrompt(id tabs.TabID, p theme.Palette, open func() bool) {
 			if v == (prompt{}) {
 				return
 			}
-			ui.Row().Label("空降提示").OnPointer(blockStage).Style(theme.HintMotion(), s.Position(s.Absolute), s.Left(18), s.Bottom(186), s.When(open, s.Left(12)), s.Padding(5, 7, 5, 14), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, false) }).Children(func() {
+			ui.Row().Label("空降提示").OnPointer(blockStage).Style(theme.HintMotion(), s.Position(s.Absolute), s.Left(18), s.Bottom(186), s.When(open, s.Left(12)), s.Padding(5, 7, 5, 14), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
 				text, action := fmt.Sprintf("%s → %s（%d 人指路）", pt.Label, stamp(seconds(pt.TargetSec)), pt.Votes), "空降"
 				jump, dismiss := func() { a.jumpDrop(b, pt) }, func() { b.dismissDrop(pt) }
 				if v.undo != nil {

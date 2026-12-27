@@ -97,7 +97,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 		}
 	}
 	videoLink := func(el ui.Element) ui.Element {
-		return el.Group().Label(v.Title).PopoverMenu(action.menu("")).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
+		return w.ContextMenu(el.Group().Label(v.Title), action.menu("")).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
 			if e.Kind == ui.PointerRelease && e.Button == 2 {
 				action.click(true)
 			}
@@ -113,8 +113,7 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 		ui.Row().Style(full, s.Align(s.Center), s.Gap(8)).Children(func() {
 			author := ui.Row()
 			if post.live != nil && post.live.AuthorMID > 0 {
-				author.PopoverMenu(func(m *ui.Menu) {
-					styleMenu(m)
+				w.ContextMenu(author, func(m *w.Menu) {
 					m.Item("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.live.AuthorMID, name) })
 					m.Item("查看 UP 主空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) })
 				})

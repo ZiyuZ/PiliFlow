@@ -72,7 +72,7 @@ func (a *App) accountSettings(p theme.Palette) {
 }
 
 func (a *App) accountDialog(p theme.Palette) {
-	w.DialogFrame(p, a.loginOpen, "哔哩哔哩账号", 420, func(panel ui.Element) {
+	w.DialogFrame(p, a.loginOpen, "哔哩哔哩账号", 420, 16, func(panel ui.Element, p theme.Palette) {
 		panel.Style(s.When(func() bool { return a.auth.Get().IsSignedIn() }, s.Width(380)))
 		closeButton := func() {
 			w.IconButton(w.X, "关闭账号弹窗", func() { a.loginOpen.Set(false) }, s.TextColor(p.TextMuted), s.Radius(theme.RadiusSM))
@@ -284,7 +284,7 @@ func (a *App) smsLogin(p theme.Palette) {
 		a.previewLogin()
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		ui.Select(country, []string{"+86", "+852", "+886", "+1"}).Label("区号").Style(s.Width(92))
+		w.Select(country, []string{"+86", "+852", "+886", "+1"}).Label("区号").Style(s.Width(92))
 		ui.TextInput(phone).Label("手机号").Placeholder("请输入手机号").Style(s.Width(s.Fill))
 	})
 	ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {

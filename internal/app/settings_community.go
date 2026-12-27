@@ -44,8 +44,8 @@ func (a *App) communityOptions(p theme.Palette) {
 			ui.Button("选择分类").Label("选择空降分类").OnClick(func() { open.Set(true) })
 		})
 	})
-	w.DialogFrame(p, open, "空降分类设置", 472, func(panel ui.Element) {
-		panel.Style(s.MaxHeight(s.Percent(94)), s.Gap(8), s.TextColor(p.Text))
+	w.DialogFrame(p, open, "空降分类设置", 472, 8, func(panel ui.Element, p theme.Palette) {
+		panel.Style(s.MaxHeight(s.Percent(94)), s.TextColor(p.Text))
 		w.DialogTitle("自动跳过的片段", "关闭空降分类", func() { open.Set(false) }, func() {
 			ui.Button("恢复默认").Label("恢复默认空降分类").OnClick(func() {
 				a.change(func(c *store.Config) {

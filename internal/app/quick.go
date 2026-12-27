@@ -148,7 +148,7 @@ func (a *App) resolveInput(q string, interactive bool) {
 	})
 }
 func (a *App) quickDialog(p theme.Palette) {
-	w.DialogFrame(p, a.quick, "快捷搜索与跳转", 660, func(panel ui.Element) {
+	w.DialogFrame(p, a.quick, "快捷搜索与跳转", 660, 16, func(panel ui.Element, p theme.Palette) {
 		input, selected := ui.NewSignal(""), ui.NewSignal(-1)
 		stop, list, suggest := a.autocomplete()
 		ui.OnCleanup(stop)

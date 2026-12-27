@@ -17,6 +17,9 @@ type GridLayout struct {
 	Estimate       float32
 	// Content limits the inner rows only. The list owns the full scroll viewport.
 	Content s.Attr
+	// WatchFill observes the first unoccupied cell in the filtered grid.
+	// Its row may be mounted ahead of the viewport by the virtual list.
+	WatchFill func(visible func() bool, count func() int)
 }
 
 // TrackFeed shades only the scrolled edge. Drawing on the viewport leaves
@@ -48,7 +51,10 @@ func TrackFeed(view ui.Element, scroll *ui.ScrollState) ui.Element {
 }
 
 func VirtualGrid[T comparable, K comparable](layout GridLayout, columns func() int, items func() []T, key func(T) K, render func(T)) {
-	type line struct{ start, cols int }
+	type line struct {
+		start, cols int
+		fill        bool
+	}
 	cols := ui.NewMemo(func() int { return max(1, columns()) })
 	rows := ui.NewMemoFunc(func() []line {
 		n, c := len(items()), cols.Get()
@@ -57,10 +63,19 @@ func VirtualGrid[T comparable, K comparable](layout GridLayout, columns func() i
 			lines = append(lines, line{start: -1})
 		}
 		for i := 0; i < n; i += c {
-			lines = append(lines, line{i, c})
+			lines = append(lines, line{start: i, cols: c})
 		}
 		if layout.Footer != nil {
 			lines = append(lines, line{start: -2})
+			if layout.WatchFill != nil {
+				// An incomplete row has room beside its last card. Otherwise
+				// the footer occupies the space where another row would start.
+				i := len(lines) - 1
+				if n%c != 0 {
+					i--
+				}
+				lines[i].fill = true
+			}
 		}
 		return lines
 	}, slices.Equal[[]line])
@@ -83,7 +98,11 @@ func VirtualGrid[T comparable, K comparable](layout GridLayout, columns func() i
 		}
 	}
 	list := ui.List(rows, func(r line) int { return r.start }, func(r line, _ ui.ListRow) {
-		ui.Column().Style(s.Width(s.Fill), layout.Content).Children(func() { renderLine(r) })
+		row := ui.Column().Style(s.Width(s.Fill), layout.Content).Children(func() { renderLine(r) })
+		if r.fill {
+			shown := row.InView(ui.InViewOptions{})
+			layout.WatchFill(shown.Get, func() int { return len(items()) })
+		}
 	}).EstimatedRowHeight(max(80, layout.Estimate)).RowStyle(s.Of(s.Padding(0), s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Center))).Style(s.Width(s.Fill), s.Grow(1), s.Height(0), s.MinHeight(128), s.Padding(0, 0, 24), s.Gap(theme.CardGap))
 	list.Style(theme.ContentFade())
 	if layout.Scroll != nil {

@@ -153,9 +153,9 @@ func (a *App) openedCard(p theme.Palette, uid string, e store.OpenedVideo) {
 		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
 	}
 	action := a.bindCard(&c, v)
-	w.VideoCard(p, c, action.click).PopoverMenu(func(m *ui.Menu) {
+	w.ContextMenu(w.VideoCard(p, c, action.click), func(m *w.Menu) {
 		action.menu("")(m)
 		m.Separator()
-		m.Item("从最近打开中移除").Danger().OnClick(func() { a.deleteOpened(uid, v.ID) })
+		m.Danger("从最近打开中移除").OnClick(func() { a.deleteOpened(uid, v.ID) })
 	})
 }

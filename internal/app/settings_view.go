@@ -125,20 +125,22 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						})
 					})
 				})
-				group("播放器外观", func() {
-					managed("浮层材质", "用于控制栏、信息卡和右侧抽屉", func(disabled bool) {
-						segments([]string{"液态玻璃", "毛玻璃", "纯净"}, []string{"liquid", "frosted", "plain"}, func(c *store.Config) *string { return &c.Player.OverlayMaterial }, disabled, "plain")
+				group("界面材质", func() {
+					managed("材质", "应用于右键菜单、下拉列表、弹窗和播放器浮层", func(disabled bool) {
+						segments([]string{"玻璃", "磨砂", "纯净"}, []string{"liquid", "frosted", "plain"}, func(c *store.Config) *string { return &c.Player.OverlayMaterial }, disabled, "plain")
 					})
-					conditionalSettings(a.liquidDrawer, func() {
-						intSlider(a, p, "液态玻璃强度", "同时调整控制栏和抽屉的通透感与边缘折射", w.SliderInputOptions{Min: 0, Max: 100, Step: 1, Unit: "%"}, func(c *store.Config) *int { return &c.Player.GlassStrength })
+					conditionalSettings(theme.Liquid, func() {
+						intSlider(a, p, "效果强度", "调整通透感和边缘折射，玻璃配色独立于主题", w.SliderInputOptions{Min: 0, Max: 100, Step: 1, Unit: "%"}, func(c *store.Config) *int { return &c.Player.GlassStrength })
 					})
 					a.glassPreview(p)
+				})
+				group("播放器外观", func() {
 					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.DrawerMode == "adaptive" }, func() {
 						choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
 					})
-					choice("抽屉外观主题", "独立调整播放器右侧抽屉的配色", []string{"深色", "浅色", "跟随应用"}, []string{"dark", "light", "system"}, func(c *store.Config) *string { return &c.Player.DrawerTheme })
-					conditionalSettings(func() bool { return !a.liquidDrawer() }, func() {
+					conditionalSettings(func() bool { return !theme.Liquid() }, func() {
+						choice("抽屉外观主题", "独立调整播放器右侧抽屉的配色", []string{"深色", "浅色", "跟随应用"}, []string{"dark", "light", "system"}, func(c *store.Config) *string { return &c.Player.DrawerTheme })
 						floatSlider(a, p, "抽屉背景不透明度", "调到 100% 时使用纯色背景", w.SliderInputOptions{Min: 50, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DrawerOpacity })
 					})
 					toggle("鼠标移至右边缘自动呼出抽屉", "移开后自动收起，按 D 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
@@ -237,7 +239,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 								labels[i] = rateLabel(r)
 							}
 							selected := ui.NewSignal(rateLabel(cfg.LongPressRate))
-							ui.Select(selected, labels).Label("长按临时倍速").Style(s.Width(122)).OnChange(func() {
+							w.Select(selected, labels).Label("长按临时倍速").Style(s.Width(122)).OnChange(func() {
 								rates := a.cfg.Peek().Player.PlaybackRates
 								if i := slices.IndexFunc(rates, func(r float64) bool { return rateLabel(r) == selected.Peek() }); i >= 0 {
 									a.change(func(c *store.Config) { c.Player.LongPressRate = rates[i] })
@@ -434,7 +436,7 @@ func settingSelect[T comparable](a *App, title, desc string, names []string, val
 		cfg := a.cfg.Peek()
 		selected := ui.NewSignal(names[max(0, slices.Index(values, *field(&cfg)))])
 		ui.Watch(func() T { c := a.cfg.Get(); return *field(&c) }, func(v, _ T) { selected.Set(names[max(0, slices.Index(values, v))]) })
-		ui.Select(selected, names).Label(title).Style(s.Width(158)).OnChange(func() {
+		w.Select(selected, names).Label(title).Style(s.Width(158)).OnChange(func() {
 			if i := slices.Index(names, selected.Peek()); i >= 0 {
 				a.change(func(c *store.Config) { *field(c) = values[i] })
 			}

@@ -156,6 +156,9 @@ func (p Palette) Theme() *ui.Theme {
 
 // ResolveDrawer applies the active accent and tokens independently of the cinema backdrop.
 func ResolveDrawer(mode string, appDark bool) Palette {
+	if Liquid() {
+		return ResolveCinema()
+	}
 	switch mode {
 	case "system":
 		return Resolve(appDark)

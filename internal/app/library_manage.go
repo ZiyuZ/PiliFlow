@@ -316,7 +316,7 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 		private.Set(folder.Attr&1 != 0)
 		open.Set(true)
 	}
-	w.DialogFrame(p, open, "", 400, func(panel ui.Element) {
+	w.DialogFrame(p, open, "", 400, 16, func(panel ui.Element, p theme.Palette) {
 		heading, action := "新建收藏夹", "创建"
 		if editing.ID != 0 {
 			heading, action = "编辑收藏夹", "保存"
@@ -338,9 +338,8 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 		})
 	})
 	confirm := w.ConfirmDialog(p, "删除收藏夹", "将删除此收藏夹及其全部收藏记录，此操作无法撤销。", func() { a.deleteFolder(removing.ID) })
-	menu := func(folder bili.FavFolder, first bool) func(*ui.Menu) {
-		return func(m *ui.Menu) {
-			styleMenu(m)
+	menu := func(folder bili.FavFolder, first bool) func(*w.Menu) {
+		return func(m *w.Menu) {
 			m.Item("编辑收藏夹").OnClick(func() { edit(folder) })
 			m.Item("清理失效视频").OnClick(func() {
 				a.libraryWrite(func(ctx context.Context) error { return a.bili.CleanInvalidFavs(ctx, folder.ID) }, func(ok bool) {
@@ -350,7 +349,7 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 					}
 				})
 			})
-			m.Item("删除收藏夹").Danger().Disabled(first).OnClick(func() { removing = folder; confirm() })
+			m.Danger("删除收藏夹").Disabled(first).OnClick(func() { removing = folder; confirm() })
 		}
 	}
 	var query *ui.Signal[string]
@@ -368,17 +367,17 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 			w.FilterStrip(p, a.filterScroll(tabs.SectionFavorites), "收藏夹", func(add w.FilterButton) {
 				for i, f := range d.folders {
 					label := fmt.Sprintf("%s (%d)", f.Title, f.MediaCount)
-					add(label, func() bool { return f.ID == d.folderID }, func() {
+					w.ContextMenu(add(label, func() bool { return f.ID == d.folderID }, func() {
 						scroll.ScrollTo(0, 0)
 						query.Set("")
 						a.loadPage(tabs.SectionFavorites, f.ID, false, &folderFilter{order: "mtime"})
-					}).PopoverMenu(menu(f, i == 0))
+					}), menu(f, i == 0))
 				}
 			}).Style(s.Width(0), s.Grow(1))
 			w.ActionButton(ui.Button(""), w.Plus, "新建收藏夹").OnClick(func() { edit(bili.FavFolder{}) })
 			for i, f := range d.folders {
 				if f.ID == d.folderID {
-					ui.PopoverMenuButton("管理", menu(f, i == 0))
+					w.MenuButton(ui.Button("管理"), menu(f, i == 0))
 				}
 			}
 		})

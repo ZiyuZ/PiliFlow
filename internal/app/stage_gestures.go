@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"math"
@@ -61,12 +62,13 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 	// MyGo dismisses a menu before dispatching the same press to the surface.
 	// Keep the gesture blocked through that dispatch, without a click timeout.
 	var menuActive bool
-	ui.Watch(ctx.PopoverMenuOpen, func(open, wasOpen bool) {
+	menuOpen := func() bool { return w.MenuOpen(ctx) || ctx.PopoverMenuOpen() }
+	ui.Watch(menuOpen, func(open, wasOpen bool) {
 		if open {
 			menuActive = true
 			stop(&pending)
 		} else if wasOpen {
-			ctx.Post(func() { menuActive = ctx.PopoverMenuOpen() })
+			ctx.Post(func() { menuActive = menuOpen() })
 		}
 	})
 	surface := ui.Box().Label("视频画面").Style(s.Position(s.Absolute), s.Insets(0))
@@ -195,7 +197,7 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 	surface.Children(func() {
 		ui.Show(func() bool { return hud.Get() != "" }, func() {
 			ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(s.Percent(50)), s.Y(-20), s.When(fast.Get, s.Top(28), s.Y(0)), s.Justify(s.Center)).Children(func() {
-				ui.Text(hud.Get).Style(theme.HUDTitle, theme.Tabular, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Padding(10, 18), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), s.Enter(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay)))
+				ui.Text(hud.Get).MaterialFunc(theme.ControlMaterial).Style(theme.HUDTitle, theme.Tabular, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Padding(10, 18), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), s.Enter(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay)))
 			})
 		})
 	})

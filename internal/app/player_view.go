@@ -12,7 +12,6 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -187,7 +186,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	stage := ui.Themed(ui.Untrack(p.Theme)).Label("放映区").Style(s.Size(s.Fill), s.Overflow(s.Clip),
 		s.Background(p.CinemaBg),
 		s.When(hidden, s.Cursor(s.CursorNone)))
-	stage.PopoverMenu(a.stageMenu(id, toggle))
+	w.ContextMenu(stage, a.stageMenu(id, toggle))
 	size := stage.Size()
 	scale := ctx.Scale()
 	ui.Effect(func() {
@@ -312,7 +311,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		ui.Show(func() bool { return a.tabs.ActiveID.Get() == id && a.tabs.PlayingID.Get() != id && a.live.Get() == nil }, func() {
 			v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
 			ui.Column().Style(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Column().Style(theme.FadeMotion(), s.MaxWidth(420), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).Children(func() {
+				ui.Column().Style(theme.FadeMotion(), s.MaxWidth(420), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
 					ui.Text("继续观看").Style(theme.Caption, s.TextColor(p.TextSecondary))
 					ui.Text(v.Title).Style(theme.HUDTitle, s.MaxLines(2), s.TextColor(p.Text))
 					if v.PositionSec >= 1 {
@@ -323,18 +322,18 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			})
 		})
 		ui.Show(func() bool { return !a.audioMode.Get() && a.sleepTimer.Get() != 0 }, func() {
-			ui.Text(a.timerLabel).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Right(20), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
+			ui.Text(a.timerLabel).MaterialFunc(theme.ControlMaterial).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Right(20), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
 		})
 		a.resumePrompt(id, p)
 		ui.Show(func() bool { return a.live.Get() == nil && c.ErrText.Get() != "" }, func() {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
 		})
 		ui.Show(a.diag.Get, func() {
-			diagnosticsPanel(p, a.ctrl, func() ui.Material { return a.overlayMaterial(false, false) }, func() { a.diag.Set(false) })
+			diagnosticsPanel(p, a.ctrl, theme.ControlMaterial, func() { a.diag.Set(false) })
 		})
 		ui.Box().Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
 			s.When(func() bool { return open() || hidden() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
-			w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(func() ui.Material { return a.overlayMaterial(false, true) }).OnHover(hover.Set)
+			w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(theme.ControlMaterial).OnHover(hover.Set)
 		})
 		var controlsSize func() ui.Size
 		ui.Row().Style(s.Position(s.Absolute), s.Bottom(20), s.Left(14), s.Right(14),
@@ -352,7 +351,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow,
 				s.When(hidden,
 					s.Opacity(0), s.Y(12)), chromeMotion())
-			a.controlMaterial(bar, hover)
+			bar.MaterialFunc(theme.ControlMaterial).OnHover(hover.Set)
 			controlsSize = bar.Size().Get
 			bar.Children(func() { a.controls(id, p, hidden) })
 		})
@@ -371,7 +370,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 						return v.Title
 					}
 					return v.Author + "  ·  " + v.Title
-				}).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Top(16), s.Left(20), s.MaxWidth(500), s.MaxLines(1), theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Radius(8), s.Padding(6, 10))
+				}).MaterialFunc(theme.ControlMaterial).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Top(16), s.Left(20), s.MaxWidth(500), s.MaxLines(1), theme.Body, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Radius(8), s.Padding(6, 10))
 			})
 		}
 		a.drawer(id, open, dismiss, appDark, func() bool { _, overlay := layout(); return overlay })
@@ -450,32 +449,6 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
 			}
 		})
 	})
-}
-
-// Blur replaces the background fill, so tint the sampled image after blurring.
-type frostedOverlay struct{ tint s.Color }
-
-func (f frostedOverlay) PaintMaterial(p *ui.Painter, r ui.Rect, radii [4]float32) {
-	glass.Blur{Radius: 16}.PaintMaterial(p, r, radii)
-	p.FillRadii(r, radii, f.tint)
-}
-
-func (a *App) overlayMaterial(drawer, interactive bool) ui.Material {
-	cfg := a.cfg.Get()
-	if drawer {
-		return a.drawerMaterial(cfg.Player.DrawerTheme != "light")
-	}
-	if cfg.Appearance.LiteMode {
-		return nil
-	}
-	switch cfg.Player.OverlayMaterial {
-	case "plain":
-		return nil
-	case "frosted":
-		return frostedOverlay{tint: s.RGBA(14, 16, 24, .70)}
-	}
-	k := float32(cfg.Player.GlassStrength) / 100
-	return liquidOverlay{strength: k, tint: s.RGBA(12, 16, 28, glassTintAlpha(k)), dark: true, interactive: interactive}
 }
 
 func (a *App) toggleVideo(id tabs.TabID) {

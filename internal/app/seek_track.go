@@ -132,6 +132,7 @@ func chapterHoverLabel(sec, durationSec float64, chapters []bili.VideoChapter, d
 func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func() bool) ui.Element {
 	over := ui.NewSignal(false)
 	var heatPath ui.Path
+	var knob theme.SliderThumb
 	el := ui.SliderBase(value, 0, 1).OnHover(over.Set).Style(s.Height(22), s.Cursor(s.CursorPointer))
 	el.Draw(func(b *ui.Painter, r ui.Rect) {
 		h, thumb := float32(3), float32(4)
@@ -178,7 +179,7 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 				}
 			}
 		}
-		b.Fill(ui.Rect{X: r.X + fill - thumb, Y: mid - thumb, W: thumb * 2, H: thumb * 2}, p.Text, thumb)
+		knob.Paint(b, r.X+fill, mid, thumb*2, thumb*2, p.Text)
 	})
 	ui.Effect(func() {
 		if hidden() {

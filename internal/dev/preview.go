@@ -285,15 +285,15 @@ func PreviewView(p func() theme.Palette) {
 						s.TextColor(s.RGBA(255, 255, 255, .76)),
 					)
 					ui.Row().Style(s.Wrap(true), s.Gap(14), s.Padding(46, 18, 18, 18), s.Align(s.Stretch)).Children(func() {
-						glassPreviewCard(pal, "液态玻璃",
+						glassPreviewCard(pal, "玻璃",
 							"glass.Glass · Clarity 0.45 · Tint rgba(14,16,24,0.38)",
 							glass.Glass{Clarity: 0.45, Tint: s.RGBA(14, 16, 24, 0.38)},
 							s.Color{})
-						glassPreviewCard(pal, "毛玻璃",
+						glassPreviewCard(pal, "磨砂",
 							"glass.Blur · Radius 16 + DrawerOverlaySurface",
 							previewFrosted{surface: pal.DrawerOverlaySurface},
 							s.Color{})
-						glassPreviewCard(pal, "纯净半透明",
+						glassPreviewCard(pal, "纯净",
 							"DrawerOverlaySurface · 无模糊、无边缘折射",
 							nil,
 							pal.DrawerOverlaySurface)

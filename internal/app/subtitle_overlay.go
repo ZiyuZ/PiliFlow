@@ -223,7 +223,7 @@ func (a *App) resumePrompt(id tabs.TabID, p theme.Palette) {
 				return
 			}
 			dismiss := func() { b.vod.resumePromptSec.Set(0) }
-			ui.Row().OnPointer(blockStage).Style(theme.HintMotion(), s.Position(s.Absolute), s.Left(22), s.Bottom(a.aboveControls(id, 124)), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).Children(func() {
+			ui.Row().OnPointer(blockStage).Style(theme.HintMotion(), s.Position(s.Absolute), s.Left(22), s.Bottom(a.aboveControls(id, 124)), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).MaterialFunc(theme.ControlMaterial).Children(func() {
 				ui.Button("从 " + stamp(seconds(sec)) + " 续播").OnClick(func() { a.seek(seconds(sec)); dismiss() })
 				w.IconButton(w.X, "忽略续播", dismiss, s.Size(26))
 			})
@@ -256,24 +256,23 @@ func (a *App) subtitleButton(b *playback, p theme.Palette) {
 	ui.Dynamic(func() {
 		tracks := b.vod.subtitles.Get()
 
-		ui.ButtonBase().Label("字幕").Style(theme.TapMotion(), s.Padding(6), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).PopoverMenuButton(func(m *ui.Menu) {
-			styleMenu(m)
-			m.Item("加载本地字幕 (SRT/VTT/JSON)…").Radio(b.vod.activeSub.Get() == -1).OnClick(func() { a.importSubtitle(b) })
-			m.Item("关闭字幕").Radio(b.vod.activeSub.Get() == 0).OnClick(func() { a.selectSubtitle(b, bili.SubtitleTrack{}) })
+		w.MenuButton(ui.ButtonBase().Label("字幕").Style(theme.TapMotion(), s.Padding(6), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))), func(m *w.Menu) {
+			m.Radio("加载本地字幕 (SRT/VTT/JSON)…", b.vod.activeSub.Get() == -1).OnClick(func() { a.importSubtitle(b) })
+			m.Radio("关闭字幕", b.vod.activeSub.Get() == 0).OnClick(func() { a.selectSubtitle(b, bili.SubtitleTrack{}) })
 			if b.vod.activeSub.Get() != 0 && len(tracks) > 0 {
-				m.Submenu("第二字幕", func(m *ui.Menu) {
+				m.Submenu("第二字幕", func(m *w.Menu) {
 					slot := &b.vod.secondary
-					m.Item("关闭第二字幕").Radio(slot.activeSub.Get() == 0).OnClick(func() { a.setTrack(b, slot, bili.SubtitleTrack{}) })
+					m.Radio("关闭第二字幕", slot.activeSub.Get() == 0).OnClick(func() { a.setTrack(b, slot, bili.SubtitleTrack{}) })
 					for _, t := range tracks {
 						if t.ID == b.vod.activeSub.Get() {
 							continue
 						}
-						m.Item(subtitleLabel(t)).Radio(slot.activeSub.Get() == t.ID).OnClick(func() { a.setTrack(b, slot, t) })
+						m.Radio(subtitleLabel(t), slot.activeSub.Get() == t.ID).OnClick(func() { a.setTrack(b, slot, t) })
 					}
 				})
 			}
 			for _, t := range tracks {
-				m.Item(subtitleLabel(t)).Radio(b.vod.activeSub.Get() == t.ID).OnClick(func() { a.selectSubtitle(b, t) })
+				m.Radio(subtitleLabel(t), b.vod.activeSub.Get() == t.ID).OnClick(func() { a.selectSubtitle(b, t) })
 			}
 		}).Children(func() {
 			ui.Text("字幕").Style(theme.Caption, s.When(func() bool { return b.vod.activeSub.Get() != 0 }, s.TextColor(p.Accent)))

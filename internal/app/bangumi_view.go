@@ -83,7 +83,7 @@ func (a *App) bangumiOverview(b *playback, p theme.Palette) {
 				})
 			}
 		})
-		w.DialogFrame(p, details, "Bangumi 评分详情", 390, func(panel ui.Element) {
+		w.DialogFrame(p, details, "Bangumi 评分详情", 390, 16, func(panel ui.Element, p theme.Palette) {
 			panel.Style(s.TextColor(p.Text))
 			w.DialogTitle("Bangumi 评分分布", "关闭评分分布", func() { details.Set(false) }, nil)
 			ui.Text(sub.Title()).Style(theme.CardTitle)
@@ -122,7 +122,7 @@ func ratingBars(p theme.Palette, sub bangumi.Subject) {
 }
 
 func (a *App) bangumiPicker(p theme.Palette, open *ui.Signal[bool], v *bangumiView) {
-	w.DialogFrame(p, open, "Bangumi 条目匹配", 460, func(panel ui.Element) {
+	w.DialogFrame(p, open, "Bangumi 条目匹配", 460, 16, func(panel ui.Element, p theme.Palette) {
 		panel.Style(s.TextColor(p.Text), s.MaxHeight(s.Percent(90)))
 		w.DialogTitle("匹配 Bangumi 条目", "关闭条目匹配", func() { open.Set(false) }, nil)
 		ui.Text("仅用于当前季度 · "+v.key.title).Style(theme.Body, s.TextColor(p.TextSecondary))

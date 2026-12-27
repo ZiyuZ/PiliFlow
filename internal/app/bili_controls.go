@@ -66,7 +66,7 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 						a.loadPart(b, v.PartIndex, v.PositionSec, b.qn)
 					})
 				} else {
-					ui.Column().Style(s.Align(s.Center), s.Gap(10), s.Background(p.OverlaySurface), s.Padding(14, 20), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).Children(func() {
+					ui.Column().Style(s.Align(s.Center), s.Gap(10), s.Background(p.OverlaySurface), s.Padding(14, 20), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
 						ui.Text(msg).Style(theme.Body, s.TextColor(p.Text))
 						ui.ProgressBar(func() float64 { return -1 }).Style(s.Width(168), s.TextColor(p.Accent))
 					})
@@ -98,12 +98,11 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
 			if st == nil || len(st.options) == 0 {
 				return
 			}
-			ui.ButtonBase().Label("切换清晰度").Style(button).PopoverMenuButton(func(m *ui.Menu) {
-				styleMenu(m)
+			w.MenuButton(ui.ButtonBase().Label("切换清晰度").Style(button), func(m *w.Menu) {
 				if b.isVOD() && len(b.vod.audioTracks) > 1 {
-					m.Submenu("音轨", func(m *ui.Menu) {
+					m.Submenu("音轨", func(m *w.Menu) {
 						for _, track := range b.vod.audioTracks {
-							m.Item(track.Label).Radio(track.Kind == b.vod.audioKind).OnClick(func() {
+							m.Radio(track.Label, track.Kind == b.vod.audioKind).OnClick(func() {
 								if a.live.Peek() != b || b.stream.Peek() != st || b.vod.audioKind == track.Kind {
 									return
 								}
@@ -116,7 +115,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette) {
 					m.Separator()
 				}
 				for _, q := range st.options {
-					m.Item(q.Label).Radio(q.QN == b.qn).OnClick(func() {
+					m.Radio(q.Label, q.QN == b.qn).OnClick(func() {
 						if q.QN != b.qn {
 							if b.isLive() {
 								a.loadLiveStream(b, q.QN)

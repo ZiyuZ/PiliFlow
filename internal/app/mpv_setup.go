@@ -129,7 +129,7 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 	if m == nil {
 		return
 	}
-	w.DialogFrame(p, m.open, "播放引擎", 462, func(panel ui.Element) {
+	w.DialogFrame(p, m.open, "播放引擎", 462, 16, func(panel ui.Element, p theme.Palette) {
 		panel.Style(s.Padding(24))
 		if m.missing.Peek() {
 			ui.Text("需要播放引擎（libmpv）").Style(theme.SectionTitle)

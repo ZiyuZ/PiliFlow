@@ -46,7 +46,7 @@ func (a *App) subscriptionGrid(p theme.Palette, f *feed, layout w.GridLayout, co
 		}
 		w.VideoCard(p, w.Card{Title: it.Title, CoverURL: it.Cover, Author: it.Upper.Name, Duration: fmt.Sprintf("%s · %d", label, it.Count)}, func(bool) { selected = it; open.Set(true) })
 	})
-	w.DialogFrame(p, open, "订阅内容", 680, func(panel ui.Element) {
+	w.DialogFrame(p, open, "订阅内容", 680, 16, func(panel ui.Element, p theme.Palette) {
 		folder := selected
 		panel.Style(s.Height(s.Percent(80)), s.MaxHeight(760))
 		w.DialogTitle(folder.Title, "关闭订阅内容", func() { open.Set(false) }, nil)

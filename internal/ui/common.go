@@ -64,13 +64,14 @@ func Badge(p theme.Palette, text string) ui.Element {
 	return ui.Text(text).Style(theme.Caption, theme.Tabular, s.Padding(3, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
 }
 
-func DialogFrame(p theme.Palette, open *ui.Signal[bool], label string, width s.Length, content func(ui.Element)) {
+func DialogFrame(p theme.Palette, open *ui.Signal[bool], label string, width s.Length, gap float32, content func(ui.Element, theme.Palette)) {
 	ui.Dialog(open, func(panel ui.Element) {
-		panel.Style(theme.PopupMotion(), s.Width(width), s.MaxWidth(s.Percent(95)), s.Padding(22), s.Gap(16), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusLG), theme.OverlayShadow)
+		p := ui.Untrack(func() theme.Palette { return theme.SurfacePalette(p) })
+		panel.MaterialFunc(func() ui.Material { return theme.PanelMaterial(p.Dark) }).Style(theme.PopupMotion(), s.Width(width), s.MaxWidth(s.Percent(95)), s.Padding(22), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusLG), theme.OverlayShadow)
 		if label != "" {
 			panel.Label(label)
 		}
-		content(panel)
+		ui.Themed(ui.Untrack(p.Theme)).Style(s.Background(s.Transparent), s.TextColor(p.Text), s.Gap(gap), s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() { content(panel, p) })
 	})
 }
 
@@ -86,7 +87,7 @@ func DialogTitle(title, closeLabel string, close func(), actions func()) {
 
 func ConfirmDialog(p theme.Palette, title, body string, run func()) func() {
 	open := ui.NewSignal(false)
-	DialogFrame(p, open, title, 370, func(panel ui.Element) {
+	DialogFrame(p, open, title, 370, 16, func(panel ui.Element, p theme.Palette) {
 		ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
 		ui.Text(body).Style(theme.Body, s.TextColor(p.TextSecondary))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {

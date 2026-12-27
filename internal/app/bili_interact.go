@@ -192,8 +192,7 @@ func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) 
 				return r, client.CoinVideo(ctx, bvid, n, like)
 			}, "投币成功")
 		}
-		button(w.Coins, "投币", countLabel(d.Coins), func(r bili.VideoRelation) bool { return r.Coins > 0 }).PopoverMenuButton(func(m *ui.Menu) {
-			styleMenu(m)
+		w.MenuButton(button(w.Coins, "投币", countLabel(d.Coins), func(r bili.VideoRelation) bool { return r.Coins > 0 }), func(m *w.Menu) {
 			n := b.vod.relation.Get().Coins
 			if n >= 2 {
 				m.Item("已投 2 枚硬币").Disabled(true)
@@ -241,7 +240,7 @@ func (a *App) pickFolders(b *playback, aid int64) {
 }
 
 func (a *App) favDialog(b *playback, aid int64, p theme.Palette) {
-	w.DialogFrame(p, b.vod.favOpen, "选择收藏夹", 360, func(panel ui.Element) {
+	w.DialogFrame(p, b.vod.favOpen, "选择收藏夹", 360, 16, func(panel ui.Element, p theme.Palette) {
 		panel.Style(s.Background(p.DrawerSurface))
 		w.DialogTitle("选择收藏夹", "关闭收藏夹", func() { b.vod.favOpen.Set(false) }, nil)
 		ui.DynamicOn(b.vod.folders.Get, func(r *result[bili.FavFolderWithState]) {

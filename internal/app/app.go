@@ -164,6 +164,7 @@ func (a *App) appearance(cfg store.Config) {
 	theme.Appearance.Set(map[string]theme.Mode{"light": theme.ModeLight, "dark": theme.ModeDark}[cfg.Appearance.Theme])
 	theme.AccentChoice.Set(cfg.Appearance.AccentColor)
 	theme.LiteMode.Set(cfg.Appearance.LiteMode)
+	theme.SetMaterial(cfg.Player.OverlayMaterial, cfg.Player.GlassStrength)
 	theme.ReduceMotion.Set(cfg.Appearance.ReduceMotion || cfg.Appearance.LiteMode)
 	a.tabs.SetPolicies(cfg.Navigation.NewTabPosition, cfg.Navigation.CloseFocus)
 	// Avoid reconfiguring the active decoder for unrelated settings changes.
@@ -589,7 +590,15 @@ func (a *App) View() {
 			}, func() {
 				ui.Video(a.ctrl.VideoPlayer()).Style(s.Position(s.Absolute), s.Size(1), s.Opacity(0))
 			})
-			a.rail(p, hideRail, hideTop)
+			chromePalette := func(floating func() bool) func() theme.Palette {
+				return func() theme.Palette {
+					if !p.Dark && floating() {
+						return theme.SurfacePalette(p)
+					}
+					return p
+				}
+			}
+			ui.DynamicOn(chromePalette(hideRail), func(ink theme.Palette) { a.rail(ink, hideRail, hideTop) })
 			ui.Row().Style(s.Size(s.Fill),
 				s.When(func() bool { return !hideTop() }, s.PaddingTop(theme.TitleBarHeight)),
 				s.When(func() bool { return !hideRail() }, s.PaddingLeft(theme.RailWidth))).Children(func() {
@@ -607,7 +616,7 @@ func (a *App) View() {
 					}
 				})
 			})
-			a.titlebar(p, hideTop)
+			ui.DynamicOn(chromePalette(hideTop), func(ink theme.Palette) { a.titlebar(ink, hideTop) })
 			a.backgroundCue(p, hideTop)
 			a.accountDialog(p)
 			a.dynamicCommentsDialog(p)

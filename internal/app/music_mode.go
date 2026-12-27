@@ -149,10 +149,9 @@ func (a *App) expireSleep() {
 	}
 }
 
-func (a *App) sleepMenu(m *ui.Menu) {
-	styleMenu(m)
+func (a *App) sleepMenu(m *w.Menu) {
 	for i, n := range []int{0, -1, 900, 1800, 3600} {
-		m.Item([]string{"关闭", "播完当前视频", "15 分钟", "30 分钟", "60 分钟"}[i]).Radio(a.sleepTimer.Get() == n).OnClick(func() {
+		m.Radio([]string{"关闭", "播完当前视频", "15 分钟", "30 分钟", "60 分钟"}[i], a.sleepTimer.Get() == n).OnClick(func() {
 			if n < 0 {
 				a.chapterLoop.Set(-1)
 			}
@@ -181,7 +180,7 @@ func (a *App) musicContent(v tabs.VideoSnapshot, p theme.Palette) {
 	current := ui.NewMemo(func() int { return activeChapter(a.chapters(), a.ctrl.Progress.Get().Seconds()) })
 	ui.Show(func() bool { return !a.cfg.Get().Appearance.LiteMode && v.CoverURL != "" }, func() {
 		w.RemoteImage(v.CoverURL, 512).Style(s.Position(s.Absolute), s.Size(s.Fill), s.Opacity(.48))
-		ui.Box().Style(s.Position(s.Absolute), s.Size(s.Fill)).Material(frostedOverlay{})
+		ui.Box().Style(s.Position(s.Absolute), s.Size(s.Fill)).Material(theme.Frosted{})
 	})
 	ui.Row().Style(s.Position(s.Absolute), s.Left(32), s.Right(32), s.Top(12), s.Bottom(114), s.Align(s.Center), s.Justify(s.Center), s.Gap(36)).Children(func() {
 		ui.Column().Style(s.Width(314), s.Align(s.Center), s.Gap(9)).Children(func() {
@@ -212,7 +211,7 @@ func (a *App) musicContent(v tabs.VideoSnapshot, p theme.Palette) {
 						ui.Text(func() string { return loopNames[max(0, slices.Index(loopModes, a.cfg.Get().Player.LoopMode))] }).Style(theme.Caption, s.Padding(6))
 					})
 				}
-				ui.ButtonBase().Label("定时关闭").PopoverMenuButton(a.sleepMenu).Children(func() { ui.Text(a.timerLabel).Style(theme.Caption, s.TextColor(p.Accent)) })
+				w.MenuButton(ui.ButtonBase().Label("定时关闭"), a.sleepMenu).Children(func() { ui.Text(a.timerLabel).Style(theme.Caption, s.TextColor(p.Accent)) })
 			})
 		})
 		ui.Dynamic(func() {
@@ -220,7 +219,7 @@ func (a *App) musicContent(v tabs.VideoSnapshot, p theme.Palette) {
 			if len(ch) == 0 {
 				return
 			}
-			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(408), s.Height(s.Fill), s.MaxHeight(440), s.Padding(16), s.Gap(10), s.Background(p.OverlaySurface), s.Radius(16)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(408), s.Height(s.Fill), s.MaxHeight(440), s.Padding(16), s.Gap(10), s.Background(p.OverlaySurface), s.Radius(16)).MaterialFunc(func() ui.Material { return theme.PanelMaterial(true) }).Children(func() {
 				ui.Text("章节曲目列表").Style(theme.HUDTitle)
 				ui.ScrollView().Style(s.Size(s.Fill)).Children(func() {
 					for i, c := range ch {

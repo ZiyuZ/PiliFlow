@@ -447,6 +447,14 @@ func (d *feedData) indexHistory() {
 func canAppend(d *feedData) bool { return d != nil && d.more && !d.loading && !d.loadingMore }
 
 func watchScrollBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
+	watchNearBottom(scroll, f, trigger)
+	size := ui.Current().Size()
+	watchAutoFill(f, func() bool {
+		return size.Get().Height > 0 && scroll.MaxY() <= 40 && f.autoFillPages < 3
+	}, trigger)
+}
+
+func watchNearBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
 	ui.Watch(func() [2]float32 { return [2]float32{scroll.Y(), scroll.MaxY()} }, func(pos, prev [2]float32) {
 		if pos[0] != prev[0] {
 			f.autoFillPages = 0
@@ -457,15 +465,16 @@ func watchScrollBottom(scroll *ui.ScrollState, f *feed, trigger func()) {
 			trigger()
 		}
 	})
+}
+
+func watchAutoFill(f *feed, needsMore func() bool, trigger func()) {
 	ctx := ui.Current()
-	size := ctx.Size()
 	eligible := func() bool {
 		d := f.state.Get()
-		return d.hasItems() && canAppend(d) && d.errText == "" && d.refreshError == "" && scroll.MaxY() <= 40 && f.autoFillPages < 3
+		return d.hasItems() && canAppend(d) && d.errText == "" && d.refreshError == "" && needsMore()
 	}
 	ui.Effect(func() {
-		viewport := size.Get()
-		if viewport.Height > 0 && eligible() {
+		if eligible() {
 			ui.OnCleanup(ctx.After(80*time.Millisecond, func() {
 				if eligible() {
 					f.autoFillPages++

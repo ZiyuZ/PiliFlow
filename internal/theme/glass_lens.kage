@@ -3,7 +3,7 @@ package main
 // Geometry in DIPs: corner radius, curved width, maximum shift, strength.
 var Shape vec4
 var Tint vec4
-var Light vec3
+var Rim float
 
 // Circular cross-section, index of refraction 1.5. Given sin(incident),
 // compute tan(incident - transmitted), normalized at grazing incidence.
@@ -49,18 +49,15 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		shift = Shape.z * displacement(1.0-depth/width)
 	}
 
-	// Compress highlights locally under white text (shadows under dark
-	// text). A scene change never changes the tint of unrelated regions.
+	// Glass always uses light text. Compress bright parts of the backdrop locally.
 	sampleColor := transmit(pos, normal, shift)
 	luma := dot(sampleColor, vec3(0.2126, 0.7152, 0.0722))
 	chroma := sampleColor-vec3(luma)
-	contrast := mix(luma, 1.0-luma, Light.x)
-	mapped := contrast / (1.0 + (1.35-0.55*k)*contrast)
-	base := mix(mapped, 1.0-mapped, Light.x)
+	base := luma / (1.0 + (1.35-0.55*k)*luma)
 	sat := (0.88+0.26*k) / (1.0+dot(chroma,chroma))
 	// Let the curved part show through without brightening the rim or
-	// changing the backing behind text. Controls keep their uniform tint.
-	clear := Light.z * (1.0-smoothstep(0.0, width, depth))
+	// changing the backing behind text.
+	clear := k * (1.0-smoothstep(0.0, width, depth))
 	veil := Tint.a / (1.0+2.2*clear*(1.0-Tint.a))
 	color := mix(clamp(vec3(base)+chroma*sat, vec3(0), vec3(1)), Tint.rgb, veil)
 
@@ -72,6 +69,6 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	inner := 1.0-smoothstep(0.0, 1.35, abs(depth-2.0))
 	color *= 1.0-0.14*inner*k
 	sheen := max(0.0, 1.0-dot(pos/size, vec2(0.9, 1.1)))
-	spec := Light.y * line * (0.24+glint) + k*(0.12*sheen*sheen+0.17*glint*exp(-depth/6.0))
+	spec := Rim * line * (0.24+glint) + k*(0.12*sheen*sheen+0.17*glint*exp(-depth/6.0))
 	return vec4(mix(color, vec3(1.0), min(1.0, spec)), 1.0)
 }

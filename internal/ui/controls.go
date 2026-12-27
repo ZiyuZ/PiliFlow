@@ -110,6 +110,36 @@ type SliderInputOptions struct {
 	Width          float32
 }
 
+// Keep StepSlider's input, snapping, focus and accessibility. Its built-in
+// knob always turns transparent when pressed, regardless of the app theme.
+func settingSlider(p theme.Palette, value *ui.Signal[float64], opts SliderInputOptions) ui.Element {
+	el := ui.StepSlider(value, opts.Min, opts.Max, opts.Step)
+	var thumb theme.SliderThumb
+	var ticks int
+	if opts.Step > 0 {
+		n := int(math.Floor((opts.Max-opts.Min)/opts.Step+1e-9)) + 1
+		if n <= 61 {
+			ticks = n
+		}
+	}
+	return el.Draw(func(b *ui.Painter, r ui.Rect) {
+		// StepSlider maps the value range between the centers of its 20 DIP knob.
+		const width = 20
+		span := r.W - width
+		fraction := float32((value.Peek() - opts.Min) / (opts.Max - opts.Min))
+		x, y := r.X+width/2+span*max(0, min(1, fraction)), r.Y+10
+		track := ui.Rect{X: r.X, Y: y - 3, W: r.W, H: 6}
+		b.Fill(track, p.Hairline, 3)
+		track.W = x - r.X
+		b.Fill(track, p.Accent, 3)
+		for i := range ticks {
+			dx := span * float32(i) / float32(max(1, ticks-1))
+			b.Fill(ui.Rect{X: r.X + width/2 + dx - .5, Y: y + 12, W: 1, H: 6}, p.TextMuted.Alpha(.6), 0)
+		}
+		thumb.Paint(b, x, y, width, 16, s.RGB(255, 255, 255))
+	})
+}
+
 // SliderInput snaps dragging to Step, but accepts typed values to Decimals.
 func SliderInput(p theme.Palette, opts SliderInputOptions) {
 	if opts.Width <= 0 {
@@ -145,7 +175,7 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 		change(v)
 	}
 	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-		ui.StepSlider(value, opts.Min, opts.Max, opts.Step).Label(opts.Label).Style(s.Width(s.Length(opts.Width))).OnChange(func() { invalid.Set(false); change(value.Peek()) })
+		settingSlider(p, value, opts).Label(opts.Label).Style(s.Width(s.Length(opts.Width))).OnChange(func() { invalid.Set(false); change(value.Peek()) })
 		field := ui.TextInput(input).OnSubmit(commit).Label(opts.Label+"数值").OnFocusLeave(commit).Style(theme.HoverMotion(), theme.Body, theme.Tabular, s.Width(58), s.Height(30), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.Text), s.Hover(s.BorderColor(p.TextMuted)), s.Focused(s.BorderColor(p.Accent)))
 		hint := fmt.Sprintf("可输入 %s 至 %s%s", format(opts.Min), format(opts.Max), opts.Unit)
 		if opts.ZeroLabel != "" {

@@ -146,7 +146,7 @@ func (a *App) followFilters(p theme.Palette) {
 		})
 		w.ActionButton(ui.Button(""), w.User, "关注管理").OnClick(func() { open.Set(true) })
 	})
-	w.DialogFrame(p, open, "关注管理", 610, func(panel ui.Element) {
+	w.DialogFrame(p, open, "关注管理", 610, 16, func(panel ui.Element, p theme.Palette) {
 		panel.Style(s.Height(s.Percent(78)), s.MaxHeight(680))
 		closePanel := func() { open.Set(false) }
 		w.DialogTitle("关注管理", "关闭关注管理", closePanel, nil)
@@ -278,5 +278,5 @@ func (a *App) blockSpace(p theme.Palette, u *userSpaceState) {
 			a.toast("已加入黑名单")
 		})
 	})
-	ui.Button("更多").Label("空间更多操作").PopoverMenuButton(func(m *ui.Menu) { styleMenu(m); m.Item("加入黑名单").OnClick(confirm) })
+	w.MenuButton(ui.Button("更多").Label("空间更多操作"), func(m *w.Menu) { m.Item("加入黑名单").OnClick(confirm) })
 }

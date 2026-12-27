@@ -16,8 +16,8 @@ func (a *App) railSettings(p theme.Palette) {
 	w.SettingsRow("侧边栏", "调整页面顺序、可见性和数字气泡", func() {
 		ui.Button("自定义").Label("自定义侧边栏").OnClick(func() { open.Set(true) })
 	})
-	w.DialogFrame(p, open, "侧边栏设置", 510, func(panel ui.Element) {
-		panel.Style(s.MaxHeight(s.Percent(92)), s.Gap(10))
+	w.DialogFrame(p, open, "侧边栏设置", 510, 10, func(panel ui.Element, p theme.Palette) {
+		panel.Style(s.MaxHeight(s.Percent(92)))
 		w.DialogTitle("自定义侧边栏", "关闭侧边栏设置", func() { open.Set(false) }, func() {
 			ui.Button("恢复默认").Label("恢复默认侧边栏").OnClick(func() {
 				a.change(func(c *store.Config) {

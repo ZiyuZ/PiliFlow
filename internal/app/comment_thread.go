@@ -125,8 +125,7 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 		row = s.Of(s.Padding(4, 0))
 	}
 	author := func() { a.openAuthor(c) }
-	ui.Row().PopoverMenu(func(m *ui.Menu) {
-		styleMenu(m)
+	w.ContextMenu(ui.Row(), func(m *w.Menu) {
 		m.Item("复制评论内容").OnClick(func() { mygo.Clipboard.WriteText(c.Content) })
 		if c.AuthorMID > 0 {
 			m.Item("查看主页").OnClick(author)
