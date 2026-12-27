@@ -56,7 +56,8 @@ type DynamicInput struct {
 	IsImagesOnly bool
 }
 
-func isRegexRule(rule string) bool {
+// IsRegexRule identifies a slash-delimited pattern in a content filter list.
+func IsRegexRule(rule string) bool {
 	return len(rule) >= 2 && strings.HasPrefix(rule, "/") && strings.HasSuffix(rule, "/")
 }
 
@@ -67,7 +68,7 @@ func ValidateRule(raw string) error {
 	if rule == "" {
 		return nil
 	}
-	if !isRegexRule(rule) {
+	if !IsRegexRule(rule) {
 		return nil
 	}
 	inner := rule[1 : len(rule)-1]
@@ -92,7 +93,7 @@ func compileMatcher(rules []string) matcher {
 		if rule == "" {
 			continue
 		}
-		if isRegexRule(rule) {
+		if IsRegexRule(rule) {
 			inner := rule[1 : len(rule)-1]
 			if strings.TrimSpace(inner) == "" {
 				continue

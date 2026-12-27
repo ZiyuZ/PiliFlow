@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -15,31 +16,52 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type cloudSyncState struct {
+	loading, failed bool
+	updated         time.Time
+}
+
 func (a *App) resetCloudRules() {
 	if a.cancelRules != nil {
 		a.cancelRules()
 		a.cancelRules = nil
 	}
 	a.cloudRules.Set(nil)
+	a.cloudSync.Set(cloudSyncState{})
 }
 
-func (a *App) refreshCloudRules() {
-	a.resetCloudRules()
+func (a *App) refreshCloudRules(manual bool) {
 	if a.bili == nil || !a.cfg.Peek().Player.DanmakuCloud || !a.auth.Peek().IsSignedIn() {
+		a.resetCloudRules()
 		return
 	}
+	if a.cancelRules != nil {
+		return
+	}
+	// The last successful snapshot stays in effect while the request runs.
 	ctx, cancel := context.WithCancel(a.session)
 	a.cancelRules = cancel
+	a.cloudSync.Set(cloudSyncState{loading: true})
 	fetchPlayback(a, ctx, a.bili.DanmakuRules, func(r bili.DanmakuRules, err error) {
 		defer cancel()
 		a.cancelRules = nil
 		if err != nil {
 			if !a.expireAuth(err) {
-				a.toast("云端屏蔽规则加载失败，继续使用本地规则")
+				a.cloudSync.Set(cloudSyncState{failed: true})
+				if manual {
+					a.toast("刷新失败 · " + friendlyError(err))
+				}
 			}
 			return
 		}
-		a.cloudRules.Set(&r)
+		old := a.cloudRules.Peek()
+		if old == nil || !slices.Equal(old.Keywords, r.Keywords) || !slices.Equal(old.Regex, r.Regex) || !slices.Equal(old.Users, r.Users) {
+			a.cloudRules.Set(&r)
+		}
+		a.cloudSync.Set(cloudSyncState{updated: time.Now()})
+		if manual {
+			a.toast(fmt.Sprintf("云端屏蔽规则已刷新，共 %d 条", r.Count()))
+		}
 	})
 }
 

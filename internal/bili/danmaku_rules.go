@@ -7,6 +7,10 @@ import (
 
 type DanmakuRules struct{ Keywords, Regex, Users []string }
 
+func (r DanmakuRules) Count() int {
+	return len(r.Keywords) + len(r.Regex) + len(r.Users)
+}
+
 func (c *Client) DanmakuRules(ctx context.Context) (DanmakuRules, error) {
 	var data struct {
 		Rule []struct {

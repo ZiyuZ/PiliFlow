@@ -376,20 +376,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 				group("屏蔽规则", func() {
 					toggle("避让字幕", "为画面底部和已开启的字幕预留空间", func(c *store.Config) *bool { return &c.Player.DanmakuAvoidSubs })
-					toggle("使用云端屏蔽规则", "登录后读取哔哩哔哩账号的弹幕规则，与本地规则一起使用", func(c *store.Config) *bool { return &c.Player.DanmakuCloud })
-					conditionalSettings(func() bool { return a.cfg.Get().Player.DanmakuCloud && a.auth.Get().IsSignedIn() }, func() {
-						ui.Button("刷新云端屏蔽规则").OnClick(a.refreshCloudRules)
-					})
+					a.cloudRuleSettings(p)
 					toggle("屏蔽顶部弹幕", "隐藏顶部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockTop })
 					toggle("屏蔽底部弹幕", "隐藏底部固定弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockBottom })
 					toggle("屏蔽滚动弹幕", "隐藏横向移动的弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockScroll })
-					a.danmakuRuleEditor(p, "关键词屏蔽", false)
-					a.danmakuRuleEditor(p, "正则屏蔽", true)
-					a.settingRow("已屏蔽发送者", "按发送者哈希屏蔽弹幕", func() {
-						count := func() int { return len(a.cfg.Get().Player.DanmakuBlockUsers) }
-						ui.Text(func() string { return strconv.Itoa(count()) + " 人" }).Style(theme.Caption, s.TextColor(p.TextMuted))
-						ui.Button("清空").Disabled(func() bool { return count() == 0 }).OnClick(func() { a.change(func(c *store.Config) { c.Player.DanmakuBlockUsers = nil }) })
-					})
+					a.danmakuRuleSettings(p)
 				})
 			case 5:
 				a.filterSettings(p, group)
@@ -575,24 +566,6 @@ func (a *App) addDanmakuRule(value string, regex bool) error {
 		}
 	})
 	return nil
-}
-
-func (a *App) danmakuRuleEditor(p theme.Palette, title string, regex bool) {
-	w.TagRuleEditor(p, title, "", func() []string { cfg := a.cfg.Get(); return *danmakuRules(&cfg, regex) }, func(v string) string { return v }, func(v string) string {
-		if err := a.addDanmakuRule(v, regex); err != nil {
-			return "正则表达式无效 · " + err.Error()
-		}
-		return ""
-	}, func(value *string) {
-		a.change(func(c *store.Config) {
-			rules := danmakuRules(c, regex)
-			if value == nil {
-				*rules = nil
-				return
-			}
-			*rules = slices.DeleteFunc(slices.Clone(*rules), func(v string) bool { return v == *value })
-		})
-	})
 }
 
 func (a *App) settingsToggle(title, desc string, field func(*store.Config) *bool) {

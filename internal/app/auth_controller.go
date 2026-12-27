@@ -136,7 +136,7 @@ func (a *App) showAccount(v bili.Account) {
 		a.loadUserCard(u)
 	}
 	a.fetchPause()
-	a.refreshCloudRules()
+	a.refreshCloudRules(false)
 	a.pollMessages(a.session)
 	a.startDynamicPolling()
 	a.reload(tabs.SectionHistory)

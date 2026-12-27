@@ -220,7 +220,7 @@ func (a *App) change(fn func(*store.Config)) {
 		a.restoreHistory(a.savedHistory)
 	}
 	if cloudChanged {
-		a.refreshCloudRules()
+		a.refreshCloudRules(false)
 	}
 	if !nav.ShowMessageBadge && c.Navigation.ShowMessageBadge {
 		a.pollMessages(a.session)

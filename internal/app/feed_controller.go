@@ -16,6 +16,7 @@ import (
 
 type feedController struct {
 	cloudRules             *ui.Signal[*bili.DanmakuRules]
+	cloudSync              *ui.Signal[cloudSyncState]
 	cancelRules            context.CancelFunc
 	social                 *socialState
 	favoritesCount         *ui.Signal[int]
@@ -52,6 +53,7 @@ type feedController struct {
 func newFeedController() feedController {
 	return feedController{
 		cloudRules:     ui.NewSignal((*bili.DanmakuRules)(nil)),
+		cloudSync:      ui.NewSignal(cloudSyncState{}),
 		social:         newSocial(),
 		favoritesCount: ui.NewSignal(-1),
 		searches:       make(map[tabs.TabID]*searchTab),
