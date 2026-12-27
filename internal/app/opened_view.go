@@ -14,13 +14,13 @@ import (
 )
 
 func (a *App) historyTabs(p theme.Palette, scroll *ui.ScrollState) {
-	w.SegmentedControl(p, []string{"观看历史", "最近打开"}, a.historyKind.Get, func(kind int) {
+	w.SegmentedControl(p, []string{"观看历史", "最近打开", "观看统计"}, a.historyKind.Get, func(kind int) {
 		if kind != a.historyKind.Peek() {
 			scroll.ScrollTo(0, 0)
 			a.tabs.BrowseScroll[tabs.SectionHistory] = 0
 			a.historyKind.Set(kind)
 		}
-	}, 194).Label("历史类型").Style(s.AlignSelf(s.Baseline))
+	}, 264).Label("历史类型").Style(s.AlignSelf(s.Baseline))
 }
 
 func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
@@ -120,7 +120,7 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 					})
 					return
 				}
-				layout := w.GridLayout{Scroll: scroll, Estimate: 246, Content: a.feedContent()}
+				layout := w.GridLayout{AnimateMoves: true, Scroll: scroll, Estimate: 246, Content: a.feedContent()}
 				cols := func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }
 				w.VirtualGrid(layout, cols, matches.Get, func(e store.OpenedVideo) string { return recentID(e.RecentVideo) }, func(e store.OpenedVideo) {
 					a.openedCard(p, uid, e)

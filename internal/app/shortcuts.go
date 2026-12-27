@@ -5,12 +5,12 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
-	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-var shortcutActions = [][2]string{{"play_pause", "播放 / 暂停"}, {"seek_back", "快退"}, {"seek_forward", "快进"}, {"vol_up", "增大音量"}, {"vol_down", "减小音量"}, {"fullscreen", "切换全屏"}, {"drawer", "切换抽屉"}, {"mute", "静音"}, {"audio_mode", "仅音频"}, {"pip", "画中画"}, {"screenshot", "截图"}, {"danmaku", "弹幕"}}
+var shortcutActions = [][2]string{{"play_pause", "播放 / 暂停"}, {"seek_back", "快退"}, {"seek_forward", "快进"}, {"vol_up", "增大音量"}, {"vol_down", "减小音量"}, {"fullscreen", "切换全屏"}, {"drawer", "切换抽屉"}, {"mute", "静音"}, {"audio_mode", "仅音频"}, {"pip", "画中画"}, {"bookmark", "添加时间书签"}, {"screenshot", "截图"}, {"danmaku", "弹幕"}}
 var shortcutKeys = func() map[string]ui.Key {
 	keys := map[string]ui.Key{"Space": ui.KeySpace, "Left": ui.KeyLeft, "Right": ui.KeyRight, "Up": ui.KeyUp, "Down": ui.KeyDown, "Enter": ui.KeyEnter, ",": ui.KeyComma, ".": ui.KeyPeriod, "[": ui.KeyBracketLeft, "]": ui.KeyBracketRight}
 	for i, r := range "ABCDEFGHIJKLMNOPQRSTUVWXYZ" {
@@ -68,7 +68,7 @@ func (a *App) shortcutSettings() {
 	})
 	for _, pair := range shortcutActions {
 		action := pair[0]
-		w.SettingsRow(pair[1], "", func() {
+		a.settingRow(pair[1], "", func() {
 			ui.Button("").Label(pair[1] + "快捷键").OnClick(func() { capture.Set(action) }).Children(func() {
 				ui.Text(func() string {
 					if capture.Get() == action {

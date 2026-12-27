@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,7 +27,7 @@ func (a *App) homeCoverPreview(bvid string, cid int64) {
 				return
 			}
 			p := ui.NewEngineVideoPlayer(engine).SetMuted(true)
-			ui.Video(p).Fit(ui.Cover).IgnoreInput(true).Label("封面预览").Style(s.Position(s.Absolute), s.Insets(0), s.Size(s.Fill))
+			ui.Video(p).Fit(ui.Cover).IgnoreInput(true).Label("封面预览").Style(theme.ContentFade(), s.Position(s.Absolute), s.Insets(0), s.Size(s.Fill))
 			ui.Watch(func() bool { return p.Ended() || p.Err() != nil }, func(done, _ bool) {
 				if done {
 					clip.Set(nil)

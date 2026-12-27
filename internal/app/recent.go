@@ -204,3 +204,7 @@ func (a *App) historyBar(v tabs.VideoSnapshot, cloud float32, viewedAt int64) fu
 		return watchedFraction(local.PositionSec, local.DurationSec)
 	}
 }
+
+func (a *App) hiddenByProgress(v tabs.VideoSnapshot) bool {
+	return a.cfg.Get().Navigation.HideCompleted && !v.IsLive && a.historyBar(v, v.CoverProgress, v.ViewedAt)() >= 1
+}

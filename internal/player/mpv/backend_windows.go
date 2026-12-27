@@ -37,6 +37,7 @@ var (
 )
 
 type Backend struct {
+	tuning [7]int
 	// opMu pins native resources for each operation. Never re-enter it:
 	// Close may be waiting for the write lock.
 	opMu               sync.RWMutex
@@ -792,4 +793,51 @@ func (b *Backend) Close() error {
 		}
 	})
 	return b.closeErr
+}
+
+// The slim build includes FFmpeg's equalizer. Change the chain only when
+// a band changes, keeping playback untouched during picture adjustments.
+func (b *Backend) SetTuning(values [7]int) {
+	if !b.enter() {
+		return
+	}
+	defer b.opMu.RUnlock()
+	b.frameMu.Lock()
+	defer b.frameMu.Unlock()
+	if b.tuning == values {
+		return
+	}
+	for i, name := range []string{"brightness", "contrast", "saturation", "sharpen"} {
+		if values[i] == b.tuning[i] {
+			continue
+		}
+		v := float64(max(-100, min(100, values[i])))
+		if i == 3 {
+			v /= 100
+		}
+		if err := b.property(name, number(v)); err != nil {
+			log.Print(err)
+			continue
+		}
+		b.tuning[i] = values[i]
+	}
+	if b.tuning[4] == values[4] && b.tuning[5] == values[5] && b.tuning[6] == values[6] {
+		return
+	}
+	var filters []string
+	for i, freq := range []string{"120", "1000", "8000"} {
+		gain := max(-12, min(12, values[4+i]))
+		if gain != 0 {
+			filters = append(filters, "equalizer=f="+freq+":t=o:w=2:g="+strconv.Itoa(gain))
+		}
+	}
+	chain := ""
+	if len(filters) > 0 {
+		chain = "lavfi=[" + strings.Join(filters, ",") + "]"
+	}
+	if err := b.property("af", chain); err != nil {
+		log.Print(err)
+		return
+	}
+	copy(b.tuning[4:], values[4:])
 }

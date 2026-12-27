@@ -50,6 +50,12 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 	a.dynamicMarks = slices.Clone(initial.DynamicMarks)
 	a.searchHistory.Set(initial.SearchHistory)
 	a.restoreRecent(initial)
+	if initial.Viewing != nil {
+		a.viewing.Set(initial.Viewing)
+	}
+	if initial.Bookmarks != nil {
+		a.bookmarks.Set(initial.Bookmarks)
+	}
 	if initial.OpenedVideos != nil {
 		a.opened.Set(initial.OpenedVideos)
 	}
@@ -73,6 +79,8 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 		private := a.cfg.Peek().Player.Incognito
 		snap := mgr.ExportSessionOptions(private)
 		snap.OpenedVideos = a.opened.Peek()
+		snap.Bookmarks = a.bookmarks.Peek()
+		snap.Viewing = a.viewing.Peek()
 		if private {
 			if history.RecentUID == a.historyUID {
 				snap.SessionHistory = history
@@ -101,6 +109,7 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 		_ = a.searchHistory.Get()
 		_ = a.historyVersion.Get()
 		_ = a.opened.Get()
+		_ = a.bookmarks.Get()
 		_ = a.paused.Get()
 		_ = a.settingsPage.Get()
 		_ = a.ctrl.Status.Get()

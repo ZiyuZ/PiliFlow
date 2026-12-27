@@ -9,12 +9,14 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/sponsorblock"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type seekTrack struct {
+	marks         func() []store.Bookmark
 	timeline      *timelineView
 	ctrl          *player.Controller
 	chapters      func() []bili.VideoChapter
@@ -81,7 +83,16 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 				fraction := min(1, max(0, x/max(1, bar.Bounds().W)))
 				hoverFrac.Set(fraction)
 				duration := c.Duration.Peek().Seconds()
-				hoverText.Set(chapterHoverLabel(float64(fraction)*duration, duration, a.chapters(), a.timelineDrops()))
+				sec := float64(fraction) * duration
+				label := chapterHoverLabel(sec, duration, a.chapters(), a.timelineDrops())
+				nearest := 4 * duration / float64(max(1, bar.Bounds().W))
+				for _, mark := range a.marks() {
+					if delta := math.Abs(float64(mark.Second) - sec); delta <= nearest {
+						nearest = delta
+						label = stamp(time.Duration(mark.Second)*time.Second) + " · 书签 " + mark.Note
+					}
+				}
+				hoverText.Set(label)
 				hovering.Set(true)
 				a.timeline.requestShots()
 			})
@@ -172,6 +183,10 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 						b.Fill(ui.Rect{X: r.X + r.W*float32(pt.TriggerSec/d) - 1.5, Y: mid - 4, W: 3, H: 8}, s.RGBA(255, 185, 64, .9), 1)
 					}
 				}
+				for _, mark := range a.marks() {
+					x := r.X + r.W*float32(min(1, float64(mark.Second)/d))
+					b.Fill(ui.Rect{X: x - 2, Y: mid - 6, W: 4, H: 12}, s.Hex("#52E4BA"), 2)
+				}
 				for _, ch := range a.chapters() {
 					if ch.From > 0 && ch.From < d {
 						b.Fill(ui.Rect{X: r.X + r.W*float32(ch.From/d) - 1, Y: mid - 4, W: 2, H: 8}, p.Text.Alpha(.78), 1)
@@ -191,6 +206,7 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 			a.timelineDrops()
 			a.ctrl.Duration.Get()
 			a.ctrl.Buffered.Get()
+			a.marks()
 		}
 		value.Get()
 		over.Get()

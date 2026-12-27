@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
@@ -16,6 +17,8 @@ import (
 )
 
 type commentThread struct {
+	seek             func(time.Duration)
+	duration         float64
 	state            *commentState
 	compose          func(theme.Palette)
 	openLightbox     func([]string, int)
@@ -30,7 +33,11 @@ type commentThread struct {
 }
 
 func (a *App) thread(b *commentState) commentThread {
-	return commentThread{
+	var seek func(time.Duration)
+	if v := a.live.Peek(); v.isVOD() && v.vod.commentState == b {
+		seek = a.seek
+	}
+	return commentThread{seek: seek, duration: a.ctrl.Duration.Peek().Seconds(),
 		state:          b,
 		compose:        func(p theme.Palette) { a.commentComposer(b, p) },
 		openLightbox:   a.openLightbox,
@@ -54,6 +61,19 @@ func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(8)).Children(func() { a.compose(p) })
 	divider := s.Of(s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline))
 	b := a.state
+	modes := []string{"全部"}
+	if b.upMID > 0 {
+		modes = append(modes, "只看 UP 主")
+	}
+	if a.seek != nil {
+		modes = append(modes, "带时间点")
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.NoShrink(true)).Children(func() {
+		ui.TextInput(b.search).Placeholder("搜索已加载评论").Style(s.Width(0), s.Grow(1))
+		if len(modes) > 1 {
+			w.Select(b.filter, modes).Label("评论筛选").Style(s.Width(114))
+		}
+	})
 	if scroll != nil {
 		ui.ScrollView().TrackScroll(scroll).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(p) })
 		return
@@ -70,6 +90,7 @@ func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 				ui.Spacer()
 				w.SegmentedChoice(p, []string{"最热", "最新"}, ui.NewSignal(list.order), func(i int) {
 					if i != list.order {
+						b.scroll.ScrollTo(0, 0)
 						a.load(commentList{order: i, total: list.total})
 					}
 				}, 116).Label("评论排序")
@@ -111,11 +132,29 @@ func (a commentThread) commentContent(c bili.Comment, p theme.Palette) {
 			}
 		})
 	}
+	if a.seek != nil {
+		if times := danmaku.CommentTimes(c.Content, a.duration); len(times) > 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
+				for _, sec := range times {
+					at := seconds(sec)
+					w.ActionButton(ui.ButtonBase(), w.Play, stamp(at)).OnClick(func() { a.seek(at) }).Style(theme.TapMotion(), theme.Caption, theme.Tabular, s.Padding(3, 6), s.Background(p.AccentSoft), s.TextColor(p.AccentText), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer))
+				}
+			})
+		}
+	}
 	w.PhotoGrid(len(c.Pictures), true, func(i int) { a.openLightbox(c.Pictures, i) }, func(i, side int) { w.RemoteImageContain(fullImageURL(c.Pictures[i]), side) })
 }
 
 func (a commentThread) commentRow(c bili.Comment, root int64, p theme.Palette) {
-	ui.Show(func() bool { return !a.blockedComment(c) }, func() { a.visibleComment(c, root, p) })
+	ui.Show(func() bool {
+		if a.blockedComment(c) {
+			return false
+		}
+		if a.matches(c) {
+			return true
+		}
+		return slices.ContainsFunc(c.Replies, func(r bili.Comment) bool { return !a.blockedComment(r) && a.matches(r) })
+	}, func() { a.visibleComment(c, root, p) })
 }
 
 func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palette) {
@@ -125,7 +164,20 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 		row = s.Of(s.Padding(4, 0))
 	}
 	author := func() { a.openAuthor(c) }
-	w.ContextMenu(ui.Row(), func(m *w.Menu) {
+	el := ui.Row().Style(s.When(func() bool { return b.focus.Get() == c.RPID }, s.Background(p.AccentSoft)))
+	ctx := ui.Current()
+	ui.Effect(func() {
+		if b.focus.Get() != c.RPID || c.RPID == 0 {
+			return
+		}
+		ui.OnCleanup(ctx.After(30*time.Millisecond, func() { el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center}) }))
+		ui.OnCleanup(ctx.After(1900*time.Millisecond, func() {
+			if b.focus.Peek() == c.RPID {
+				b.focus.Set(0)
+			}
+		}))
+	})
+	w.ContextMenu(el, func(m *w.Menu) {
 		m.Item("复制评论内容").OnClick(func() { mygo.Clipboard.WriteText(c.Content) })
 		if c.AuthorMID > 0 {
 			m.Item("查看主页").OnClick(author)
@@ -168,14 +220,14 @@ func (a commentThread) visibleComment(c bili.Comment, root int64, p theme.Palett
 				return
 			}
 			thread := b.threads[c.RPID]
-			rows := c.Replies
-			if thread != nil && !thread.expanded {
-				rows = rows[:min(len(rows), thread.preview)]
-			}
 			ui.Dynamic(func() {
+				rows := c.Replies
+				if thread != nil && !thread.expanded && b.search.Get() == "" && b.filter.Get() == "全部" {
+					rows = rows[:min(len(rows), thread.preview)]
+				}
 				visible := make([]bili.Comment, 0, len(rows))
 				for _, r := range rows {
-					if !a.blockedComment(r) {
+					if !a.blockedComment(r) && a.matches(r) {
 						visible = append(visible, r)
 					}
 				}
@@ -278,4 +330,20 @@ func (a commentThread) commentRows(p theme.Palette) {
 			ui.Text("暂无评论").Style(theme.Caption, s.TextColor(p.TextMuted))
 		}
 	})
+}
+
+func (a commentThread) matches(c bili.Comment) bool {
+	b := a.state
+	switch b.filter.Get() {
+	case "只看 UP 主":
+		if c.AuthorMID != b.upMID {
+			return false
+		}
+	case "带时间点":
+		if len(danmaku.CommentTimes(c.Content, a.duration)) == 0 {
+			return false
+		}
+	}
+	q := strings.TrimSpace(b.search.Get())
+	return q == "" || strings.Contains(strings.ToLower(c.Author+" "+c.Content), strings.ToLower(q))
 }

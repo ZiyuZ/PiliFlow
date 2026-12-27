@@ -68,6 +68,16 @@ func cueTarget(s string, after, duration float64) (float64, bool) {
 	if !containsAny(s, airdropKeywords...) {
 		return 0, false
 	}
+	for _, sec := range CommentTimes(s, duration) {
+		if sec > after && (duration <= 0 || sec < duration-2) {
+			return sec, true
+		}
+	}
+	return 0, false
+}
+
+func CommentTimes(s string, duration float64) []float64 {
+	var times []float64
 	for _, m := range cueTime.FindAllStringSubmatch(s, -1) {
 		if len(m[1]) > 3 || len(m[3]) > 2 || len(m[4]) > 2 {
 			continue
@@ -85,11 +95,11 @@ func cueTarget(s string, after, duration float64) (float64, bool) {
 			}
 			sec = sec*60 + third
 		}
-		if t := float64(sec); t > after && (duration <= 0 || t < duration-2) {
-			return t, true
+		if t := float64(sec); duration <= 0 || t < duration {
+			times = append(times, t)
 		}
 	}
-	return 0, false
+	return times
 }
 
 // DetectAirdrops combines independent danmaku and comment cues in target

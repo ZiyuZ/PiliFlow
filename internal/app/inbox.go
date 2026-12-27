@@ -248,6 +248,12 @@ func (a *App) notification(p theme.Palette, m bili.Message) {
 				if dest.AID != 0 || dest.BVID != "" {
 					id := a.tabs.ActiveID.Peek()
 					tab := tabs.DrawerTabComments
+					if m.CommentID > 0 && m.Business != "弹幕" {
+						a.pendingComment[id] = commentTarget{m.CommentRoot, m.CommentID}
+						if b := a.live.Peek(); b.isVOD() && b.id == id && b.vod.oid > 0 {
+							a.openVideoComments(b)
+						}
+					}
 					if m.Business == "弹幕" {
 						tab = tabs.DrawerTabDanmaku
 					}

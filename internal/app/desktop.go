@@ -110,8 +110,10 @@ func (a *App) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 		if a.undoAdvance() || a.stepChapter(-1) {
 			return
 		}
-		if q := a.queue.Peek(); a.audioMode.Peek() && queueIndex(q, a.video(id).ID) > 0 {
-			a.playQueued(q[queueIndex(q, a.video(id).ID)-1], false)
+		q := a.queueVideos()
+		current := a.video(id)
+		if i := queueIndex(q, current.ID); i > 0 && (a.audioMode.Peek() || len(a.queue.Peek()) > 0 || len(a.defaultEpisodes(id)) > 0) {
+			a.playQueued(q[i-1], current.DrawerOpen)
 			return
 		}
 		if (!a.audioMode.Peek() || len(a.chapters()) < 2) && a.ctrl.Position.Peek() > 3*time.Second {
@@ -159,8 +161,12 @@ func (a *App) attachNowPlaying() func() {
 		if src.Kind != player.KindLive {
 			commands |= mygo.MediaNext | mygo.MediaPrevious | mygo.MediaSeek
 		}
+		title, artist, cover := src.Title, src.Author, art
+		if a.cfg.Peek().Player.Incognito {
+			title, artist, cover = "PiliFlow", "", nil
+		}
 		mygo.NowPlaying.Set(mygo.NowPlayingInfo{
-			Title: src.Title, Artist: src.Author, Album: "PiliFlow", Artwork: art,
+			Title: title, Artist: artist, Album: "PiliFlow", Artwork: cover,
 			Duration: c.Duration.Peek(), Position: c.Position.Peek(), Rate: c.Rate.Peek(), State: playbackState(c.Status.Peek()),
 			Commands: commands,
 		})
@@ -188,10 +194,11 @@ func (a *App) attachNowPlaying() func() {
 		kind                 player.MediaKind
 		rate                 float64
 		duration             time.Duration
+		private              bool
 	}
 	ui.Watch(func() mediaInfo {
 		id, src := a.tabs.PlayingID.Get(), c.Source.Get()
-		return mediaInfo{id, c.Status.Get(), src.Title, src.Author, a.video(id).CoverURL, src.Kind, c.Rate.Get(), c.Duration.Get()}
+		return mediaInfo{id, c.Status.Get(), src.Title, src.Author, a.video(id).CoverURL, src.Kind, c.Rate.Get(), c.Duration.Get(), a.cfg.Get().Player.Incognito}
 	}, func(info, _ mediaInfo) {
 		id, status := info.id, info.status
 		if closed {
@@ -202,6 +209,9 @@ func (a *App) attachNowPlaying() func() {
 			return
 		}
 		url := info.cover
+		if info.private {
+			url = ""
+		}
 		if url != cover || id != coverTab {
 			coverTab = id
 			if cancel != nil {

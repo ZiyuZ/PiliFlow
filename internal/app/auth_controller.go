@@ -17,18 +17,20 @@ import (
 )
 
 type authController struct {
-	session     context.Context
-	stopSession context.CancelFunc
-	auth        *ui.Signal[AuthSnapshot]
-	loginOpen   *ui.Signal[bool]
-	lastWrite   <-chan struct{}
-	authGen     uint64
+	session       context.Context
+	stopSession   context.CancelFunc
+	auth          *ui.Signal[AuthSnapshot]
+	loginOpen     *ui.Signal[bool]
+	addingAccount *ui.Signal[bool]
+	profileBusy   *ui.Signal[bool]
+	lastWrite     <-chan struct{}
+	authGen       uint64
 }
 
 func newAuthController() authController {
 	return authController{
 		auth:      ui.NewSignal(AuthSnapshot{Status: AuthGuest}),
-		loginOpen: ui.NewSignal(false),
+		loginOpen: ui.NewSignal(false), addingAccount: ui.NewSignal(false), profileBusy: ui.NewSignal(false),
 	}
 }
 
@@ -183,6 +185,8 @@ func (a *authController) enqueueAuth(cookies bili.AuthCookies, notify func(strin
 }
 
 func (a *App) changeSession(cookies bili.AuthCookies) {
+	clear(a.pendingComment)
+	clear(a.linkJump)
 	a.article.Set(bili.LinkTarget{})
 	a.closeDynamicComments()
 	a.stopDynamicUpdates()
@@ -251,6 +255,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 }
 
 func (a *App) logout() {
+	a.removeProfile(a.auth.Peek().Account.UID)
 	a.loginOpen.Set(false)
 	a.auth.Set(AuthSnapshot{Status: AuthGuest})
 	if a.bili != nil {
@@ -270,7 +275,9 @@ func (a *App) newSMSAttempt() *smsAttempt {
 	ctx, cancel := context.WithCancel(a.session)
 	ui.OnCleanup(cancel)
 	client := bili.NewClient()
-	client.SetCookies(a.bili.Cookies())
+	if !a.addingAccount.Peek() {
+		client.SetCookies(a.bili.Cookies())
+	}
 	return &smsAttempt{a, ctx, client}
 }
 
@@ -346,7 +353,9 @@ func (a *App) liveQR(p theme.Palette) {
 
 		// PollQR mutates its client on confirmation. Isolate each attempt until accepted.
 		client := bili.NewClient()
-		client.SetCookies(a.bili.Cookies())
+		if !a.addingAccount.Peek() {
+			client.SetCookies(a.bili.Cookies())
+		}
 		go func() {
 			publish := func(v qrView) {
 				a.post(func() {

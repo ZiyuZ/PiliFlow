@@ -304,6 +304,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	if d != nil && d.regionSearch != "" {
 		ui.Text("分区接口暂不可用，以下为「"+d.regionSearch+"」的搜索结果").Style(layout.Content, theme.Caption, s.TextColor(p.TextMuted), s.Margin(0, 0, 12))
 	}
+	layout.AnimateMoves = sec == tabs.SectionFavorites || sec == tabs.SectionHistory || sec == tabs.SectionWatchLater
 	compact := sec == tabs.SectionHot || sec == tabs.SectionWatchLater
 	cols := func() int {
 		if posters {
@@ -360,7 +361,17 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		}
 		out := make([]row, 0, len(d.items))
 		for i, item := range d.items {
-			if a.blockedIn(scope, snapshot(item)) {
+			v := snapshot(item)
+			if sec == tabs.SectionHistory && a.unfinished.Get() {
+				fraction := a.historyBar(v, v.CoverProgress, item.ViewedAt)()
+				if fraction >= 1 || fraction <= 0 {
+					continue
+				}
+			}
+			if (sec == tabs.SectionHome || sec == tabs.SectionFavorites || sec == "" && scope == "") && a.hiddenByProgress(v) {
+				continue
+			}
+			if a.blockedIn(scope, v) {
 				continue
 			}
 			// Keep surviving library cards mounted when an earlier one is
@@ -385,7 +396,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 			a.renderSectionCard(p, v, c, sec)
 		}
 	})
-	if scope == filter.ScopeSearch {
+	if scope == filter.ScopeSearch || !compact {
 		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
 			ui.Text("视频已全部过滤").Style(theme.Body, s.TextColor(p.TextMuted))
 		})

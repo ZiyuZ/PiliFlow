@@ -14,16 +14,18 @@ const (
 
 func authSecrets() mygo.SecretsModule { return mygo.Secrets.Service(authService) }
 
-func SaveAuth(c AuthCookies) error {
+func SaveAuth(c AuthCookies) error { return SaveProfile("", c) }
+func SaveProfile(uid string, c AuthCookies) error {
 	b, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	return authSecrets().Set(authKey, b)
+	return authSecrets().Set(authKey+uid, b)
 }
 
-func LoadAuth() (AuthCookies, bool, error) {
-	b, err := authSecrets().Get(authKey)
+func LoadAuth() (AuthCookies, bool, error) { return LoadProfile("") }
+func LoadProfile(uid string) (AuthCookies, bool, error) {
+	b, err := authSecrets().Get(authKey + uid)
 	if errors.Is(err, mygo.ErrSecretNotFound) {
 		return AuthCookies{}, false, nil
 	}
@@ -37,8 +39,9 @@ func LoadAuth() (AuthCookies, bool, error) {
 	return a, true, nil
 }
 
-func ClearAuth() error {
-	err := authSecrets().Delete(authKey)
+func ClearAuth() error { return ClearProfile("") }
+func ClearProfile(uid string) error {
+	err := authSecrets().Delete(authKey + uid)
 	if errors.Is(err, mygo.ErrSecretNotFound) {
 		return nil
 	}

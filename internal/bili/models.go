@@ -67,6 +67,7 @@ type VideoItem struct {
 }
 
 type DynamicPost struct {
+	Published                          int64
 	Reading                            LinkTarget
 	Liked                              bool
 	ID, Type, Author                   string

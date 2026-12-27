@@ -27,15 +27,17 @@ func (a *App) settings(p theme.Palette) {
 	ui.Row().Style(s.Size(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(204), s.Height(s.Fill), s.Background(p.RailBg), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Hairline), s.Padding(20, 12), s.Gap(4)).Children(func() {
 			ui.Text("设置").Style(theme.PageTitle, s.TextColor(p.Text), s.Padding(0, 12, 16))
-			for i, item := range pages {
-				ui.ButtonBase().Label(item.title).OnClick(func() { a.settingsPage.Set(i); a.scroll[tabs.SectionSettings].ScrollTo(0, 0) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(10), s.Justify(s.Start), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.When(func() bool { return a.settingsPage.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() {
-					if i == len(pages)-1 {
-						a.updateDot(p, 15, 14)
-					}
-					ui.Icon(item.icon).Style(s.Size(17))
-					ui.Text(item.title).Style(theme.Body, s.FontWeight(500))
-				})
-			}
+			a.settingsSearch(p, func() {
+				for i, item := range pages {
+					ui.ButtonBase().Label(item.title).OnClick(func() { a.settingsPage.Set(i); a.scroll[tabs.SectionSettings].ScrollTo(0, 0) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(10), s.Justify(s.Start), s.Radius(theme.RadiusSM), s.TextColor(p.TextSecondary), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.When(func() bool { return a.settingsPage.Get() == i }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Children(func() {
+						if i == len(pages)-1 {
+							a.updateDot(p, 15, 14)
+						}
+						ui.Icon(item.icon).Style(s.Size(17))
+						ui.Text(item.title).Style(theme.Body, s.FontWeight(500))
+					})
+				}
+			})
 		})
 		ui.ScrollView().TrackScroll(a.scroll[tabs.SectionSettings]).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(24, 32)).Children(func() {
 			a.settingsContent(p, pages)
@@ -64,7 +66,7 @@ func conditionalSettings(visible func() bool, rows func()) {
 
 func (a *App) settingsContent(p theme.Palette, pages []section) {
 
-	group := func(name string, rows func()) { w.SettingsGroup(p, name, rows) }
+	group := func(name string, rows func()) { el := w.SettingsGroup(p, name, rows); a.markSetting(el, name, true) }
 	toggle := a.settingsToggle
 	segments := func(names, values []string, field func(*store.Config) *string, disabled bool, override string) {
 		slot := 74
@@ -94,11 +96,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 		}, float32(width))
 	}
 	choice := func(title, desc string, names, values []string, field func(*store.Config) *string) {
-		w.SettingsRow(title, desc, func() { segments(names, values, field, false, "") })
+		a.settingRow(title, desc, func() { segments(names, values, field, false, "") })
 	}
 	managed := func(title, desc string, control func(bool)) {
 		ui.DynamicOn(func() bool { return a.cfg.Get().Appearance.LiteMode }, func(disabled bool) {
-			w.SettingsRow(title, desc, func() {
+			a.settingRow(title, desc, func() {
 				if disabled {
 					w.Badge(p, "已由性能模式接管")
 				}
@@ -148,7 +150,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 				group("页面与排版", func() {
 					a.railSettings(p)
-					w.SettingsRow("界面缩放", "调整整个应用的显示比例", func() {
+					a.settingRow("界面缩放", "调整整个应用的显示比例", func() {
 						w.SegmentedControl(p, []string{"85%", "90%", "100%", "110%", "125%", "150%"}, func() int { return scaleIndex(a.cfg.Get().Appearance.UIScale) }, func(i int) { a.setScale(scales[i]) }, 330)
 					})
 					choice("内容宽度", "控制信息流左右留白，内容始终居中", []string{"铺满", "标准", "窄版", "自定义"}, []string{"full", "standard", "narrow", "custom"}, func(c *store.Config) *string { return &c.Appearance.ContentWidth })
@@ -166,7 +168,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				group("", func() {
 					restore := ui.NewSignal(a.cfg.Peek().Navigation.StartupPage == "restore")
 					ui.Watch(func() bool { return a.cfg.Get().Navigation.StartupPage == "restore" }, func(v, _ bool) { restore.Set(v) })
-					w.SettingsRow("启动时恢复上次会话", "恢复标签页和观看进度，视频保持暂停。无痕模式不保存标签页。", func() {
+					a.settingRow("启动时恢复上次会话", "恢复标签页和观看进度，视频保持暂停。无痕模式不保存标签页。", func() {
 						ui.Switch(restore, "").Label("启动时恢复上次会话").OnChange(func() {
 							a.change(func(c *store.Config) {
 								c.Navigation.StartupPage = "home"
@@ -179,6 +181,8 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					conditionalSettings(func() bool { return !restore.Get() }, func() {
 						settingSelect(a, "启动默认页", "", []string{"首页", "热榜", "动态"}, []string{"home", "hot", "dynamic"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
 					})
+					toggle("折叠连续动态", "同一 UP 主在半小时内连续发布的动态只展开第一条，保留阅读分界", func(c *store.Config) *bool { return &c.Navigation.FoldPosts })
+					toggle("隐藏已看完的视频", "在首页、动态、投稿和收藏中隐藏已有完整观看进度的视频", func(c *store.Config) *bool { return &c.Navigation.HideCompleted })
 					toggle("首页封面悬停预览", "鼠标停留半秒后静音播放前 15 秒，移开即停止，不计入观看历史", func(c *store.Config) *bool { return &c.Navigation.HomeCoverPreview })
 				})
 				group("点击打开新标签行为", func() {
@@ -187,7 +191,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						if backgroundFirst {
 							slices.Reverse(names)
 						}
-						w.SettingsRow(title, "", func() {
+						a.settingRow(title, "", func() {
 							w.SegmentedControl(p, names, func() int {
 								c := a.cfg.Get()
 								if *field(&c) == backgroundFirst {
@@ -213,6 +217,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			case 2:
 				group("播放结束后", func() {
 					choice("自动播放下一个视频", "顺序连播会依次播放队列和右侧标签。推荐连播还会在末尾继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
+					toggle("播完移出稍后再看", "播放结束时，将已加载的稍后再看列表中的当前视频从 B 站移除", func(c *store.Config) *bool { return &c.Player.AutoRemoveLater })
 					toggle("连播时关闭上一页", "关闭后无法后退查看上一条视频的评论", func(c *store.Config) *bool { return &c.Navigation.AutoCloseQueuedTab })
 				})
 				group("视频源与解码", func() {
@@ -232,7 +237,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 				group("播放倍速", func() {
 					toggle("记忆播放倍速", "下次打开视频或重启时沿用上次选择的倍速", func(c *store.Config) *bool { return &c.Player.RememberRate })
-					w.SettingsRow("长按临时倍速", "松开后恢复原倍速", func() {
+					a.settingRow("长按临时倍速", "松开后恢复原倍速", func() {
 						ui.Dynamic(func() {
 							cfg := a.cfg.Get().Player
 							labels := make([]string, len(cfg.PlaybackRates))
@@ -256,6 +261,23 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("高能进度条", "在进度条上方显示视频热度曲线", func(c *store.Config) *bool { return &c.Player.TimelineHeat })
 				})
 
+				group("画面调节与均衡器", func() {
+					for i, name := range []string{"亮度", "对比度", "饱和度", "锐化", "低音 · 120 Hz", "中音 · 1 kHz", "高音 · 8 kHz"} {
+						opts := w.SliderInputOptions{Min: -100, Max: 100, Step: 1}
+						if i == 3 {
+							opts.Min = 0
+						}
+						if i >= 4 {
+							opts.Min = -12
+							opts.Max = 12
+							opts.Unit = " dB"
+						}
+						intSlider(a, p, name, "", opts, func(c *store.Config) *int { return &c.Player.Tuning[i] })
+					}
+					a.settingRow("恢复原始画面和声音", "", func() {
+						ui.Button("重置").OnClick(func() { a.change(func(c *store.Config) { c.Player.Tuning = [7]int{} }) })
+					})
+				})
 				group("播放策略", func() {
 
 					settingSelect(a, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
@@ -290,7 +312,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("文字效果", "增强同时使用细描边和柔影，可右键播放画面切换对比", danmakuEffectNames, danmakuEffects, func(c *store.Config) *string { return &c.Player.DanmakuEffect })
 					floatSlider(a, p, "滚动速度", "窗口和全屏保持相同速度，长短弹幕同速滚动", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
 					floatSlider(a, p, "显示区域", "占视频画面高度的比例", w.SliderInputOptions{Min: 10, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuArea })
-					w.SettingsRow("同屏密度上限", "0 表示不限，开启后最少 10 条", func() {
+					a.settingRow("同屏密度上限", "0 表示不限，开启后最少 10 条", func() {
 						w.SliderInput(p, w.SliderInputOptions{Label: "同屏密度上限", Min: 0, Max: 100, Step: 5, Unit: "条", ZeroLabel: "不限", Value: func() float64 { return float64(a.cfg.Get().Player.DanmakuDensity) }, OnChange: func(v float64) {
 							a.change(func(c *store.Config) {
 								if v > 0 && v < 10 {
@@ -324,7 +346,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("屏蔽滚动弹幕", "隐藏横向移动的弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuBlockScroll })
 					a.danmakuRuleEditor(p, "关键词屏蔽", false)
 					a.danmakuRuleEditor(p, "正则屏蔽", true)
-					w.SettingsRow("已屏蔽发送者", "按发送者哈希屏蔽弹幕", func() {
+					a.settingRow("已屏蔽发送者", "按发送者哈希屏蔽弹幕", func() {
 						count := func() int { return len(a.cfg.Get().Player.DanmakuBlockUsers) }
 						ui.Text(func() string { return strconv.Itoa(count()) + " 人" }).Style(theme.Caption, s.TextColor(p.TextMuted))
 						ui.Button("清空").Disabled(func() bool { return count() == 0 }).OnClick(func() { a.change(func(c *store.Config) { c.Player.DanmakuBlockUsers = nil }) })
@@ -433,7 +455,7 @@ func removeRate(c *store.Config, r float64) {
 }
 
 func settingSelect[T comparable](a *App, title, desc string, names []string, values []T, field func(*store.Config) *T) {
-	w.SettingsRow(title, desc, func() {
+	a.settingRow(title, desc, func() {
 		cfg := a.cfg.Peek()
 		selected := ui.NewSignal(names[max(0, slices.Index(values, *field(&cfg)))])
 		ui.Watch(func() T { c := a.cfg.Get(); return *field(&c) }, func(v, _ T) { selected.Set(names[max(0, slices.Index(values, v))]) })
@@ -449,14 +471,14 @@ func intSlider(a *App, p theme.Palette, title, desc string, opts w.SliderInputOp
 	opts.Label = title
 	opts.Value = func() float64 { c := a.cfg.Get(); return float64(*field(&c)) }
 	opts.OnChange = func(v float64) { a.change(func(c *store.Config) { *field(c) = int(math.Round(v)) }) }
-	w.SettingsRow(title, desc, func() { w.SliderInput(p, opts) })
+	a.settingRow(title, desc, func() { w.SliderInput(p, opts) })
 }
 
 func floatSlider(a *App, p theme.Palette, title, desc string, opts w.SliderInputOptions, factor float64, field func(*store.Config) *float64) {
 	opts.Label = title
 	opts.Value = func() float64 { c := a.cfg.Get(); return *field(&c) * factor }
 	opts.OnChange = func(v float64) { a.change(func(c *store.Config) { *field(c) = v / factor }) }
-	w.SettingsRow(title, desc, func() { w.SliderInput(p, opts) })
+	a.settingRow(title, desc, func() { w.SliderInput(p, opts) })
 }
 
 func (a *App) accentSettings(p theme.Palette) {
@@ -533,7 +555,7 @@ func (a *App) danmakuRuleEditor(p theme.Palette, title string, regex bool) {
 }
 
 func (a *App) settingsToggle(title, desc string, field func(*store.Config) *bool) {
-	w.SettingsRow(title, desc, func() {
+	a.settingRow(title, desc, func() {
 		cfg := a.cfg.Peek()
 		on := ui.NewSignal(*field(&cfg))
 		ui.Watch(func() bool { c := a.cfg.Get(); return *field(&c) }, func(v, _ bool) { on.Set(v) })

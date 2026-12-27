@@ -92,7 +92,7 @@ func (a *App) openSpecial(t bili.LinkTarget) bool {
 	case t.ReadingURL() != "":
 		a.article.Set(t)
 	case t.EpisodeID > 0 || t.SeasonID > 0:
-		a.open(seasonSnapshot(t.SeasonID, t.EpisodeID, ""), true)
+		a.openLinkedVideo(seasonSnapshot(t.SeasonID, t.EpisodeID, ""), t)
 	case t.MID > 0:
 		id := a.tabs.OpenUser(tabs.UserSnapshot{MID: t.MID, Name: fmt.Sprintf("UID %d", t.MID), Sort: "pubdate"})
 		a.activate(id)
@@ -103,6 +103,30 @@ func (a *App) openSpecial(t bili.LinkTarget) bool {
 	}
 	return true
 }
+func (a *App) openLinkedVideo(v tabs.VideoSnapshot, t bili.LinkTarget) {
+	if !t.Timed && t.Part == 0 {
+		a.open(v, true)
+		return
+	}
+	id := a.openVideoTab(v)
+	a.linkJump[id] = t
+	a.activate(id)
+	// A warm session already has its metadata. Cold sessions consume the link when the detail arrives.
+	if b := a.live.Peek(); b.isVOD() && b.id == id && b.vod.detail.Peek() != nil {
+		if _, ok := a.linkJump[id]; !ok {
+			return
+		}
+		part := max(0, t.Part-1)
+		if a.video(id).PartIndex != part || b.stream.Peek() == nil {
+			a.loadPart(b, part, float64(t.Seconds), b.qn)
+			return
+		}
+		delete(a.linkJump, id)
+		b.vod.skipCloudResume = true
+		b.vod.resumePromptSec.Set(0)
+		a.seek(seconds(float64(t.Seconds)))
+	}
+}
 func (a *App) openTarget(t bili.LinkTarget) {
 	if a.openSpecial(t) {
 		return
@@ -112,7 +136,7 @@ func (a *App) openTarget(t bili.LinkTarget) {
 		id = bili.BVIDForAID(t.AID)
 	}
 	if id != "" {
-		a.open(tabs.VideoSnapshot{ID: id, BVID: id, AID: t.AID, Title: id, Author: "哔哩哔哩"}, true)
+		a.openLinkedVideo(tabs.VideoSnapshot{ID: id, BVID: id, AID: t.AID, Title: id, Author: "哔哩哔哩"}, t)
 	} else {
 		a.toast(errResolveLink.Error())
 	}
@@ -171,6 +195,32 @@ func (a *App) quickDialog(p theme.Palette) {
 			tab.input.Set(q)
 			a.search(id, tab.feed, q)
 		}
+		matches := func() []tabs.Tab {
+			q := strings.ToLower(strings.TrimSpace(input.Get()))
+			if q == "" {
+				return nil
+			}
+			var out []tabs.Tab
+			for _, t := range a.tabs.Tabs.Get() {
+				if t.ID == tabs.BrowseTabID {
+					continue
+				}
+				if t.Kind == tabs.KindNewTab {
+					if d := a.searchTab(t.ID).state.Get(); d != nil && keyword(d.query) {
+						t.Title = "搜索 · " + d.query
+					}
+				}
+				title := t.Title
+				if v := t.Video; v != nil {
+					title += " " + v.Author + " " + v.BVID
+				}
+				if strings.Contains(strings.ToLower(title), q) {
+					out = append(out, t)
+				}
+			}
+			return out
+		}
+		switchTo := func(t tabs.Tab) { a.quick.Set(false); a.activate(t.ID) }
 		submit := func() {
 			if i := selected.Peek(); i >= 0 && i < len(list.Peek()) {
 				choose(list.Peek()[i])
@@ -180,6 +230,20 @@ func (a *App) quickDialog(p theme.Palette) {
 		}
 		w.DialogTitle("快捷搜索与跳转", "关闭快捷搜索", func() { a.quick.Set(false) }, nil)
 		w.SearchBar(p, input, ui.NewSignal(true), list, selected, submit, dismiss, nil, keyword)
+		ui.Dynamic(func() {
+			hits := matches()
+			if len(hits) == 0 {
+				return
+			}
+			ui.Text(fmt.Sprintf("已打开 · %d", len(hits))).Style(theme.Caption, s.TextColor(p.TextMuted))
+			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(112)).Children(func() {
+				for _, t := range hits {
+					ui.ButtonBase().Label("切换到 "+t.Title).OnClick(func() { switchTo(t) }).Style(theme.HoverMotion(), s.Height(36), s.Width(s.Fill), s.Radius(theme.RadiusSM), s.Padding(0, 10), s.Hover(s.Background(p.TabHoverBg)), s.Cursor(s.CursorPointer)).Children(func() {
+						ui.Text(t.Title).Style(s.Width(s.Fill), s.MaxLines(1), s.TextColor(p.Text))
+					})
+				}
+			})
+		})
 		ui.Dynamic(func() {
 			items := list.Get()
 			if len(items) > 0 {
@@ -194,6 +258,18 @@ func (a *App) quickDialog(p theme.Palette) {
 				}
 			})
 			ui.Dynamic(func() {
+				if q := a.queue.Get(); len(q) > 0 {
+					w.ActionButton(ui.Button(""), w.Play, fmt.Sprintf("打开播放队列 · %d", len(q))).OnClick(func() {
+						a.quick.Set(false)
+						id := a.tabs.PlayingID.Peek()
+						if id != "" && queueIndex(q, a.video(id).ID) >= 0 {
+							a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabQueue })
+							a.activate(id)
+						} else {
+							a.playQueued(q[0], true)
+						}
+					})
+				}
 				h := a.visibleQueries()
 				if len(h) == 0 {
 					return

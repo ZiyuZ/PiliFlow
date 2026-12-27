@@ -33,7 +33,7 @@ func accountAvatar(p theme.Palette, auth AuthSnapshot, size s.Length) {
 }
 
 func (a *App) logoutButton(p theme.Palette) {
-	w.ActionButton(ui.Button(""), w.LogOut, "退出登录").Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OnAccent))).OnClick(a.logout)
+	w.ActionButton(ui.Button(""), w.LogOut, "退出登录").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OnAccent))).OnClick(a.logout)
 }
 
 func (a *App) accountSettings(p theme.Palette) {
@@ -52,7 +52,7 @@ func (a *App) accountSettings(p theme.Palette) {
 				}
 				ui.Text(label).Style(theme.Body)
 				ui.Spacer()
-				w.ActionButton(ui.PrimaryButton(""), w.LogIn, "立即登录").OnClick(func() { a.loginOpen.Set(true) })
+				w.ActionButton(ui.PrimaryButton(""), w.LogIn, "立即登录").Disabled(a.profileBusy.Get).OnClick(func() { a.loginOpen.Set(true) })
 				return
 			}
 			ui.Column().Style(s.Gap(4)).Children(func() {
@@ -62,17 +62,21 @@ func (a *App) accountSettings(p theme.Palette) {
 			ui.Spacer()
 			a.logoutButton(p)
 		})
+		if !auth.IsBooting() {
+			a.accountSwitcher(p, auth)
+		}
 	})
 }
 
 func (a *App) accountDialog(p theme.Palette) {
 	w.DialogFrame(p, a.loginOpen, "哔哩哔哩账号", 420, 16, func(panel ui.Element, p theme.Palette) {
-		panel.Style(s.When(func() bool { return a.auth.Get().IsSignedIn() }, s.Width(380)))
+		ui.OnCleanup(func() { a.addingAccount.Set(false) })
+		panel.Style(s.When(func() bool { return a.auth.Get().IsSignedIn() && !a.addingAccount.Get() }, s.Width(380)))
 		closeButton := func() {
 			w.IconButton(w.X, "关闭账号弹窗", func() { a.loginOpen.Set(false) }, s.TextColor(p.TextMuted), s.Radius(theme.RadiusSM))
 		}
 		ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
-			if auth.IsSignedIn() {
+			if auth.IsSignedIn() && !a.addingAccount.Peek() {
 				a.profile(p, auth, closeButton)
 				return
 			}

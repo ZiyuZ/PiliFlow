@@ -91,7 +91,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 	}
 	scan(false)
 	group("缓存与数据", func() {
-		w.SettingsRow("封面图片缓存", "清除本地缓存后按需重新下载图片", func() {
+		a.settingRow("封面图片缓存", "清除本地缓存后按需重新下载图片", func() {
 			ui.Text(size.Get).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextSecondary))
 			ui.Button("清理缓存").Disabled(busy.Get).OnClick(func() { scan(true) })
 		})
@@ -129,7 +129,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 			})
 		}
 		metric := func(name string, value func() string) {
-			w.SettingsRow(name, "", func() { ui.Text(value).Style(theme.Caption, s.TextColor(p.TextSecondary)) })
+			a.settingRow(name, "", func() { ui.Text(value).Style(theme.Caption, s.TextColor(p.TextSecondary)) })
 		}
 		metric("libmpv 版本", func() string {
 			d := a.ctrl.Diag.Get()

@@ -28,6 +28,7 @@ type queueController struct {
 	opened                 *ui.Signal[map[string][]store.OpenedVideo]
 	historyKind            *ui.Signal[int]
 	openedQuery            *ui.Signal[string]
+	unfinished             *ui.Signal[bool]
 	onlyUnwatched          *ui.Signal[bool]
 	latestProgress         *ui.Signal[tabs.VideoSnapshot]
 }
@@ -44,6 +45,7 @@ func newQueueController() queueController {
 		historyKind:     ui.NewSignal(0),
 		openedQuery:     ui.NewSignal(""),
 		onlyUnwatched:   ui.NewSignal(false),
+		unfinished:      ui.NewSignal(false),
 		latestProgress:  ui.NewSignal(tabs.VideoSnapshot{}),
 	}
 }
@@ -61,7 +63,7 @@ func (a *App) startDynamicQueue() {
 	var videos []tabs.VideoSnapshot
 	seen := make(map[string]bool)
 	for _, post := range f.state.Peek().posts {
-		if v := post.Video; v != nil && !seen[v.BVID] && !a.blockedDynamic(post) {
+		if v := post.Video; v != nil && !seen[v.BVID] && !a.blockedDynamic(post) && !a.hiddenByProgress(snapshot(*v)) {
 			videos = append(videos, snapshot(*v))
 			seen[v.BVID] = true
 		}

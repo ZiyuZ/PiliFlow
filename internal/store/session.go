@@ -7,7 +7,18 @@ type DynamicMark struct {
 	ID    string `json:"id"`
 }
 
+type Bookmark struct {
+	Second int    `json:"second"`
+	Note   string `json:"note,omitempty"`
+}
+
+type ViewingDay struct {
+	Hours   [24]int        `json:"hours"`
+	Authors map[string]int `json:"authors,omitempty"`
+}
 type SessionSnapshot struct {
+	Viewing   map[string]map[string]ViewingDay `json:"viewing,omitempty"`
+	Bookmarks map[string][]Bookmark            `json:"bookmarks,omitempty"`
 	SessionHistory
 	Tabs          []SessionTab             `json:"tabs"`
 	ActiveID      string                   `json:"active_id"`

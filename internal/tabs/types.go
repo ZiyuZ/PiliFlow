@@ -31,13 +31,15 @@ const (
 type DrawerTab string
 
 const (
-	DrawerTabOverview DrawerTab = "overview"
-	DrawerTabComments DrawerTab = "comments"
-	DrawerTabEpisodes DrawerTab = "episodes"
-	DrawerTabRelated  DrawerTab = "related"
-	DrawerTabAuthor   DrawerTab = "author"
-	DrawerTabDanmaku  DrawerTab = "danmaku"
-	DrawerTabQueue    DrawerTab = "queue"
+	DrawerTabOverview   DrawerTab = "overview"
+	DrawerTabComments   DrawerTab = "comments"
+	DrawerTabEpisodes   DrawerTab = "episodes"
+	DrawerTabRelated    DrawerTab = "related"
+	DrawerTabAuthor     DrawerTab = "author"
+	DrawerTabDanmaku    DrawerTab = "danmaku"
+	DrawerTabQueue      DrawerTab = "queue"
+	DrawerTabMarks      DrawerTab = "marks"
+	DrawerTabTranscript DrawerTab = "transcript"
 )
 
 type VideoSnapshot struct {

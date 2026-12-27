@@ -36,6 +36,7 @@ type Message struct {
 	ID, MID, Time                       int64
 	Author, Avatar, Body, Context, Date string
 	Target                              LinkTarget
+	CommentRoot, CommentID              int64
 	Count                               int
 }
 type MessageCursor struct{ ID, Time int64 }
@@ -95,6 +96,20 @@ func (r messageRow) message(kind MessageKind) Message {
 	if m.Body == "" {
 		m.Body = strings.TrimSpace(v.Title)
 	}
+	if u, err := url.Parse(v.Native); err == nil && u.Scheme == "bilibili" && u.Host == "comment" {
+		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+		if len(parts) >= 4 && (parts[0] == "detail" || parts[0] == "msg_fold") && parts[1] == "1" {
+			m.Target.AID = pathID(parts[2])
+			m.CommentRoot = pathID(parts[3])
+			m.CommentID = pathID(u.Query().Get("anchor"))
+			if m.CommentID == 0 && len(parts) > 4 {
+				m.CommentID = pathID(parts[4])
+			}
+			if m.CommentID == 0 {
+				m.CommentID = m.CommentRoot
+			}
+		}
+	}
 	for _, s := range []string{v.URI, v.Native} {
 		if s == "" {
 			continue
@@ -108,6 +123,12 @@ func (r messageRow) message(kind MessageKind) Message {
 		}
 		if dest, ok := ParseLink(s); ok {
 			m.Target = dest
+			if u, err := url.Parse(s); err == nil && m.CommentID == 0 && m.Business != "弹幕" {
+				m.CommentID = pathID(strings.TrimPrefix(u.Fragment, "reply"))
+				if m.CommentID == 0 {
+					m.CommentID = pathID(u.Query().Get("rpid"))
+				}
+			}
 			break
 		}
 	}

@@ -12,6 +12,7 @@ import (
 // viewport as the rows. Use List for variable row heights and responsive
 // columns. GridView's fixed cell height clips titles on narrow windows.
 type GridLayout struct {
+	AnimateMoves   bool
 	Scroll         *ui.ScrollState
 	Header, Footer func()
 	Estimate       float32
@@ -93,7 +94,15 @@ func VirtualGrid[T comparable, K comparable](layout GridLayout, columns func() i
 						return nil
 					}
 					return all[r.start:min(len(all), r.start+r.cols)]
-				}, key, render)
+				}, key, func(value T) {
+					if !layout.AnimateMoves || theme.ReduceMotion.Peek() {
+						render(value)
+						return
+					}
+					motion := ui.Untrack(theme.TransitionTabOpen)
+					motion.Position = motion.Pose
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), ui.Animate(motion)).Children(func() { render(value) })
+				})
 			})
 		}
 	}

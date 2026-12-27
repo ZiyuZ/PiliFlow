@@ -35,6 +35,20 @@ func (a *App) tabMenu(id tabs.TabID) func(*w.Menu) {
 		m.Danger("关闭右侧标签页").Disabled(i == len(list)-1).OnClick(func() { a.closeRightTabs(id) })
 		other := slices.ContainsFunc(list, func(t tabs.Tab) bool { return t.ID != id && t.ID != tabs.BrowseTabID })
 		m.Danger("关闭其他标签页").Disabled(!other).OnClick(func() { a.closeOtherTabs(id) })
+		for _, duplicate := range []bool{false, true} {
+			label := "关闭已看完的标签页"
+			if duplicate {
+				label = "关闭重复标签页"
+			}
+			group := a.cleanupTabs(duplicate)
+			m.Item(label).Disabled(len(group) == 0).OnClick(func() {
+				active := a.tabs.ActiveID.Peek()
+				a.closeTabs(active, func(id tabs.TabID) []tabs.TabID {
+					targets := a.cleanupTabs(duplicate)
+					return a.tabs.CloseMatching(id, func(_ int, t tabs.Tab) bool { return targets[t.ID] })
+				})
+			})
+		}
 		m.Item("重新打开关闭的标签页", ui.ShortcutText(ui.Ctrl|ui.Shift, ui.KeyT)).Disabled(a.tabs.ClosedCount.Get() == 0).OnClick(a.reopenClosed)
 	}
 }
@@ -92,15 +106,19 @@ func (c *cardAction) menu(sec tabs.BrowseSection) func(*w.Menu) {
 
 func (a *App) nextMenuItem(m *w.Menu, v tabs.VideoSnapshot) {
 	current := a.video(a.tabs.PlayingID.Get())
-	m.Item("加入下一播").Disabled(current.ID == v.ID).OnClick(func() { a.enqueueNext(v) })
+	m.Item("加入下一播").Disabled(current.ID == v.ID).OnClick(func() { a.enqueue(v, false) })
+	m.Item("添加到队尾").Disabled(current.ID == v.ID).OnClick(func() { a.enqueue(v, true) })
 }
 
-func (a *App) enqueueNext(v tabs.VideoSnapshot) {
+func (a *App) enqueue(v tabs.VideoSnapshot, tail bool) {
 	current := a.video(a.tabs.PlayingID.Peek())
 	if current.ID == v.ID {
 		return
 	}
 	q, _ := a.editableQueue()
+	if a.queueSource.Peek() == "标签连播" {
+		a.queueSource.Set("临时队列")
+	}
 	if i := queueIndex(q, v.ID); i >= 0 {
 		q = slices.Delete(q, i, i+1)
 	}
@@ -110,7 +128,14 @@ func (a *App) enqueueNext(v tabs.VideoSnapshot) {
 		q = slices.Insert(q, 0, current)
 		at = 0
 	}
-	q = slices.Insert(q, at+1, v)
+	if tail {
+		q = append(q, v)
+		a.toast("已添加到队尾")
+	} else {
+		q = slices.Insert(q, at+1, v)
+		a.toast("已加入下一播")
+	}
+	a.resetShuffle()
 	for _, item := range []tabs.VideoSnapshot{current, v} {
 		if item.ID != "" && queueIndex(a.queueOriginal, item.ID) < 0 {
 			a.queueOriginal = append(a.queueOriginal, item)
@@ -120,16 +145,32 @@ func (a *App) enqueueNext(v tabs.VideoSnapshot) {
 	a.queue.Set(q)
 }
 
+func videoLink(v tabs.VideoSnapshot, sec int) string {
+	url := "https://www.bilibili.com/video/" + v.BVID
+	if v.IsPGC {
+		url = "https://www.bilibili.com/bangumi/play/" + v.ID
+	}
+	sep := "?"
+	if !v.IsPGC && v.PartIndex > 0 {
+		url += "?p=" + strconv.Itoa(v.PartIndex+1)
+		sep = "&"
+	}
+	if sec >= 0 {
+		url += sep + "t=" + strconv.Itoa(sec)
+	}
+	return url
+}
+
 func copyVideoItem(m *w.Menu, v tabs.VideoSnapshot) {
 	label, text := "复制视频链接", v.ID
 	if v.IsLive {
 		label, text = "复制直播间链接", "https://live.bilibili.com/"+strconv.FormatInt(v.RoomID, 10)
 	} else if v.IsPGC {
-		text = "https://www.bilibili.com/bangumi/play/" + v.ID
+		text = videoLink(v, -1)
 	} else if v.LocalPath != "" {
 		label, text = "复制本地路径", v.LocalPath
 	} else if v.BVID != "" {
-		text = "https://www.bilibili.com/video/" + v.BVID
+		text = videoLink(v, -1)
 	}
 	m.Item(label).Disabled(text == "").OnClick(func() { mygo.Clipboard.WriteText(text) })
 }
@@ -163,6 +204,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 					m.Radio(rateLabel(r), math.Abs(cur-r) < 0.01).OnClick(func() { a.chooseRate(r) })
 				}
 			})
+			m.Submenu("A-B 区间循环", a.rangeMenu)
 			m.Submenu("播放模式", func(m *w.Menu) {
 				for i, v := range loopModes {
 					m.Radio(loopNames[i], a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
@@ -200,8 +242,17 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 		})
 		m.Item(info).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
 		m.Separator()
+		if !v.IsLive && !a.cfg.Get().Player.Incognito {
+			m.Item("添加时间书签", ui.ShortcutText(0, a.key("bookmark"))).OnClick(func() { a.addBookmark(id, "") })
+		}
 		m.Item("截图", ui.ShortcutText(0, a.key("screenshot"))).OnClick(a.screenshot)
 		copyVideoItem(m, v)
+		if !v.IsLive && (v.IsPGC || v.BVID != "") {
+			m.Item("复制当前时间链接").OnClick(func() {
+				mygo.Clipboard.WriteText(videoLink(v, int(a.ctrl.Position.Peek().Seconds())))
+				a.toast("已复制当前时间链接")
+			})
+		}
 		m.Separator()
 		m.Danger("关闭当前标签页", ui.ShortcutText(ui.Ctrl, ui.KeyW)).OnClick(func() {
 			if a.tabs.ActiveID.Peek() == id {
@@ -209,4 +260,49 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 			}
 		})
 	}
+}
+
+func (a *App) cleanupTabs(duplicates bool) map[tabs.TabID]bool {
+	active, playing := a.tabs.ActiveID.Get(), a.tabs.PlayingID.Get()
+	remove := make(map[tabs.TabID]bool)
+	type key struct {
+		media string
+		part  int
+		user  int64
+	}
+	seen := make(map[key]bool)
+	for _, protected := range []bool{true, false} {
+		for _, t := range a.tabs.Tabs.Get() {
+			if (t.Pinned || t.ID == active || t.ID == playing) != protected {
+				continue
+			}
+			var k key
+			if v := t.Video; v != nil {
+				if !duplicates {
+					if !protected && !v.IsLive && (a.playIntent[t.ID] == finished || v.DurationSec > 0 && v.PositionSec >= v.DurationSec) {
+						remove[t.ID] = true
+					}
+					continue
+				}
+				k.media, k.part = v.ID, v.PartIndex
+				if v.BVID != "" && !v.IsPGC {
+					k.media = v.BVID
+				}
+			} else if duplicates && t.Kind == tabs.KindNewTab {
+				if d := a.searchTab(t.ID).state.Get(); d != nil && keyword(d.query) {
+					k.media = "search:" + d.query
+				}
+			} else if duplicates && t.User != nil {
+				k.user = t.User.MID
+			}
+			if k == (key{}) {
+				continue
+			}
+			if !protected && seen[k] {
+				remove[t.ID] = true
+			}
+			seen[k] = true
+		}
+	}
+	return remove
 }

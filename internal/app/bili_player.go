@@ -25,6 +25,7 @@ type streamInfo struct {
 	err     error
 }
 type commentList struct {
+	target commentTarget
 	result[bili.Comment]
 	order, total int
 	next         bili.CommentCursor
@@ -226,7 +227,8 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 			}
 		})
 		b.vod.oid = d.AID
-		a.loadComments(b.vod.commentState, commentList{})
+		b.vod.upMID = d.AuthorMID
+		a.openVideoComments(b)
 	}
 	if next != nil {
 		applyDetail(next.detail, nil)
@@ -254,7 +256,16 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	}
 	d := b.vod.detail.Peek()
 	v := a.video(b.id)
+	jump, linked := a.linkJump[b.id]
+	if linked {
+		delete(a.linkJump, b.id)
+		part = max(0, jump.Part-1)
+		pos = float64(jump.Seconds)
+	}
 	part, cid, duration := videoPart(v, d, part)
+	if linked && duration > 0 {
+		pos = min(pos, float64(duration))
+	}
 	var next *nextLoad
 	if pre != nil && pre.next != nil {
 		next = pre.next
@@ -293,6 +304,9 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	changed := b.vod.dmCID != cid || b.vod.dmCtx == nil
 	if changed && b.vod.dmCtx != nil {
 		b.vod.skipCloudResume = false
+	}
+	if linked {
+		b.vod.skipCloudResume = true
 	}
 	if changed {
 		a.selectSubtitle(b, bili.SubtitleTrack{})

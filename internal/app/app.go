@@ -19,12 +19,16 @@ import (
 )
 
 type App struct {
+	viewing         *ui.Signal[map[string]map[string]store.ViewingDay]
+	bookmarks       *ui.Signal[map[string][]store.Bookmark]
 	inbox           *inboxState
 	bgm             *bangumiState
 	libraryKind     *ui.Signal[int]
 	libraryFeed     *feed
 	quick           *ui.Signal[bool]
 	linkGen         uint64
+	pendingComment  map[tabs.TabID]commentTarget
+	linkJump        map[tabs.TabID]bili.LinkTarget
 	coldID          tabs.TabID
 	coldGeneration  uint64
 	startupNotices  []string
@@ -47,6 +51,7 @@ type App struct {
 	chapterLoop                  *ui.Signal[int]
 	sleepTimer                   *ui.Signal[int]
 	sleepStop                    bool
+	loopRange                    *ui.Signal[loopRange]
 	appliedHWDec, appliedQuality string
 
 	pooled        bool
@@ -69,6 +74,7 @@ type App struct {
 	article               *ui.Signal[bili.LinkTarget]
 	imageLightbox         *ui.Signal[lightboxState]
 	settingsPage          *ui.Signal[int]
+	settingTarget         *ui.Signal[settingHit]
 	scroll                map[tabs.BrowseSection]*ui.ScrollState
 	strip                 *ui.ScrollState
 	filterStrips          map[tabs.BrowseSection]*ui.ScrollState
@@ -86,6 +92,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	_, pooled := backend.(*player.PoolBackend)
 	a := &App{
 		pooled:            pooled,
+		linkJump:          make(map[tabs.TabID]bili.LinkTarget),
 		warmPlaybacks:     make(map[tabs.TabID]*playback),
 		playIntent:        make(map[tabs.TabID]playIntent),
 		compiledFilter:    ui.NewSignal(filter.New(cfg.Filter)),
@@ -99,16 +106,19 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		full: ui.NewSignal(false), diag: ui.NewSignal(false), top: ui.NewSignal(false), edge: ui.NewSignal(false),
 		article:       ui.NewSignal(bili.LinkTarget{}),
 		imageLightbox: ui.NewSignalFunc(lightboxState{}, nil),
-		settingsPage:  ui.NewSignal(0),
-		scroll:        make(map[tabs.BrowseSection]*ui.ScrollState),
-		strip:         ui.NewScrollState(),
-		filterStrips:  make(map[tabs.BrowseSection]*ui.ScrollState),
-		tabCue:        ui.NewSignal((*tabCue)(nil)),
-		tabOrigin:     make(map[tabs.TabID]tabs.TabID),
+		settingsPage:  ui.NewSignal(0), settingTarget: ui.NewSignal(settingHit{}),
+		scroll:       make(map[tabs.BrowseSection]*ui.ScrollState),
+		strip:        ui.NewScrollState(),
+		filterStrips: make(map[tabs.BrowseSection]*ui.ScrollState),
+		tabCue:       ui.NewSignal((*tabCue)(nil)),
+		tabOrigin:    make(map[tabs.TabID]tabs.TabID),
 	}
 
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
 	a.finish = func(fn func()) { go fn() }
+	a.viewing = ui.NewSignalFunc(make(map[string]map[string]store.ViewingDay), nil)
+	a.bookmarks = ui.NewSignalFunc(make(map[string][]store.Bookmark), nil)
+	a.pendingComment = make(map[tabs.TabID]commentTarget)
 	a.inbox = newInbox()
 	a.bgm = newBangumiState()
 	a.libraryKind = ui.NewSignal(0)
@@ -124,6 +134,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a.audioMode = ui.NewSignal(false)
 	a.chapterLoop = ui.NewSignal(-1)
 	a.sleepTimer = ui.NewSignal(0)
+	a.loopRange = ui.NewSignal(loopRange{})
 	a.live = ui.NewSignal((*playback)(nil))
 	a.appearance(cfg)
 	a.ctrl.SetVolume(cfg.Player.Volume)
@@ -492,6 +503,12 @@ func (a *App) View() {
 	}
 	a.startupNotices = nil
 	a.watchModes()
+	a.watchViewingTime()
+	tuning := ui.NewMemo(func() [7]int { return a.cfg.Get().Player.Tuning })
+	ui.Effect(func() {
+		values := tuning.Get()
+		ui.OnCleanup(ctx.After(100*time.Millisecond, func() { a.ctrl.SetTuning(values) }))
+	})
 	ui.Watch(func() bool {
 		return a.ctrl.Status.Get() == player.Playing && !a.auth.Get().IsBooting() && !a.paused.Get() && !a.cfg.Get().Player.Incognito
 	}, func(playing, _ bool) {

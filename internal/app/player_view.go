@@ -165,15 +165,15 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		preview.Set(false)
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
 	}
-	ui.DynamicOn(func() [12]ui.Key {
-		return [12]ui.Key{a.key("audio_mode"), a.key("pip"), a.key("screenshot"), a.key("danmaku"), a.key("play_pause"), a.key("seek_back"), a.key("seek_forward"), a.key("vol_up"), a.key("vol_down"), a.key("fullscreen"), a.key("drawer"), a.key("mute")}
-	}, func(keys [12]ui.Key) {
+	ui.DynamicOn(func() [13]ui.Key {
+		return [13]ui.Key{a.key("audio_mode"), a.key("pip"), a.key("screenshot"), a.key("danmaku"), a.key("play_pause"), a.key("seek_back"), a.key("seek_forward"), a.key("vol_up"), a.key("vol_down"), a.key("fullscreen"), a.key("drawer"), a.key("mute"), a.key("bookmark")}
+	}, func(keys [13]ui.Key) {
 		for key, fn := range map[ui.Key]func(){
 			keys[0]: a.toggleAudio, keys[1]: a.togglePip, keys[2]: a.screenshot, keys[3]: func() { a.change(func(c *store.Config) { c.Player.DanmakuEnabled = !c.Player.DanmakuEnabled }) },
 			keys[4]: func() { a.toggleVideo(id) },
 			keys[5]: func() { a.seekStep(-1) }, keys[6]: func() { a.seekStep(1) },
 			keys[7]: func() { a.volumeStep(1) }, keys[8]: func() { a.volumeStep(-1) },
-			keys[9]: a.fullscreen, keys[10]: toggle, keys[11]: c.ToggleMute, ui.KeyEscape: func() {
+			keys[9]: a.fullscreen, keys[10]: toggle, keys[11]: c.ToggleMute, keys[12]: func() { a.addBookmark(id, "") }, ui.KeyEscape: func() {
 				if open() {
 					dismiss()
 				} else if a.full.Peek() {
@@ -383,7 +383,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool) {
 	if live {
 		a.liveBar(id, p)
 	} else {
-		bar := seekTrack{timeline: a.bindTimeline(id), ctrl: c, chapters: a.chapters, timelineDrops: a.timelineDrops, seek: func(t time.Duration) {
+		bar := seekTrack{marks: func() []store.Bookmark { return a.bookmarks.Get()[a.bookmarkKey(id)] }, timeline: a.bindTimeline(id), ctrl: c, chapters: a.chapters, timelineDrops: a.timelineDrops, seek: func(t time.Duration) {
 			if a.tabs.PlayingID.Peek() == id {
 				a.seek(t)
 			}

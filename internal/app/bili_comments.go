@@ -11,6 +11,10 @@ import (
 )
 
 type commentState struct {
+	search, filter *ui.Signal[string]
+	scroll         *ui.ScrollState
+	focus          *ui.Signal[int64]
+	upMID          int64
 	ctx            context.Context
 	oid            int64
 	typ            int
@@ -25,7 +29,7 @@ type commentState struct {
 }
 
 func newCommentState(ctx context.Context, oid int64, typ int) *commentState {
-	return &commentState{ctx: ctx, oid: oid, typ: typ,
+	return &commentState{ctx: ctx, oid: oid, typ: typ, search: ui.NewSignal(""), filter: ui.NewSignal("全部"), scroll: ui.NewScrollState(), focus: ui.NewSignal(int64(0)),
 		threads:  make(map[int64]*replyThread),
 		comments: ui.NewSignal((*commentList)(nil)),
 		comment:  ui.NewSignal(""),
@@ -40,6 +44,7 @@ type commentAPI interface {
 	FetchCommentRepliesByType(context.Context, int64, int, int64, int) ([]bili.Comment, int, bool, error)
 }
 type replyThread struct {
+	target                  int64
 	page, preview           int
 	expanded, more, loading bool
 }
@@ -170,6 +175,12 @@ func (a *App) loadThread(api commentAPI, b *commentState, c bili.Comment) {
 			}
 		}
 		b.comments.Set(&next)
+		if t.target != 0 {
+			if !focusComment(b, commentTarget{id: t.target}) {
+				b.focus.Set(c.RPID)
+			}
+			t.target = 0
+		}
 	})
 }
 
@@ -178,7 +189,7 @@ func (a *App) blockedComment(c bili.Comment) bool {
 }
 
 func (a *App) loadComments(b *commentState, list commentList) {
-	if old := b.comments.Peek(); old != nil && b.commentsBusy() && !(old.loading && old.order != list.order) {
+	if old := b.comments.Peek(); old != nil && b.commentsBusy() && !(old.loading && (old.order != list.order || list.target.id != 0)) {
 		return
 	}
 	if list.next.Empty() {
@@ -195,7 +206,7 @@ func (a *App) loadComments(b *commentState, list commentList) {
 	b.comments.Set(&list)
 	client, oid, typ := a.bili, b.oid, b.typ
 	fetchPlayback(a, ctx, func(ctx context.Context) (commentList, error) {
-		rows, total, next, err := client.FetchCommentsByType(ctx, oid, typ, list.order == 0, list.next)
+		rows, total, next, err := client.FetchCommentsByType(ctx, oid, typ, list.order == 0, list.next, list.target.id)
 		out := list
 		if err == nil {
 			out.items = mergePage(list.items, rows, commentKey)
@@ -205,9 +216,70 @@ func (a *App) loadComments(b *commentState, list commentList) {
 	}, func(out commentList, err error) {
 		out.loading = false
 		out.err = err
+		target := out.target
+		if err == nil {
+			out.target = commentTarget{}
+		}
 		b.comments.Set(&out)
+		if err == nil && target.id != 0 && !focusComment(b, target) {
+			for _, c := range out.items {
+				if c.RPID == target.root && c.ReplyCount > len(c.Replies) {
+					a.loadThread(a.bili, b, c)
+					if t := b.threads[c.RPID]; t != nil {
+						t.target = target.id
+					}
+					return
+				}
+			}
+			if live := a.live.Peek(); live.isVOD() && live.vod.commentState == b {
+				a.toast("未找到该条评论，已打开评论区")
+			}
+		}
 	})
 }
 
 // Pinned and ranked comments can overlap both within and across pages.
 func commentKey(c bili.Comment) (int64, bool) { return c.RPID, true }
+
+type commentTarget struct{ root, id int64 }
+
+func (a *App) openVideoComments(p *playback) {
+	b := p.vod.commentState
+	target := a.pendingComment[p.id]
+	delete(a.pendingComment, p.id)
+	if target.id != 0 {
+		b.filter.Set("全部")
+		b.search.Set("")
+		b.focus.Set(0)
+		if focusComment(b, target) {
+			return
+		}
+	}
+	a.loadComments(b, commentList{target: target})
+}
+func focusComment(b *commentState, target commentTarget) bool {
+	list := b.comments.Peek()
+	if list == nil {
+		return false
+	}
+	for _, c := range list.items {
+		if c.RPID == target.id {
+			b.focus.Set(c.RPID)
+			return true
+		}
+		if slices.ContainsFunc(c.Replies, func(r bili.Comment) bool { return r.RPID == target.id }) {
+			if t := b.threads[c.RPID]; t != nil && !t.expanded {
+				t.expanded = true
+				next := *list
+				b.comments.Set(&next)
+			}
+			b.focus.Set(target.id)
+			return true
+		}
+	}
+	if target.root != 0 && slices.ContainsFunc(list.items, func(c bili.Comment) bool { return c.RPID == target.root }) {
+		b.focus.Set(target.root)
+		return target.root == target.id
+	}
+	return false
+}

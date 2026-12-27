@@ -99,11 +99,11 @@ func ConfirmDialog(p theme.Palette, title, body string, run func()) func() {
 	return func() { open.Set(true) }
 }
 
-func SettingsGroup(p theme.Palette, name string, rows func()) {
+func SettingsGroup(p theme.Palette, name string, rows func()) ui.Element {
 	if name != "" {
 		ui.Text(name).Style(theme.SectionTitle, s.TextColor(p.Text))
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(rows)
+	return ui.Column().Style(s.Width(s.Fill), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(rows)
 }
 
 func PageFooter(p theme.Palette, loading, failed bool, load func()) {

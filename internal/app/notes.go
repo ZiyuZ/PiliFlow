@@ -1,0 +1,176 @@
+package app
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *App) bookmarkKey(id tabs.TabID) string {
+	v := a.video(id)
+	if v.IsLive || v.ID == "" || a.cfg.Get().Player.Incognito || a.auth.Get().IsBooting() {
+		return ""
+	}
+	media := v.ID
+	if v.LocalPath != "" {
+		media = v.LocalPath
+	}
+	return fmt.Sprintf("%s/%s/%d", a.auth.Get().Account.UID, media, v.PartIndex)
+}
+
+func (a *App) changeBookmark(id tabs.TabID, key string, sec int, note string, remove bool) {
+	if key == "" || key != a.bookmarkKey(id) {
+		return
+	}
+	all := maps.Clone(a.bookmarks.Peek())
+	rows := slices.Clone(all[key])
+	i, ok := slices.BinarySearchFunc(rows, sec, func(m store.Bookmark, t int) int { return cmp.Compare(m.Second, t) })
+	if remove {
+		if !ok {
+			return
+		}
+		rows = slices.Delete(rows, i, i+1)
+	} else if ok {
+		rows[i].Note = note
+	} else {
+		rows = slices.Insert(rows, i, store.Bookmark{Second: sec, Note: note})
+	}
+	if len(rows) == 0 {
+		delete(all, key)
+	} else {
+		all[key] = rows
+	}
+	a.bookmarks.Set(all)
+}
+func (a *App) addBookmark(id tabs.TabID, note string) {
+	key := a.bookmarkKey(id)
+	st := a.ctrl.Status.Peek()
+	if key == "" || a.tabs.PlayingID.Peek() != id || st != player.Playing && st != player.Paused {
+		a.toast("请在普通模式下播放点播视频后添加书签")
+		return
+	}
+	sec := int(a.ctrl.Position.Peek() / time.Second)
+	if strings.TrimSpace(note) == "" && slices.ContainsFunc(a.bookmarks.Peek()[key], func(m store.Bookmark) bool { return m.Second == sec }) {
+		a.toast("此处已有书签")
+		return
+	}
+	a.changeBookmark(id, key, sec, strings.TrimSpace(note), false)
+	a.toast("已添加书签 · " + stamp(time.Duration(sec)*time.Second))
+}
+
+func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
+	mode := func() int {
+		if a.video(id).DrawerTab == tabs.DrawerTabTranscript {
+			return 1
+		}
+		return 0
+	}
+	if a.video(id).LocalPath == "" {
+		drawerSelector(p, "书签与字幕", []string{"时间书签", "字幕全文"}, mode, func(i int) {
+			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) {
+				v.DrawerTab = []tabs.DrawerTab{tabs.DrawerTabMarks, tabs.DrawerTabTranscript}[i]
+			})
+		}, nil)
+	}
+	ui.DynamicOn(mode, func(i int) {
+		if i == 1 {
+			ui.DynamicOn(a.live.Get, func(b *playback) {
+				if b.isVOD() && b.id == id {
+					a.transcript(b, p)
+				}
+			})
+			return
+		}
+		ui.DynamicOn(func() string { return a.bookmarkKey(id) }, func(key string) {
+			if key == "" {
+				ui.Text("无痕模式或账号加载期间不显示书签").Style(theme.Caption, s.TextColor(p.TextMuted))
+				return
+			}
+			input := ui.NewSignal("")
+			add := func() { a.addBookmark(id, input.Peek()); input.Set("") }
+			ui.Row().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
+				ui.TextInput(input).Placeholder("当前位置的备注（可选）").OnSubmit(add).Style(s.Width(0), s.Grow(1))
+				ui.Button("添加书签").OnClick(add)
+			})
+			ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.Gap(6)).Children(func() {
+				ui.Dynamic(func() {
+					rows := a.bookmarks.Get()[key]
+					if len(rows) == 0 {
+						ui.Text("播放时按 "+a.binding("bookmark")+" 即可标记当前时间").Style(theme.Caption, s.TextColor(p.TextMuted))
+						return
+					}
+					for _, m := range rows {
+						at := time.Duration(m.Second) * time.Second
+						note := ui.NewSignal(m.Note)
+						save := func() { a.changeBookmark(id, key, m.Second, strings.TrimSpace(note.Peek()), false) }
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+							ui.Button(stamp(at)).OnClick(func() { a.seek(at) }).Style(theme.Tabular)
+							ui.TextInput(note).Placeholder("添加备注").OnSubmit(save).Style(s.Width(0), s.Grow(1))
+							ui.Show(func() bool { return m.Note != note.Get() }, func() { ui.Button("保存").OnClick(save) })
+							if v := a.video(id); v.IsPGC || v.BVID != "" {
+								w.IconButton(w.Share, "复制时间链接", func() { mygo.Clipboard.WriteText(videoLink(v, m.Second)); a.toast("已复制书签链接") })
+							}
+							w.IconButton(w.Trash2, "删除书签", func() { a.changeBookmark(id, key, m.Second, "", true) })
+						})
+					}
+				})
+			})
+		})
+	})
+}
+
+func (a *App) transcript(b *playback, p theme.Palette) {
+	query, slot := ui.NewSignal(""), ui.NewSignal("主字幕")
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.TextInput(query).Placeholder("搜索字幕内容").Style(s.Width(0), s.Grow(1))
+		ui.Show(func() bool { return b.vod.secondary.activeSub.Get() != 0 }, func() {
+			w.Select(slot, []string{"主字幕", "第二字幕"}).Style(s.Width(102))
+		})
+		a.subtitleButton(b, p)
+	})
+	type line struct {
+		bili.SubtitleCue
+		Index int
+	}
+	scroll := ui.NewScrollState()
+	rows := ui.NewMemoFunc(func() []line {
+		track := &b.vod.subtitleState
+		if slot.Get() == "第二字幕" && b.vod.secondary.activeSub.Get() != 0 {
+			track = &b.vod.secondary
+		}
+		q := strings.ToLower(strings.TrimSpace(query.Get()))
+		var result []line
+		for i, c := range track.subCues.Get() {
+			if q == "" || strings.Contains(strings.ToLower(c.Content), q) {
+				result = append(result, line{c, i})
+			}
+		}
+		return result
+	}, slices.Equal[[]line])
+	ui.Watch(query.Get, func(_, _ string) { scroll.ScrollTo(0, 0) })
+	ui.Text(func() string {
+		if b.vod.activeSub.Get() == 0 {
+			return "请从字幕菜单选择一条字幕或导入本地字幕"
+		}
+		return fmt.Sprintf("%d 条字幕 · 点击跳转", len(rows.Get()))
+	}).Style(theme.Caption, s.TextColor(p.TextMuted))
+	ui.List(rows, func(l line) line { return l }, func(l line, _ ui.ListRow) {
+		ui.ButtonBase().Label("跳转到 "+l.Content).OnClick(func() { a.seek(seconds(l.From)) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Padding(8, 6), s.Gap(8), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)), s.Cursor(s.CursorPointer), s.When(func() bool { pos := a.ctrl.Progress.Get().Seconds(); return pos >= l.From && pos < l.To }, s.Background(p.AccentSoft))).Children(func() {
+			ui.Text(stamp(seconds(l.From))).Style(theme.Caption, theme.Tabular, s.TextColor(p.AccentText))
+			ui.Text(l.Content).Style(theme.Body, s.Width(0), s.Grow(1), s.TextColor(p.Text))
+		})
+	}).EstimatedRowHeight(44).TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1))
+}

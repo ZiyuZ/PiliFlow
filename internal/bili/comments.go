@@ -88,14 +88,14 @@ func normalizeCommentType(typ int) int {
 	return typ
 }
 
-func (c *Client) FetchCommentsByType(ctx context.Context, oid int64, commentType int, sortByHot bool, cursor CommentCursor) ([]Comment, int, CommentCursor, error) {
+func (c *Client) FetchCommentsByType(ctx context.Context, oid int64, commentType int, sortByHot bool, cursor CommentCursor, target int64) ([]Comment, int, CommentCursor, error) {
 	commentType = normalizeCommentType(commentType)
 	mode := "2"
 	if sortByHot {
 		mode = "3"
 	}
 	pagination, _ := json.Marshal(map[string]string{"offset": cursor.offset})
-	q := url.Values{"oid": {num(oid)}, "type": {strconv.Itoa(commentType)}, "mode": {mode}, "next": {num(cursor.next)}, "plat": {"1"}, "seek_rpid": {"0"}, "web_location": {"1315875"}, "pagination_str": {string(pagination)}}
+	q := url.Values{"oid": {num(oid)}, "type": {strconv.Itoa(commentType)}, "mode": {mode}, "next": {num(cursor.next)}, "plat": {"1"}, "seek_rpid": {num(target)}, "web_location": {"1315875"}, "pagination_str": {string(pagination)}}
 	var d struct {
 		Top struct {
 			Upper *reply `json:"upper"`

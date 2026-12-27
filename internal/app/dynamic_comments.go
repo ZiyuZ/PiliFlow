@@ -32,6 +32,7 @@ func (a *App) openDynamicComments(post bili.DynamicPost) {
 	a.closeDynamicComments()
 	ctx, cancel := context.WithCancel(a.session)
 	state := newCommentState(ctx, post.CommentOID, post.CommentType)
+	state.upMID = post.AuthorMID
 	a.loadComments(state, commentList{total: int(post.Comments)})
 	a.dynamicComments.Set(&dynamicDiscussion{post, state, cancel})
 }

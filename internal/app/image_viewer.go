@@ -70,7 +70,7 @@ func (a *App) lightboxDialog(_ theme.Palette) {
 		}
 		client := a.imageClient
 		return w.ImageViewerOptions{
-			Images: urls, Index: state.index,
+			Images: urls, Index: state.index, Origin: a.pointer,
 			WindowButtons: func() { a.windowButtons(theme.OnDark) },
 			Load:          func(ctx context.Context, raw string) ([]byte, error) { return fetchOriginal(ctx, client, raw) },
 			OnIndex:       func(i int) { a.galleryID++; state.index = i; a.imageLightbox.Set(state) },

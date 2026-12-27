@@ -65,6 +65,8 @@ func (c *Client) ResolveVideoTarget(ctx context.Context, input string) (string, 
 
 // LinkTarget is a validated destination, never a URL to fetch directly.
 type LinkTarget struct {
+	Part, Seconds       int
+	Timed               bool
 	SeasonID, EpisodeID int64
 	ArticleID, OpusID   int64
 	BVID                string
@@ -133,6 +135,22 @@ func pgcTarget(id string) (LinkTarget, bool) {
 	}
 	return LinkTarget{}, false
 }
+func playbackLink(u *url.URL, t LinkTarget, ok bool) (LinkTarget, bool) {
+	if !ok {
+		return LinkTarget{}, false
+	}
+	q := u.Query()
+	if t.BVID != "" || t.AID > 0 {
+		if p, e := strconv.ParseUint(q.Get("p"), 10, 31); e == nil {
+			t.Part = int(p)
+		}
+	}
+	if sec, e := strconv.ParseUint(q.Get("t"), 10, 31); e == nil {
+		t.Seconds = int(sec)
+		t.Timed = true
+	}
+	return t, true
+}
 func resolveLink(ctx context.Context, transport http.RoundTripper, input string, follow bool) (LinkTarget, bool) {
 	input = strings.TrimSpace(input)
 	if len(input) > 2 && strings.EqualFold(input[:2], "cv") && !strings.Contains(input, "/") {
@@ -170,18 +188,21 @@ func resolveLink(ctx context.Context, transport http.RoundTripper, input string,
 			return LinkTarget{}, false
 		case "bilibili.com", "www.bilibili.com", "m.bilibili.com":
 			if id, ok := strings.CutPrefix(p, "bangumi/play/"); ok {
-				return pgcTarget(id)
+				t, ok := pgcTarget(id)
+				return playbackLink(u, t, ok)
 			}
 			if id, ok := strings.CutPrefix(p, "video/"); ok {
-				return videoTarget(id)
+				t, ok := videoTarget(id)
+				return playbackLink(u, t, ok)
 			}
 			return readingTarget(p)
 		case "b23.tv", "bili2233.cn":
 			if id, ok := strings.CutPrefix(p, "video/"); ok {
-				return videoTarget(id)
+				t, ok := videoTarget(id)
+				return playbackLink(u, t, ok)
 			}
 			if bv, aid, ok := parseID(p); ok {
-				return LinkTarget{BVID: bv, AID: aid}, true
+				return playbackLink(u, LinkTarget{BVID: bv, AID: aid}, true)
 			}
 			if !follow || !shortCode.MatchString(p) || hops == 3 {
 				return LinkTarget{}, false

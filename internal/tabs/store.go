@@ -242,23 +242,27 @@ func (m *Manager) pushClosed(t Tab, index int) {
 	m.closed = append(m.closed, closedTab{t, index})
 }
 
-func (m *Manager) CloseOthers(keep TabID) []TabID { return m.closeGroup(keep, false) }
-func (m *Manager) CloseRight(from TabID) []TabID  { return m.closeGroup(from, true) }
+func (m *Manager) CloseOthers(keep TabID) []TabID {
+	return m.CloseMatching(keep, func(int, Tab) bool { return true })
+}
+func (m *Manager) CloseRight(from TabID) []TabID {
+	list := m.Tabs.Peek()
+	at := indexOf(list, from)
+	return m.CloseMatching(from, func(i int, _ Tab) bool { return i > at })
+}
 
-func (m *Manager) closeGroup(anchor TabID, rightOnly bool) []TabID {
+func (m *Manager) CloseMatching(anchor TabID, match func(int, Tab) bool) []TabID {
 	list := m.Tabs.Peek()
 	at := indexOf(list, anchor)
 	if at < 0 {
 		return nil
 	}
-	first := 1
-	if rightOnly {
-		first = at + 1
-	}
+	remove := make(map[TabID]bool)
 	// Reopen from left to right so each original insertion index is valid.
 	var closed []TabID
-	for i := len(list) - 1; i >= first; i-- {
-		if i != at && !list[i].Pinned {
+	for i := len(list) - 1; i >= 1; i-- {
+		if i != at && !list[i].Pinned && match(i, list[i]) {
+			remove[list[i].ID] = true
 			m.pushClosed(list[i], i)
 			closed = append(closed, list[i].ID)
 		}
@@ -266,12 +270,7 @@ func (m *Manager) closeGroup(anchor TabID, rightOnly bool) []TabID {
 	if len(closed) == 0 {
 		return nil
 	}
-	kept := slices.Clone(list[:first])
-	for _, t := range list[first:] {
-		if t.ID == anchor || t.Pinned {
-			kept = append(kept, t)
-		}
-	}
+	kept := slices.DeleteFunc(slices.Clone(list), func(t Tab) bool { return remove[t.ID] })
 	if m.PlayingID.Peek() != "" && indexOf(kept, m.PlayingID.Peek()) < 0 {
 		m.ClearPlaying()
 	}

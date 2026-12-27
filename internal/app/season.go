@@ -128,7 +128,7 @@ func (a *App) applySeason(b *playback, v tabs.VideoSnapshot, data seasonData, pr
 	a.refreshOpened(x, v.ID, false)
 	a.loadPartWithPrefetch(b, 0, x.PositionSec, 0, pre)
 	b.vod.oid = x.AID
-	a.loadComments(b.vod.commentState, commentList{})
+	a.openVideoComments(b)
 }
 
 func (a *App) seasonQueue(id tabs.TabID) []tabs.VideoSnapshot {

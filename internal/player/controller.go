@@ -629,3 +629,11 @@ func (c *Controller) statusFor(st ui.VideoState) BackendStatus {
 	}
 	return Paused
 }
+
+type tuner interface{ SetTuning([7]int) }
+
+func (c *Controller) SetTuning(values [7]int) {
+	if backend, ok := c.backend.(tuner); ok && !c.closed {
+		backend.SetTuning(values)
+	}
+}

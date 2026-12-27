@@ -54,6 +54,8 @@ func (a *App) dropWarm(id tabs.TabID) {
 }
 
 func (a *App) forgetTab(id tabs.TabID) {
+	delete(a.linkJump, id)
+	delete(a.pendingComment, id)
 	if a.coldID == id {
 		a.coldID = ""
 	}

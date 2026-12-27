@@ -18,12 +18,12 @@ func drawerTabs(v tabs.VideoSnapshot) ([]tabs.DrawerTab, []string) {
 		return []tabs.DrawerTab{tabs.DrawerTabDanmaku, tabs.DrawerTabOverview}, []string{"直播聊天", "直播间简介"}
 	}
 	if v.IsPGC {
-		return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabDanmaku, tabs.DrawerTabQueue}, []string{"简介", "评论", "选集", "弹幕", "队列"}
+		return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabDanmaku, tabs.DrawerTabMarks, tabs.DrawerTabQueue}, []string{"简介", "评论", "选集", "弹幕", "书签", "队列"}
 	}
 	if v.LocalPath != "" {
-		return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabQueue}, []string{"简介", "队列"}
+		return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabMarks, tabs.DrawerTabQueue}, []string{"简介", "书签", "队列"}
 	}
-	return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabRelated, tabs.DrawerTabAuthor, tabs.DrawerTabDanmaku, tabs.DrawerTabQueue}, []string{"简介", "评论", "选集", "推荐", "投稿", "弹幕", "队列"}
+	return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabRelated, tabs.DrawerTabAuthor, tabs.DrawerTabDanmaku, tabs.DrawerTabMarks, tabs.DrawerTabQueue}, []string{"简介", "评论", "选集", "推荐", "投稿", "弹幕", "书签", "队列"}
 }
 
 func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), appDark bool, overlay func() bool) {
@@ -88,7 +88,7 @@ func drawerSelector(p theme.Palette, name string, labels []string, selected func
 		seg.Label(name).Style(s.MinWidth(0), s.Grow(1))
 		if len(labels) >= 7 {
 			for i := range labels {
-				seg.Choice(i).Style(s.Padding(5, 4))
+				seg.Choice(i).Style(s.Padding(5, 2))
 			}
 		}
 		if dismiss != nil {
@@ -113,7 +113,13 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 	motion.Position = false
 	video := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
 	choices, labels := drawerTabs(video)
-	index := func() int { return max(0, slices.Index(choices, a.video(id).DrawerTab)) }
+	index := func() int {
+		t := a.video(id).DrawerTab
+		if t == tabs.DrawerTabTranscript {
+			t = tabs.DrawerTabMarks
+		}
+		return max(0, slices.Index(choices, t))
+	}
 	// Keep the inset inside the existing rail so the video, controls and
 	// hover target use the same width even in adaptive mode.
 	dockedGlass := func() bool { return !overlay() && theme.Liquid() }
@@ -155,7 +161,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 				return
 			}
 			tab := choices[i]
-			if tab == tabs.DrawerTabDanmaku || tab == tabs.DrawerTabRelated || tab == tabs.DrawerTabAuthor {
+			if tab == tabs.DrawerTabMarks || tab == tabs.DrawerTabDanmaku || tab == tabs.DrawerTabRelated || tab == tabs.DrawerTabAuthor {
 				// Lists own their scrolling and need a bounded viewport.
 				ui.Column().Style(theme.PaneMotion(), s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(6)).Children(func() {
 					ui.Show(open, func() { a.drawerBody(id, tab, p) })
@@ -166,7 +172,13 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 			if tab == tabs.DrawerTabOverview {
 				gap = 10
 			}
-			ui.ScrollView().Style(theme.PaneMotion(), s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() {
+			view := ui.ScrollView()
+			if tab == tabs.DrawerTabComments {
+				if b := a.live.Peek(); b.isVOD() && b.id == id {
+					view.TrackScroll(b.vod.commentState.scroll)
+				}
+			}
+			view.Style(theme.PaneMotion(), s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() {
 				a.drawerBody(id, tab, p)
 			})
 		})
@@ -175,6 +187,10 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 
 func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
+	if tab == tabs.DrawerTabMarks {
+		a.notesPanel(id, p)
+		return
+	}
 	if tab == tabs.DrawerTabQueue {
 		a.queueView(id, p)
 		return
@@ -219,7 +235,7 @@ func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *
 		out := make([]bili.VideoItem, 0, len(rows))
 		seen := make(map[string]bool, len(rows))
 		for _, item := range rows {
-			if item.BVID == "" || seen[item.BVID] || a.blockedIn(filter.ScopeRelated, snapshot(item)) {
+			if item.BVID == "" || seen[item.BVID] || label == "投稿" && a.hiddenByProgress(snapshot(item)) || a.blockedIn(filter.ScopeRelated, snapshot(item)) {
 				continue
 			}
 			seen[item.BVID] = true

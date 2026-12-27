@@ -36,7 +36,7 @@ func (a *App) communitySettings(p theme.Palette) {
 
 func (a *App) communityOptions(p theme.Palette) {
 	open := ui.NewSignal(false)
-	w.SettingsRow("自动跳过", "进度条按分类标色，悬停可查看详情", func() {
+	a.settingRow("自动跳过", "进度条按分类标色，悬停可查看详情", func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
 			ui.Text(func() string {
 				return fmt.Sprintf("已选 %d 类", len(a.cfg.Get().Player.CommunityAuto))

@@ -17,6 +17,7 @@ import (
 type post struct {
 	*bili.DynamicPost
 	quote string
+	tail  *[]post
 }
 
 func (a *App) refreshDynamic() {
@@ -45,7 +46,7 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 			compact := func() bool { return size.Get().Width < 660 }
 			ui.Row().Style(centered, s.Align(s.Center), s.Gap(8), s.When(compact, s.Gap(4))).Children(func() {
 				ui.Text("动态").Style(theme.PageTitle, s.NoShrink(true), s.AlignSelf(s.Baseline), s.When(func() bool { return size.Get().Width >= 630 }, s.PaddingRight(12)))
-				types := w.SegmentedAuto(p, filter, []string{"全部", "视频投稿", "图文动态", "专栏转发"})
+				types := w.SegmentedAuto(p, filter, []string{"全部", "视频投稿", "图文动态", "专栏转发", "直播"})
 				types.Style(s.AlignSelf(s.Baseline))
 				types.Label("动态类型").OnChange(func() {
 					a.rememberDynamic()
@@ -222,13 +223,13 @@ func (a *App) filteredPosts(d *feedData, filter int) []post {
 	if d != nil {
 		for i := range d.posts {
 			v := &d.posts[i]
-			if a.blockedDynamic(*v) {
+			if a.blockedDynamic(*v) || v.Video != nil && a.hiddenByProgress(snapshot(*v.Video)) {
 				continue
 			}
 			kind := 2
 			switch v.Type {
 			case "live":
-				kind = 0 // Only in All, never in video uploads or image posts.
+				kind = 4
 			case "video":
 				kind = 1
 			case "article", "forward":
@@ -258,6 +259,26 @@ func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, col
 		atTop        bool
 		first        string
 	}
+	balance := func(items []post) [][]post {
+		if !a.cfg.Get().Navigation.FoldPosts {
+			return distributeWaterfall(items, cols)
+		}
+		var grouped []post
+		for len(items) > 0 {
+			first := items[0]
+			n := 1
+			for n < len(items) && first.AuthorMID != 0 && first.Published > 0 && items[n].AuthorMID == first.AuthorMID && items[n].Published <= first.Published && items[n].Published >= first.Published-1800 && first.Room == nil && items[n].Room == nil {
+				n++
+			}
+			if n > 1 {
+				rest := items[1:n]
+				first.tail = &rest
+			}
+			grouped = append(grouped, first)
+			items = items[n:]
+		}
+		return distributeWaterfall(grouped, cols)
+	}
 	grid := ui.NewMemoFunc(func() layout {
 		items := a.filteredPosts(get(), filter)
 		cut := len(items)
@@ -280,10 +301,10 @@ func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, col
 			}
 		}
 		if cut > 0 {
-			result.above = distributeWaterfall(items[:cut], cols)
+			result.above = balance(items[:cut])
 		}
 		if cut < len(items) {
-			result.below = distributeWaterfall(items[cut:], cols)
+			result.below = balance(items[cut:])
 		}
 		return result
 	}, nil)
@@ -299,6 +320,22 @@ func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, col
 					}, func(item post) string { return item.ID }, func(item post) {
 						card := a.feedCard(item, p, cols > 1, inset)
 						reading.trackCard(item.ID, card)
+						if item.tail != nil {
+							expanded := ui.NewSignal(false)
+							ui.ButtonBase().OnClick(func() { expanded.Set(!expanded.Peek()) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Padding(6), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Background(p.AccentSoft)).Children(func() {
+								ui.Text(func() string {
+									if expanded.Get() {
+										return "收起连续动态"
+									}
+									return fmt.Sprintf("展开 %s 的另外 %d 条动态", item.Author, len(*item.tail))
+								}).Style(theme.Caption, s.MaxLines(1), s.TextColor(p.AccentText))
+							})
+							ui.Show(expanded.Get, func() {
+								for _, sub := range *item.tail {
+									reading.trackCard(sub.ID, a.feedCard(sub, p, cols > 1, inset))
+								}
+							})
+						}
 					})
 				})
 			}

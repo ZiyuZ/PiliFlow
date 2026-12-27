@@ -13,7 +13,7 @@ import (
 
 func (a *App) railSettings(p theme.Palette) {
 	open := ui.NewSignal(false)
-	w.SettingsRow("侧边栏", "调整页面顺序、可见性和数字气泡", func() {
+	a.settingRow("侧边栏", "调整页面顺序、可见性和数字气泡", func() {
 		ui.Button("自定义").Label("自定义侧边栏").OnClick(func() { open.Set(true) })
 	})
 	w.DialogFrame(p, open, "侧边栏设置", 510, 10, func(panel ui.Element, p theme.Palette) {

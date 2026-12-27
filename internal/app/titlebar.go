@@ -220,7 +220,7 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 				s.Width(width), s.Shrink(0), s.PaddingRight(4),
 				s.When(highlight, s.Background(p.Accent.Alpha(.21))),
 				s.Checked(selected),
-				ui.Animate(ui.Untrack(theme.TransitionTabOpen)),
+				ui.Animate(ui.Untrack(func() *ui.Transition { t := theme.TransitionTabOpen(); t.Position = t.Pose; return t })),
 				s.Enter(s.Y(5), s.Scale(.95), s.Opacity(.35)),
 				s.Exit(s.Y(-7),
 					s.Opacity(0)))

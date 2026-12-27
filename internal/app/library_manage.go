@@ -205,6 +205,7 @@ func (a *App) historySearch(scroll *ui.ScrollState) {
 	}
 	ui.TextInput(input).Placeholder("搜索观看历史").OnSubmit(submit).Label("搜索观看历史").Style(s.Width(0), s.Grow(1), s.MaxWidth(300))
 	w.IconButton(w.Search, "搜索历史视频", submit)
+	ui.Checkbox(a.unfinished, "仅显示未看完").OnChange(func() { scroll.ScrollTo(0, 0) })
 	ui.Show(func() bool {
 		d := a.feeds[tabs.SectionHistory].state.Get()
 		return input.Get() != "" || d != nil && d.query != ""

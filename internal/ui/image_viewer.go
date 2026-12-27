@@ -14,6 +14,7 @@ import (
 // ImageViewerOptions describes one gallery. Load runs in the background.
 // Action callbacks receive immutable original bytes, never the scaled preview.
 type ImageViewerOptions struct {
+	Origin        ui.Point
 	Images        []string
 	Index         int
 	Load          func(context.Context, string) ([]byte, error)
@@ -202,6 +203,11 @@ func (v *imageViewer) canvas() {
 		bottom = 128
 	}
 	v.stage = ui.Box().Label("完整图片").Style(s.Position(s.Absolute), s.Top(48), s.Bottom(s.Length(bottom)), s.Left(16), s.Right(16), s.Overflow(s.Clip), center)
+	if !theme.ReduceMotion.Peek() && v.Origin != (ui.Point{}) {
+		win := v.host.Size().Peek()
+		origin := s.Pose(s.Transform{X: v.Origin.X - win.Width/2, Y: v.Origin.Y - win.Height/2, ScaleX: .22, ScaleY: .22})
+		v.stage.Style(s.Enter(origin, s.Opacity(.15)), s.Exit(origin, s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionTabOpen)))
+	}
 	size := v.stage.Size()
 	v.stage.Children(func() {
 		ui.DynamicOn(v.image.Get, func(img *viewerImage) {

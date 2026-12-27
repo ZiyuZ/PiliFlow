@@ -13,7 +13,12 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+type Profile struct {
+	UID  string `toml:"uid"`
+	Name string `toml:"name"`
+}
 type Config struct {
+	Profiles   []Profile         `toml:"profiles,omitempty"`
 	Bangumi    BangumiConfig     `toml:"bangumi"`
 	Appearance AppearanceConfig  `toml:"appearance"`
 	Navigation NavigationConfig  `toml:"navigation"`
@@ -95,6 +100,8 @@ type AppearanceConfig struct {
 type NavigationConfig struct {
 	RailOrder               []string `toml:"rail_order,omitempty"`
 	HiddenRailItems         []string `toml:"hidden_rail_items,omitempty"`
+	FoldPosts               bool     `toml:"fold_posts"`
+	HideCompleted           bool     `toml:"hide_completed"`
 	HomeCoverPreview        bool     `toml:"home_cover_preview"`
 	ClickOpensInBackground  bool     `toml:"click_opens_in_background"`
 	BackgroundFeedback      string   `toml:"background_feedback"`
@@ -113,6 +120,9 @@ type NavigationConfig struct {
 	ShowFavoritesBadge      bool     `toml:"show_favorites_badge"`
 }
 type PlayerConfig struct {
+	Tuning          [7]int `toml:"tuning"`
+	AutoRemoveLater bool   `toml:"auto_remove_later"`
+
 	DanmakuFontSize       int       `toml:"danmaku_font_size"`
 	DanmakuSpeedScale     float64   `toml:"danmaku_speed_scale"`
 	DanmakuArea           float64   `toml:"danmaku_area"`
@@ -180,6 +190,7 @@ type PlayerConfig struct {
 
 // DefaultShortcuts returns the clean default keyboard shortcut bindings.
 func (c Config) Clone() Config {
+	c.Profiles = slices.Clone(c.Profiles)
 	c.Navigation.RailOrder = slices.Clone(c.Navigation.RailOrder)
 	c.Navigation.HiddenRailItems = slices.Clone(c.Navigation.HiddenRailItems)
 	c.Shortcuts = maps.Clone(c.Shortcuts)
@@ -213,8 +224,8 @@ func DefaultShortcuts() map[string]string {
 		"mute":         "M",
 		"audio_mode":   "A",
 		"pip":          "P",
-		"screenshot":   "S",
-		"danmaku":      "B",
+		"screenshot":   "S", "bookmark": "K",
+		"danmaku": "B",
 	}
 }
 

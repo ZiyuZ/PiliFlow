@@ -70,14 +70,14 @@ func (a *App) bangumiSettings(p theme.Palette) {
 				if name == "" {
 					name = account.Username
 				}
-				w.SettingsRow("已连接 · "+name, "断开连接将删除本机保存的令牌。", func() {
+				a.settingRow("已连接 · "+name, "断开连接将删除本机保存的令牌。", func() {
 					ui.Button("断开连接").Disabled(g.busy.Get).OnClick(func() { a.updateBangumiAccount(disconnectBangumi) })
 				})
 				a.settingsToggle("看完后自动标记", "仅同步 Bangumi「在看」条目中能确定集数的正片，保留整部番剧的收藏状态。", func(c *store.Config) *bool { return &c.Bangumi.AutoMark })
 				return
 			}
 			open := ui.NewSignal(false)
-			w.SettingsRow("Bangumi 账号", "查看评分无需登录。连接后可管理想看、在看和看过。", func() {
+			a.settingRow("Bangumi 账号", "查看评分无需登录。连接后可管理想看、在看和看过。", func() {
 				ui.Button("连接账号").Disabled(g.busy.Get).OnClick(func() { open.Set(true) })
 			})
 			w.DialogFrame(p, open, "连接 Bangumi 账号", 430, 16, func(panel ui.Element, p theme.Palette) {

@@ -11,6 +11,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -86,7 +87,59 @@ func (a *App) wrapChapter(pos time.Duration) {
 	}
 }
 
+type loopRange struct {
+	from, to time.Duration
+	set      bool
+}
+
+func (a *App) rangeMenu(m *w.Menu) {
+	r := a.loopRange.Get()
+	title := "设置起点 A"
+	if r.set {
+		title += " · " + stamp(r.from)
+	}
+	m.Item(title).OnClick(func() {
+		a.chapterLoop.Set(-1)
+		a.loopRange.Set(loopRange{from: a.ctrl.Position.Peek(), set: true})
+		a.toast("起点已设置，请在终点设置 B")
+	})
+	title = "设置终点 B"
+	if r.to > r.from {
+		title += " · " + stamp(r.to)
+	}
+	m.Item(title).Disabled(!r.set).OnClick(func() {
+		r.to = a.ctrl.Position.Peek()
+		if r.to-r.from < time.Second {
+			a.toast("终点应比起点至少晚一秒")
+			return
+		}
+		a.loopRange.Set(r)
+		a.seek(r.from)
+	})
+	m.Item("清除区间").Disabled(!r.set).OnClick(func() { a.loopRange.Set(loopRange{}) })
+}
 func (a *App) watchModes() {
+	type mediaPart struct {
+		id  tabs.TabID
+		cid int64
+	}
+	ui.Watch(func() mediaPart { id := a.tabs.PlayingID.Get(); return mediaPart{id, a.video(id).CID} }, func(_, _ mediaPart) { a.loopRange.Set(loopRange{}) })
+	ui.Watch(func() bool {
+		return a.cfg.Get().Player.AutoPlayNext == "queue" && a.cfg.Get().Player.LoopMode == "off" && !a.video(a.tabs.PlayingID.Get()).IsLive
+	}, func(ok, _ bool) {
+		if !ok && a.sleepTimer.Peek() == -2 {
+			a.sleepTimer.Set(0)
+		}
+	})
+	ui.Watch(func() bool {
+		r := a.loopRange.Get()
+		return r.set && r.to > r.from && a.ctrl.Status.Get() == player.Playing && a.ctrl.Position.Get() >= r.to
+	}, func(hit, _ bool) {
+		if hit {
+			a.seek(a.loopRange.Peek().from)
+		}
+	})
+
 	ctx := ui.Current()
 	ui.Watch(func() time.Duration {
 		if a.chapterLoop.Get() < 0 {
@@ -99,6 +152,23 @@ func (a *App) watchModes() {
 		}
 	})
 	ui.Watch(a.ctrl.Status.Get, func(st, _ player.BackendStatus) {
+		if st == player.Ended {
+			id := a.tabs.PlayingID.Peek()
+			v := a.video(id)
+			if id != "" && a.cfg.Peek().Player.AutoRemoveLater && a.canRecordHistory() && a.auth.Peek().IsSignedIn() && a.startedTab == id && !v.IsLive && !v.IsPGC && queueIndex(a.watchLater.Peek(), v.ID) >= 0 {
+				if b := a.live.Peek(); b.isVOD() && b.id == id {
+					if d := b.vod.detail.Peek(); d != nil && v.PartIndex+1 >= len(d.Pages) {
+						a.removeLibraryItem(tabs.SectionWatchLater, v)
+					}
+				}
+			}
+			if a.sleepTimer.Peek() == -2 && id != "" && !v.IsLive && a.nextAt(id, 0) == (nextVideo{}) {
+				a.sleepStop = true
+				a.sleepTimer.Set(0)
+				mygo.App.Quit()
+				return
+			}
+		}
 		if st == player.Ended && a.sleepTimer.Peek() == -1 {
 			a.expireSleep()
 		} else if st == player.Playing {
@@ -150,9 +220,14 @@ func (a *App) expireSleep() {
 }
 
 func (a *App) sleepMenu(m *w.Menu) {
-	for i, n := range []int{0, -1, 900, 1800, 3600} {
-		m.Radio([]string{"关闭", "播完当前视频", "15 分钟", "30 分钟", "60 分钟"}[i], a.sleepTimer.Get() == n).OnClick(func() {
+	for i, n := range []int{0, -1, -2, 900, 1800, 3600} {
+		m.Radio([]string{"关闭", "播完当前视频", "连播结束后退出应用", "15 分钟", "30 分钟", "60 分钟"}[i], a.sleepTimer.Get() == n).OnClick(func() {
+			if n == -2 && (a.cfg.Peek().Player.AutoPlayNext == "off" || a.cfg.Peek().Player.LoopMode != "off" || a.cfg.Peek().Player.AutoPlayNext == "related" || a.video(a.tabs.PlayingID.Peek()).IsLive) {
+				a.toast("请先开启顺序连播并关闭循环")
+				return
+			}
 			if n < 0 {
+				a.loopRange.Set(loopRange{})
 				a.chapterLoop.Set(-1)
 			}
 			a.sleepTimer.Set(n)
@@ -163,6 +238,9 @@ func (a *App) sleepMenu(m *w.Menu) {
 
 func (a *App) timerLabel() string {
 	n := a.sleepTimer.Get()
+	if n == -2 {
+		return "连播结束退出"
+	}
 	if n < 0 {
 		return "播完停止"
 	}

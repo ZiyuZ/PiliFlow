@@ -124,7 +124,9 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 	}
 	if sec == tabs.SectionHistory {
 		ui.DynamicOn(a.historyKind.Get, func(kind int) {
-			if kind == 1 {
+			if kind == 2 {
+				a.viewingPage(p, scroll)
+			} else if kind == 1 {
 				a.openedPage(p, scroll)
 			} else if !a.auth.Peek().canBrowse(sec) {
 				ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18)).Children(func() {
@@ -272,7 +274,7 @@ func (a *App) visibleHomeVideos(limit int) []tabs.VideoSnapshot {
 	}
 	items := make([]tabs.VideoSnapshot, 0, limit)
 	for v := range d.homeVideos {
-		if !a.blocked(v) {
+		if !a.blocked(v) && !a.hiddenByProgress(v) {
 			items = append(items, v)
 			if len(items) == limit {
 				break
