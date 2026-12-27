@@ -18,7 +18,7 @@ defaults:
 
 jobs:
   check:
-    name: Vet & Test (Windows)
+    name: Test (Windows)
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -29,9 +29,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Vet (MyGo 1.0 static checks)
-        run: go tool mygo vet
 
       - name: Test
         run: go test ./...

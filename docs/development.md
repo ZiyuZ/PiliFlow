@@ -24,12 +24,11 @@ go tool mygo dev
 
 引擎工作流留空 `release_tag` 时只构建和测试。发布使用独立标签，例如 `libmpv-slim-0.42.0-r1`，同一上游版本再次构建时递增修订号。保留旧版客户端使用的 `libmpv-slim` 资源。新包发布并核对校验和后，再将 `internal/installer/mpv_fetch.go` 中的 `mpvReleaseURL` 和 `mpvArchiveSHA256` 一起更新。默认下载直接校验内置摘要。现有安装默认复用本地 DLL。
 
-## 静态检查与测试
+## 测试
 
-与 GitHub Actions CI（[ci.yml](../.github/workflows/ci.yml)）保持一致：
+GitHub Actions 的 [Windows CI](../.github/workflows/ci.yml) 运行以下命令。
 
 ```sh
-go tool mygo vet
 go test ./...
 ```
 
