@@ -73,7 +73,7 @@ func Credits() []Credit {
 		},
 		{
 			Name:         "andybalholm/brotli",
-			Role:         "Brotli 解压缩",
+			Role:         "直播弹幕解码与程序包解压",
 			License:      "BSD-2-Clause",
 			URL:          "https://github.com/andybalholm/brotli",
 			LicenseTitle: "BSD 2-Clause License (andybalholm/brotli)",

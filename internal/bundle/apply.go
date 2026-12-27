@@ -1,4 +1,4 @@
-package updater
+package bundle
 
 import (
 	"errors"
@@ -17,7 +17,7 @@ const (
 // renames. The currently running executable is renamed to targetExePath+".old";
 // if putting the staged file in its place fails, the original executable is
 // restored. After a successful call the caller should relaunch the app, and
-// CleanupOldBinary can remove the backup on the next start.
+// RemoveBackup can remove the backup on the next start.
 func ApplyInPlace(targetExePath, stagedExePath string) error {
 	if strings.TrimSpace(targetExePath) == "" {
 		return errors.New("目标程序路径为空")
@@ -54,32 +54,13 @@ func ApplyInPlace(targetExePath, stagedExePath string) error {
 	return nil
 }
 
-// CleanupOldBinary removes stale update files next to the executable.
-// targetExePath+".new" is removed immediately, while targetExePath+".old" is
-// retried in the background for a short time because Windows may still hold
-// the previous process's executable handle for a moment after relaunch.
-func CleanupOldBinary(exePath string) {
-	if strings.TrimSpace(exePath) == "" {
-		p, err := os.Executable()
-		if err != nil || p == "" {
+// RemoveBackup waits for Windows to release the previous executable.
+func RemoveBackup(exePath string) {
+	oldPath := exePath + ".old"
+	for i := 0; i <= cleanupOldRetries; i++ {
+		if err := os.Remove(oldPath); err == nil || errors.Is(err, os.ErrNotExist) {
 			return
 		}
-		exePath = p
+		time.Sleep(cleanupOldInterval)
 	}
-
-	_ = os.Remove(exePath + ".new")
-
-	oldPath := exePath + ".old"
-	err := os.Remove(oldPath)
-	if err == nil || errors.Is(err, os.ErrNotExist) {
-		return
-	}
-	go func() {
-		for i := 0; i < cleanupOldRetries; i++ {
-			time.Sleep(cleanupOldInterval)
-			if err := os.Remove(oldPath); err == nil || errors.Is(err, os.ErrNotExist) {
-				return
-			}
-		}
-	}()
 }

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"archive/zip"
 	"bytes"
 	"fmt"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bundle"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/updater"
@@ -48,18 +48,10 @@ func updateTestApp(t *testing.T) (*App, func(string)) {
 func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 	a, wait := updateTestApp(t)
 	var buf bytes.Buffer
-	z := zip.NewWriter(&buf)
-	file, err := z.Create("PiliFlow.exe")
-	if err != nil {
+	if err := bundle.Write(&buf, strings.NewReader("launcher"), strings.NewReader("new binary")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = file.Write([]byte("new binary")); err != nil {
-		t.Fatal(err)
-	}
-	if err = z.Close(); err != nil {
-		t.Fatal(err)
-	}
-	const asset = "PiliFlow-windows-amd64-portable.zip"
+	const asset = "PiliFlow.exe"
 	mux := http.NewServeMux()
 	server := httptest.NewServer(mux)
 	defer server.Close()
@@ -68,6 +60,7 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 	})
 	mux.HandleFunc("/repos/ZiyuZ/PiliFlow/releases/assets/42", func(w http.ResponseWriter, r *http.Request) { w.Write(buf.Bytes()) })
 	a.update.updater.APIBase = server.URL
+	a.update.updater.GOOS = "windows"
 	a.update.updater.GOARCH = "amd64"
 	a.checkUpdates(false)
 	wait("available")

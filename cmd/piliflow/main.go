@@ -1,3 +1,5 @@
+//go:build !bootstrap
+
 package main
 
 import (
@@ -15,13 +17,13 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/app"
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/bundle"
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/installer"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/player/mpv"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
-	"github.com/ZiyuZ/PiliFlow/internal/updater"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/netimage"
 )
@@ -76,8 +78,19 @@ func main() {
 	if err == nil {
 		opts, handled, parseErr := app.ParseSetupMode(os.Args[1:], exe)
 		err = parseErr
+		if err == nil && handled && opts.Portable {
+			if opts.FirstRun {
+				os.Exit(bundle.PortableExit)
+			}
+			// --no-launch still has to retire the running bootstrap on Windows.
+			bundle.RemoveBackup(exe)
+			return
+		}
 		if err == nil && handled {
 			err = app.RunSetupMode(opts)
+			if errors.Is(err, app.ErrPortable) {
+				os.Exit(bundle.PortableExit)
+			}
 			if err == nil {
 				return
 			}
@@ -91,9 +104,11 @@ func main() {
 		os.Exit(1)
 	}
 	if !mygo.App.RequestSingleInstanceLock() {
+		bundle.RemoveBackup(exe)
 		return
 	}
-	updater.CleanupOldBinary("")
+	_ = os.Remove(exe + ".new")
+	go bundle.RemoveBackup(exe)
 	dir := filepath.Dir(exe)
 	data, cache := filepath.Join(dir, "data"), filepath.Join(dir, "cache")
 	logs := filepath.Join(data, "logs")

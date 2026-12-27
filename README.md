@@ -46,12 +46,12 @@ PiliFlow 是一个基于 [MyGo](https://github.com/egoist/mygo) 构建的第三�
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/ZiyuZ/PiliFlow/releases) 下载对应版本：
+从 [GitHub Releases](https://github.com/ZiyuZ/PiliFlow/releases) 下载 `PiliFlow.exe`，首次打开时选择运行方式。
 
-- **`piliflow-<version>-windows-amd64-setup.exe`**：单文件安装程序，默认安装至 `%LOCALAPPDATA%\PiliFlow`，首次安装时自动下载约 10 MB 的播放引擎（`libmpv-2.dll`），后续更新直接复用。
-- **`piliflow-<version>-windows-amd64-portable.zip`**：解压即用的便携版，首次播放前可按提示一键拉取或指定本地 `libmpv-2.dll`；如需转为系统安装版，运行 `PiliFlow.exe --install` 即可。
+- **安装到系统**　默认安装至 `%LOCALAPPDATA%\PiliFlow`，自动准备播放引擎并添加开始菜单入口。
+- **便携运行**　将文件放进独立文件夹再打开，程序会在原地展开。首次播放时可按提示下载或指定本地播放引擎。
 
-客户端内置 GitHub Releases 更新检查与升级功能，可在「设置 → 关于」中查看。
+两种方式都可在「设置 → 关于」中更新。
 
 ## 本地开发
 

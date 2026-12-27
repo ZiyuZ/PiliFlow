@@ -78,27 +78,10 @@ jobs:
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           echo "Release tag: $tag (prerelease: $prerelease)"
 
-      - name: Build Windows app
+      - name: Build Windows package
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-          GOFLAGS: -tags=release
-        run: |
-          set -euo pipefail
-          go tool mygo build -platform windows/amd64 -skip-installer -version "$TAG"
-
-      - name: Package release assets
-        env:
-          TAG: ${{ steps.meta.outputs.tag }}
-        run: |
-          set -euo pipefail
-          version="${TAG#v}"
-          stage="$(mktemp -d)"
-          dist="$GITHUB_WORKSPACE/dist"
-          mkdir -p "$dist"
-          cp build/windows-amd64/PiliFlow.exe LICENSE "$stage/"
-          cp build/windows-amd64/PiliFlow.exe "$dist/piliflow-${version}-windows-amd64-setup.exe"
-          (cd "$stage" && zip -9 "$dist/piliflow-${version}-windows-amd64-portable.zip" PiliFlow.exe LICENSE)
-          ls -la "$dist"
+        run: go run ./scripts/package "$TAG"
 
       - name: Publish GitHub Release
         env:
@@ -114,7 +97,7 @@ jobs:
           # Read the annotated tag from the checkout. --notes-from-tag
           # requires gh to infer the repository from the local remote.
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.exe dist/*.zip --clobber
+            gh release upload "$TAG" build/release/PiliFlow.exe --clobber
           else
-            gh release create "$TAG" dist/*.exe dist/*.zip --verify-tag "${args[@]}"
+            gh release create "$TAG" build/release/PiliFlow.exe --verify-tag "${args[@]}"
           fi

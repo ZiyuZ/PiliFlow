@@ -24,7 +24,10 @@ const (
 	setupUninstallW, setupUninstallH = 440, 344
 )
 
+var ErrPortable = errors.New("选择便携运行")
+
 type SetupOptions struct {
+	FirstRun, Portable                           bool
 	ExePath, Dir, LocalLibMPVPath, Version       string
 	Uninstall, Quiet, NoDesktop, NoLaunch, Purge bool
 }
@@ -36,6 +39,8 @@ func ParseSetupMode(args []string, exePath string) (SetupOptions, bool, error) {
 	o := SetupOptions{ExePath: exePath}
 	f := flag.NewFlagSet("PiliFlow", flag.ContinueOnError)
 	var explicitInstall, explicitUninstall bool
+	f.BoolVar(&o.FirstRun, "first-run", false, "选择运行方式")
+	f.BoolVar(&o.Portable, "portable", false, "在当前目录展开并便携运行")
 	f.BoolVar(&explicitInstall, "install", false, "安装 PiliFlow")
 	f.BoolVar(&explicitInstall, "setup", false, "安装 PiliFlow")
 	f.BoolVar(&explicitUninstall, "uninstall", false, "卸载 PiliFlow")
@@ -45,7 +50,7 @@ func ParseSetupMode(args []string, exePath string) (SetupOptions, bool, error) {
 	f.StringVar(&o.Dir, "dir", "", "安装目录")
 	f.StringVar(&o.LocalLibMPVPath, "libmpv", "", "本地 libmpv-2.dll")
 	f.BoolVar(&o.NoDesktop, "no-desktop", false, "不创建桌面快捷方式")
-	f.BoolVar(&o.NoLaunch, "no-launch", false, "安装后不启动")
+	f.BoolVar(&o.NoLaunch, "no-launch", false, "安装或展开后不启动")
 	if !install && !uninstall {
 		found := false
 		for _, arg := range args {
@@ -62,11 +67,25 @@ func ParseSetupMode(args []string, exePath string) (SetupOptions, bool, error) {
 			return SetupOptions{}, false, nil
 		}
 	}
+	f.Bool(strings.TrimPrefix(RestoreSessionArg, "--"), false, "恢复上次会话")
 	if err := f.Parse(args); err != nil {
 		return o, true, err
 	}
 	if f.NArg() != 0 {
 		return o, true, fmt.Errorf("未知参数 %q", f.Arg(0))
+	}
+	if o.Portable {
+		if explicitInstall || explicitUninstall {
+			return o, true, errors.New("--portable 不能与安装或卸载同时使用")
+		}
+		if o.Dir != "" || o.LocalLibMPVPath != "" || o.NoDesktop || o.Purge {
+			return o, true, errors.New("便携模式在程序所在目录展开，不接受安装或卸载选项")
+		}
+		// Once expanded, --portable is an ordinary app launch.
+		return o, o.FirstRun || o.NoLaunch, nil
+	}
+	if o.FirstRun && o.Quiet && !explicitInstall && !explicitUninstall {
+		return o, true, errors.New("静默运行请指定 --portable、--install 或 --uninstall")
 	}
 	if o.Dir != "" {
 		var err error
@@ -79,9 +98,10 @@ func ParseSetupMode(args []string, exePath string) (SetupOptions, bool, error) {
 		return o, true, errors.New("不能同时安装和卸载")
 	}
 	if !install && !uninstall && !explicitInstall && !explicitUninstall {
-		return o, true, errors.New("请指定 --install 或 --uninstall")
+		return o, true, errors.New("请指定 --portable、--install 或 --uninstall")
 	}
 	o.Uninstall = explicitUninstall || uninstall && !explicitInstall
+	o.FirstRun = o.FirstRun && !o.Uninstall && !explicitInstall && !o.Quiet
 	o.Version = version.Current().Version
 	return o, true, nil
 }
@@ -164,6 +184,9 @@ func RunSetupMode(o SetupOptions) error {
 		})
 	})
 	err := mygo.App.Run()
+	if err == nil && a.portable {
+		return ErrPortable
+	}
 	if a.uninstalled && o.deferDelete() {
 		return errors.Join(err, installer.ScheduleSelfDelete(o.ExePath, o.Dir))
 	}
@@ -171,22 +194,26 @@ func RunSetupMode(o SetupOptions) error {
 }
 
 type setup struct {
-	opts                 SetupOptions
-	meta                 installer.InstallMeta
-	win                  *mygo.Window
-	local                *ui.Signal[string]
-	dir, phase           *ui.Signal[string]
-	desktop, purge       *ui.Signal[bool]
-	entered              *ui.Signal[bool]
-	progress             *ui.Signal[installer.Progress]
-	failure              string
-	cancel               context.CancelFunc
-	closing, uninstalled bool
+	opts                           SetupOptions
+	meta                           installer.InstallMeta
+	win                            *mygo.Window
+	local                          *ui.Signal[string]
+	dir, phase                     *ui.Signal[string]
+	desktop, purge                 *ui.Signal[bool]
+	entered                        *ui.Signal[bool]
+	progress                       *ui.Signal[installer.Progress]
+	failure                        string
+	cancel                         context.CancelFunc
+	closing, uninstalled, portable bool
 }
 
 func newSetup(o SetupOptions, meta installer.InstallMeta) *setup {
+	phase := "idle"
+	if o.FirstRun {
+		phase = "choose"
+	}
 	return &setup{
-		opts: o, meta: meta, dir: ui.NewSignal(o.Dir), phase: ui.NewSignal("idle"),
+		opts: o, meta: meta, dir: ui.NewSignal(o.Dir), phase: ui.NewSignal(phase),
 		desktop: ui.NewSignal(!o.NoDesktop), local: ui.NewSignal(o.LocalLibMPVPath),
 		purge:    ui.NewSignal(o.Purge),
 		entered:  ui.NewSignal(false),
@@ -435,6 +462,9 @@ func (a *setup) view() {
 							if a.opts.Uninstall {
 								return "卸载 PiliFlow"
 							}
+							if a.phase.Get() == "choose" {
+								return "如何运行 PiliFlow？"
+							}
 							if a.isUpdate(a.dir.Get()) {
 								return "更新 PiliFlow"
 							}
@@ -498,6 +528,17 @@ func (a *setup) cardBox(p theme.Palette, body func()) {
 func (a *setup) body(p theme.Palette, phase string) {
 	btnMotion := ui.Untrack(theme.TransitionCard)
 	switch phase {
+	case "choose":
+		install, detail := "安装到系统", "选择安装目录，添加开始菜单和卸载项"
+		if a.isUpdate(a.dir.Peek()) {
+			install, detail = "更新已安装的 PiliFlow", "沿用原安装目录，保留配置与观看记录"
+		}
+		a.modeCard(p, w.Monitor, install, detail, func() { a.phase.Set("idle") })
+		a.modeCard(p, w.FolderOpen, "便携运行", "在当前目录展开，程序和数据可一起带走", func() {
+			a.portable = true
+			a.close()
+		})
+
 	case "idle":
 		if !a.opts.Uninstall {
 			a.installOptions(p)
@@ -678,6 +719,25 @@ func (a *setup) body(p theme.Palette, phase string) {
 	}
 }
 
+func (a *setup) modeCard(p theme.Palette, icon *ui.SVG, title, detail string, choose func()) {
+	a.cardBox(p, func() {
+		ui.ButtonBase().Label(title).OnClick(choose).Style(
+			s.Width(s.Fill), s.Height(86), s.Padding(0, 16), s.Gap(14), s.Align(s.Center),
+			s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Pressed(s.Scale(0.985)),
+			ui.Animate(ui.Untrack(theme.TransitionCard)),
+		).Children(func() {
+			ui.Box().Style(s.Size(40), s.Radius(12), s.Background(p.AccentSoft), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(icon).Style(s.Size(21), s.TextColor(p.AccentText))
+			})
+			ui.Column().Style(s.Grow(1), s.Gap(5), s.Align(s.Start)).Children(func() {
+				ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
+				ui.Text(detail).Style(theme.Caption, s.TextColor(p.TextSecondary))
+			})
+			ui.Icon(w.ChevronRight).Style(s.Size(17), s.TextColor(p.TextMuted))
+		})
+	})
+}
+
 func (a *setup) isUpdate(dir string) bool {
 	return a.meta.Dir != "" && strings.EqualFold(filepath.Clean(dir), filepath.Clean(a.meta.Dir))
 }
@@ -761,19 +821,24 @@ func (a *setup) installOptions(p theme.Palette) {
 		})
 	})
 
-	ui.DynamicOn(a.dir.Get, func(dir string) {
-		label := "立即安装"
-		if a.isUpdate(dir) {
-			label = "立即更新"
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		if a.opts.FirstRun {
+			ui.Button("返回").OnClick(func() { a.phase.Set("choose") }).Style(s.Height(42), s.Width(90), s.Radius(10))
 		}
-		ui.ButtonBase().Label(label).Style(
-			s.Width(s.Fill), s.Height(42), s.Radius(10), s.Cursor(s.CursorPointer),
-			s.Align(s.Center), s.Justify(s.Center),
-			s.Background(p.Accent),
-			s.Hover(s.Background(p.AccentHover)),
-			s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
-		).Disabled(strings.TrimSpace(dir) == "").OnClick(a.start).Children(func() {
-			ui.Text(label).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
+		ui.DynamicOn(a.dir.Get, func(dir string) {
+			label := "立即安装"
+			if a.isUpdate(dir) {
+				label = "立即更新"
+			}
+			ui.ButtonBase().Label(label).Style(
+				s.Grow(1), s.Height(42), s.Radius(10), s.Cursor(s.CursorPointer),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Background(p.Accent),
+				s.Hover(s.Background(p.AccentHover)),
+				s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
+			).Disabled(strings.TrimSpace(dir) == "").OnClick(a.start).Children(func() {
+				ui.Text(label).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
+			})
 		})
 	})
 }

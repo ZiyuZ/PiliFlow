@@ -1,10 +1,7 @@
-// Package updater checks GitHub releases and installs portable Windows
-// updates with a rename-swap. It depends only on the Go standard library and
-// the project's internal version package.
+// Package updater discovers releases and stages application updates.
 package updater
 
 import (
-	"archive/zip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,12 +11,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bundle"
 	"github.com/ZiyuZ/PiliFlow/internal/installer"
 	"github.com/ZiyuZ/PiliFlow/internal/version"
 )
@@ -34,7 +31,7 @@ const (
 // ErrNotWritable means the directory holding the current executable is read-only.
 var ErrNotWritable = errors.New("当前安装目录不可写，请使用安装包或以管理员权限更新")
 
-// ReleaseInfo is a GitHub release with the selected Windows portable asset.
+// ReleaseInfo is a GitHub release with the selected Windows executable.
 type ReleaseInfo struct {
 	Tag         string
 	Version     string
@@ -252,17 +249,11 @@ func (c *Client) toReleaseInfo(r apiRelease) ReleaseInfo {
 		PublishedAt: r.PublishedAt,
 		Prerelease:  r.Prerelease,
 	}
-	archToken := "windows-" + strings.ToLower(c.goarch())
-	// Prefer the lightweight exe-only update archive when published; fall back
-	// to the full portable zip for releases without a dedicated update asset.
-	for _, suffix := range []string{"-update.zip", "-portable.zip"} {
+	if c.GOOS == "windows" && c.goarch() == "amd64" {
 		for _, a := range r.Assets {
-			lower := strings.ToLower(a.Name)
-			if a.ID > 0 && strings.HasSuffix(lower, "-"+archToken+suffix) {
-				info.AssetName = a.Name
-				info.AssetID = a.ID
-				info.AssetSize = a.Size
-				return info
+			if a.ID > 0 && strings.EqualFold(a.Name, "PiliFlow.exe") {
+				info.AssetName, info.AssetID, info.AssetSize = a.Name, a.ID, a.Size
+				break
 			}
 		}
 	}
@@ -305,7 +296,7 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 		return "", fmt.Errorf("下载更新失败: HTTP %d", resp.StatusCode)
 	}
 
-	tmp, err := os.CreateTemp("", "piliflow-update-*.zip")
+	tmp, err := os.CreateTemp("", "piliflow-update-*.tmp")
 	if err != nil {
 		return "", fmt.Errorf("创建临时文件失败: %w", err)
 	}
@@ -361,19 +352,9 @@ func (c *Client) DownloadAndStage(ctx context.Context, info ReleaseInfo, targetE
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	zr, err := zip.NewReader(tmp, downloaded)
-	if err != nil {
-		return "", fmt.Errorf("打开更新包失败: %w", err)
-	}
-
-	entry, err := findMainExe(zr.File, filepath.Base(targetExePath))
-	if err != nil {
-		return "", err
-	}
-
 	staged := targetExePath + ".new"
-	if err := extractEntry(entry, staged); err != nil {
-		return "", err
+	if err := bundle.Extract(tmp, staged); err != nil {
+		return "", fmt.Errorf("解压更新包失败: %w", err)
 	}
 	return staged, nil
 }
@@ -397,58 +378,4 @@ func probeWritableDir(dir string) error {
 	_ = f.Close()
 	_ = os.Remove(name)
 	return nil
-}
-
-// Never substitute an unrelated helper or installer for the application.
-func findMainExe(files []*zip.File, targetBase string) (*zip.File, error) {
-	for _, f := range files {
-		name := strings.ReplaceAll(f.Name, "\\", "/")
-		if f.FileInfo().Mode().IsRegular() && !strings.HasPrefix(strings.ToLower(name), "__macosx/") &&
-			(strings.EqualFold(path.Base(name), "PiliFlow.exe") || strings.EqualFold(path.Base(name), targetBase)) {
-			return f, nil
-		}
-	}
-	return nil, errors.New("更新包中未找到主程序")
-}
-
-// extractEntry writes a zip entry to dest, syncs it, and sets 0755 mode.
-func extractEntry(f *zip.File, dest string) error {
-	const limit = 256 << 20
-	if f.UncompressedSize64 > limit {
-		return errors.New("更新程序超过 256 MiB")
-	}
-	rc, err := f.Open()
-	if err != nil {
-		return fmt.Errorf("读取更新包中的程序失败: %w", err)
-	}
-	defer rc.Close()
-
-	out, err := os.CreateTemp(filepath.Dir(dest), ".piliflow-update-*")
-	if err != nil {
-		return fmt.Errorf("写入新版本程序失败: %w", err)
-	}
-	defer os.Remove(out.Name())
-	n, copyErr := io.Copy(out, io.LimitReader(rc, limit+1))
-	if n > limit {
-		copyErr = errors.New("更新程序超过 256 MiB")
-	}
-	if copyErr == nil && n == 0 {
-		copyErr = errors.New("更新包中的程序为空")
-	}
-	if copyErr == nil {
-		if err := out.Sync(); err != nil {
-			copyErr = fmt.Errorf("刷新新版本程序失败: %w", err)
-		}
-	}
-	closeErr := out.Close()
-	if copyErr != nil {
-		return copyErr
-	}
-	if closeErr != nil {
-		return fmt.Errorf("关闭新版本程序失败: %w", closeErr)
-	}
-	if err := os.Chmod(out.Name(), 0755); err != nil {
-		return err
-	}
-	return os.Rename(out.Name(), dest)
 }

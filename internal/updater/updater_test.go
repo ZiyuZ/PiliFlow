@@ -1,7 +1,6 @@
 package updater
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -14,27 +13,18 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/bundle"
 )
 
-func makeZip(t *testing.T, files map[string][]byte) []byte {
+func makeBundle(t *testing.T, payload []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for name, content := range files {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write(content); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := zw.Close(); err != nil {
+	if err := bundle.Write(&buf, bytes.NewBufferString("launcher"), bytes.NewReader(payload)); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
 }
-
 func TestCheckLatest(t *testing.T) {
 	var (
 		mu          sync.Mutex
@@ -64,7 +54,7 @@ func TestCheckLatest(t *testing.T) {
 			"assets": []map[string]any{
 				{"name": "piliflow-0.2.0-windows-amd64-setup.exe", "id": 100, "size": 100},
 				{"name": "piliflow-0.2.0-linux-amd64-portable.zip", "id": 200, "size": 200},
-				{"name": "piliflow-0.2.0-windows-amd64-portable.zip", "id": 300, "size": 300},
+				{"name": "PiliFlow.exe", "id": 300, "size": 300},
 			},
 		})
 	}))
@@ -87,7 +77,7 @@ func TestCheckLatest(t *testing.T) {
 	if !info.PublishedAt.Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) {
 		t.Fatalf("unexpected publish time: %v", info.PublishedAt)
 	}
-	if info.AssetName != "piliflow-0.2.0-windows-amd64-portable.zip" || info.AssetID != 300 || info.AssetSize != 300 {
+	if info.AssetName != "PiliFlow.exe" || info.AssetID != 300 || info.AssetSize != 300 {
 		t.Fatalf("wrong asset selected: %+v", info)
 	}
 	if gotAccept != "application/vnd.github+json" || gotUA != "PiliFlow/0.1.0" {
@@ -188,20 +178,16 @@ func TestCheckPrereleaseChannel(t *testing.T) {
 
 func TestDownloadAndStageSuccess(t *testing.T) {
 	exeContent := []byte("new executable payload")
-	zipBytes := makeZip(t, map[string][]byte{
-		"PiliFlow-setup.exe": []byte("installer"),
-		"README.txt":         []byte("readme"),
-		"PiliFlow.exe":       exeContent,
-	})
-	assetName := "piliflow-0.2.0-windows-amd64-portable.zip"
+	packageBytes := makeBundle(t, exeContent)
+	assetName := "PiliFlow.exe"
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/ZiyuZ/PiliFlow/releases/assets/42" || r.Header.Get("Accept") != "application/octet-stream" {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(zipBytes)))
-		_, _ = w.Write(zipBytes)
+		w.Header().Set("Content-Length", strconv.Itoa(len(packageBytes)))
+		_, _ = w.Write(packageBytes)
 	}))
 	defer srv.Close()
 
@@ -220,7 +206,7 @@ func TestDownloadAndStageSuccess(t *testing.T) {
 		Version:   "0.2.0",
 		AssetName: assetName,
 		AssetID:   42,
-		AssetSize: int64(len(zipBytes)),
+		AssetSize: int64(len(packageBytes)),
 	}
 	staged, err := client.DownloadAndStage(context.Background(), info, target, func(p Progress) {
 		if p.Downloaded < lastDownload {
@@ -250,8 +236,8 @@ func TestDownloadAndStageSuccess(t *testing.T) {
 		t.Fatalf("progress not throttled: %d calls", len(progressCalls))
 	}
 	final := progressCalls[len(progressCalls)-1]
-	if final.Downloaded != int64(len(zipBytes)) || final.Total != int64(len(zipBytes)) {
-		t.Fatalf("final progress = %+v, want %d", final, len(zipBytes))
+	if final.Downloaded != int64(len(packageBytes)) || final.Total != int64(len(packageBytes)) {
+		t.Fatalf("final progress = %+v, want %d", final, len(packageBytes))
 	}
 }
 
@@ -289,8 +275,7 @@ func TestDownloadAndStageValidationAndNotWritable(t *testing.T) {
 }
 
 func TestBadArchiveLeavesOriginal(t *testing.T) {
-	good := makeZip(t, map[string][]byte{"PiliFlow.exe": []byte("new version")})
-	other := makeZip(t, map[string][]byte{"helper.exe": []byte("helper")})
+	good := makeBundle(t, []byte("new version"))
 	for _, tc := range []struct {
 		name string
 		data []byte
@@ -298,7 +283,6 @@ func TestBadArchiveLeavesOriginal(t *testing.T) {
 	}{
 		{"incomplete", good, int64(len(good) + 1)},
 		{"invalid", []byte("invalid archive"), 0},
-		{"no app", other, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(tc.data) }))
@@ -318,87 +302,5 @@ func TestBadArchiveLeavesOriginal(t *testing.T) {
 				t.Fatal("unexpected replacement")
 			}
 		})
-	}
-}
-
-func TestExtractFailurePreservesStage(t *testing.T) {
-	dest := filepath.Join(t.TempDir(), "app.new")
-	if err := os.WriteFile(dest, []byte("old"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	data := makeZip(t, map[string][]byte{"app.exe": []byte("binary")})
-	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := z.File[0]
-	f.CRC32++
-	if extractEntry(f, dest) == nil {
-		t.Fatal("corrupt entry accepted")
-	}
-	f.UncompressedSize64 = 257 << 20
-	if extractEntry(f, dest) == nil {
-		t.Fatal("oversized executable accepted")
-	}
-	if got, _ := os.ReadFile(dest); string(got) != "old" {
-		t.Fatal("lost staged file")
-	}
-}
-
-func TestApplyInPlace(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "PiliFlow.exe")
-	staged := target + ".new"
-	if err := os.WriteFile(target, []byte("old executable"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(staged, []byte("new executable"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	// Stale backup from an earlier update must be replaced.
-	if err := os.WriteFile(target+".old", []byte("stale"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := ApplyInPlace(target, staged); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := os.ReadFile(target); err != nil || string(got) != "new executable" {
-		t.Fatalf("target = %q err=%v", got, err)
-	}
-	if got, err := os.ReadFile(target + ".old"); err != nil || string(got) != "old executable" {
-		t.Fatalf("old = %q err=%v", got, err)
-	}
-	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("staged still exists: %v", err)
-	}
-}
-
-func TestApplyInPlaceMissingStagedLeavesOriginal(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "PiliFlow.exe")
-	if err := os.WriteFile(target, []byte("original"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := ApplyInPlace(target, target+".new"); err == nil {
-		t.Fatal("expected error for missing staged file")
-	}
-	if got, err := os.ReadFile(target); err != nil || string(got) != "original" {
-		t.Fatalf("original not preserved: %q err=%v", got, err)
-	}
-	if _, err := os.Stat(target + ".old"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf(".old should not exist: %v", err)
-	}
-
-	// Empty staged file is rejected too.
-	empty := target + ".new"
-	if err := os.WriteFile(empty, nil, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := ApplyInPlace(target, empty); err == nil {
-		t.Fatal("expected error for empty staged file")
-	}
-	if got, err := os.ReadFile(target); err != nil || string(got) != "original" {
-		t.Fatalf("original changed after empty staged: %q err=%v", got, err)
 	}
 }

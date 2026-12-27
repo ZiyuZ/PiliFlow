@@ -36,22 +36,21 @@ Windows 下的独立音轨启动测试默认使用 mpv 空音频输出，便于�
 
 ## 构建发布版
 
-发布版本使用 `-tags=release` 编译，单二进制同时支持主程序与安装/卸载向导（详见 [release.yml](../.github/workflows/release.yml)）：
+在项目根目录执行以下命令，生成与 [Release 工作流](../.github/workflows/release.yml) 相同的 `build/release/PiliFlow.exe`。
 
 ```sh
-# Bash / CI 环境
-GOFLAGS=-tags=release go tool mygo build -platform windows/amd64 -skip-installer -version v0.1.0
+go run ./scripts/package v0.1.0
 ```
 
-PowerShell 下可先设置 `$env:GOFLAGS = "-tags=release"` 再执行上述 `go tool mygo build` 命令。
+构建脚本使用 MyGo 分别编译带安装向导的主程序（`release`）和首次启动程序（`bootstrap`），将 Brotli 压缩的主程序附在启动程序末尾。首次打开时在同一卷临时展开主程序，由它显示运行方式向导。选便携时直接原地替换，选安装时复用安装流程。
 
 发布时用带注释的版本标签保存面向用户的更新说明。将 Markdown 正文写入本地文件后，用 `git tag -a <版本号> --cleanup=verbatim -F <说明文件>` 创建标签并推送。Release 工作流从标签注释读取正文，直接提交到主分支的改动也能写入发布说明。
 
 安装包分发规则：
 
-- 将编译出的 `PiliFlow.exe` 重命名为 `*-setup.exe` 即进入安装模式，重命名为 `uninstall.exe` 或传入 `--uninstall` 进入卸载模式。
-- 所有运行方式都以可执行文件所在目录为基准。配置、会话和窗口状态放在 `data/`，崩溃日志放在 `data/logs/`，图片缓存放在 `cache/mygo-netimage/`。安装与应用内升级保留这些目录，发布包只包含程序和许可文件。
-- 版本发现与应用内升级相互独立。客户端从 GitHub Releases 按平台选择便携包或更新包，使用附件 ID 通过 HTTPS 下载。没有适用包时仍展示更新说明和发行页入口。
+- 传入 `--portable`、`--install` 或 `--uninstall` 可跳过运行方式选择。脚本只需原地展开时使用 `--portable --no-launch`，示例见[使用说明](usage.md#命令行部署)。
+- 所有运行方式都以可执行文件所在目录为基准。配置、会话和窗口状态放在 `data/`，崩溃日志放在 `data/logs/`，图片缓存放在 `cache/mygo-netimage/`。安装与应用内升级保留这些目录，许可文本嵌入主程序。
+- 版本发现与应用内升级相互独立。Windows x64 客户端按附件 ID 从 GitHub Releases 下载同一份 `PiliFlow.exe`，直接提取主程序并原地更新，跳过向导。没有适用包时仍展示更新说明和发行页入口。
 - 通过 `--restore-session` 参数可在应用内原地更新重启后强制恢复上次标签页。
 
 ## 目录结构

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bundle"
 	"github.com/ZiyuZ/PiliFlow/internal/updater"
 	"github.com/ZiyuZ/PiliFlow/internal/version"
 	"github.com/egoist/mygo"
@@ -127,7 +128,7 @@ func (a *App) startUpdateDownload() {
 	st.status, st.cancel, st.total = "downloading", cancel, st.release.AssetSize
 	u.state.Set(st)
 	go func() {
-		// Cancellation can arrive during ZIP extraction. Serialize writers to the same .new file.
+		// Cancellation can arrive during extraction. Serialize writers to the same .new file.
 		u.stageMu.Lock()
 		defer u.stageMu.Unlock()
 		if ctx.Err() != nil {
@@ -207,7 +208,7 @@ func (a *App) applyUpdateAndRelaunch() {
 		}
 		saved := err == nil
 		if saved {
-			err = updater.ApplyInPlace(st.targetPath, st.stagedPath)
+			err = bundle.ApplyInPlace(st.targetPath, st.stagedPath)
 		}
 		if ctx.Err() != nil {
 			return
