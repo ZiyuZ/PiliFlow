@@ -89,27 +89,5 @@ func (c *Client) LoginBySMS(ctx context.Context, cid int, tel, code, captchaKey 
 	if err != nil {
 		return AuthCookies{}, err
 	}
-	prev := c.Cookies()
-	a := AuthCookies{Buvid3: prev.Buvid3, Buvid4: prev.Buvid4, BNut: prev.BNut}
-	for _, v := range cookies {
-		switch v.Name {
-		case "SESSDATA":
-			a.SESSDATA = v.Value
-		case "bili_jct":
-			a.BiliJCT = v.Value
-		case "DedeUserID":
-			a.DedeUserID = v.Value
-		case "buvid3":
-			a.Buvid3 = v.Value
-		case "buvid4":
-			a.Buvid4 = v.Value
-		case "b_nut":
-			a.BNut = v.Value
-		}
-	}
-	if a.SESSDATA == "" {
-		return AuthCookies{}, errors.New("bili: SMS login missing session")
-	}
-	c.SetCookies(a)
-	return a, nil
+	return c.acceptLogin(cookies)
 }

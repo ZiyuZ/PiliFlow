@@ -32,7 +32,7 @@ func (a *App) openUser(mid int64, name, face string) {
 	origin := a.tabs.ActiveID.Peek()
 	bg := a.cfg.Peek().Navigation.OpenUserInBackground
 	before := len(a.tabs.Tabs.Peek())
-	id := a.tabs.OpenUser(tabs.UserSnapshot{MID: mid, Name: name, Face: face, Sort: "pubdate"}, !bg)
+	id := a.tabs.OpenUser(tabs.UserSnapshot{MID: mid, Name: name, Face: face, Sort: "pubdate"})
 	if id != origin {
 		a.tabOrigin[id] = origin
 	}

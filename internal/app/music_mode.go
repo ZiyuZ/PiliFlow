@@ -256,12 +256,6 @@ func (a *App) audioQueue(sec tabs.BrowseSection) {
 				videos = append(videos, snapshot(item))
 			}
 		}
-	} else {
-		for i, f := range catalog {
-			if i%3 == 0 {
-				videos = append(videos, f.snapshot())
-			}
-		}
 	}
 	if len(videos) > 0 {
 		a.setQueue(sections[sec].title, videos)

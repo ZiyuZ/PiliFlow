@@ -3,7 +3,6 @@ package tabs
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 )
@@ -15,7 +14,7 @@ func (m *Manager) ExportSession() store.SessionSnapshot {
 }
 
 // ExportSessionOptions exports the session snapshot. In incognito mode all
-// video, user, search, and collection tabs are omitted and the active tab is
+// video, user and search tabs are omitted and the active tab is
 // reset to browse, so no titles, BVIDs, local paths, or playback positions are
 // persisted.
 func (m *Manager) ExportSessionOptions(incognito bool) store.SessionSnapshot {
@@ -34,7 +33,7 @@ func (m *Manager) ExportSessionOptions(incognito bool) store.SessionSnapshot {
 		if t.Kind == KindBrowse {
 			continue
 		}
-		item := store.SessionTab{ID: string(t.ID), Kind: string(t.Kind), Title: t.Title, ScrollY: t.ScrollY}
+		item := store.SessionTab{ID: string(t.ID), Kind: string(t.Kind), Title: t.Title}
 		if v := t.Video; v != nil {
 			item.Video = &store.SessionVideo{SeasonID: v.SeasonID, EpisodeID: v.EpisodeID, ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, AuthorMID: v.AuthorMID, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
 			if !strings.Contains(v.LocalPath, "://") {
@@ -57,13 +56,13 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 	default:
 		sec = SectionHome
 	}
-	list := []Tab{browse(sec)}
+	list := []Tab{browse()}
 	for _, item := range s.Tabs {
 		id := TabID(item.ID)
 		if id == "" || indexOf(list, id) >= 0 {
 			continue
 		}
-		t := Tab{ID: id, Kind: TabKind(item.Kind), Title: item.Title, ScrollY: item.ScrollY, CreatedAt: time.Now()}
+		t := Tab{ID: id, Kind: TabKind(item.Kind), Title: item.Title}
 		switch t.Kind {
 		case KindVideo:
 			v := item.Video
@@ -78,13 +77,14 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 				continue
 			}
 		case KindUser:
-			if item.User != nil {
-				t.User = &UserSnapshot{MID: item.User.MID, Name: item.User.Name, Face: item.User.Face, Sign: item.User.Sign, Sort: item.User.Sort}
-				if t.Title == "" {
-					t.Title = t.User.Name
-				}
+			if item.User == nil || item.User.MID <= 0 || matchingUser(list, item.User.MID) != "" {
+				continue
 			}
-		case KindNewTab, KindSearch, KindCollection:
+			t.User = &UserSnapshot{MID: item.User.MID, Name: item.User.Name, Face: item.User.Face, Sign: item.User.Sign, Sort: item.User.Sort}
+			if t.Title == "" {
+				t.Title = t.User.Name
+			}
+		case KindNewTab:
 		default:
 			continue
 		}

@@ -61,11 +61,13 @@ PowerShell 下可先设置 `$env:GOFLAGS = "-tags=release"` 再执行上述 `go 
 | `cmd/piliflow` | 程序入口、安装模式分发、单实例锁、配置与会话加载 |
 | `internal/app` | 应用主状态机、界面视图、交互控制器、安装/更新 UI |
 | `internal/bili` | B 站 Web API、WBI 签名、登录认证、DASH/直播流、Protobuf 弹幕与直播 WebSocket |
-| `internal/player` | 与引擎解耦的播放控制器、LRU 多标签保活池、Hybrid 后端 |
+| `internal/player` | 播放控制器、原生引擎池、标签保活、连播预加载与静音预览 |
 | `internal/player/mpv` | Windows 下基于 purego + D3D11 共享纹理的 `libmpv` 封装与软件回退 |
-| `internal/danmaku` | 弹幕文本规范化、模糊合并聚类、本地语义空降挖掘 |
+| `internal/danmaku` | 弹幕文本规范化、模糊合并聚类、本地评论时间点提取与空降投票 |
+| `internal/sponsorblock` | 社区空降片段获取、分类与跳过区间合并 |
+| `internal/bangumi` | 番剧匹配、评分和观看状态同步 |
 | `internal/filter` | 面向视频、动态与评论的纯 Go 内容过滤引擎 |
-| `internal/store` | 配置、会话持久化与防抖保存，独立保存 `bangumi-scores.json` 评分缓存 |
+| `internal/store` | 配置、会话及 Bangumi 评分缓存，共用串行后台写入器 |
 | `internal/tabs` | 多标签页状态管理与会话快照导出/恢复 |
 | `internal/theme` | 浅色/深色/影院调色板、强调色、动效与设计 Token |
 | `internal/ui` | 通用原生控件、视频卡片、骨架屏、Markdown 与图片查看器 |

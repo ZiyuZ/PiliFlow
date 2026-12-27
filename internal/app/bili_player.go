@@ -27,7 +27,7 @@ type streamInfo struct {
 type commentList struct {
 	result[bili.Comment]
 	order, total int
-	next         int64
+	next         bili.CommentCursor
 	loading      bool
 }
 
@@ -407,7 +407,6 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 			b.vod.skipCloudResume = true
 			a.toast("当前仅可试看，请检查会员或购买状态")
 		}
-		a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { t.Quality = s.QualityLabel })
 		src := streamSource(a.sourceID(b.id, bvid), d.Title, d.Author, duration, seconds(pos), s)
 		if next != nil {
 			src.StartAt = next.source.StartAt
@@ -644,19 +643,6 @@ func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
 				}
 				skip--
 			}
-		}
-		return tabs.VideoSnapshot{}, false
-	}
-	if a.video(id).LocalPath == "" && skip < len(catalog)-1 {
-		for i := 1; i < len(catalog); i++ {
-			v := catalog[a.relatedIndex(id, i)].snapshot()
-			if a.blockedIn(filter.ScopeRelated, v) {
-				continue
-			}
-			if skip == 0 {
-				return v, true
-			}
-			skip--
 		}
 	}
 	return tabs.VideoSnapshot{}, false

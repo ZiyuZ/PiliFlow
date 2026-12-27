@@ -268,7 +268,7 @@ func (a commentThread) commentRows(p theme.Palette) {
 		switch {
 		case list.loading:
 			w.CommentSkeleton(p)
-		case list.err != nil || list.next != 0:
+		case list.err != nil || !list.next.Empty():
 			icon, label := w.ChevronDown, "加载更多"
 			if list.err != nil {
 				icon, label = w.RefreshCw, "评论加载失败，重试"

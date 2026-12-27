@@ -285,23 +285,20 @@ func (a *App) handleSecondInstance(args []string, wd string) {
 		if arg == "" || strings.HasPrefix(arg, "-") {
 			continue
 		}
-		if t, ok := bili.ParseLink(arg); ok && a.openSpecial(t) {
+		if t, ok := bili.ParseLink(arg); ok {
+			a.openTarget(t)
 			continue
 		}
 		if targetPrefix.MatchString(arg) && a.bili != nil {
 			a.resolveInput(arg, false)
 			continue
 		}
-		if !videoLink.MatchString(arg) && !shortLink.MatchString(arg) {
-			if !videoFileName(arg) {
-				continue
-			}
-			if !filepath.IsAbs(arg) {
-				arg = filepath.Join(wd, arg)
-			}
+		if !videoFileName(arg) || strings.Contains(arg, "://") {
+			continue
 		}
-		if v, ok := parseVideo(arg); ok {
-			a.open(v, true)
+		if !filepath.IsAbs(arg) {
+			arg = filepath.Join(wd, arg)
 		}
+		a.openLocalPath(arg, nil)
 	}
 }

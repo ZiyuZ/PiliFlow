@@ -5,15 +5,12 @@ import (
 	"time"
 )
 
-const defaultConfigSaveDelay = 300 * time.Millisecond
-
-// ConfigSaver debounces config persistence so rapid UI changes (such as
-// dragging a slider) never perform disk I/O on the UI thread. Schedule records
-// the latest config and arms a timer; the atomic write happens on the timer
-// goroutine. Flush and Close write synchronously so shutdown never loses the
-// freshest settings.
-type ConfigSaver struct {
+// Saver serializes writes without making the UI wait for disk I/O. A newer
+// request supersedes all pending writes, including an update checkpoint.
+type Saver[T any] struct {
 	path    string
+	save    func(string, T) error
+	clone   func(T) T
 	delay   time.Duration
 	onError func(error)
 
@@ -21,125 +18,82 @@ type ConfigSaver struct {
 	writeMu  sync.Mutex
 	revision uint64
 	timer    *time.Timer
-	pending  Config
-	dirty    bool
 	closed   bool
 }
 
-// NewConfigSaver creates a debounced config saver. A non-positive delay uses
-// the default of 300ms. onError is called from the timer goroutine when a
-// scheduled background write fails.
-func NewConfigSaver(path string, delay time.Duration, onError func(error)) *ConfigSaver {
-	if delay <= 0 {
-		delay = defaultConfigSaveDelay
-	}
-	return &ConfigSaver{path: path, delay: delay, onError: onError}
+type writeMode uint8
+
+const (
+	delayedWrite writeMode = iota
+	checkpoint
+	finalWrite
+)
+
+// NewSaver takes immutable snapshots. Writers may still own an older snapshot
+// after Schedule or PrepareFlush returns.
+func NewSaver[T any](path string, save func(string, T) error, onError func(error)) *Saver[T] {
+	return &Saver[T]{path: path, save: save, onError: onError, delay: 300 * time.Millisecond}
 }
 
-// Schedule records the latest config and resets the debounce timer. It never
-// blocks on disk I/O and is safe to call from the UI thread. It is a no-op
-// when the path is empty or the saver is closed.
-func (s *ConfigSaver) Schedule(cfg Config) {
-	if s == nil || s.path == "" {
-		return
+func NewConfigSaver(path string, delay time.Duration, onError func(error)) *Saver[Config] {
+	s := NewSaver(path, Save, onError)
+	s.clone = Config.Clone
+	if delay > 0 {
+		s.delay = delay
 	}
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return
-	}
-	s.pending = cfg.Clone()
-	s.dirty = true
-	if s.timer != nil {
-		s.timer.Stop()
-	}
-	s.revision++
-	id := s.revision
-	s.timer = time.AfterFunc(s.delay, func() { s.flushTimer(id) })
-	s.mu.Unlock()
+	return s
 }
 
-func (s *ConfigSaver) flushTimer(id uint64) {
-	s.writeMu.Lock()
-	s.mu.Lock()
-	if s.revision != id || s.timer == nil {
-		s.mu.Unlock()
-		s.writeMu.Unlock()
-		return
-	}
-	s.timer = nil
-	if s.closed || !s.dirty || s.path == "" {
-		s.mu.Unlock()
-		s.writeMu.Unlock()
-		return
-	}
-	cfg := s.pending
-	s.dirty = false
-	s.mu.Unlock()
-
-	err := Save(s.path, cfg)
-	s.writeMu.Unlock()
-
-	if err != nil && s.onError != nil {
-		s.onError(err)
-	}
+func (s *Saver[T]) Schedule(value T) {
+	s.prepare(value, delayedWrite)
 }
 
-// PrepareFlush captures a checkpoint without blocking the UI thread.
-// A later change or shutdown supersedes the returned write.
-func (s *ConfigSaver) PrepareFlush(cfg Config) func() error {
+// PrepareFlush captures the value on the caller's thread. Run the returned
+// write on a worker before applying an update or shutting down.
+func (s *Saver[T]) PrepareFlush(value T) func() error {
+	return s.prepare(value, checkpoint)
+}
+
+func (s *Saver[T]) Close(value T) error {
+	return s.prepare(value, finalWrite)()
+}
+
+func (s *Saver[T]) prepare(value T, mode writeMode) func() error {
 	if s == nil || s.path == "" {
 		return func() error { return nil }
 	}
 	s.mu.Lock()
-	s.revision++
-	id := s.revision
+	defer s.mu.Unlock()
+	if s.closed {
+		return func() error { return nil }
+	}
+	s.closed = mode == finalWrite
 	if s.timer != nil {
 		s.timer.Stop()
 		s.timer = nil
 	}
-	s.dirty = false
-	s.mu.Unlock()
-	snapshot := cfg.Clone()
-	return func() error {
+	if s.clone != nil {
+		value = s.clone(value)
+	}
+	s.revision++
+	id := s.revision
+	write := func() error {
 		s.writeMu.Lock()
 		defer s.writeMu.Unlock()
 		s.mu.Lock()
-		current := !s.closed && id == s.revision
+		current := s.revision == id
 		s.mu.Unlock()
 		if !current {
 			return nil
 		}
-		return Save(s.path, snapshot)
+		return s.save(s.path, value)
 	}
-}
-
-// Flush cancels any pending debounce timer, waits for an in-flight background
-// write to finish, then synchronously persists cfg.
-func (s *ConfigSaver) Flush(cfg Config) error {
-	return s.PrepareFlush(cfg)()
-}
-
-// Close marks the saver closed, stops pending writes, and flushes cfg once.
-// Subsequent calls are idempotent and return nil.
-func (s *ConfigSaver) Close(cfg Config) error {
-	if s == nil || s.path == "" {
-		return nil
+	if mode == delayedWrite {
+		s.timer = time.AfterFunc(s.delay, func() {
+			if err := write(); err != nil && s.onError != nil {
+				s.onError(err)
+			}
+		})
 	}
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return nil
-	}
-	s.closed = true
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
-	s.dirty = false
-	s.mu.Unlock()
-
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	return Save(s.path, cfg)
+	return write
 }

@@ -26,36 +26,24 @@ func (a *App) newTab() {
 	a.activate(id)
 }
 
-var videoLink = regexp.MustCompile(`(?i)^(?:(?:https?://)?(?:[a-z0-9-]+[.])*bilibili[.]com/video/)?(BV[a-z0-9]+|av[0-9]+)/?(?:[?#].*)?$`)
-var shortLink = regexp.MustCompile(`(?i)^(?:https?://)?b23[.]tv/([a-z0-9_-]+)/?(?:[?#].*)?$`)
-
-func parseVideo(input string) (tabs.VideoSnapshot, bool) {
-	q := strings.Trim(strings.TrimSpace(input), "\"")
-	if v, ok := parseVideoLink(q); ok {
-		return v, true
-	}
-	if f, err := os.Stat(q); err == nil && f.Mode().IsRegular() {
-		return tabs.VideoSnapshot{ID: q, Title: filepath.Base(q), LocalPath: q, Author: "本地视频"}, true
-	}
-	return tabs.VideoSnapshot{}, false
+func localVideo(path string) tabs.VideoSnapshot {
+	return tabs.VideoSnapshot{ID: path, Title: filepath.Base(path), LocalPath: path, Author: "本地视频"}
 }
 
-func parseVideoLink(q string) (tabs.VideoSnapshot, bool) {
-	v := tabs.VideoSnapshot{Author: "哔哩哔哩"}
-	if m := videoLink.FindStringSubmatch(q); m != nil {
-		v.ID = "av" + m[1][2:]
-		if strings.EqualFold(m[1][:2], "BV") {
-			v.ID = "BV" + m[1][2:]
-			v.BVID = v.ID
+// Desktop arguments and typed paths may refer to a slow network share.
+func (a *App) openLocalPath(path string, current func() bool) {
+	fetchPlayback(a, a.lifetime, func(context.Context) (os.FileInfo, error) {
+		return os.Stat(path)
+	}, func(info os.FileInfo, err error) {
+		if current != nil && !current() {
+			return
 		}
-	} else if m := shortLink.FindStringSubmatch(q); m != nil {
-		// Keep the short code as its own identity until a resolver is available.
-		v.ID = "b23.tv/" + m[1]
-	} else {
-		return tabs.VideoSnapshot{}, false
-	}
-	v.Title = v.ID
-	return v, true
+		if err != nil || !info.Mode().IsRegular() {
+			a.toast("找不到本地视频")
+			return
+		}
+		a.open(localVideo(path), true)
+	})
 }
 
 func (a *App) videoCard(p theme.Palette, v tabs.VideoSnapshot) {
@@ -76,6 +64,9 @@ func (a *App) recentVideoCard(p theme.Palette, v tabs.VideoSnapshot) {
 }
 
 func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card, sec tabs.BrowseSection) {
+	if sec == tabs.SectionHome && !c.Poster && v.BVID != "" && v.CID > 0 && a.bili != nil {
+		c.Preview = func() { a.homeCoverPreview(v.BVID, v.CID) }
+	}
 	if v.AuthorMID > 0 {
 		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
 	}
@@ -105,27 +96,24 @@ func (a *App) searchTab(id tabs.TabID) *searchTab {
 func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	tab := a.searchTab(id)
 	input, scroll := tab.input, tab.scroll
-	compact := ui.NewSignal(a.bili != nil && (tab.state.Peek() != nil || tab.restoreQuery != ""))
-	var results *feed
+	compact := ui.NewSignal(tab.state.Peek() != nil || tab.restoreQuery != "")
+	results := tab.feed
 	more := func() { a.moreSearch(results) }
-	if a.bili != nil {
-		results = tab.feed
-		if q := tab.restoreQuery; q != "" {
-			ui.OnCleanup(ui.Current().After(0, func() {
-				tab.restoreQuery = ""
-				if input.Peek() == q && results.state.Peek() == nil {
-					a.request(results, feedData{query: q}, a.searchPage, nil)
-				}
-			}))
-		}
-		watchScrollBottom(scroll, results, more)
-		ui.OnCleanup(func() {
-			// A link may open a player. Never do that after leaving this tab.
-			if d := results.state.Peek(); results.cancel != nil && d != nil && !keyword(d.query) {
-				results.reset()
+	if q := tab.restoreQuery; q != "" {
+		ui.OnCleanup(ui.Current().After(0, func() {
+			tab.restoreQuery = ""
+			if input.Peek() == q && results.state.Peek() == nil {
+				a.request(results, feedData{query: q}, a.searchPage, nil)
 			}
-		})
+		}))
 	}
+	watchScrollBottom(scroll, results, more)
+	ui.OnCleanup(func() {
+		// A link may open a player. Never do that after leaving this tab.
+		if d := results.state.Peek(); results.cancel != nil && d != nil && !keyword(d.query) {
+			results.reset()
+		}
+	})
 	stopSuggest, suggestions, suggest := a.autocomplete()
 	ui.OnCleanup(stopSuggest)
 	selected := ui.NewSignal(-1)
@@ -141,18 +129,16 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		if q == "" {
 			compact.Set(false)
 		}
-		if results != nil {
-			if q != "" && tab.restoreQuery == q {
+		if q != "" && tab.restoreQuery == q {
+			return
+		}
+		if d := results.state.Peek(); d != nil {
+			if d.query == q {
 				return
 			}
-			if d := results.state.Peek(); d != nil {
-				if d.query == q {
-					return
-				}
-				results.reset()
-			}
-			suggest(q)
+			results.reset()
 		}
+		suggest(q)
 	})
 	choose := func(q string) {
 		dismiss()
@@ -163,7 +149,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		input.Set(q)
 		scroll.ScrollTo(0, 0)
 		a.search(id, results, q)
-		compact.Set(results != nil && results.state.Peek() != nil)
+		compact.Set(results.state.Peek() != nil)
 	}
 	submit := func() {
 		list := suggestions.Peek()
@@ -193,7 +179,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			openFile = a.openFile
 		}
 		w.SearchBar(p, input, compact, suggestions, selected, submit, dismiss, openFile, keyword)
-		hasResults := ui.NewMemo(func() bool { return results != nil && results.state.Get() != nil })
+		hasResults := ui.NewMemo(func() bool { return results.state.Get() != nil })
 		ui.DynamicOn(hasResults.Get, func(active bool) {
 			var body ui.Element
 			if active {
@@ -217,16 +203,6 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 							}
 						}
 					})
-					if results == nil {
-						ui.DynamicOn(input.Get, func(q string) {
-							if strings.TrimSpace(q) == "" {
-								a.searchDiscovery(p, choose)
-							} else {
-								a.previewSearch(p, q, width)
-							}
-						})
-						return
-					}
 					type phase struct {
 						query string
 						users bool
@@ -324,42 +300,36 @@ func localSearchPath(input string) bool {
 }
 
 func (a *App) search(id tabs.TabID, f *feed, q string) {
-	if t, ok := bili.ParseLink(strings.Trim(strings.TrimSpace(q), "\"")); ok && a.openSpecial(t) {
-		if f != nil {
-			f.reset()
-		}
-		return
-	}
 	input := strings.Trim(strings.TrimSpace(q), "\"")
+	if target, ok := bili.ParseLink(input); ok {
+		f.reset()
+		a.openTarget(target)
+		return
+	}
 	if localSearchPath(input) {
-		if f != nil {
-			f.reset()
-		}
+		f.reset()
 		if !dev.Enabled() {
-			a.toast("请输入 B 站视频链接、BV/av 号或搜索关键词")
-		} else if v, ok := parseVideo(input); !ok {
-			a.toast("找不到本地视频")
-		} else if a.tabs.ActiveID.Peek() == id {
-			a.open(v, true)
+			a.toast(errUnsupportedLink.Error())
+			return
 		}
+		gen := f.gen
+		a.openLocalPath(input, func() bool {
+			tab := a.searches[id]
+			return a.tabs.ActiveID.Peek() == id && f.gen == gen && tab != nil && strings.TrimSpace(tab.input.Peek()) == q
+		})
 		return
 	}
-	if keyword(q) {
+	isQuery := keyword(q)
+	if isQuery {
 		a.recordQuery(q)
-	}
-	if a.bili == nil {
-		if v, ok := parseVideoLink(input); ok {
-			a.open(v, true)
-		}
-		return
 	}
 	var target bili.LinkTarget
 	client := a.bili
 	a.request(f, feedData{query: q}, func(ctx context.Context, d *feedData) error {
-		if isWebLink(input) && !supportedLink(input) {
+		if strings.Contains(input, "://") && (!isWebLink(input) || !supportedLink(input)) {
 			return errUnsupportedLink
 		}
-		if isWebLink(input) || targetPrefix.MatchString(input) {
+		if !isQuery {
 			dest, ok := client.ResolveLink(ctx, input)
 			if !ok {
 				return errResolveLink
@@ -380,9 +350,10 @@ func (a *App) searchPage(ctx context.Context, d *feedData) error {
 	if d.userTab {
 		users, more, err := a.bili.SearchUsers(ctx, d.query, d.page+1)
 		if err == nil {
-			d.users = append(d.users[:len(d.users):len(d.users)], users...)
+			before := len(d.users)
+			d.users = mergePage(d.users, users, func(u bili.SearchUserItem) (int64, bool) { return u.MID, u.MID > 0 })
 			d.page++
-			d.more = more
+			d.more = more && len(d.users) > before
 		}
 		return err
 	}
@@ -390,8 +361,9 @@ func (a *App) searchPage(ctx context.Context, d *feedData) error {
 	opts.Keyword, opts.Page = d.query, d.page+1
 	rows, more, err := a.bili.SearchVideosFiltered(ctx, opts)
 	if err == nil {
+		before := len(d.items)
 		d.appendPage(rows)
-		d.more = more
+		d.more = more && len(d.items) > before
 	}
 	return err
 }

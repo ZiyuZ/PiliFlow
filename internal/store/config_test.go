@@ -93,20 +93,25 @@ func TestStartupConfigRecoveryAndValidation(t *testing.T) {
 	}
 }
 
-func TestSaverOwnsSnapshotAndIgnoresOldTimer(t *testing.T) {
+func TestSaverOwnsSnapshotAndIgnoresOldCheckpoint(t *testing.T) {
 	c := DefaultConfig()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	s := NewConfigSaver(path, time.Hour, nil)
+	old := s.PrepareFlush(c)
 	c.Filter.BlockedKeywords = []string{"before"}
-	s := NewConfigSaver(filepath.Join(t.TempDir(), "config.toml"), time.Hour, nil)
-	defer s.Close(c)
-	s.Schedule(c)
-	old := s.revision
-	s.Schedule(c)
+	write := s.PrepareFlush(c)
 	c.Filter.BlockedKeywords[0] = "after"
 	c.Shortcuts["mute"] = "changed"
 	c.Player.PlaybackRates[0] = 9
-	s.flushTimer(old)
-	if s.timer == nil || !s.dirty || s.pending.Filter.BlockedKeywords[0] != "before" || s.pending.Shortcuts["mute"] == "changed" || s.pending.Player.PlaybackRates[0] == 9 {
-		t.Fatal("stale timer or shared snapshot")
+	if err := write(); err != nil {
+		t.Fatal(err)
+	}
+	if err := old(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil || !reflect.DeepEqual(got.Filter.BlockedKeywords, []string{"before"}) || got.Shortcuts["mute"] == "changed" || got.Player.PlaybackRates[0] == 9 {
+		t.Fatal("stale checkpoint or shared snapshot", err)
 	}
 }
 
@@ -160,7 +165,7 @@ func TestConfigSaverFlushCloseAndClosedGuard(t *testing.T) {
 	saver.Schedule(pending)
 	flushed := DefaultConfig()
 	flushed.Player.SeekStepSec = 22
-	if err := saver.Flush(flushed); err != nil {
+	if err := saver.PrepareFlush(flushed)(); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := Load(path); err != nil || got.Player.SeekStepSec != 22 {
@@ -202,7 +207,7 @@ func TestConfigSaverFlushCloseAndClosedGuard(t *testing.T) {
 
 	empty := NewConfigSaver("", 0, nil)
 	empty.Schedule(DefaultConfig())
-	if err := empty.Flush(DefaultConfig()); err != nil {
+	if err := empty.PrepareFlush(DefaultConfig())(); err != nil {
 		t.Fatal(err)
 	}
 	if err := empty.Close(DefaultConfig()); err != nil {

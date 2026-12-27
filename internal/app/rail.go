@@ -179,7 +179,7 @@ func (a *App) badgeCount(sec tabs.BrowseSection) int {
 			return a.dynamicUnread.Get()
 		}
 	case tabs.SectionWatchLater:
-		if nav.ShowWatchLaterBadge && (signed || a.bili == nil) {
+		if nav.ShowWatchLaterBadge && signed {
 			return max(0, a.watchLaterCount.Get())
 		}
 	case tabs.SectionFavorites:

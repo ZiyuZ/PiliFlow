@@ -12,6 +12,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (a *App) AttachSessionPersistence(path, startupPage string) func() {
+	snap, path, notice := store.LoadForStartup(path, store.LoadSession)
+	a.SetStartupNotices(notice)
+	return a.AttachLoadedSession(path, startupPage, snap, nil)
+}
+
+func attachManager(t *testing.T, mgr *tabs.Manager, path string) func() {
+	a := New(store.DefaultConfig(), "", mgr, nil)
+	t.Cleanup(func() { a.ctrl.Close() })
+	return a.AttachSessionPersistence(path, "restore")
+}
+
 func TestAttachRestoresAndPersistsSession(t *testing.T) {
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "session.json")
@@ -24,7 +36,7 @@ func TestAttachRestoresAndPersistsSession(t *testing.T) {
 		PositionSec: 12.5, DrawerOpen: true, DrawerTab: tabs.DrawerTabEpisodes,
 	}, true)
 
-	cleanup := AttachSessionPersistence(m, sessionPath, "restore")
+	cleanup := attachManager(t, m, sessionPath)
 	if m.ActiveID.Get() != id || m.BrowseSec.Get() != tabs.SectionFavorites || len(m.Tabs.Get()) != 2 {
 		t.Fatal("missing session file must leave the live manager untouched")
 	}
@@ -43,7 +55,7 @@ func TestAttachRestoresAndPersistsSession(t *testing.T) {
 
 	// A fresh manager in a new process restores the session without resuming playback.
 	restored := tabs.NewManager()
-	cleanupRestored := AttachSessionPersistence(restored, sessionPath, "restore")
+	cleanupRestored := attachManager(t, restored, sessionPath)
 	defer cleanupRestored()
 
 	if restored.ActiveID.Get() != id || restored.BrowseSec.Get() != tabs.SectionFavorites ||
@@ -62,7 +74,7 @@ func TestSessionDebounceAndCleanupFlush(t *testing.T) {
 	sessionPath := filepath.Join(dir, "session.json")
 
 	m := tabs.NewManager()
-	cleanup := AttachSessionPersistence(m, sessionPath, "restore")
+	cleanup := attachManager(t, m, sessionPath)
 	defer cleanup()
 
 	id := m.OpenVideo(tabs.VideoSnapshot{ID: "v1", Title: "Debounce"}, true)
@@ -109,7 +121,7 @@ func TestAttachIgnoresCorruptSession(t *testing.T) {
 	}
 	m := tabs.NewManager()
 	id := m.OpenVideo(tabs.VideoSnapshot{ID: "keep", Title: "Keep"}, true)
-	cleanup := AttachSessionPersistence(m, sessionPath, "restore")
+	cleanup := attachManager(t, m, sessionPath)
 	defer cleanup()
 
 	if m.ActiveID.Get() != id || len(m.Tabs.Get()) != 2 {

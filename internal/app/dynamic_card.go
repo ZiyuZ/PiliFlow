@@ -3,24 +3,12 @@ package app
 import (
 	"fmt"
 
-	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
-
-type dynamicCard struct {
-	like                func(bili.DynamicPost, theme.Palette)
-	openTarget          func(bili.LinkTarget)
-	style               string
-	bindCard            func(*w.Card, tabs.VideoSnapshot) *cardAction
-	openUser            func(int64, string, string)
-	openDynamicComments func(bili.DynamicPost)
-	blockDynamicAuthor  func(int64, string)
-	openLightbox        func([]string, int)
-}
 
 const dynamicPreviewLines = 6
 
@@ -58,44 +46,21 @@ func dynamicMetric(el ui.Element, icon *ui.SVG, label, count string, p theme.Pal
 	})
 }
 
-func (a *App) feedCard(post post, p theme.Palette, stacked bool) ui.Element {
-	view := dynamicCard{
-		like:                a.dynamicLikeButton,
-		openTarget:          a.openTarget,
-		style:               a.dynamicCardStyle(),
-		bindCard:            a.bindCard,
-		openUser:            a.openUser,
-		openDynamicComments: a.openDynamicComments,
-		blockDynamicAuthor:  a.blockDynamicAuthor,
-		openLightbox:        a.openLightbox,
-	}
-	return view.render(post, p, stacked)
-}
-
-func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element {
+func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Element {
+	name, face := post.Author, post.AuthorFace
+	room := post.Room
 	var v tabs.VideoSnapshot
-	var name, face string
 	var c w.Card
-	if live := post.live; live != nil {
-		name, face = live.Author, live.AuthorFace
-		if live.Video != nil {
-			v = snapshot(*live.Video)
-			c = liveCard(*live.Video)
-		}
-	} else {
-		v = catalog[post.film].snapshot()
-		name = v.Author
-		c = card(v)
+	var action *cardAction
+	if post.Video != nil {
+		v = snapshot(*post.Video)
+		c = liveCard(*post.Video)
+		action = a.bindCard(&c, v)
+		action.key += "/" + post.ID
 	}
 	full := s.Of(s.Width(s.Fill), s.MinWidth(0))
 	reference := post.referencedVideo()
-	var action *cardAction
-	if post.video || reference {
-		action = a.bindCard(&c, v)
-		if post.live != nil {
-			action.key += "/" + post.live.ID
-		}
-	}
+	forwardedRoom := room != nil && post.Type == "forward"
 	videoLink := func(el ui.Element) ui.Element {
 		return w.ContextMenu(el.Group().Label(v.Title), action.menu("")).OnClick(func() { action.click(false) }).OnPointer(func(e ui.PointerEvent) {
 			if e.Kind == ui.PointerRelease && e.Button == 2 {
@@ -112,32 +77,36 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 	authorHeader := func() {
 		ui.Row().Style(full, s.Align(s.Center), s.Gap(8)).Children(func() {
 			author := ui.Row()
-			if post.live != nil && post.live.AuthorMID > 0 {
+			if post.AuthorMID > 0 {
 				w.ContextMenu(author, func(m *w.Menu) {
-					m.Item("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.live.AuthorMID, name) })
-					m.Item("查看 UP 主空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) })
+					m.Item("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.AuthorMID, name) })
+					m.Item("查看 UP 主空间").OnClick(func() { a.openUser(post.AuthorMID, name, face) })
 				})
-				author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.live.AuthorMID, name, face) }).Style(theme.HoverMotion(), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
+				author.Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.AuthorMID, name, face) }).Style(theme.HoverMotion(), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 			}
 			author.Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
 				w.Avatar(p, face, name, 30)
 				ui.Text(name).Style(theme.Body, s.FontWeight(600), s.MaxLines(1), s.MinWidth(0))
 			})
-			if post.video {
+			if post.Video != nil {
 				action := "投稿了视频"
 				if reference {
 					action = "引用了视频"
-					if post.live.Type == "forward" {
+					if post.Type == "forward" {
 						action = "转发了视频"
 					}
 				}
 				ui.Text(action).Style(theme.Caption, s.Shrink(0), s.TextColor(p.TextSecondary))
-			} else {
+			} else if forwardedRoom {
+				ui.Text("转发了直播间").Style(theme.Caption, s.Shrink(0), s.TextColor(p.TextSecondary))
+			} else if post.TimeLabel != "" {
 				ui.Text("·").Style(theme.Caption, s.TextColor(p.TextMuted))
 			}
-			ui.Text(post.when).Style(theme.Caption, theme.Tabular, s.Shrink(0), s.TextColor(p.TextMuted))
+			if post.TimeLabel != "" {
+				ui.Text(post.TimeLabel).Style(theme.Caption, theme.Tabular, s.Shrink(0), s.TextColor(p.TextMuted))
+			}
 			ui.Spacer()
-			if post.video {
+			if post.Video != nil {
 				w.IconButton(w.Plus, "后台新开", func() { action.click(true) }, s.Size(26), s.Shrink(0), s.TextColor(p.TextMuted), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 			}
 		})
@@ -148,58 +117,61 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 				el := ui.Row()
 				if interactive {
 					el.Role(ui.RoleButton)
-					el.OnClick(func() { a.openDynamicComments(*post.live) }).Style(theme.TapMotion(), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+					el.OnClick(func() { a.openDynamicComments(*post.DynamicPost) }).Style(theme.TapMotion(), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 				}
 				dynamicMetric(el, icon, label, count, p)
 			}
-			metric(w.Share, "转发", post.shares, false)
-			metric(w.MessageSquare, "评论", post.replies, post.live != nil && post.live.CommentOID > 0)
-			if post.live != nil && post.live.ID != "" {
-				a.like(*post.live, p)
+			metric(w.Share, "转发", countLabel(post.Shares), false)
+			metric(w.MessageSquare, "评论", countLabel(post.Comments), post.CommentOID > 0)
+			if post.ID != "" {
+				a.dynamicLikeButton(*post.DynamicPost, p)
 			} else {
-				metric(w.ThumbsUp, "点赞", post.likes, false)
+				metric(w.ThumbsUp, "点赞", countLabel(post.Likes), false)
 			}
 		})
 	}
-	reading := post.live != nil && post.live.Reading.ReadingURL() != ""
+	reading := post.Reading.ReadingURL() != ""
+	hasQuote := post.quote != "" || reference || reading || forwardedRoom
 	quoteBlock := func() {
-		if post.quote == "" && !reference && !reading {
+		if !hasQuote {
 			return
 		}
 		ui.Column().Style(full, s.Padding(10, 12), s.Gap(8), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(0, 0, 0, 3), s.BorderColor(p.AccentSoft)).Children(func() {
-			if reference && (v.Author != "" || post.source != "") {
+			if reference && (v.Author != "" || post.QuoteSource != "") {
 				author := v.Author
 				if author == "" {
-					author = post.source
+					author = post.QuoteSource
 				}
 				link := ui.Row().Style(s.MinWidth(0), s.Align(s.Center), s.Gap(6))
 				if v.AuthorMID > 0 {
-					link.Label("查看原作者 " + author + " 的空间").Style(s.Cursor(s.CursorPointer)).OnClick(func() { a.openUser(v.AuthorMID, author, post.live.Video.AuthorFace) })
+					link.Label("查看原作者 " + author + " 的空间").Style(s.Cursor(s.CursorPointer)).OnClick(func() { a.openUser(v.AuthorMID, author, post.Video.AuthorFace) })
 				}
 				link.Children(func() {
 					ui.Icon(w.Share).Style(s.Size(14), s.TextColor(p.TextMuted))
 					ui.Text("@"+author).Style(theme.Caption, s.MaxLines(1), s.MinWidth(0), s.FontWeight(600), s.TextColor(p.AccentText))
 				})
-			} else if post.source != "" {
-				ui.Text(post.source).Style(theme.Caption, full, s.FontWeight(500), s.TextColor(p.AccentText))
+			} else if post.QuoteSource != "" {
+				ui.Text(post.QuoteSource).Style(theme.Caption, full, s.FontWeight(500), s.TextColor(p.AccentText))
 			}
 			if reading {
-				target := post.live.Reading
+				target := post.Reading
 				ui.ButtonBase().Label("阅读原文").Tooltip("阅读原文").OnClick(func() { a.openTarget(target) }).Style(theme.HoverMotion(), full, s.Cursor(s.CursorPointer), s.Align(s.Center), s.Gap(8), s.TextColor(p.AccentText), s.Hover(s.TextColor(p.Accent))).Children(func() {
-					title := post.live.QuoteTitle
+					title := post.QuoteTitle
 					if title == "" {
 						title = "阅读原文"
 					}
 					ui.Text(title).Style(theme.CardTitle, s.Width(0), s.Grow(1), s.MaxLines(3))
 					ui.Icon(w.ChevronRight).Style(s.Size(16))
 				})
-				if text := post.live.QuoteText; text != "" && text != post.live.QuoteTitle {
+				if text := post.QuoteText; text != "" && text != post.QuoteTitle {
 					dynamicParagraph(text, p, true)
 				}
 			} else if post.quote != "" {
 				dynamicParagraph(post.quote, p, true)
 			}
-			if reference {
+			if forwardedRoom {
+				a.roomLink(*room, p, false)
+			} else if reference {
 				videoLink(ui.Row()).Style(theme.HoverMotion(), s.Gap(10), s.Align(s.Center), s.Background(p.Surface), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
 					ui.Box().Style(s.Width(s.Percent(40)), s.MaxWidth(160), s.Shrink(0)).Children(func() { w.CompactCover(c, 0) })
 					ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Width(0), s.Gap(5), s.Padding(6, 8, 6, 0)).Children(videoDetails)
@@ -208,24 +180,26 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 		})
 	}
 
-	if a.style == "flush" {
+	if !inset {
 		return ui.Column().Style(full, s.Overflow(s.Clip), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
 			// Segment 1: Header + optional caption
 			ui.Column().Style(full, s.Padding(12, 16, 10), s.Gap(8)).Children(func() {
 				authorHeader()
-				dynamicParagraph(post.body, p, false)
+				dynamicParagraph(post.Text, p, false)
 			})
-			// Segment 2: Full-bleed edge-to-edge video band (no side padding, no inner corner radius)
-			if post.video && !reference {
+			// Segment 2: Full-bleed media or a quoted post.
+			if room != nil && !forwardedRoom {
+				a.roomLink(*room, p, true)
+			} else if post.Video != nil && !reference {
 				videoLink(ui.Column()).Style(s.Background(p.Bg), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
 					w.CoverFlush(c)
 					ui.Column().Style(full, s.Padding(10, 16, 11), s.Gap(4)).Children(videoDetails)
 				})
 			}
-			if reading || reference || post.quote != "" || post.imageCount() > 0 {
+			if hasQuote || len(post.Images) > 0 {
 				ui.Column().Style(full, s.Padding(0, 16, 12), s.Gap(10)).Children(func() {
 					quoteBlock()
-					a.renderGallery(post)
+					a.renderGallery(post.Images)
 				})
 			}
 			// Segment 3: Footer action bar
@@ -236,8 +210,10 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 
 	return ui.Column().Style(full, s.Overflow(s.Clip), s.Padding(14, 16, 10), s.Gap(10), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
 		authorHeader()
-		dynamicParagraph(post.body, p, false)
-		if post.video && !reference {
+		dynamicParagraph(post.Text, p, false)
+		if room != nil && !forwardedRoom {
+			a.roomLink(*room, p, false)
+		} else if post.Video != nil && !reference {
 			var region ui.Element
 			if stacked {
 				region = ui.Column()
@@ -254,22 +230,14 @@ func (a dynamicCard) render(post post, p theme.Palette, stacked bool) ui.Element
 			})
 		}
 		quoteBlock()
-		a.renderGallery(post)
+		a.renderGallery(post.Images)
 		ui.Box().Style(s.Height(1), s.Background(p.Hairline))
 		footerBar(s.Padding(0))
 	})
 }
 
-func (a dynamicCard) renderGallery(item post) {
-	var open func(int)
-	if item.live != nil {
-		open = func(i int) { a.openLightbox(item.live.Images, i) }
-	}
-	w.PhotoGrid(item.imageCount(), false, open, func(i, side int) {
-		if item.live != nil {
-			w.RemoteImage(item.live.Images[i], side).Label(fmt.Sprintf("动态配图 %d", i+1))
-		} else {
-			w.GalleryArt(item.gallery[i])
-		}
+func (a *App) renderGallery(images []string) {
+	w.PhotoGrid(len(images), false, func(i int) { a.openLightbox(images, i) }, func(i, side int) {
+		w.RemoteImage(images[i], side).Label(fmt.Sprintf("动态配图 %d", i+1))
 	})
 }

@@ -70,12 +70,6 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 	without := func(list []tabs.VideoSnapshot) []tabs.VideoSnapshot {
 		return slices.DeleteFunc(slices.Clone(list), func(x tabs.VideoSnapshot) bool { return x.ID == v.ID })
 	}
-	if a.bili == nil {
-		if sec == tabs.SectionWatchLater {
-			a.setWatchLater(without(later))
-		}
-		return
-	}
 	f := a.feeds[sec]
 	old := f.state.Peek()
 	if old == nil || old.loading || v.AID <= 0 {

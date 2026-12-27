@@ -1,57 +1,31 @@
 package danmaku
 
-import (
-	"strings"
-	"unicode"
-	"unicode/utf8"
-)
+import "unicode"
 
-var stripPunct = map[rune]bool{
-	' ': true, '\t': true, '\n': true, '\r': true,
-	'~': true, '！': true, '!': true, '？': true, '?': true,
-	'。': true, '.': true, '，': true, ',': true, '、': true,
-	'…': true, '—': true, '-': true, '_': true,
-	'（': true, '）': true, '(': true, ')': true,
-	'【': true, '】': true, '[': true, ']': true,
-	'「': true, '」': true, '“': true, '”': true, '"': true,
-}
-
-func foldFullWidth(r rune) rune {
-	if r >= 0xFF01 && r <= 0xFF5E {
-		return r - 0xFEE0
+func stripPunct(r rune) bool {
+	switch r {
+	case '~', '!', '?', '。', '.', ',', '、', '…', '—', '-', '_',
+		'(', ')', '【', '】', '[', ']', '「', '」', '“', '”', '"':
+		return true
 	}
-	if r == 0x3000 {
-		return ' '
-	}
-	return r
+	return unicode.IsSpace(r)
 }
 
 // Canonical normalizes raw danmaku text for clustering: it trims and folds
 // full-width ASCII, lowercases, strips common decorative punctuation/brackets,
 // and compresses repeated runs (including repeated two-rune tokens).
 func Canonical(raw string) string {
-	raw = strings.TrimSpace(raw)
-	var b strings.Builder
+	var buf [64]rune
+	comp := buf[:0]
 	for _, r := range raw {
-		r = foldFullWidth(r)
-		if unicode.IsSpace(r) || stripPunct[r] {
-			continue
+		if r >= 0xFF01 && r <= 0xFF5E {
+			r -= 0xFEE0
 		}
 		r = unicode.ToLower(r)
-		if stripPunct[r] {
+		if stripPunct(r) {
 			continue
 		}
-		b.WriteRune(r)
-	}
-
-	runes := []rune(b.String())
-	if len(runes) == 0 {
-		return ""
-	}
-
-	// Compress runs of the same rune to at most two.
-	comp := make([]rune, 0, len(runes))
-	for _, r := range runes {
+		// Compress runs of the same rune to at most two.
 		n := len(comp)
 		if n >= 2 && comp[n-1] == r && comp[n-2] == r {
 			continue
@@ -60,67 +34,49 @@ func Canonical(raw string) string {
 	}
 
 	// Compress repeated two-rune tokens to at most two copies.
-	out := make([]rune, 0, len(comp))
+	out := comp[:0]
 	for i := 0; i < len(comp); {
 		if i+1 >= len(comp) {
 			out = append(out, comp[i])
 			break
 		}
 		a, b := comp[i], comp[i+1]
-		copies := 1
 		j := i + 2
 		for j+1 < len(comp) && comp[j] == a && comp[j+1] == b {
-			copies++
 			j += 2
 		}
-		if copies > 2 {
-			copies = 2
-		}
-		for k := 0; k < copies; k++ {
-			out = append(out, a, b)
-		}
+		out = append(out, comp[i:min(i+4, j)]...)
 		i = j
 	}
 	return string(out)
 }
 
-// Similar reports whether two canonical forms are similar enough to merge.
-// It requires an exact match when the strings are equal and non-empty; otherwise
-// it allows a small rune edit distance for sufficiently long strings.
-func Similar(a, b string) bool {
-	if a == b {
-		return a != ""
+// Exact matches were already resolved by the cluster index. Check only
+// recent messages of the same kind, using their cached rune counts.
+func fuzzyMatch(active []*cluster, key clusterKey, length int) *cluster {
+	if length < 4 {
+		return nil
 	}
-	la, lb := utf8.RuneCountInString(a), utf8.RuneCountInString(b)
-	if la < 4 || lb < 4 {
-		return false
+	for i, start := len(active)-1, max(0, len(active)-64); i >= start; i-- {
+		c := active[i]
+		if c.cat != key.cat || c.canonLen < 4 {
+			continue
+		}
+		limit := 1
+		if min(length, c.canonLen) >= 8 {
+			limit = 2
+		}
+		if diff := length - c.canonLen; diff < -limit || diff > limit {
+			continue
+		}
+		if levenshteinAtMost([]rune(key.canon), []rune(c.canon), limit) {
+			return c
+		}
 	}
-	minLen := la
-	if lb < minLen {
-		minLen = lb
-	}
-	maxDist := 1
-	if minLen >= 8 {
-		maxDist = 2
-	}
-	diff := la - lb
-	if diff < 0 {
-		diff = -diff
-	}
-	if diff > maxDist {
-		return false
-	}
-	ra, rb := []rune(a), []rune(b)
-	return levenshteinAtMost(ra, rb, maxDist)
+	return nil
 }
 
 func levenshteinAtMost(a, b []rune, maxDist int) bool {
-	if len(a) == 0 {
-		return len(b) <= maxDist
-	}
-	if len(b) == 0 {
-		return len(a) <= maxDist
-	}
 	// Strip common prefix/suffix to shrink the DP grid.
 	start := 0
 	for start < len(a) && start < len(b) && a[start] == b[start] {
@@ -159,17 +115,8 @@ func levenshteinAtMost(a, b []rune, maxDist int) bool {
 			if a[i-1] == b[j-1] {
 				cost = 0
 			}
-			v := prev[j-1] + cost
-			if ins := prev[j] + 1; ins < v {
-				v = ins
-			}
-			if del := cur[j-1] + 1; del < v {
-				v = del
-			}
-			cur[j] = v
-			if v < rowMin {
-				rowMin = v
-			}
+			cur[j] = min(prev[j-1]+cost, prev[j]+1, cur[j-1]+1)
+			rowMin = min(rowMin, cur[j])
 		}
 		if rowMin > maxDist {
 			return false

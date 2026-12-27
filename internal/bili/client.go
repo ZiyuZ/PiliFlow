@@ -38,7 +38,6 @@ type Client struct {
 	http    *http.Client
 	mu      sync.RWMutex
 	auth    AuthCookies
-	offsets map[commentPage]string
 	jar     *cookiejar.Jar
 	spiMu   sync.Mutex
 	wbiMu   sync.Mutex
@@ -47,8 +46,6 @@ type Client struct {
 
 	liveWebID   string
 	liveWebIDAt time.Time
-
-	regionFirst map[int][]string
 
 	cdMu      sync.Mutex
 	cooldowns map[string]time.Time
@@ -71,6 +68,16 @@ func isRiskCode(code int) bool {
 
 func isRiskStatus(status int) bool {
 	return status == http.StatusPreconditionFailed || status == http.StatusTooManyRequests
+}
+
+func retryableWBIError(err error) bool {
+	if err == nil || errors.Is(err, ErrRateLimited) {
+		return false
+	}
+	var apiErr *APIError
+	var httpErr *HTTPError
+	return errors.As(err, &apiErr) && apiErr.Code == -352 ||
+		errors.As(err, &httpErr) && httpErr.Status == http.StatusPreconditionFailed
 }
 
 func (c *Client) inCooldown(path string) bool {
@@ -131,9 +138,6 @@ func (c *Client) setLocked(a AuthCookies) {
 			jar.SetCookies(u, []*http.Cookie{{Name: name, Value: v, Domain: "bilibili.com", Path: "/", Secure: true}})
 		}
 	}
-	if a.SESSDATA != c.auth.SESSDATA {
-		c.offsets = nil
-	}
 	c.jar, c.auth = jar, a
 }
 
@@ -145,6 +149,27 @@ func (c *Client) Logout() { c.SetCookies(AuthCookies{}) }
 
 func (c *Client) StreamHeaders() map[string]string {
 	return map[string]string{"Referer": site + "/", "User-Agent": userAgent}
+}
+
+// Media metadata is unwrapped JSON and never needs account cookies.
+func (c *Client) mediaJSON(ctx context.Context, target string, limit int64, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return err
+	}
+	for k, v := range c.StreamHeaders() {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Origin", site)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return &HTTPError{Path: req.URL.Path, Status: res.StatusCode}
+	}
+	return json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(out)
 }
 
 func (c *Client) EnsureBuvid(ctx context.Context) error {

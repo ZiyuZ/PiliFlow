@@ -183,11 +183,9 @@ func (f *previewFlag) UnmarshalJSON(data []byte) error {
 }
 
 func (c *Client) FetchPGCStream(ctx context.Context, epID, cid int64, bvid string, qn int, codec string) (PlayStream, error) {
-	requested := qn
-	if requested <= 0 {
-		requested = 127
-	}
-	q := url.Values{"ep_id": {num(epID)}, "cid": {num(cid)}, "bvid": {bvid}, "qn": {strconv.Itoa(requested)}, "fnval": {"4048"}, "fnver": {"0"}, "fourk": {"1"}, "from_client": {"BROWSER"}}
+	q := playQuery(bvid, cid, qn)
+	q.Set("ep_id", num(epID))
+	q.Set("from_client", "BROWSER")
 	var d struct {
 		Video struct {
 			playData

@@ -42,32 +42,15 @@ func (a *App) tabMenu(id tabs.TabID) func(*w.Menu) {
 func (a *App) closeRightTabs(id tabs.TabID) { a.closeTabs(id, a.tabs.CloseRight) }
 func (a *App) closeOtherTabs(id tabs.TabID) { a.closeTabs(id, a.tabs.CloseOthers) }
 
-func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) int) {
+func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) []tabs.TabID) {
 	active, playing := a.tabs.ActiveID.Peek(), a.tabs.PlayingID.Peek()
 	a.remember()
-	if closeGroup(id) == 0 {
+	closed := closeGroup(id)
+	if len(closed) == 0 {
 		return
 	}
-	for key := range a.playIntent {
-		if _, ok := a.tabs.TabByID(key); !ok {
-			a.forgetTab(key)
-		}
-	}
-	for key := range a.tabOrigin {
-		if _, ok := a.tabs.TabByID(key); !ok {
-			delete(a.tabOrigin, key)
-		}
-	}
-	for key := range a.users {
-		if _, ok := a.tabs.TabByID(key); !ok {
-			a.dropUser(key)
-		}
-	}
-	for key, f := range a.searches {
-		if _, ok := a.tabs.TabByID(key); !ok {
-			f.reset()
-			delete(a.searches, key)
-		}
+	for _, key := range closed {
+		a.forgetTab(key)
 	}
 	if playing != "" && a.tabs.PlayingID.Peek() == "" {
 		a.endPlayback()
@@ -83,7 +66,7 @@ func (c *cardAction) menu(sec tabs.BrowseSection) func(*w.Menu) {
 	a, v := c.app, c.video
 	return func(m *w.Menu) {
 		label := map[tabs.BrowseSection]string{tabs.SectionWatchLater: "移出稍后再看", tabs.SectionHistory: "删除此条历史", tabs.SectionFavorites: "移出此收藏夹"}[sec]
-		if label != "" && (sec == tabs.SectionWatchLater || a.bili != nil) {
+		if label != "" {
 			m.Danger(label).OnClick(func() { a.removeLibraryItem(sec, v) })
 			m.Separator()
 		}
@@ -98,18 +81,9 @@ func (c *cardAction) menu(sec tabs.BrowseSection) func(*w.Menu) {
 		m.Item("立即观看").OnClick(func() { c.open(true) })
 		m.Item("后台新开标签页").OnClick(func() { c.open(false) })
 		a.nextMenuItem(m, v)
-		if sec != tabs.SectionWatchLater && a.auth.Peek().CanWatchLater() {
+		if sec != tabs.SectionWatchLater && a.auth.Peek().IsSignedIn() {
 			saved := queueIndex(a.watchLater.Get(), v.ID) >= 0
-			m.Checked("加入稍后再看", saved).Disabled(saved || a.bili != nil && v.BVID == "").OnClick(func() {
-				if a.bili != nil {
-					a.addWatchLater(v)
-					return
-				}
-				list := a.watchLater.Peek()
-				if queueIndex(list, v.ID) < 0 {
-					a.setWatchLater(append(slices.Clip(list), v))
-				}
-			})
+			m.Checked("加入稍后再看", saved).Disabled(saved || v.BVID == "").OnClick(func() { a.addWatchLater(v) })
 		}
 		m.Separator()
 		copyVideoItem(m, v)

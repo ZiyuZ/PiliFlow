@@ -8,14 +8,10 @@ import (
 type poolTestBackend struct {
 	*MockBackend
 	eng *MockEngine
-	clk *testClock
 
 	loadCount  int
 	stopCount  int
 	closeCount int
-
-	hwdecModes   []string
-	qualityModes []string
 }
 
 func (b *poolTestBackend) Load(src MediaSource) error {
@@ -33,23 +29,13 @@ func (b *poolTestBackend) Close() error {
 	return b.MockBackend.Close()
 }
 
-func (b *poolTestBackend) SetHWDec(mode string) error {
-	b.hwdecModes = append(b.hwdecModes, mode)
-	return nil
-}
-
-func (b *poolTestBackend) SetRenderQuality(mode string) error {
-	b.qualityModes = append(b.qualityModes, mode)
-	return nil
-}
-
 func newPoolRig(maxSlots int) (*PoolBackend, *[]*poolTestBackend, *testClock) {
 	clk := &testClock{t: time.Unix(1_700_000_000, 0)}
 	var all []*poolTestBackend
 	pool := NewPoolBackend(maxSlots, func() Backend {
 		b := NewMockBackend()
 		b.engine.now = clk.Now
-		tb := &poolTestBackend{MockBackend: b, eng: b.engine, clk: clk}
+		tb := &poolTestBackend{MockBackend: b, eng: b.engine}
 		all = append(all, tb)
 		return tb
 	})

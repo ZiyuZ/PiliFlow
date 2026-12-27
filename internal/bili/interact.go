@@ -36,20 +36,9 @@ func (c *Client) FetchVideoRelation(ctx context.Context, bvid string, aid int64)
 	if !c.IsLoggedIn() {
 		return VideoRelation{}, nil
 	}
-	q := url.Values{"bvid": {bvid}}
-	var liked int
-	var coins struct{ Multiply int }
-	var fav struct{ Favoured bool }
-	if err := c.get(ctx, "/x/web-interface/archive/has/like", q, &liked); err != nil {
-		return VideoRelation{}, err
-	}
-	if err := c.get(ctx, "/x/web-interface/archive/coins", q, &coins); err != nil {
-		return VideoRelation{}, err
-	}
-	if err := c.get(ctx, "/x/v2/fav/video/favoured", url.Values{"aid": {num(aid)}}, &fav); err != nil {
-		return VideoRelation{}, err
-	}
-	return VideoRelation{Liked: liked == 1, Coins: coins.Multiply, Favorited: fav.Favoured}, nil
+	var d VideoRelation
+	err := c.get(ctx, "/x/web-interface/archive/relation", url.Values{"aid": {num(aid)}, "bvid": {bvid}}, &d)
+	return d, err
 }
 
 func toggleAction(enable bool) string {
@@ -140,10 +129,6 @@ func (c *Client) BlockUser(ctx context.Context, mid int64, block bool) error {
 	return c.postInteraction(ctx, "/x/relation/modify", url.Values{"fid": {num(mid)}, "act": {act}, "re_src": {"11"}}, nil)
 }
 
-func (c *Client) PostComment(ctx context.Context, aid int64, message string, root, parent int64) (Comment, error) {
-	return c.PostCommentByType(ctx, aid, 1, message, root, parent)
-}
-
 func (c *Client) PostCommentByType(ctx context.Context, oid int64, commentType int, message string, root, parent int64) (Comment, error) {
 	form := url.Values{"type": {strconv.Itoa(normalizeCommentType(commentType))}, "oid": {num(oid)}, "message": {message}, "plat": {"1"}}
 	if root > 0 {
@@ -159,7 +144,7 @@ func (c *Client) PostCommentByType(ctx context.Context, oid int64, commentType i
 	if d.Reply == nil {
 		return Comment{}, errors.New("bili: missing reply")
 	}
-	return comments([]reply{*d.Reply})[0], nil
+	return commentFromReply(*d.Reply, false), nil
 }
 
 func (c *Client) PostDanmaku(ctx context.Context, aid, cid, progressMS int64, msg string, mode, fontSize int, color uint32) error {

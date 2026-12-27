@@ -3,7 +3,6 @@ package app
 import (
 	"log"
 	"math"
-	"path/filepath"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -21,8 +20,7 @@ func (a *App) openFile() {
 		return
 	}
 	if len(paths) > 0 {
-		path := paths[0]
-		a.open(tabs.VideoSnapshot{ID: path, Title: filepath.Base(path), LocalPath: path, Author: "本地视频"}, true)
+		a.open(localVideo(paths[0]), true)
 	}
 }
 

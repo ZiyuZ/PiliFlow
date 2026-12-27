@@ -15,13 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// SetDanmakuScorer installs a filter on the UI thread. Score runs on a
-// background worker, serialized across playback sessions. Nil disables it.
-func (a *App) SetDanmakuScorer(s danmaku.Scorer) {
-	a.danmakuScorer = s
-	a.scorerVersion.Set(a.scorerVersion.Peek() + 1)
-}
-
 func (a *App) resetCloudRules() {
 	if a.cancelRules != nil {
 		a.cancelRules()
@@ -56,13 +49,12 @@ type bulletCache struct {
 	extended bool
 	raw      *result[bili.DanmakuItem]
 	opts     danmaku.Options
-	version  int
 	items    []danmaku.Bullet
 	pending  *ui.Signal[*bulletCache]
 }
 
 func (a *App) processedBullets(b *playback) *bulletCache {
-	raw, c, v := b.dm.Get(), a.cfg.Get().Player, a.scorerVersion.Get()
+	raw, c := b.dm.Get(), a.cfg.Get().Player
 	if raw == nil {
 		b.processed = nil
 		return nil
@@ -78,12 +70,10 @@ func (a *App) processedBullets(b *playback) *bulletCache {
 		BlockKeywords:  c.DanmakuBlockKeywords,
 		BlockRegex:     c.DanmakuBlockRegex,
 		BlockUsers:     c.DanmakuBlockUsers,
-		Scorer:         a.danmakuScorer,
-		MinScore:       .5,
 	}
 	cloud := a.cloudRules.Get()
 	var visible *bulletCache
-	if prev := b.processed; prev != nil && prev.version == v && prev.cloud == cloud {
+	if prev := b.processed; prev != nil && prev.cloud == cloud {
 		p := prev.opts
 		if p.MergeEnabled == o.MergeEnabled &&
 			p.MergeWindowSec == o.MergeWindowSec &&
@@ -111,7 +101,7 @@ func (a *App) processedBullets(b *playback) *bulletCache {
 	o.BlockKeywords = slices.Clone(o.BlockKeywords)
 	o.BlockRegex = slices.Clone(o.BlockRegex)
 	o.BlockUsers = slices.Clone(o.BlockUsers)
-	cache := &bulletCache{cloud: cloud, raw: raw, opts: o, version: v, pending: ui.NewSignal(visible)}
+	cache := &bulletCache{cloud: cloud, raw: raw, opts: o, pending: ui.NewSignal(visible)}
 	b.processed = cache
 	if !b.processingBullets {
 		a.processBulletBatch(b, cache)
@@ -126,25 +116,17 @@ func (a *App) processBulletBatch(b *playback, cache *bulletCache) {
 	raw, o := cache.raw, cache.opts
 	previous := cache.pending.Peek()
 	extend := b.isVOD() && previous != nil && b.vod.dmBase == previous.raw
-	type processed struct {
-		batch    danmaku.Batch
-		extended bool
-	}
-	fetchPlayback(a, b.ctx, func(context.Context) (processed, error) {
+	fetchPlayback(a, b.ctx, func(context.Context) (danmaku.Batch, error) {
 		if r := cache.cloud; r != nil {
 			o.BlockKeywords = slices.Concat(o.BlockKeywords, r.Keywords)
 			o.BlockRegex = slices.Concat(o.BlockRegex, r.Regex)
 			o.BlockUsers = slices.Concat(o.BlockUsers, r.Users)
 		}
-		if o.Scorer != nil {
-			a.scorerMu.Lock()
-			defer a.scorerMu.Unlock()
-		}
 		if extend {
-			return processed{danmaku.Append(previous.batch, raw.items[len(previous.raw.items):], o), true}, nil
+			return danmaku.Append(previous.batch, raw.items[len(previous.raw.items):], o), nil
 		}
-		return processed{danmaku.Append(danmaku.Batch{}, raw.items, o), false}, nil
-	}, func(result processed, _ error) {
+		return danmaku.Append(danmaku.Batch{}, raw.items, o), nil
+	}, func(batch danmaku.Batch, _ error) {
 		b.processingBullets = false
 		if next := b.processed; next != cache {
 			if next != nil && next.pending != nil {
@@ -154,8 +136,8 @@ func (a *App) processBulletBatch(b *playback, cache *bulletCache) {
 		}
 		if b.dm.Peek() == raw {
 			pending := cache.pending
-			cache.batch, cache.extended = result.batch, result.extended
-			cache.items, cache.pending = result.batch.Bullets, nil
+			cache.batch, cache.extended = batch, extend
+			cache.items, cache.pending = batch.Bullets, nil
 			pending.Set(cache)
 		}
 	})

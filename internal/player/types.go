@@ -1,9 +1,7 @@
 // Package player defines PiliFlow's backend-agnostic playback contract.
 //
-// Business and UI code depend on Controller and MediaSource, never on a
-// concrete engine. MockBackend implements the contract with an animated
-// BGRA canvas for UI prototyping; a libmpv backend plugs into the same
-// Backend and ui.VideoEngine interfaces later.
+// The application uses libmpv through Controller and MediaSource. Tests
+// and UI prototypes can supply a MockBackend without loading a native engine.
 package player
 
 import (

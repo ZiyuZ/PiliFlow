@@ -228,10 +228,6 @@ func (a *App) loadFeed(sec tabs.BrowseSection, folder int64, more bool) {
 	a.loadPage(sec, folder, more, nil)
 }
 
-func (a *App) liveGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, d *feedData, width func() float32, retry func()) {
-	a.feedGrid(p, scope, sec, func() *feedData { return d }, width, retry)
-}
-
 func (a *App) feedGrid(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, get func() *feedData, width func() float32, retry func(), layouts ...w.GridLayout) {
 	layout := w.GridLayout{Estimate: 246}
 	if len(layouts) > 0 {
@@ -397,7 +393,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 }
 
 func (a *App) addWatchLater(v tabs.VideoSnapshot) {
-	if !a.auth.Peek().CanWatchLater() {
+	if !a.auth.Peek().IsSignedIn() {
 		a.loginOpen.Set(true)
 		return
 	}
@@ -421,19 +417,36 @@ func (a *App) addWatchLater(v tabs.VideoSnapshot) {
 	}()
 }
 
-func (d *feedData) appendPage(rows []bili.VideoItem) {
-	seen := make(map[string]bool, len(d.items)+len(rows))
-	out := make([]bili.VideoItem, 0, len(d.items)+len(rows))
-	for _, batch := range [][]bili.VideoItem{d.items, rows} {
-		for _, v := range batch {
-			if v.BVID != "" && seen[v.BVID] {
-				continue
-			}
-			seen[v.BVID] = true
-			out = append(out, v)
-		}
+// Merge into a fresh snapshot, preserving order and the first copy of each
+// item. Each feed decides which rows are eligible and what identifies them.
+func mergePage[T any, K comparable](old, rows []T, key func(T) (K, bool)) []T {
+	if len(rows) == 0 {
+		return old
 	}
-	d.items = out
+	seen := make(map[K]bool, len(old)+len(rows))
+	for _, item := range old {
+		id, _ := key(item)
+		seen[id] = true
+	}
+	var zero K
+	out := old
+	for _, row := range rows {
+		id, keep := key(row)
+		if !keep || id != zero && seen[id] {
+			continue
+		}
+		if len(out) == len(old) {
+			out = make([]T, len(old), len(old)+len(rows))
+			copy(out, old)
+		}
+		seen[id] = true
+		out = append(out, row)
+	}
+	return out
+}
+
+func (d *feedData) appendPage(rows []bili.VideoItem) {
+	d.items = mergePage(d.items, rows, func(v bili.VideoItem) (string, bool) { return v.BVID, true })
 	d.page++
 }
 

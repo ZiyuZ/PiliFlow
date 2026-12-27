@@ -111,7 +111,11 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 		t.Fatalf("relaunch = %d args=%q, want 1 [%s]", relaunched, relaunchArgs, RestoreSessionArg)
 	}
 	restored := tabs.NewManager()
-	ApplyStartupPage(restored, sessionPath, "restore")
+	snap, err := store.LoadSession(sessionPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyStartupPage(restored, snap, "restore")
 	if tab, ok := restored.TabByID(videoTab); !ok || tab.Video == nil || tab.Video.BVID != "BV1update" || tab.Video.PositionSec != 77 {
 		t.Fatalf("tabs not preserved across update relaunch: ok=%v tab=%+v", ok, tab)
 	}

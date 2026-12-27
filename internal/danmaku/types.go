@@ -1,24 +1,13 @@
-// Package danmaku implements a pure-Go danmaku processing engine: PakkuJS-style
-// fuzzy clustering and merging, content filtering, a pluggable quality scorer
-// hook, and danmaku-mined smart skip/airdrop detection.
+// Package danmaku filters and merges timed messages and finds community
+// jump cues in danmaku and comments.
 package danmaku
-
-import "github.com/ZiyuZ/PiliFlow/internal/bili"
-
-// Scorer is a pluggable quality hook for danmaku filtering (for example a future
-// local ML low-value danmaku classifier). Score returns a value in [0, 1].
-// Items scoring below Options.MinScore are dropped when a Scorer is configured.
-type Scorer interface {
-	Score(item bili.DanmakuItem) float64
-}
 
 // Options controls danmaku filtering and clustering.
 type Options struct {
 	MergeEnabled   bool
 	MergeWindowSec float64
 	EnlargeMerged  bool
-	// FuzzyMerge enables fuzzy clustering in addition to exact canonical hash
-	// matching. It defaults to true whenever MergeEnabled is set.
+	// FuzzyMerge also combines nearby messages with small spelling differences.
 	FuzzyMerge bool
 
 	BlockTop    bool
@@ -28,22 +17,6 @@ type Options struct {
 	BlockKeywords []string
 	BlockRegex    []string
 	BlockUsers    []string
-
-	// DensityLimit caps concurrent on-screen bullets. Zero means unlimited.
-	DensityLimit int
-
-	Scorer   Scorer
-	MinScore float64
-}
-
-// DefaultOptions returns the recommended engine defaults.
-func DefaultOptions() Options {
-	return Options{
-		MergeEnabled:   true,
-		MergeWindowSec: 30,
-		EnlargeMerged:  true,
-		FuzzyMerge:     true,
-	}
 }
 
 // Bullet is a processed danmaku bullet, possibly representing a merged cluster.

@@ -226,8 +226,8 @@ func TestPreparedFirstFrame(t *testing.T) {
 	if err := os.WriteFile(file, buildTestMKV(t), 0600); err != nil {
 		t.Fatal(err)
 	}
-	pool := player.NewPoolBackend(2, func() player.Backend {
-		return player.NewNativeBackend(func() (player.Backend, error) { return New(Config{LibraryPath: path}) })
+	pool := player.NewNativePool(func(player.RenderOptions) (player.Backend, error) {
+		return New(Config{LibraryPath: path})
 	})
 	c := player.NewController(pool)
 	defer c.Close()

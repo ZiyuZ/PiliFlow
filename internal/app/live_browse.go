@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
@@ -50,17 +49,7 @@ func (a *App) loadRooms(f *feed, area int, more, followed bool) {
 		if err != nil {
 			return err
 		}
-		seen := make(map[int64]bool)
-		for _, r := range d.rooms {
-			seen[r.RoomID] = true
-		}
-		d.rooms = slices.Clip(d.rooms)
-		for _, r := range rows {
-			if r.RoomID > 0 && !seen[r.RoomID] {
-				seen[r.RoomID] = true
-				d.rooms = append(d.rooms, r)
-			}
-		}
+		d.rooms = mergePage(d.rooms, rows, func(r bili.LiveRoom) (int64, bool) { return r.RoomID, r.RoomID > 0 })
 		d.page++
 		return nil
 	}, nil)
@@ -174,17 +163,39 @@ func liveAvatar(r bili.LiveRoom, p theme.Palette) {
 
 func (a *App) roomCard(r bili.LiveRoom, p theme.Palette) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-		ui.Column().Group().Label(r.Title).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(theme.CardMotion(), s.Width(s.Fill), s.Cursor(s.CursorPointer), s.Gap(8), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() {
-			w.LiveCover(r.Cover, func() {
-				badge := s.Of(s.Position(s.Absolute), theme.Micro, s.TextColor(s.Hex("#ffffff")), s.Padding(3, 7), s.Radius(theme.RadiusPill))
-				ui.Text("LIVE").Style(badge, s.Left(8), s.Top(8), s.FontWeight(700), s.Background(s.Hex("#e94b50")))
-				ui.Text(strings.TrimSpace(r.AreaName+"  "+countLabel(r.Online)+" 人气")).Style(badge, s.Right(8), s.Bottom(8), s.Background(s.RGBA(0, 0, 0, .65)))
-			})
-			ui.Text(r.Title).Style(theme.Body, s.FontWeight(600), s.MaxLines(1))
-		})
+		a.roomLink(r, p, false)
 		author := ui.Text(r.Uname).Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
 		if r.UID > 0 {
 			author.Label("查看 "+r.Uname+" 的空间").OnClick(func() { a.openUser(r.UID, r.Uname, r.Face) }).Style(theme.HoverMotion(), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 		}
+	})
+}
+
+func (a *App) roomLink(r bili.LiveRoom, p theme.Palette, flush bool) {
+	radius, titleStyle := float32(theme.RadiusMD), s.Of(theme.Body, s.FontWeight(600), s.MaxLines(1))
+	if flush {
+		radius, titleStyle = 0, s.Of(theme.CardTitle, s.Padding(0, 16, 11), s.MaxLines(2))
+	}
+	ui.Column().Group().Role(ui.RoleButton).Label(r.Title).Tooltip(r.Title).OnClick(func() {
+		a.openLiveRoom(r, true)
+	}).Style(theme.CardMotion(), s.Width(s.Fill), s.Cursor(s.CursorPointer), s.Gap(8), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() {
+		w.LiveCover(r.Cover, radius, func() {
+			badge := s.Of(s.Position(s.Absolute), theme.Micro, s.TextColor(s.Hex("#ffffff")), s.Padding(3, 7), s.Radius(theme.RadiusPill))
+			label, bg := r.Badge, s.Hex("#e94b50")
+			if label == "" {
+				label = "LIVE"
+			} else if r.LiveStatus != 1 {
+				bg = s.RGBA(0, 0, 0, .65)
+			}
+			ui.Text(label).Style(badge, s.Left(8), s.Top(8), s.FontWeight(700), s.Background(bg))
+			watched := r.WatchedText
+			if watched == "" && r.Online > 0 {
+				watched = countLabel(r.Online) + " 人气"
+			}
+			if detail := strings.TrimSpace(r.AreaName + "  " + watched); detail != "" {
+				ui.Text(detail).Style(badge, s.Right(8), s.Bottom(8), s.MaxWidth(s.Percent(94)), s.SingleLine(true), s.Background(s.RGBA(0, 0, 0, .65)))
+			}
+		})
+		ui.Text(r.Title).Style(titleStyle)
 	})
 }

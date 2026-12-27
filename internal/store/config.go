@@ -59,7 +59,6 @@ type FilterConfig struct {
 	MaxDurationMin       int             `toml:"max_duration_min"`
 	BlockedKeywords      []string        `toml:"blocked_keywords"`
 	WhitelistKeywords    []string        `toml:"whitelist_keywords"`
-	BlockedAuthorMIDs    []int64         `toml:"blocked_author_mids"`
 	BlockedAuthors       []BlockedAuthor `toml:"blocked_authors"`
 	BlockedAuthorRules   []string        `toml:"blocked_author_rules"`
 	BlockedBVIDs         []string        `toml:"blocked_bvids"`
@@ -96,6 +95,7 @@ type AppearanceConfig struct {
 type NavigationConfig struct {
 	RailOrder               []string `toml:"rail_order,omitempty"`
 	HiddenRailItems         []string `toml:"hidden_rail_items,omitempty"`
+	HomeCoverPreview        bool     `toml:"home_cover_preview"`
 	ClickOpensInBackground  bool     `toml:"click_opens_in_background"`
 	BackgroundFeedback      string   `toml:"background_feedback"`
 	OpenUserInBackground    bool     `toml:"open_user_in_background"`
@@ -113,9 +113,7 @@ type NavigationConfig struct {
 	ShowFavoritesBadge      bool     `toml:"show_favorites_badge"`
 }
 type PlayerConfig struct {
-	DanmakuFontSize int `toml:"danmaku_font_size"`
-	// Deprecated: migrated to DanmakuSpeedScale on Load.
-	DanmakuSpeed          string    `toml:"danmaku_speed"`
+	DanmakuFontSize       int       `toml:"danmaku_font_size"`
 	DanmakuSpeedScale     float64   `toml:"danmaku_speed_scale"`
 	DanmakuArea           float64   `toml:"danmaku_area"`
 	DanmakuEffect         string    `toml:"danmaku_outline"`
@@ -188,7 +186,6 @@ func (c Config) Clone() Config {
 	c.Bangumi.Subjects = maps.Clone(c.Bangumi.Subjects)
 	c.Filter.BlockedKeywords = slices.Clone(c.Filter.BlockedKeywords)
 	c.Filter.WhitelistKeywords = slices.Clone(c.Filter.WhitelistKeywords)
-	c.Filter.BlockedAuthorMIDs = slices.Clone(c.Filter.BlockedAuthorMIDs)
 	c.Filter.BlockedAuthors = slices.Clone(c.Filter.BlockedAuthors)
 	c.Filter.BlockedAuthorRules = slices.Clone(c.Filter.BlockedAuthorRules)
 	c.Filter.BlockedBVIDs = slices.Clone(c.Filter.BlockedBVIDs)
@@ -308,13 +305,14 @@ func clampInt(v, lo, hi int) int {
 }
 
 func normalizeFilter(f FilterConfig) FilterConfig {
-	out := FilterConfig{
+	return FilterConfig{
 		Scopes:               f.Scopes,
 		MinDurationSec:       clampInt(f.MinDurationSec, 0, 3600),
 		MaxDurationMin:       clampInt(f.MaxDurationMin, 0, 600),
 		BlockedKeywords:      normalizeUniqueFold(f.BlockedKeywords),
 		WhitelistKeywords:    normalizeUniqueFold(f.WhitelistKeywords),
 		BlockedAuthorRules:   normalizeUniqueFold(f.BlockedAuthorRules),
+		BlockedAuthors:       normalizeBlockedAuthors(f.BlockedAuthors),
 		BlockedBVIDs:         normalizeUniqueFold(f.BlockedBVIDs),
 		CommentMinLevel:      clampInt(f.CommentMinLevel, 0, 6),
 		CommentHidePictures:  f.CommentHidePictures,
@@ -325,26 +323,6 @@ func normalizeFilter(f FilterConfig) FilterConfig {
 		DynamicBlockKeywords: normalizeUniqueFold(f.DynamicBlockKeywords),
 		DynamicBlockAuthors:  normalizeBlockedAuthors(f.DynamicBlockAuthors),
 	}
-	authors := slices.Clone(f.BlockedAuthors)
-	present := make(map[int64]bool)
-	for _, a := range authors {
-		if a.MID > 0 {
-			present[a.MID] = true
-		}
-	}
-	for _, mid := range f.BlockedAuthorMIDs {
-		if mid > 0 && !present[mid] {
-			authors = append(authors, BlockedAuthor{MID: mid})
-			present[mid] = true
-		}
-	}
-	out.BlockedAuthors = normalizeBlockedAuthors(authors)
-	for _, a := range out.BlockedAuthors {
-		if a.MID > 0 {
-			out.BlockedAuthorMIDs = append(out.BlockedAuthorMIDs, a.MID)
-		}
-	}
-	return out
 }
 
 func DefaultConfig() Config {
@@ -352,7 +330,7 @@ func DefaultConfig() Config {
 		Appearance: AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, DynamicLayout: "auto", DynamicCardStyle: "flush"},
 		Navigation: NavigationConfig{ClickOpensInBackground: true, BackgroundFeedback: "auto", OpenUserInBackground: false, OpenRelatedInBackground: false, StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit", ShowMessageBadge: true, ShowDynamicBadge: true, ShowWatchLaterBadge: false, ShowFavoritesBadge: false},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .95, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
-			DanmakuFontSize: 22, DanmakuSpeed: "normal", DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", DanmakuBold: true, RememberRate: true,
+			DanmakuFontSize: 22, DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", DanmakuBold: true, RememberRate: true,
 			PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			OverlayMaterial: "liquid", GlassStrength: 65, AutoPlayNext: "queue", DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
@@ -366,11 +344,8 @@ func DefaultConfig() Config {
 	}
 }
 
-type ConfigStore struct{}
-
-func (ConfigStore) Load(path string) (Config, error) {
+func Load(path string) (Config, error) {
 	cfg := DefaultConfig()
-	cfg.Player.DanmakuSpeedScale = 0
 	_, err := toml.DecodeFile(path, &cfg)
 	if errors.Is(err, os.ErrNotExist) {
 		return DefaultConfig(), nil
@@ -459,19 +434,7 @@ func (ConfigStore) Load(path string) (Config, error) {
 	if !(p.DanmakuArea >= .1 && p.DanmakuArea <= 1) {
 		p.DanmakuArea = pdefaults.DanmakuArea
 	}
-	if !slices.Contains([]string{"slow", "normal", "fast"}, p.DanmakuSpeed) {
-		p.DanmakuSpeed = pdefaults.DanmakuSpeed
-	}
-	if p.DanmakuSpeedScale == 0 {
-		switch p.DanmakuSpeed {
-		case "slow":
-			p.DanmakuSpeedScale = 0.75
-		case "fast":
-			p.DanmakuSpeedScale = 1.35
-		default:
-			p.DanmakuSpeedScale = pdefaults.DanmakuSpeedScale
-		}
-	} else if !(p.DanmakuSpeedScale >= .5 && p.DanmakuSpeedScale <= 2.5) {
+	if !(p.DanmakuSpeedScale >= .5 && p.DanmakuSpeedScale <= 2.5) {
 		p.DanmakuSpeedScale = pdefaults.DanmakuSpeedScale
 	}
 	// The old default "stroke" now selects enhanced. Keep an explicit opt-out.
@@ -553,12 +516,10 @@ func (ConfigStore) Load(path string) (Config, error) {
 	cfg.Filter = normalizeFilter(cfg.Filter)
 	return cfg, nil
 }
-func (ConfigStore) Save(path string, cfg Config) error {
+
+func Save(path string, cfg Config) error {
 	return writeAtomic(path, func(w io.Writer) error { return toml.NewEncoder(w).Encode(cfg) })
 }
-
-func Load(path string) (Config, error)   { return ConfigStore{}.Load(path) }
-func Save(path string, cfg Config) error { return ConfigStore{}.Save(path, cfg) }
 
 func writeAtomic(path string, encode func(io.Writer) error) error {
 	dir := filepath.Dir(path)

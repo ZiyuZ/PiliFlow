@@ -22,8 +22,7 @@ func mediaSourceEqual(a, b MediaSource) bool {
 }
 
 // Controller is the single reactive playback controller the UI talks to.
-// It owns one Backend and its ui.VideoPlayer; future multi-slot pooling
-// stays inside Controller so callers never manage engines directly.
+// It owns one Backend and its ui.VideoPlayer, including pooled playback.
 //
 // Methods run on the main (UI) thread. Signals are refreshed synchronously
 // after every command and, while frames tick, from the engine's Frame
@@ -340,16 +339,12 @@ func (c *Controller) SetLoop(on bool) {
 	c.Loop.Set(on)
 }
 
-// Screenshot saves the current video frame to path through the backend.
 // PrepareScreenshot resolves the active slot on the UI thread. The worker
-// must never follow a mutable pool or hybrid selection after a tab switch.
+// must never follow a mutable pool selection after a tab switch.
 func (c *Controller) PrepareScreenshot() func(string) error {
 	target := c.backend
 	if pool, ok := target.(*PoolBackend); ok && pool.active != nil {
 		target = pool.active.backend
-	}
-	if hybrid, ok := target.(*HybridBackend); ok {
-		target = hybrid.active
 	}
 	if !c.closed {
 		switch b := target.(type) {
@@ -372,28 +367,6 @@ func (c *Controller) Screenshot(path string) error {
 	return errors.New("player: screenshot unsupported")
 }
 
-// ColdSlot snapshots the factory on the UI thread. Only the factory runs
-// in a worker. The installer must be called on the UI thread, and rejects
-// a slot which was reassigned or closed while the engine was starting.
-func (c *Controller) ColdSlot() (func() (Backend, error), func(Backend, error) bool) {
-	p, ok := c.backend.(*PoolBackend)
-	if !ok || c.closed || p.active == nil {
-		return nil, nil
-	}
-	slot, key := p.active, p.active.key
-	h, ok := slot.backend.(*HybridBackend)
-	if !ok || h.real != nil || h.realFactory == nil {
-		return nil, nil
-	}
-	return h.realFactory, func(backend Backend, err error) bool {
-		if c.closed || p.active != slot || slot.key != key || h.real != nil {
-			return false
-		}
-		h.installReal(backend, err)
-		return true
-	}
-}
-
 // ActivateSlot reports whether key was already loaded in the pool.
 func (c *Controller) ActivateSlot(key string) bool {
 	if c.closed {
@@ -413,13 +386,8 @@ func (c *Controller) ActivateSlot(key string) bool {
 		c.playing = false
 		c.resetDropWindow()
 		c.ErrText.Set("")
-		c.player.SetVolume(c.Volume.Peek())
-		c.player.SetMuted(c.Muted.Peek())
-		c.player.SetRate(c.Rate.Peek())
-		c.player.SetLoop(c.Loop.Peek())
-		c.backend.SetAudioOnly(c.AudioOnly.Peek())
+		// The pool has already attached the engine with the current settings.
 		c.syncState(true)
-		c.syncDiagnostics(true)
 		return true
 	}
 	c.loaded = false

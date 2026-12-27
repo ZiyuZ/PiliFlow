@@ -47,38 +47,8 @@ func parseID(id string) (string, int64, bool) {
 
 // ParseLiveTarget extracts a live room ID from a live.bilibili.com URL.
 func ParseLiveTarget(input string) (int64, bool) {
-	input = strings.TrimSpace(input)
-	if input == "" {
-		return 0, false
-	}
-	if !strings.Contains(input, "://") {
-		input = "https://" + strings.TrimPrefix(input, "//")
-	}
-	u, err := url.Parse(input)
-	if err != nil || u.User != nil || u.Port() != "" {
-		return 0, false
-	}
-	if u.Scheme != "https" && u.Scheme != "http" {
-		return 0, false
-	}
-	switch strings.ToLower(u.Hostname()) {
-	case "live.bilibili.com", "www.live.bilibili.com", "m.live.bilibili.com":
-	default:
-		return 0, false
-	}
-	for _, seg := range strings.Split(strings.Trim(u.Path, "/"), "/") {
-		if seg == "" {
-			continue
-		}
-		n, err := strconv.ParseInt(seg, 10, 64)
-		if err == nil {
-			if n > 0 {
-				return n, true
-			}
-			return 0, false
-		}
-	}
-	return 0, false
+	t, ok := ParseLink(input)
+	return t.RoomID, ok && t.RoomID > 0
 }
 
 // ParseVideoTarget resolves opaque short codes with a bounded, cookie-free request.
@@ -189,8 +159,15 @@ func resolveLink(ctx context.Context, transport http.RoundTripper, input string,
 			mid := pathID(p)
 			return LinkTarget{MID: mid}, mid > 0
 		case "live.bilibili.com", "www.live.bilibili.com", "m.live.bilibili.com":
-			id, ok := ParseLiveTarget(u.String())
-			return LinkTarget{RoomID: id}, ok
+			for part := range strings.SplitSeq(p, "/") {
+				if id, err := strconv.ParseInt(part, 10, 64); err == nil {
+					if id > 0 {
+						return LinkTarget{RoomID: id}, true
+					}
+					break
+				}
+			}
+			return LinkTarget{}, false
 		case "bilibili.com", "www.bilibili.com", "m.bilibili.com":
 			if id, ok := strings.CutPrefix(p, "bangumi/play/"); ok {
 				return pgcTarget(id)

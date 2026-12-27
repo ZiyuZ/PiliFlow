@@ -60,6 +60,7 @@ type Backend struct {
 	closing            atomic.Bool
 	closeErr           error
 	defaultAgent       string
+	preview            bool
 
 	mu                                     sync.Mutex
 	wake                                   func()
@@ -90,10 +91,10 @@ func New(cfg Config) (*Backend, error) {
 	if b.handle == 0 {
 		return nil, errors.New("mpv_create failed")
 	}
-	if cfg.HWDec == "" {
+	if cfg.HWDec == "" || cfg.HWDec == "auto" {
 		cfg.HWDec = "d3d11va,auto"
 	}
-	for k, v := range map[string]string{
+	options := map[string]string{
 		"vo": "libmpv", "hwdec": cfg.HWDec, "hwdec-codecs": "all", "keep-open": "yes", "idle": "yes",
 		"audio-pitch-correction": "yes", "osd-level": "0",
 		// Keep the selected track alive across gaps between Windows endpoints.
@@ -102,7 +103,17 @@ func New(cfg Config) (*Backend, error) {
 		"cache": "yes", "demuxer-max-bytes": "64MiB", "demuxer-max-back-bytes": "32MiB",
 		"hr-seek": "yes", "network-timeout": "15", "vd-lavc-dr": "yes",
 		"demuxer-lavf-o": "reconnect=1,reconnect_streamed=1,reconnect_delay_max=3",
-	} {
+	}
+	if cfg.Preview {
+		b.preview = true
+		b.viewW, b.viewH = 640, 360
+		options["length"] = "15"
+		options["hwdec"] = "no"
+		options["cache-secs"] = "2"
+		options["demuxer-max-bytes"] = "1MiB"
+		options["demuxer-max-back-bytes"] = "0"
+	}
+	for k, v := range options {
 		code := l.option(b.handle, k, v)
 		runtime.KeepAlive(k)
 		runtime.KeepAlive(v)
@@ -136,9 +147,12 @@ func New(cfg Config) (*Backend, error) {
 		runtime.KeepAlive(version)
 	}
 	callbacks.Store(b.id, b)
-	b.gpu, err = newDevice()
-	if err == nil {
-		err = b.createRenderer("d3d11")
+	// A small cover doesn't need another D3D device on every hover.
+	if !cfg.Preview {
+		b.gpu, err = newDevice()
+		if err == nil {
+			err = b.createRenderer("d3d11")
+		}
 	}
 	if err != nil {
 		log.Printf("mpv: D3D11 unavailable (%v), using software BGRA", err)
@@ -146,14 +160,15 @@ func New(cfg Config) (*Backend, error) {
 			b.gpu.close()
 			b.gpu = nil
 		}
+	}
+	if b.gpu == nil {
 		if err = b.createRenderer("sw"); err != nil {
 			return nil, err
 		}
 		if err = b.property("hwdec", "no"); err != nil {
 			return nil, err
 		}
-	}
-	if b.gpu != nil {
+	} else {
 		if err := b.SetRenderQuality(cfg.RenderQuality); err != nil {
 			log.Printf("mpv: render quality %q: %v", cfg.RenderQuality, err)
 		}
@@ -676,7 +691,11 @@ func (b *Backend) load(src player.MediaSource) error {
 	if err := b.setList("audio-files", audio); err != nil {
 		return err
 	}
-	if err := b.property("aid", "auto"); err != nil {
+	aid := "auto"
+	if b.preview {
+		aid = "no"
+	}
+	if err := b.property("aid", aid); err != nil {
 		return err
 	}
 	analyze := "0"

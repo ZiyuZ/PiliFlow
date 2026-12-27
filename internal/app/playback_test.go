@@ -80,7 +80,7 @@ func TestIncognitoPlaybackAndSession(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "session.json")
 			flush := a.AttachSessionPersistence(path, "home")
 			a.searchHistory.Set([]string{"private query"})
-			a.tabs.OpenUser(tabs.UserSnapshot{MID: 42, Name: "private user"}, false)
+			a.tabs.OpenUser(tabs.UserSnapshot{MID: 42, Name: "private user"})
 			a.auth.Set(AuthSnapshot{Status: AuthSignedIn})
 			a.history = []tabs.VideoSnapshot{{ID: "BV1", PositionSec: 4}}
 			a.seek(23 * time.Second)

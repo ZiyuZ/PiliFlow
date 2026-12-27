@@ -165,7 +165,7 @@ func (a *App) loadThread(api commentAPI, b *commentState, c bili.Comment) {
 				if page == 1 {
 					v.Replies = r.rows
 				} else {
-					v.Replies = append(slices.Clip(v.Replies), r.rows...)
+					v.Replies = mergePage(v.Replies, r.rows, commentKey)
 				}
 			}
 		}
@@ -181,7 +181,7 @@ func (a *App) loadComments(b *commentState, list commentList) {
 	if old := b.comments.Peek(); old != nil && b.commentsBusy() && !(old.loading && old.order != list.order) {
 		return
 	}
-	if list.next == 0 {
+	if list.next.Empty() {
 		clear(b.threads)
 		b.replying.Set(nil)
 	}
@@ -193,12 +193,12 @@ func (a *App) loadComments(b *commentState, list commentList) {
 	list.loading = true
 	list.err = nil
 	b.comments.Set(&list)
-	client, hot, cursor := a.bili, list.order == 0, list.next
+	client, oid, typ := a.bili, b.oid, b.typ
 	fetchPlayback(a, ctx, func(ctx context.Context) (commentList, error) {
-		rows, total, next, err := client.FetchCommentsByType(ctx, b.oid, b.typ, hot, cursor)
+		rows, total, next, err := client.FetchCommentsByType(ctx, oid, typ, list.order == 0, list.next)
 		out := list
 		if err == nil {
-			out.items = append(out.items[:len(out.items):len(out.items)], rows...)
+			out.items = mergePage(list.items, rows, commentKey)
 			out.next, out.total = next, total
 		}
 		return out, err
@@ -208,3 +208,6 @@ func (a *App) loadComments(b *commentState, list commentList) {
 		b.comments.Set(&out)
 	})
 }
+
+// Pinned and ranked comments can overlap both within and across pages.
+func commentKey(c bili.Comment) (int64, bool) { return c.RPID, true }

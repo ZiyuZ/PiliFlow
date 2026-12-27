@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,9 +45,6 @@ func LiveHeaders() map[string]string {
 	}
 }
 
-// LiveHeaders delegates to the package-level header set for compatibility.
-func (c *Client) LiveHeaders() map[string]string { return LiveHeaders() }
-
 func (c *Client) liveGet(ctx context.Context, path string, q url.Values, out any) error {
 	_, err := c.callWithOptions(ctx, liveAPI+path, q, nil, out, requestOptions{cookies: true, headers: LiveHeaders()})
 	return err
@@ -60,20 +55,7 @@ func (c *Client) liveSignedGet(ctx context.Context, path string, q url.Values, o
 	if err != nil {
 		return err
 	}
-	_, err = c.callWithOptions(ctx, liveAPI+path, params, nil, out, requestOptions{cookies: true, headers: LiveHeaders()})
-	return err
-}
-
-func isLiveRiskError(err error) bool {
-	if err == nil || errors.Is(err, ErrRateLimited) {
-		return false
-	}
-	var apiErr *APIError
-	if errors.As(err, &apiErr) && apiErr.Code == -352 {
-		return true
-	}
-	var httpErr *HTTPError
-	return errors.As(err, &httpErr) && httpErr.Status == http.StatusPreconditionFailed
+	return c.liveGet(ctx, path, params, out)
 }
 
 func extractLiveWebID(body []byte) string {
@@ -138,7 +120,6 @@ type liveRoomListEntry struct {
 	ParentName       string `json:"parent_name"`
 	Online           int64  `json:"online"`
 	LiveStatus       int    `json:"live_status"`
-	TextSmall        string `json:"text_small"`
 }
 
 func (e liveRoomListEntry) room() LiveRoom {
@@ -239,7 +220,7 @@ func (c *Client) fetchLiveHot(ctx context.Context, page int) ([]LiveRoom, bool, 
 	if err == nil {
 		return liveRooms(d.List), d.HasMore != 0 || len(d.List) >= 24, nil
 	}
-	if !isLiveRiskError(err) {
+	if !retryableWBIError(err) {
 		return nil, false, err
 	}
 	c.clearCooldown(path)
@@ -253,7 +234,7 @@ func (c *Client) fetchLiveHot(ctx context.Context, page int) ([]LiveRoom, bool, 
 	if recErr == nil {
 		return rooms, hasMore, nil
 	}
-	rooms, hasMore, listErr := c.fetchLiveHotList(ctx, page)
+	rooms, hasMore, listErr := c.liveAreaPage(ctx, 0, page, false)
 	if listErr == nil {
 		return rooms, hasMore, nil
 	}
@@ -286,20 +267,21 @@ func (c *Client) fetchLiveHotRecommend(ctx context.Context, page int) ([]LiveRoo
 	return decodeLiveRoomFallback(raw)
 }
 
-func (c *Client) fetchLiveHotList(ctx context.Context, page int) ([]LiveRoom, bool, error) {
-	const path = "/xlive/web-interface/v1/second/getList"
+const liveAreaPath = "/xlive/web-interface/v1/second/getList"
+
+func (c *Client) liveAreaPage(ctx context.Context, parentAreaID, page int, refresh bool) ([]LiveRoom, bool, error) {
 	q := url.Values{
 		"platform":       {"web"},
-		"parent_area_id": {"0"},
+		"parent_area_id": {strconv.Itoa(parentAreaID)},
 		"area_id":        {"0"},
 		"sort_type":      {""},
 		"page":           {strconv.Itoa(page)},
 	}
-	if webID := c.fetchLiveWebID(ctx, false); webID != "" {
+	if webID := c.fetchLiveWebID(ctx, refresh); webID != "" {
 		q.Set("w_webid", webID)
 	}
 	var d liveListData
-	if err := c.liveSignedGet(ctx, path, q, &d); err != nil {
+	if err := c.liveSignedGet(ctx, liveAreaPath, q, &d); err != nil {
 		return nil, false, err
 	}
 	return liveRooms(d.List), d.HasMore != 0, nil
@@ -308,42 +290,20 @@ func (c *Client) fetchLiveHotList(ctx context.Context, page int) ([]LiveRoom, bo
 // fetchLiveArea implements area lists (分区): primary second/getList with WBI
 // signing and w_webid, one refresh/retry on risk control, then Area/getRoomList.
 func (c *Client) fetchLiveArea(ctx context.Context, parentAreaID, page int) ([]LiveRoom, bool, error) {
-	const path = "/xlive/web-interface/v1/second/getList"
-	buildQuery := func(webID string) url.Values {
-		q := url.Values{
-			"platform":       {"web"},
-			"parent_area_id": {strconv.Itoa(parentAreaID)},
-			"area_id":        {"0"},
-			"sort_type":      {""},
-			"page":           {strconv.Itoa(page)},
-		}
-		if webID != "" {
-			q.Set("w_webid", webID)
-		}
-		return q
+	rooms, more, err := c.liveAreaPage(ctx, parentAreaID, page, false)
+	if !retryableWBIError(err) {
+		return rooms, more, err
 	}
-	webID := c.fetchLiveWebID(ctx, false)
-	var d liveListData
-	err := c.liveSignedGet(ctx, path, buildQuery(webID), &d)
-	if isLiveRiskError(err) {
-		c.clearCooldown(path)
-		c.resetWBI()
-		webID = c.fetchLiveWebID(ctx, true)
-		d = liveListData{}
-		err = c.liveSignedGet(ctx, path, buildQuery(webID), &d)
-		if err == nil {
-			return liveRooms(d.List), d.HasMore != 0, nil
-		}
-		rooms, hasMore, fallbackErr := c.fetchLiveAreaList(ctx, parentAreaID, page)
-		if fallbackErr == nil {
-			return rooms, hasMore, nil
-		}
-		return nil, false, err
+	c.clearCooldown(liveAreaPath)
+	c.resetWBI()
+	rooms, more, err = c.liveAreaPage(ctx, parentAreaID, page, true)
+	if err == nil {
+		return rooms, more, nil
 	}
-	if err != nil {
-		return nil, false, err
+	if rooms, more, fallbackErr := c.fetchLiveAreaList(ctx, parentAreaID, page); fallbackErr == nil {
+		return rooms, more, nil
 	}
-	return liveRooms(d.List), d.HasMore != 0, nil
+	return nil, false, err
 }
 
 func (c *Client) fetchLiveAreaList(ctx context.Context, parentAreaID, page int) ([]LiveRoom, bool, error) {
@@ -529,7 +489,12 @@ func (c *Client) FetchLivePlayStream(ctx context.Context, roomID int64, preferQN
 			labels[desc.QN] = desc.Desc
 		}
 	}
+	// Track all available qualities while selecting one playable variant.
+	// Equal ranks keep the server's ordering, including its preferred CDN.
 	available := make(map[int]bool)
+	var urls []string
+	var best [3]int
+	var chosenQN int
 	for _, proto := range p.Stream {
 		for _, format := range proto.Format {
 			for _, codec := range format.Codec {
@@ -541,81 +506,35 @@ func (c *Client) FetchLivePlayStream(ctx context.Context, roomID int64, preferQN
 						available[qn] = true
 					}
 				}
-			}
-		}
-	}
-
-	streams := append([]livePlayProtocol(nil), p.Stream...)
-	sort.SliceStable(streams, func(i, j int) bool {
-		return liveProtocolRank(streams[i].ProtocolName) < liveProtocolRank(streams[j].ProtocolName)
-	})
-
-	var (
-		urls     []string
-		chosenQN int
-		found    bool
-		seenURL  = make(map[string]struct{})
-	)
-	for _, proto := range streams {
-		formats := append([]livePlayFormat(nil), proto.Format...)
-		sort.SliceStable(formats, func(i, j int) bool {
-			return liveFormatRank(formats[i].FormatName) < liveFormatRank(formats[j].FormatName)
-		})
-		for _, format := range formats {
-			codecs := append([]livePlayCodec(nil), format.Codec...)
-			sort.SliceStable(codecs, func(i, j int) bool {
-				return liveCodecRank(codecs[i].CodecName) < liveCodecRank(codecs[j].CodecName)
-			})
-			for _, codec := range codecs {
+				rank := [3]int{liveProtocolRank(proto.ProtocolName), liveFormatRank(format.FormatName), liveCodecRank(codec.CodecName)}
+				if len(urls) != 0 && slices.Compare(rank[:], best[:]) >= 0 {
+					continue
+				}
 				var candidate []string
 				for _, info := range codec.URLInfo {
 					full := liveFullURL(info.Host, codec.BaseURL, info.Extra)
-					if full == "" {
-						continue
+					if full != "" && !slices.Contains(candidate, full) {
+						candidate = append(candidate, full)
 					}
-					if _, ok := seenURL[full]; ok {
-						continue
-					}
-					seenURL[full] = struct{}{}
-					candidate = append(candidate, full)
 				}
-				if len(candidate) == 0 {
-					continue
+				if len(candidate) > 0 {
+					urls, chosenQN, best = candidate, codec.CurrentQN, rank
 				}
-				urls = candidate
-				chosenQN = codec.CurrentQN
-				found = true
-				break
 			}
-			if found {
-				break
-			}
-		}
-		if found {
-			break
 		}
 	}
-	if !found {
+	if len(urls) == 0 {
 		return LiveStream{}, errors.New("bili: no playable live stream")
 	}
 	if chosenQN <= 0 {
 		chosenQN = preferQN
 	}
-	available[chosenQN] = true
-
-	label := func(qn int) string {
-		return first(labels[qn], fmt.Sprintf("QN %d", qn))
-	}
-	qualities := make([]QualityOption, 0, len(available))
-	for qn := range available {
-		qualities = append(qualities, QualityOption{QN: qn, Label: label(qn)})
-	}
-	sort.Slice(qualities, func(i, j int) bool { return qualities[i].QN > qualities[j].QN })
+	label, qualities := qualityOptions(labels, available, chosenQN)
 
 	return LiveStream{
 		URLs:      urls,
 		QN:        chosenQN,
-		QNLabel:   label(chosenQN),
+		QNLabel:   label,
 		Qualities: qualities,
 		Headers:   LiveHeaders(),
 	}, nil
@@ -626,10 +545,7 @@ func (c *Client) FetchLiveDanmakuInfo(ctx context.Context, roomID int64) (LiveDa
 	if err := c.EnsureBuvid(ctx); err != nil {
 		return LiveDanmakuInfo{}, err
 	}
-	params, err := c.SignWBI(ctx, url.Values{"id": {num(roomID)}, "type": {"0"}})
-	if err != nil {
-		return LiveDanmakuInfo{}, err
-	}
+	q := url.Values{"id": {num(roomID)}, "type": {"0"}}
 	var d struct {
 		Token    string `json:"token"`
 		HostList []struct {
@@ -638,7 +554,7 @@ func (c *Client) FetchLiveDanmakuInfo(ctx context.Context, roomID int64) (LiveDa
 			Port    int    `json:"port"`
 		} `json:"host_list"`
 	}
-	if _, err := c.callWithOptions(ctx, liveAPI+"/xlive/web-room/v1/index/getDanmuInfo", params, nil, &d, requestOptions{cookies: true, headers: LiveHeaders()}); err != nil {
+	if err := c.liveSignedGet(ctx, "/xlive/web-room/v1/index/getDanmuInfo", q, &d); err != nil {
 		return LiveDanmakuInfo{}, err
 	}
 	info := LiveDanmakuInfo{Token: d.Token}

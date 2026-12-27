@@ -221,7 +221,7 @@ func PreviewView(p func() theme.Palette) {
 							Date:     "今天",
 							Duration: "04:12",
 							Caption:  "M5",
-							Art:      4,
+							Art:      demoCover(0),
 						},
 						{
 							Title:    "两行标题省略、时长角标与悬停微浮效果",
@@ -230,7 +230,7 @@ func PreviewView(p func() theme.Palette) {
 							Date:     "12 分钟前",
 							Duration: "12:30",
 							Caption:  "GLASS",
-							Art:      5,
+							Art:      demoCover(1),
 						},
 						{
 							Title:    "MyGo 1.0 原生组件与影院玻璃材质",
@@ -239,7 +239,7 @@ func PreviewView(p func() theme.Palette) {
 							Date:     "昨天",
 							Duration: "08:06",
 							Caption:  "01",
-							Art:      6,
+							Art:      demoCover(2),
 						},
 					}
 					ui.Row().Style(s.Wrap(true), s.Gap(18), s.Align(s.Start)).Children(func() {

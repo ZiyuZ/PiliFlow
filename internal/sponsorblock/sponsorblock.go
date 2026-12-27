@@ -86,13 +86,17 @@ func decode(r io.Reader, cid int64, duration float64) ([]Segment, error) {
 		parts = append(parts, Segment{start, min(end, duration), row.Category})
 	}
 	slices.SortFunc(parts, func(a, b Segment) int { return cmp.Compare(a.Start, b.Start) })
+	// Another category or a highlight between overlapping reports must
+	// not split a single skip into two jumps.
+	last := make(map[string]int)
 	merged := parts[:0]
 	for _, part := range parts {
-		if n := len(merged); n > 0 && part.Category == merged[n-1].Category && part.Start <= merged[n-1].End {
-			merged[n-1].End = max(merged[n-1].End, part.End)
-		} else {
-			merged = append(merged, part)
+		if i, ok := last[part.Category]; ok && part.Start <= merged[i].End {
+			merged[i].End = max(merged[i].End, part.End)
+			continue
 		}
+		last[part.Category] = len(merged)
+		merged = append(merged, part)
 	}
 	return merged, nil
 }

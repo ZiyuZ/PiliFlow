@@ -1,6 +1,7 @@
 package danmaku
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -23,57 +24,25 @@ type clusterKey struct {
 }
 
 type cluster struct {
-	item      bili.DanmakuItem // earliest item's metadata
-	firstSec  float64
-	lastSec   float64
-	canonical string
+	clusterKey
+	item      bili.DanmakuItem // metadata and timestamp of the first message
 	canonLen  int
-	cat       int
-	key       clusterKey
 	count     int
 	rawCounts map[string]int
 	bestRaw   string
-	bestCount int
 }
 
-func newCluster(item bili.DanmakuItem, canon string, cat int) *cluster {
-	c := &cluster{
-		item:      item,
-		firstSec:  item.TimeSec,
-		lastSec:   item.TimeSec,
-		canonical: canon,
-		canonLen:  len([]rune(canon)),
-		cat:       cat,
-		count:     1,
+// Identical messages and singletons need no frequency table. When variants
+// do occur, retain the first spelling to reach the highest count.
+func (c *cluster) add(text string) {
+	if text != c.bestRaw && c.rawCounts == nil {
+		c.rawCounts = map[string]int{c.bestRaw: c.count}
 	}
-	c.key = clusterKey{cat: cat, canon: canon}
-	if item.Text != "" {
-		c.rawCounts = map[string]int{item.Text: 1}
-		c.bestRaw = item.Text
-		c.bestCount = 1
-	}
-	return c
-}
-
-func (c *cluster) add(item bili.DanmakuItem, canon string) {
 	c.count++
-	if item.TimeSec > c.lastSec {
-		c.lastSec = item.TimeSec
-	}
-	if c.canonical == "" && canon != "" {
-		c.canonical = canon
-		c.canonLen = len([]rune(canon))
-		c.key.canon = canon
-	}
-	if item.Text != "" {
-		if c.rawCounts == nil {
-			c.rawCounts = make(map[string]int)
-		}
-		c.rawCounts[item.Text]++
-		n := c.rawCounts[item.Text]
-		if n > c.bestCount {
-			c.bestCount = n
-			c.bestRaw = item.Text
+	if c.rawCounts != nil {
+		c.rawCounts[text]++
+		if c.rawCounts[text] > c.rawCounts[c.bestRaw] {
+			c.bestRaw = text
 		}
 	}
 }
@@ -98,7 +67,6 @@ type Batch struct {
 	// Conservative text extent in em for finding candidates after a seek.
 	// The renderer uses actual shaped advances for movement and expiry.
 	MaxScrollEm float32
-	all         []Bullet
 	active      []*cluster
 }
 
@@ -111,8 +79,13 @@ func Append(previous Batch, items []bili.DanmakuItem, opts Options) Batch {
 	if opts.MergeWindowSec <= 0 {
 		opts.MergeWindowSec = 30
 	}
-	window := opts.MergeWindowSec
-	fuzzy := opts.MergeEnabled && opts.FuzzyMerge
+	// Bilibili usually returns chronological segments. Avoid a copy and sort
+	// in that case, and keep the original order for ties in unordered input.
+	byTime := func(a, b bili.DanmakuItem) int { return cmp.Compare(a.TimeSec, b.TimeSec) }
+	if !slices.IsSortedFunc(items, byTime) {
+		items = slices.Clone(items)
+		slices.SortStableFunc(items, byTime)
+	}
 
 	// Precompile filters.
 	keywords := make([]string, 0, len(opts.BlockKeywords))
@@ -140,227 +113,99 @@ func Append(previous Batch, items []bili.DanmakuItem, opts Options) Batch {
 		}
 	}
 
-	// Sort a copy by time (stable to preserve input order for equal times).
-	sorted := slices.Clone(items)
-	slices.SortStableFunc(sorted, func(a, b bili.DanmakuItem) int {
-		switch {
-		case a.TimeSec < b.TimeSec:
-			return -1
-		case a.TimeSec > b.TimeSec:
-			return 1
-		default:
-			return 0
-		}
-	})
-
+	// Copy only the finalized prefix. The previous tail can still merge with
+	// this segment, so rebuild it from independent copies of its clusters.
+	n := len(previous.Bullets) - len(previous.active)
+	result := Batch{Bullets: make([]Bullet, n, len(previous.Bullets)+len(items)), MaxScrollEm: previous.MaxScrollEm}
+	copy(result.Bullets, previous.Bullets[:n])
 	var active []*cluster
-	head := 0
-	var all []*cluster
-	hash := make(map[clusterKey]*cluster)
+	exact := make(map[clusterKey]*cluster)
 	for _, old := range previous.active {
 		c := *old
 		c.rawCounts = maps.Clone(old.rawCounts)
-		all = append(all, &c)
 		active = append(active, &c)
-		if c.canonical != "" {
-			hash[c.key] = &c
+		if c.canon != "" {
+			exact[c.clusterKey] = &c
 		}
 	}
 
-	for _, item := range sorted {
+	for _, item := range items {
+		// Some protobuf entries omit mode. Keep the renderer and filters
+		// on the same default scrolling mode.
+		if item.Mode == 0 {
+			item.Mode = 1
+		}
 		mode := item.Mode
-		if mode == 0 {
-			mode = 1
-		}
-		if mode < 1 || mode > 5 {
+		if mode < 1 || mode > 5 || mode == 5 && opts.BlockTop || mode == 4 && opts.BlockBottom ||
+			modeCategory(mode) == catScroll && opts.BlockScroll {
 			continue
 		}
-		if mode == 5 && opts.BlockTop {
+		if len(keywords) > 0 && containsAny(strings.ToLower(item.Text), keywords...) {
 			continue
 		}
-		if mode == 4 && opts.BlockBottom {
+		if slices.ContainsFunc(regexes, func(re *regexp.Regexp) bool { return re.MatchString(item.Text) }) {
 			continue
-		}
-		if modeCategory(mode) == catScroll && opts.BlockScroll {
-			continue
-		}
-		if len(keywords) > 0 {
-			lower := strings.ToLower(item.Text)
-			blocked := false
-			for _, kw := range keywords {
-				if strings.Contains(lower, kw) {
-					blocked = true
-					break
-				}
-			}
-			if blocked {
-				continue
-			}
-		}
-		if len(regexes) > 0 {
-			blocked := false
-			for _, re := range regexes {
-				if re.MatchString(item.Text) {
-					blocked = true
-					break
-				}
-			}
-			if blocked {
-				continue
-			}
 		}
 		if len(users) > 0 && item.MidHash != "" && users[strings.ToLower(item.MidHash)] {
 			continue
 		}
-		if opts.Scorer != nil && opts.Scorer.Score(item) < opts.MinScore {
-			continue
-		}
-
-		cat := modeCategory(mode)
-		canon := Canonical(item.Text)
-
 		if !opts.MergeEnabled {
-			all = append(all, newCluster(item, canon, cat))
+			result.emit(item, item.Text, 1, false)
 			continue
 		}
 
-		// Expire clusters whose earliest bullet has fallen outside the window.
-		// Because LastSec >= FirstSec, a cluster expires once item.TimeSec -
-		// FirstSec exceeds the window; creation order is time order so we can
-		// pop from the front in amortized O(1).
-		for head < len(active) && item.TimeSec-active[head].firstSec > window {
-			c := active[head]
-			if c.canonical != "" && hash[c.key] == c {
-				delete(hash, c.key)
-			}
-			active[head] = nil
-			head++
-		}
-		if head > 512 && head*2 > len(active) {
-			active = append([]*cluster(nil), active[head:]...)
-			head = 0
+		// Clusters expire in creation order. Emit each as it leaves the
+		// window instead of retaining a second list for the entire segment.
+		for len(active) > 0 && item.TimeSec-active[0].item.TimeSec > opts.MergeWindowSec {
+			c := active[0]
+			result.emit(c.item, c.bestRaw, c.count, opts.EnlargeMerged)
+			delete(exact, c.clusterKey)
+			active[0] = nil
+			active = active[1:]
 		}
 
-		var match *cluster
-		if canon != "" {
-			key := clusterKey{cat: cat, canon: canon}
-			if c, ok := hash[key]; ok {
-				match = c
-			}
-			if match == nil && fuzzy {
-				canonLen := len([]rune(canon))
-				start := len(active) - 64
-				if start < head {
-					start = head
-				}
-				for i := len(active) - 1; i >= start; i-- {
-					c := active[i]
-					if c.cat != cat || c.canonical == "" {
-						continue
-					}
-					// Cheap length pre-check before Levenshtein.
-					minLen := canonLen
-					if c.canonLen < minLen {
-						minLen = c.canonLen
-					}
-					if minLen < 4 {
-						continue
-					}
-					limit := 1
-					if minLen >= 8 {
-						limit = 2
-					}
-					diff := canonLen - c.canonLen
-					if diff < 0 {
-						diff = -diff
-					}
-					if diff > limit {
-						continue
-					}
-					if Similar(canon, c.canonical) {
-						match = c
-						break
-					}
-				}
-			}
-		}
-
-		if match != nil {
-			match.add(item, canon)
+		key := clusterKey{modeCategory(mode), Canonical(item.Text)}
+		if match := exact[key]; match != nil {
+			match.add(item.Text)
 			continue
 		}
-
-		c := newCluster(item, canon, cat)
-		all = append(all, c)
-		active = append(active, c)
-		if canon != "" {
-			hash[c.key] = c
-		}
-	}
-
-	// Creation order is chronological, including ties. Reuse finalized
-	// bullets without re-scoring or normalizing their source items.
-	n := len(previous.all) - len(previous.active)
-	bullets := make([]Bullet, n, n+len(all))
-	copy(bullets, previous.all[:n])
-	maxScrollEm := previous.MaxScrollEm
-	for _, c := range all {
-		raw := c.bestRaw
-		display := raw
-		if c.count > 1 {
-			display = fmt.Sprintf("%s ×%d", raw, c.count)
-		}
-		scale := float32(1)
-		if opts.EnlargeMerged && c.count > 1 {
-			s := float32(1.0) + 0.08*float32(math.Log2(float64(c.count)))
-			if s > 1.38 {
-				s = 1.38
-			}
-			scale = s
-		}
-		var scrollEm float32
-		if c.cat == catScroll {
-			scrollEm = 2 * float32(utf8.RuneCountInString(display)) * scale
-			maxScrollEm = max(maxScrollEm, scrollEm)
-		}
-		bullets = append(bullets, Bullet{
-			ID:          c.item.ID,
-			TimeSec:     c.firstSec,
-			Mode:        c.item.Mode,
-			FontSize:    c.item.FontSize,
-			Color:       c.item.Color,
-			MidHash:     c.item.MidHash,
-			RawText:     raw,
-			DisplayText: display,
-			Count:       c.count,
-			Scale:       scale,
-			ScrollEm:    scrollEm,
-		})
-	}
-
-	result := Batch{all: bullets, active: active[head:], MaxScrollEm: maxScrollEm}
-	if opts.DensityLimit > 0 {
-		const onScreenSec = 6.0
-		kept := make([]Bullet, 0, len(bullets))
-		var activeTimes []float64
-		for _, b := range bullets {
-			w := 0
-			for _, t := range activeTimes {
-				if b.TimeSec-t <= onScreenSec {
-					activeTimes[w] = t
-					w++
-				}
-			}
-			activeTimes = activeTimes[:w]
-			if len(activeTimes) >= opts.DensityLimit {
+		length := 0
+		if opts.FuzzyMerge {
+			length = utf8.RuneCountInString(key.canon)
+			if match := fuzzyMatch(active, key, length); match != nil {
+				match.add(item.Text)
 				continue
 			}
-			activeTimes = append(activeTimes, b.TimeSec)
-			kept = append(kept, b)
 		}
-		bullets = kept
+		c := &cluster{clusterKey: key, item: item, canonLen: length, count: 1, bestRaw: item.Text}
+		active = append(active, c)
+		if key.canon != "" {
+			exact[key] = c
+		}
 	}
-
-	result.Bullets = bullets
+	result.active = active
+	for _, c := range active {
+		result.emit(c.item, c.bestRaw, c.count, opts.EnlargeMerged)
+	}
 	return result
+}
+
+func (b *Batch) emit(item bili.DanmakuItem, raw string, count int, enlarge bool) {
+	display, scale := raw, float32(1)
+	if count > 1 {
+		display = fmt.Sprintf("%s ×%d", raw, count)
+		if enlarge {
+			scale = min(1.38, 1+0.08*float32(math.Log2(float64(count))))
+		}
+	}
+	var scrollEm float32
+	if modeCategory(item.Mode) == catScroll {
+		scrollEm = 2 * float32(utf8.RuneCountInString(display)) * scale
+		b.MaxScrollEm = max(b.MaxScrollEm, scrollEm)
+	}
+	b.Bullets = append(b.Bullets, Bullet{
+		ID: item.ID, TimeSec: item.TimeSec, Mode: item.Mode, FontSize: item.FontSize,
+		Color: item.Color, MidHash: item.MidHash, RawText: raw, DisplayText: display,
+		Count: count, Scale: scale, ScrollEm: scrollEm,
+	})
 }

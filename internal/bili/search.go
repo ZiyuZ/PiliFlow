@@ -16,12 +16,17 @@ var highlight = regexp.MustCompile(`(?i)</?em\b[^>]*>`)
 var htmlTags = regexp.MustCompile(`(?s)<[^>]*>`)
 
 func stripHTML(s string) string {
-	return html.UnescapeString(highlight.ReplaceAllString(htmlTags.ReplaceAllString(s, ""), ""))
+	return html.UnescapeString(htmlTags.ReplaceAllString(s, ""))
+}
+
+func searchText(s string) string {
+	return html.UnescapeString(highlight.ReplaceAllString(s, ""))
 }
 
 type searchVideoResult struct {
 	Bvid, Title, Author, Pic, Description, Duration string
-	Aid, Mid, Play, Pubdate                         int64
+	Aid, Mid, Pubdate                               int64
+	Play                                            flexInt64
 	VideoReview                                     int64   `json:"video_review"`
 	PlaybackPercent                                 float64 `json:"playback_position"`
 	Face                                            string  `json:"upic"`
@@ -34,14 +39,14 @@ func (v searchVideoResult) item() (VideoItem, bool) {
 	return VideoItem{
 		BVID:            v.Bvid,
 		AID:             v.Aid,
-		Title:           html.UnescapeString(highlight.ReplaceAllString(v.Title, "")),
+		Title:           searchText(v.Title),
 		Author:          v.Author,
 		AuthorMID:       v.Mid,
 		AuthorFace:      mediaURL(v.Face),
 		CoverURL:        mediaURL(v.Pic),
 		DurationSec:     duration(v.Duration),
 		PlaybackPercent: v.PlaybackPercent,
-		Views:           v.Play,
+		Views:           int64(v.Play),
 		Danmaku:         v.VideoReview,
 		PubDate:         v.Pubdate,
 		Desc:            v.Description,
@@ -89,13 +94,12 @@ func (c *Client) SearchUsers(ctx context.Context, keyword string, page int) ([]S
 	}
 	var d struct {
 		Result []struct {
-			Mid      int64
-			Uname    string
-			Upic     string
-			Usign    string
-			Fans     int64
-			Videos   int64
-			IsUpuser bool `json:"is_upuser"`
+			Mid    int64
+			Uname  string
+			Upic   string
+			Usign  string
+			Fans   int64
+			Videos int64
 		}
 		NumPages int `json:"num_pages"`
 	}
@@ -106,12 +110,11 @@ func (c *Client) SearchUsers(ctx context.Context, keyword string, page int) ([]S
 	for _, u := range d.Result {
 		users = append(users, SearchUserItem{
 			MID:    u.Mid,
-			Name:   u.Uname,
+			Name:   searchText(u.Uname),
 			Face:   mediaURL(u.Upic),
-			Sign:   u.Usign,
+			Sign:   searchText(u.Usign),
 			Fans:   u.Fans,
 			Videos: u.Videos,
-			IsUp:   u.IsUpuser,
 		})
 	}
 	return users, page < d.NumPages, nil

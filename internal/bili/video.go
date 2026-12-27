@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -120,18 +121,11 @@ type dashTrack struct {
 }
 
 func dedupMediaURLs(values ...string) []string {
-	seen := make(map[string]struct{}, len(values))
 	out := make([]string, 0, len(values))
 	for _, raw := range values {
-		u := mediaURL(strings.TrimSpace(raw))
-		if u == "" {
-			continue
+		if u := mediaURL(raw); u != "" && !slices.Contains(out, u) {
+			out = append(out, u)
 		}
-		if _, ok := seen[u]; ok {
-			continue
-		}
-		seen[u] = struct{}{}
-		out = append(out, u)
 	}
 	return out
 }
@@ -140,8 +134,6 @@ func (t dashTrack) urls() []string {
 	values := append([]string{t.BaseURL, t.Base}, t.Backup...)
 	return dedupMediaURLs(append(values, t.BackupURL...)...)
 }
-
-func (t dashTrack) url() string { return first(t.urls()...) }
 
 func (t dashTrack) codecRank(preferCodec string) int {
 	switch {
@@ -202,14 +194,18 @@ type playData struct {
 func (d playData) audioTracks() []AudioTrack {
 	var tracks []AudioTrack
 	add := func(kind, label string, candidates []dashTrack) {
-		var best dashTrack
+		var urls []string
+		var bandwidth int
 		for _, c := range candidates {
-			if c.url() != "" && (best.url() == "" || c.Bandwidth > best.Bandwidth) {
-				best = c
+			if len(urls) > 0 && c.Bandwidth <= bandwidth {
+				continue
+			}
+			if next := c.urls(); len(next) > 0 {
+				urls, bandwidth = next, c.Bandwidth
 			}
 		}
-		if best.url() != "" {
-			tracks = append(tracks, AudioTrack{kind, label, best.urls()})
+		if len(urls) > 0 {
+			tracks = append(tracks, AudioTrack{kind, label, urls})
 		}
 	}
 	add("standard", "标准", d.Dash.Audio)
@@ -236,6 +232,19 @@ func (s *PlayStream) SelectAudio(preference string) string {
 	return selected.Kind
 }
 
+func qualityOptions(labels map[int]string, available map[int]bool, selected int) (string, []QualityOption) {
+	available[selected] = true
+	options := make([]QualityOption, 0, len(available))
+	for id := range available {
+		if labels[id] == "" {
+			labels[id] = fmt.Sprintf("QN %d", id)
+		}
+		options = append(options, QualityOption{id, labels[id]})
+	}
+	sort.Slice(options, func(i, j int) bool { return options[i].QN > options[j].QN })
+	return labels[selected], options
+}
+
 func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 	labels := map[int]string{}
 	for i, id := range d.Accept {
@@ -246,40 +255,35 @@ func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 	for _, f := range d.Formats {
 		labels[f.Quality] = first(labels[f.Quality], f.New, f.Display)
 	}
-	label := func(id int) string { return first(labels[id], fmt.Sprintf("QN %d", id)) }
 	var s PlayStream
 	var video dashTrack
 	available := map[int]bool{}
 	for _, v := range d.Dash.Video {
-		if v.url() == "" {
+		urls := v.urls()
+		if len(urls) == 0 {
 			continue
 		}
 		available[v.ID] = true
-		if video.url() == "" || v.betterThan(video, qn, preferCodec) {
-			video = v
+		if len(s.VideoURLs) == 0 || v.betterThan(video, qn, preferCodec) {
+			video, s.VideoURLs = v, urls
 		}
 	}
-	if video.url() != "" {
+	if len(s.VideoURLs) > 0 {
 		s.AudioTracks = d.audioTracks()
 		s.SelectAudio("standard")
-		s.VideoURLs = video.urls()
-		s.VideoURL = first(s.VideoURLs...)
 		s.Quality, s.Width, s.Height, s.VideoCodec = video.ID, video.Width, video.Height, video.Codecs
-	} else if len(d.Durl) > 0 && d.Durl[0].URL != "" {
+	} else if len(d.Durl) > 0 {
 		s.VideoURLs = dedupMediaURLs(append([]string{d.Durl[0].URL}, d.Durl[0].BackupURL...)...)
-		s.VideoURL, s.Quality = first(s.VideoURLs...), d.Quality
+		s.Quality = d.Quality
 		for _, id := range d.Accept {
 			available[id] = true
 		}
-	} else {
-		return s, errors.New("bili: no playable stream")
 	}
-	available[s.Quality] = true
-	s.QualityLabel = label(s.Quality)
-	for id := range available {
-		s.Qualities = append(s.Qualities, QualityOption{id, label(id)})
+	if len(s.VideoURLs) == 0 {
+		return PlayStream{}, errors.New("bili: no playable stream")
 	}
-	sort.Slice(s.Qualities, func(i, j int) bool { return s.Qualities[i].QN > s.Qualities[j].QN })
+	s.VideoURL = s.VideoURLs[0]
+	s.QualityLabel, s.Qualities = qualityOptions(labels, available, s.Quality)
 	return s, nil
 }
 
@@ -287,12 +291,15 @@ func (c *Client) FetchPlayStream(ctx context.Context, bvid string, cid int64, pr
 	return c.FetchPlayStreamWithPrefs(ctx, bvid, cid, preferQN, "auto")
 }
 
-func (c *Client) FetchPlayStreamWithPrefs(ctx context.Context, bvid string, cid int64, preferQN int, preferCodec string) (PlayStream, error) {
-	requested := preferQN
-	if requested <= 0 {
-		requested = 127
+func playQuery(bvid string, cid int64, qn int) url.Values {
+	if qn <= 0 {
+		qn = 127
 	}
-	q := url.Values{"bvid": {bvid}, "cid": {num(cid)}, "qn": {strconv.Itoa(requested)}, "fnval": {"4048"}, "fnver": {"0"}, "fourk": {"1"}}
+	return url.Values{"bvid": {bvid}, "cid": {num(cid)}, "qn": {strconv.Itoa(qn)}, "fnval": {"4048"}, "fnver": {"0"}, "fourk": {"1"}}
+}
+
+func (c *Client) FetchPlayStreamWithPrefs(ctx context.Context, bvid string, cid int64, preferQN int, preferCodec string) (PlayStream, error) {
+	q := playQuery(bvid, cid, preferQN)
 	var d playData
 	if err := c.signed(ctx, "/x/player/wbi/playurl", q, &d); err != nil {
 		return PlayStream{}, err

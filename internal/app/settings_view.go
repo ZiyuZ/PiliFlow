@@ -179,6 +179,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					conditionalSettings(func() bool { return !restore.Get() }, func() {
 						settingSelect(a, "启动默认页", "", []string{"首页", "热榜", "动态"}, []string{"home", "hot", "dynamic"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
 					})
+					toggle("首页封面悬停预览", "鼠标停留半秒后静音播放前 15 秒，移开即停止，不计入观看历史", func(c *store.Config) *bool { return &c.Navigation.HomeCoverPreview })
 				})
 				group("点击打开新标签行为", func() {
 					behavior := func(title string, backgroundFirst bool, field func(*store.Config) *bool) {

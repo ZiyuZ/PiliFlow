@@ -3,7 +3,6 @@ package danmaku
 import (
 	"math"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
@@ -11,7 +10,7 @@ import (
 
 func TestChronologicalAppendMatchesFullMerge(t *testing.T) {
 	items := []bili.DanmakuItem{{TimeSec: 2, Text: "第一段"}, {TimeSec: 359, Text: "前方高能"}, {TimeSec: 361, Text: "前方高能!"}, {TimeSec: 365, Text: "前方高能"}, {TimeSec: 399, Text: "前方高能"}}
-	for _, o := range []Options{{}, {MergeEnabled: true, FuzzyMerge: true, EnlargeMerged: true}, {MergeEnabled: true, DensityLimit: 1}} {
+	for _, o := range []Options{{}, {MergeEnabled: true, FuzzyMerge: true, EnlargeMerged: true}, {MergeEnabled: true}} {
 		first := Append(Batch{}, items[:2], o)
 		second := Append(first, items[2:4], o)
 		third := Append(second, items[4:], o)
@@ -83,7 +82,7 @@ func TestProcessFuzzyMergingAndScaleCap(t *testing.T) {
 	}
 }
 
-func TestProcessFiltersAndScorer(t *testing.T) {
+func TestProcessFilters(t *testing.T) {
 	items := []bili.DanmakuItem{
 		{ID: 1, TimeSec: 1, Mode: 5, Text: "顶部"},
 		{ID: 2, TimeSec: 2, Mode: 4, Text: "底部"},
@@ -94,14 +93,11 @@ func TestProcessFiltersAndScorer(t *testing.T) {
 		{ID: 7, TimeSec: 7, Mode: 1, Text: "刷屏广告", MidHash: "cafebabe"},
 		{ID: 8, TimeSec: 8, Mode: 1, Text: "正常弹幕"},
 	}
-	s := &testScorer{}
 	got := Process(items, Options{
 		BlockTop:      true,
 		BlockRegex:    []string{`^\d+$`, "["},
-		BlockKeywords: []string{"spam"},
+		BlockKeywords: []string{"spam", "广告"},
 		BlockUsers:    []string{"deadbeef"},
-		Scorer:        s,
-		MinScore:      0.5,
 	})
 	if len(got) != 3 || got[0].ID != 2 || got[1].ID != 3 || got[2].ID != 8 {
 		t.Fatalf("filters wrong: %+v", got)
@@ -111,15 +107,6 @@ func TestProcessFiltersAndScorer(t *testing.T) {
 	if len(got) != 1 || got[0].ID != 1 {
 		t.Fatalf("mode filters wrong: %+v", got)
 	}
-}
-
-type testScorer struct{}
-
-func (testScorer) Score(item bili.DanmakuItem) float64 {
-	if strings.Contains(item.Text, "广告") {
-		return 0.1
-	}
-	return 0.9
 }
 
 func TestDetectAirdropsDanmakuConsensus(t *testing.T) {

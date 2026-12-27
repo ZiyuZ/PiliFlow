@@ -50,13 +50,11 @@ func TestOnlineColdSlotReady(t *testing.T) {
 func testOnlineColdSlotReady(t *testing.T, failFirst bool) {
 	var calls atomic.Int32
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), func() player.Backend {
-		return player.NewPoolBackend(2, func() player.Backend {
-			return player.NewNativeBackend(func() (player.Backend, error) {
-				if calls.Add(1) == 1 && failFirst {
-					return nil, errors.New("test engine unavailable")
-				}
-				return coldTestBackend{player.NewMockBackend()}, nil
-			})
+		return player.NewNativePool(func(player.RenderOptions) (player.Backend, error) {
+			if calls.Add(1) == 1 && failFirst {
+				return nil, errors.New("test engine unavailable")
+			}
+			return coldTestBackend{player.NewMockBackend()}, nil
 		})
 	})
 	defer a.ctrl.Close()
@@ -99,8 +97,8 @@ func testOnlineColdSlotReady(t *testing.T, failFirst bool) {
 func TestColdSlotDiscardAfterTabChange(t *testing.T) {
 	dispatch := make(chan func(), 2)
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), func() player.Backend {
-		return player.NewPoolBackend(1, func() player.Backend {
-			return player.NewHybridBackend(nil, func() (player.Backend, error) { return player.NewMockBackend(), nil })
+		return player.NewNativePool(func(player.RenderOptions) (player.Backend, error) {
+			return player.NewMockBackend(), nil
 		})
 	})
 	defer a.ctrl.Close()

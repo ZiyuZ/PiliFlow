@@ -2,10 +2,6 @@ package bili
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"slices"
 	"sort"
@@ -65,22 +61,6 @@ type heatData struct {
 
 func (c *Client) FetchHeatmap(ctx context.Context, bvid string, aid, cid int64) (*Heatmap, error) {
 	q := url.Values{"aid": {num(aid)}, "bvid": {bvid}, "cid": {num(cid)}, "r": {"loader"}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://bvc.bilivideo.com/pbp/data?"+q.Encode(), nil)
-	if err != nil {
-		return nil, err
-	}
-	for k, v := range c.StreamHeaders() {
-		req.Header.Set(k, v)
-	}
-	req.Header.Set("Origin", site)
-	res, err := c.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("bili: heatmap HTTP %d", res.StatusCode)
-	}
 	var payload struct {
 		heatData
 		Modules []struct {
@@ -88,7 +68,7 @@ func (c *Client) FetchHeatmap(ctx context.Context, bvid string, aid, cid int64) 
 			Params struct{ Data heatData }
 		}
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 512<<10)).Decode(&payload); err != nil {
+	if err := c.mediaJSON(ctx, "https://bvc.bilivideo.com/pbp/data?"+q.Encode(), 512<<10, &payload); err != nil {
 		return nil, err
 	}
 	d := payload.heatData

@@ -200,17 +200,7 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 				rows, next.more, err = client.Followings(ctx, uid, d.page+1, q)
 			}
 			if err == nil {
-				seen := make(map[int64]bool, len(d.rows))
-				for _, r := range d.rows {
-					seen[r.MID] = true
-				}
-				next.rows = d.rows[:len(d.rows):len(d.rows)]
-				for _, r := range rows {
-					if r.MID > 0 && !seen[r.MID] {
-						next.rows = append(next.rows, r)
-						seen[r.MID] = true
-					}
-				}
+				next.rows = mergePage(d.rows, rows, func(r bili.Following) (int64, bool) { return r.MID, r.MID > 0 })
 				next.more = next.more && len(next.rows) > len(d.rows)
 				next.page++
 			}

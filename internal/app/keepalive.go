@@ -59,6 +59,12 @@ func (a *App) forgetTab(id tabs.TabID) {
 	}
 	a.dropWarm(id)
 	delete(a.playIntent, id)
+	delete(a.tabOrigin, id)
+	a.dropUser(id)
+	if f := a.searches[id]; f != nil {
+		f.reset()
+		delete(a.searches, id)
+	}
 }
 
 func (a *App) clearWarm() {

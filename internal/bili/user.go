@@ -3,8 +3,6 @@ package bili
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"net/http"
 	"net/url"
 	"strconv"
 	"time"
@@ -39,50 +37,17 @@ func (c *Client) FetchUserCard(ctx context.Context, mid int64) (UserCard, error)
 		Follower: followers, Following: d.Card.Attention, ArchiveCount: d.ArchiveCount, Followed: d.Following}, nil
 }
 
-// Space listings may hide a video's play count as "--".
-type playCount int64
-
-func (p *playCount) UnmarshalJSON(b []byte) error {
-	if string(b) == `"--"` {
-		*p = 0
-		return nil
-	}
-	var n json.Number
-	if err := json.Unmarshal(b, &n); err != nil {
-		return err
-	}
-	if n == "" {
-		*p = 0
-		return nil
-	}
-	v, err := n.Int64()
-	*p = playCount(v)
-	return err
-}
-
 type spaceVideosData struct {
 	List struct {
 		VList []struct {
 			BVID, Title, Author, Pic, Length, Description string
 			AID, MID, Created                             int64
-			Play                                          playCount
+			Play                                          flexInt64
 			PlaybackPercent                               float64 `json:"playback_position"`
 			VideoReview                                   int64   `json:"video_review"`
 		}
 	}
 	Page struct{ PN, PS, Count int }
-}
-
-func retryableSpaceError(err error) bool {
-	if errors.Is(err, ErrRateLimited) {
-		return false
-	}
-	var httpErr *HTTPError
-	if errors.As(err, &httpErr) && httpErr.Status == http.StatusPreconditionFailed {
-		return true
-	}
-	var apiErr *APIError
-	return errors.As(err, &apiErr) && apiErr.Code == -352
 }
 
 func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order string, page int) (UserVideosPage, error) {
@@ -120,7 +85,7 @@ func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order string, p
 		d = spaceVideosData{}
 		d.Page.PN, d.Page.PS = page, 30
 		err = c.signedRequestWithHeaders(ctx, "/x/space/wbi/arc/search", q, &d, true, headers)
-		if err == nil || !retryableSpaceError(err) {
+		if !retryableWBIError(err) {
 			break
 		}
 	}

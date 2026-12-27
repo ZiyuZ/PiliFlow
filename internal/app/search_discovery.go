@@ -2,10 +2,7 @@ package app
 
 import (
 	"strconv"
-	"strings"
 
-	"github.com/ZiyuZ/PiliFlow/internal/filter"
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
@@ -28,7 +25,7 @@ func (a *App) searchDiscovery(p theme.Palette, choose func(string)) {
 			title, icon := "最近观看", w.Clock
 			if len(items) == 0 {
 				title, icon = "推荐视频", w.Sparkles
-				items = a.searchRecommendations()
+				items = a.visibleHomeVideos(6)
 			}
 			if len(list) == 0 || len(items) == 0 {
 				searchCategories(p, choose)
@@ -57,34 +54,6 @@ func (a *App) searchDiscovery(p theme.Palette, choose func(string)) {
 	})
 }
 
-// Reuse the home feed. Opening a search tab should not fetch a second
-// recommendation page just to fill the space below trending searches.
-func (a *App) searchRecommendations() []tabs.VideoSnapshot {
-	var items []tabs.VideoSnapshot
-	if home := a.feeds[tabs.SectionHome]; home != nil {
-		if d := home.state.Get(); d != nil {
-			for v := range d.homeVideos {
-				if !a.blocked(v) {
-					items = append(items, v)
-					if len(items) == 6 {
-						break
-					}
-				}
-			}
-		}
-		return items
-	}
-	for _, f := range rankedFilms() {
-		if v := f.snapshot(); !a.blocked(v) {
-			items = append(items, v)
-			if len(items) == 3 {
-				break
-			}
-		}
-	}
-	return items
-}
-
 func searchHeading(p theme.Palette, icon *ui.SVG, label string) {
 	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 		ui.Icon(icon).Style(s.Size(19), s.TextColor(p.AccentText))
@@ -95,8 +64,8 @@ func searchHeading(p theme.Palette, icon *ui.SVG, label string) {
 func (a *App) searchHistoryView(p theme.Palette, choose func(string)) {
 	expanded := ui.NewSignal(false)
 	ui.Dynamic(func() {
-		history := a.searchHistory.Get()
-		if len(history) == 0 || a.cfg.Get().Player.Incognito {
+		history := a.visibleQueries()
+		if len(history) == 0 {
 			return
 		}
 		showAll := expanded.Get()
@@ -187,27 +156,6 @@ func searchCategories(p theme.Palette, choose func(string)) {
 						ui.Text(opt.name).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
 					})
 				})
-			}
-		})
-	})
-}
-
-func (a *App) previewSearch(p theme.Palette, q string, width func() float32) {
-	q = strings.ToLower(strings.TrimSpace(q))
-	ui.Dynamic(func() {
-		var items []tabs.VideoSnapshot
-		for _, f := range catalog {
-			if strings.Contains(strings.ToLower(strings.Join([]string{f.title, f.author, f.caption, categories[f.category]}, " ")), q) && !a.blockedIn(filter.ScopeSearch, f.snapshot()) {
-				items = append(items, f.snapshot())
-			}
-		}
-		if len(items) == 0 {
-			w.StateCard(p, w.Search, "没有匹配的视频", "试试其他关键词，或按回车打开视频链接。", "", nil)
-			return
-		}
-		ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList { return s.Repeat(a.cardColumns(width()), s.Fr(1)) })).Children(func() {
-			for _, v := range items {
-				a.videoCard(p, v)
 			}
 		})
 	})

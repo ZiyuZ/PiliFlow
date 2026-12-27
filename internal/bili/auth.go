@@ -4,9 +4,43 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 )
+
+func (a *AuthCookies) set(name, value string) {
+	switch name {
+	case "SESSDATA":
+		a.SESSDATA = value
+	case "bili_jct":
+		a.BiliJCT = value
+	case "DedeUserID":
+		a.DedeUserID = value
+	case "buvid3":
+		a.Buvid3 = value
+	case "buvid4":
+		a.Buvid4 = value
+	case "b_nut":
+		a.BNut = value
+	}
+}
+
+// Only browser identifiers survive a login. Account cookies must all come
+// from the current response, even if another account was signed in before.
+func (c *Client) acceptLogin(cookies []*http.Cookie) (AuthCookies, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := AuthCookies{Buvid3: c.auth.Buvid3, Buvid4: c.auth.Buvid4, BNut: c.auth.BNut}
+	for _, cookie := range cookies {
+		a.set(cookie.Name, cookie.Value)
+	}
+	if a.SESSDATA == "" {
+		return AuthCookies{}, errors.New("bili: login missing session")
+	}
+	c.setLocked(a)
+	return a, nil
+}
 
 // ParseCookieString extracts Bilibili auth cookies from a Cookie header line
 // such as "SESSDATA=abc; bili_jct=def; DedeUserID=123; buvid3=...".
@@ -33,20 +67,7 @@ func ParseCookieString(raw string) (AuthCookies, error) {
 		}
 		name = strings.TrimSpace(strings.Trim(name, "\"'"))
 		value = strings.TrimSpace(strings.Trim(value, "\"'"))
-		switch name {
-		case "SESSDATA":
-			a.SESSDATA = value
-		case "bili_jct":
-			a.BiliJCT = value
-		case "DedeUserID":
-			a.DedeUserID = value
-		case "buvid3":
-			a.Buvid3 = value
-		case "buvid4":
-			a.Buvid4 = value
-		case "b_nut":
-			a.BNut = value
-		}
+		a.set(name, value)
 	}
 	if a.SESSDATA == "" {
 		return AuthCookies{}, errors.New("bili: cookie string missing SESSDATA")
@@ -97,29 +118,10 @@ func (c *Client) PollQR(ctx context.Context, key string) (QRStatus, AuthCookies,
 	case 86038:
 		return QRExpired, AuthCookies{}, nil
 	case 0:
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		a := AuthCookies{Buvid3: c.auth.Buvid3, Buvid4: c.auth.Buvid4, BNut: c.auth.BNut}
-		for _, v := range cookies {
-			switch v.Name {
-			case "SESSDATA":
-				a.SESSDATA = v.Value
-			case "bili_jct":
-				a.BiliJCT = v.Value
-			case "DedeUserID":
-				a.DedeUserID = v.Value
-			case "buvid3":
-				a.Buvid3 = v.Value
-			case "buvid4":
-				a.Buvid4 = v.Value
-			case "b_nut":
-				a.BNut = v.Value
-			}
+		a, err := c.acceptLogin(cookies)
+		if err != nil {
+			return QRWaiting, AuthCookies{}, err
 		}
-		if a.SESSDATA == "" {
-			return QRWaiting, AuthCookies{}, errors.New("bili: QR confirmation missing session")
-		}
-		c.setLocked(a)
 		return QRConfirmed, a, nil
 	default:
 		return QRWaiting, AuthCookies{}, fmt.Errorf("bili: unknown QR status %d", *d.Code)

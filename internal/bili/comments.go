@@ -73,13 +73,13 @@ func comments(rows []reply) []Comment {
 	return result
 }
 
-// Keep the opaque pagination string alongside the numeric cursor exposed to callers.
-type commentPage struct {
-	oid  int64
-	typ  int
-	hot  bool
-	next int64
+// Both parts belong to one comment list, even when tabs share a video.
+type CommentCursor struct {
+	next   int64
+	offset string
 }
+
+func (c CommentCursor) Empty() bool { return c == CommentCursor{} }
 
 func normalizeCommentType(typ int) int {
 	if typ <= 0 {
@@ -88,21 +88,14 @@ func normalizeCommentType(typ int) int {
 	return typ
 }
 
-func (c *Client) FetchComments(ctx context.Context, aid int64, sortByHot bool, nextCursor int64) ([]Comment, int, int64, error) {
-	return c.FetchCommentsByType(ctx, aid, 1, sortByHot, nextCursor)
-}
-
-func (c *Client) FetchCommentsByType(ctx context.Context, oid int64, commentType int, sortByHot bool, nextCursor int64) ([]Comment, int, int64, error) {
+func (c *Client) FetchCommentsByType(ctx context.Context, oid int64, commentType int, sortByHot bool, cursor CommentCursor) ([]Comment, int, CommentCursor, error) {
 	commentType = normalizeCommentType(commentType)
 	mode := "2"
 	if sortByHot {
 		mode = "3"
 	}
-	c.mu.RLock()
-	offset := c.offsets[commentPage{oid, commentType, sortByHot, nextCursor}]
-	c.mu.RUnlock()
-	pagination, _ := json.Marshal(map[string]string{"offset": offset})
-	q := url.Values{"oid": {num(oid)}, "type": {strconv.Itoa(commentType)}, "mode": {mode}, "next": {num(nextCursor)}, "plat": {"1"}, "seek_rpid": {"0"}, "web_location": {"1315875"}, "pagination_str": {string(pagination)}}
+	pagination, _ := json.Marshal(map[string]string{"offset": cursor.offset})
+	q := url.Values{"oid": {num(oid)}, "type": {strconv.Itoa(commentType)}, "mode": {mode}, "next": {num(cursor.next)}, "plat": {"1"}, "seek_rpid": {"0"}, "web_location": {"1315875"}, "pagination_str": {string(pagination)}}
 	var d struct {
 		Top struct {
 			Upper *reply `json:"upper"`
@@ -119,58 +112,27 @@ func (c *Client) FetchCommentsByType(ctx context.Context, oid int64, commentType
 		}
 	}
 	if err := c.signedGuest(ctx, "/x/v2/reply/wbi/main", q, &d); err != nil {
-		return nil, 0, 0, err
+		return nil, 0, CommentCursor{}, err
 	}
-	next := d.Cursor.Next
-	if d.Cursor.End {
-		next = 0
-	} else if token := d.Cursor.Pagination.Offset; token != "" {
-		if token == offset {
-			next = 0
-		} else {
-			if next == 0 || next == nextCursor {
-				next = nextCursor + 1
-			}
-			c.mu.Lock()
-			if c.offsets == nil || len(c.offsets) >= 256 {
-				c.offsets = make(map[commentPage]string)
-			}
-			c.offsets[commentPage{oid, commentType, sortByHot, next}] = token
-			c.mu.Unlock()
+	next := CommentCursor{next: d.Cursor.Next, offset: d.Cursor.Pagination.Offset}
+	if d.Cursor.End || next == cursor || next.offset != "" && next.offset == cursor.offset {
+		next = CommentCursor{}
+	} else if next.offset != "" && (next.next == 0 || next.next == cursor.next) {
+		next.next = cursor.next + 1
+	}
+	result := make([]Comment, 0, len(d.Replies)+len(d.TopReplies)+1)
+	if cursor.Empty() {
+		if d.Top.Upper != nil {
+			result = append(result, commentFromReply(*d.Top.Upper, true))
+		}
+		for _, r := range d.TopReplies {
+			result = append(result, commentFromReply(r, true))
 		}
 	}
-
-	var pinned []reply
-	if d.Top.Upper != nil {
-		pinned = append(pinned, *d.Top.Upper)
-	}
-	pinned = append(pinned, d.TopReplies...)
-
-	seen := map[int64]bool{}
-	var result []Comment
-	for _, r := range pinned {
-		if r.Rpid != 0 && seen[r.Rpid] {
-			continue
-		}
-		if r.Rpid != 0 {
-			seen[r.Rpid] = true
-		}
-		result = append(result, commentFromReply(r, true))
-	}
-	for _, row := range comments(d.Replies) {
-		if row.RPID != 0 && seen[row.RPID] {
-			continue
-		}
-		if row.RPID != 0 {
-			seen[row.RPID] = true
-		}
-		result = append(result, row)
+	for _, r := range d.Replies {
+		result = append(result, commentFromReply(r, false))
 	}
 	return result, d.Cursor.Total, next, nil
-}
-
-func (c *Client) FetchCommentReplies(ctx context.Context, aid, rootRPID int64, page int) ([]Comment, int, bool, error) {
-	return c.FetchCommentRepliesByType(ctx, aid, 1, rootRPID, page)
 }
 
 func (c *Client) FetchCommentRepliesByType(ctx context.Context, oid int64, commentType int, rootRPID int64, page int) ([]Comment, int, bool, error) {
@@ -207,10 +169,6 @@ func (c *Client) FetchCommentRepliesByType(ctx context.Context, oid int64, comme
 	return items, p.Count, p.Num*p.Size < p.Count, nil
 }
 
-func (c *Client) LikeComment(ctx context.Context, aid, rpid int64, like bool) error {
-	return c.LikeCommentByType(ctx, aid, 1, rpid, like)
-}
-
 func (c *Client) LikeCommentByType(ctx context.Context, oid int64, commentType int, rpid int64, like bool) error {
 	action := "0"
 	if like {
@@ -219,10 +177,6 @@ func (c *Client) LikeCommentByType(ctx context.Context, oid int64, commentType i
 	return c.postInteraction(ctx, "/x/v2/reply/action", url.Values{
 		"type": {strconv.Itoa(normalizeCommentType(commentType))}, "oid": {num(oid)}, "rpid": {num(rpid)}, "action": {action},
 	}, nil)
-}
-
-func (c *Client) DeleteComment(ctx context.Context, aid, rpid int64) error {
-	return c.DeleteCommentByType(ctx, aid, 1, rpid)
 }
 
 func (c *Client) DeleteCommentByType(ctx context.Context, oid int64, commentType int, rpid int64) error {

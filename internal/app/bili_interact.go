@@ -43,16 +43,24 @@ func (a *App) fetchRelations(b *playback) {
 		return
 	}
 	client, bvid := a.bili, onlineID(a.video(b.id))
+	mid := d.AuthorMID
+	version := a.followVersion[mid]
 	b.vod.relationGen++
 	gen := b.vod.relationGen
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.VideoRelation, error) {
 		return client.FetchVideoRelation(ctx, bvid, d.AID)
 	}, func(r bili.VideoRelation, err error) {
-		if err == nil && gen == b.vod.relationGen {
+		if err != nil {
+			return
+		}
+		if gen == b.vod.relationGen {
 			b.vod.relation.Set(r)
 		}
+		// Following and video actions have independent optimistic updates.
+		if mid > 0 && version == a.followVersion[mid] && !a.followPending[mid] {
+			b.followed.Set(r.Followed)
+		}
 	})
-	a.fetchFollow(b, d.AuthorMID)
 }
 
 func (a *App) fetchFollow(b *playback, mid int64) {

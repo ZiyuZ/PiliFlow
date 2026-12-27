@@ -11,47 +11,23 @@ import (
 type flexInt64 int64
 
 func (f *flexInt64) UnmarshalJSON(b []byte) error {
-	raw := strings.TrimSpace(string(b))
-	if raw == "" || raw == "null" || raw == `""` {
+	raw := string(b)
+	if len(b) > 0 && b[0] == '"' {
+		if err := json.Unmarshal(b, &raw); err != nil {
+			return err
+		}
+		raw = strings.TrimSpace(raw)
+	}
+	if raw == "" || raw == "null" || raw == "--" {
 		*f = 0
 		return nil
 	}
-	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
-		s, err := strconv.Unquote(raw)
-		if err != nil {
-			return err
-		}
-		s = strings.TrimSpace(s)
-		if s == "" || s == "--" {
-			*f = 0
-			return nil
-		}
-		v, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			// Fall back to float/display format gracefully if Bilibili sends non-integer strings.
-			if fv, ferr := strconv.ParseFloat(s, 64); ferr == nil {
-				*f = flexInt64(fv)
-				return nil
-			}
-			*f = flexInt64(displayCount(s))
-			return nil
-		}
-		*f = flexInt64(v)
-		return nil
+	// Parse IDs at full precision before accepting abbreviated display counts.
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		v = displayCount(raw)
 	}
-	var n json.Number
-	if err := json.Unmarshal(b, &n); err != nil {
-		return err
-	}
-	if v, err := n.Int64(); err == nil {
-		*f = flexInt64(v)
-		return nil
-	}
-	if fv, err := n.Float64(); err == nil {
-		*f = flexInt64(fv)
-		return nil
-	}
-	*f = 0
+	*f = flexInt64(v)
 	return nil
 }
 
@@ -135,12 +111,17 @@ type dynamicRow struct {
 				UGC *dynamicVideoLink
 			}
 			Major struct {
+				Live            *dynamicLiveInfo
+				LiveRcmd        *dynamicLiveRcmd `json:"live_rcmd"`
+				SubscriptionNew struct {
+					LiveRcmd *dynamicLiveRcmd `json:"live_rcmd"`
+				} `json:"subscription_new"`
 				Archive struct {
 					PlaybackPercent          float64 `json:"playback_position"`
 					Aid                      json.Number
 					Bvid, Title, Cover, Desc string
 					Duration                 string `json:"duration_text"`
-					Stat                     struct{ Play, Danmaku string }
+					Stat                     struct{ Play, Danmaku flexInt64 }
 				}
 				Draw    struct{ Items []struct{ Src string } }
 				Article struct {
@@ -230,10 +211,26 @@ func (r dynamicRow) post() DynamicPost {
 		if r.Orig != nil {
 			orig := r.Orig.post()
 			p.QuoteSource, p.QuoteText, p.QuoteTitle = orig.Author, orig.Text, orig.QuoteTitle
-			p.Video, p.Images, p.Reading = orig.Video, orig.Images, orig.Reading
+			p.Video, p.Room, p.Images, p.Reading = orig.Video, orig.Room, orig.Images, orig.Reading
 			if orig.Video != nil {
 				p.QuoteTitle = orig.Video.Title
 			}
+		}
+	case m.Live != nil || m.LiveRcmd != nil || m.SubscriptionNew.LiveRcmd != nil || r.Type == "DYNAMIC_TYPE_LIVE" || r.Type == "DYNAMIC_TYPE_LIVE_RCMD":
+		p.Type = "live"
+		info := m.Live
+		if info == nil {
+			rcmd := m.LiveRcmd
+			if rcmd == nil {
+				rcmd = m.SubscriptionNew.LiveRcmd
+			}
+			info = rcmd.info()
+		}
+		if info != nil {
+			p.Room = info.room(p)
+		}
+		if p.Room == nil && p.Text == "" {
+			p.Text = "直播间信息暂不可用"
 		}
 	case m.Archive.Bvid != "":
 		p.Type = "video"
@@ -249,8 +246,8 @@ func (r dynamicRow) post() DynamicPost {
 			CoverURL:        mediaURL(v.Cover),
 			DurationSec:     duration(v.Duration),
 			PlaybackPercent: v.PlaybackPercent,
-			Views:           displayCount(v.Stat.Play),
-			Danmaku:         displayCount(v.Stat.Danmaku),
+			Views:           int64(v.Stat.Play),
+			Danmaku:         int64(v.Stat.Danmaku),
 			PubDate:         int64(a.Timestamp),
 			Desc:            v.Desc,
 		}
@@ -292,7 +289,7 @@ func (r dynamicRow) post() DynamicPost {
 			p.Text = first(descText, opusText)
 		}
 	}
-	if link := d.Additional.UGC; link != nil && p.Video == nil {
+	if link := d.Additional.UGC; link != nil && p.Video == nil && p.Room == nil && p.Type != "live" {
 		p.Video = link.video()
 	}
 	if p.CommentOID == 0 {
@@ -322,9 +319,6 @@ type DynamicFeedPage struct {
 // instead of returning desc: null with only legacy draw image entries.
 const dynamicFeedFeatures = "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,onlyfansAssetsV2,forwardListHidden,ugcDelete"
 
-func (c *Client) DynamicFeedPage(ctx context.Context, offset string) (DynamicFeedPage, error) {
-	return c.DynamicFeedByHost(ctx, offset, 0)
-}
 func (c *Client) DynamicFeedByHost(ctx context.Context, offset string, mid int64) (DynamicFeedPage, error) {
 	var d struct {
 		Items          []dynamicRow
@@ -355,14 +349,6 @@ func (c *Client) DynamicFeedByHost(ctx context.Context, offset string, mid int64
 		UpdateBaseline: d.UpdateBaseline,
 		HasMore:        d.HasMore,
 	}, nil
-}
-
-func (c *Client) DynamicFeed(ctx context.Context, offset string) ([]DynamicPost, string, bool, error) {
-	page, err := c.DynamicFeedPage(ctx, offset)
-	if err != nil {
-		return nil, "", false, err
-	}
-	return page.Posts, page.Offset, page.HasMore, nil
 }
 
 // DynamicUpdateCount queries how many new dynamic items arrived since baseline.

@@ -22,11 +22,16 @@ func keyword(q string) bool {
 	if q == "" || strings.Contains(q, "://") || targetPrefix.MatchString(q) || localSearchPath(q) {
 		return false
 	}
-	if _, ok := bili.ParseLiveTarget(q); ok {
-		return false
-	}
-	_, link := parseVideoLink(q)
+	_, link := bili.ParseLink(q)
 	return !link
+}
+
+func (a *App) visibleQueries() []string {
+	auth := a.auth.Get()
+	if auth.IsBooting() || auth.Account.UID != a.historyUID || a.cfg.Get().Player.Incognito {
+		return nil
+	}
+	return a.searchHistory.Get()
 }
 
 func (a *App) recordQuery(q string) {

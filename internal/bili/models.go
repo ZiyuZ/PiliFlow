@@ -3,9 +3,10 @@ package bili
 import "time"
 
 type VideoRelation struct {
-	Liked     bool
-	Coins     int
-	Favorited bool
+	Liked     bool `json:"like"`
+	Coins     int  `json:"coin"`
+	Favorited bool `json:"favorite"`
+	Followed  bool `json:"attention"`
 }
 
 type FavFolderWithState struct {
@@ -72,6 +73,7 @@ type DynamicPost struct {
 	AuthorMID                          int64
 	AuthorFace, TimeLabel, Text        string
 	Video                              *VideoItem
+	Room                               *LiveRoom
 	Images                             []string
 	QuoteTitle, QuoteText, QuoteSource string
 	Shares, Comments, Likes            int64
@@ -102,7 +104,6 @@ type SearchUserItem struct {
 	Sign   string
 	Fans   int64
 	Videos int64
-	IsUp   bool
 }
 
 type HotSearchItem struct {
@@ -154,6 +155,7 @@ type QualityOption struct {
 type LiveRoom struct {
 	RoomID, ShortID, UID      int64
 	Title, Uname, Face, Cover string
+	Badge, WatchedText        string
 	AreaName, ParentAreaName  string
 	Online                    int64
 	LiveStatus                int

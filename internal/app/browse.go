@@ -1,21 +1,18 @@
 package app
 
 import (
-	"cmp"
-	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
-	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+var categories = []string{"推荐", "番剧", "国创", "科技", "知识", "游戏", "动画", "音乐", "影视", "生活", "美食", "汽车"}
 
 func (a *App) cardBaseWidth() float32 {
 	if a.cfg != nil {
@@ -88,7 +85,7 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 			ui.OnCleanup(ctx.After(150*time.Millisecond, a.scheduleSessionSave))
 		})
 	}
-	if sec == tabs.SectionMessages || sec == tabs.SectionDynamic || sec == tabs.SectionWatchLater || sec == tabs.SectionFavorites || a.bili != nil && sec == tabs.SectionHistory {
+	if requiresAccount(sec) {
 		ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
 			if auth.IsBooting() {
 				ui.Column().Style(s.Size(s.Fill), s.Padding(24), s.Gap(14), s.Overflow(s.Clip)).Children(func() {
@@ -110,7 +107,7 @@ func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 }
 
 func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.ScrollState) {
-	if saved := a.tabs.BrowseScroll[sec]; saved > 0 && (sec != tabs.SectionDynamic || a.bili == nil) {
+	if saved := a.tabs.BrowseScroll[sec]; saved > 0 && sec != tabs.SectionDynamic {
 		ctx := ui.Current()
 		ui.Effect(func() {
 			if scroll.MaxY() > 0 && saved > 0 {
@@ -129,7 +126,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 		ui.DynamicOn(a.historyKind.Get, func(kind int) {
 			if kind == 1 {
 				a.openedPage(p, scroll)
-			} else if a.bili != nil && !a.auth.Peek().canBrowse(sec) {
+			} else if !a.auth.Peek().canBrowse(sec) {
 				ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18)).Children(func() {
 					ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
 						ui.Text(sections[sec].title).Style(theme.PageTitle, s.AlignSelf(s.Baseline), s.TextColor(p.Text))
@@ -143,7 +140,7 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 		})
 		return
 	}
-	if sec == tabs.SectionFavorites && a.bili != nil {
+	if sec == tabs.SectionFavorites {
 		ui.DynamicOn(a.libraryKind.Get, func(kind int) {
 			if kind > 0 {
 				a.seasonLibrary(p, scroll, kind)
@@ -193,7 +190,7 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 		narrowLater := func() bool { return sec == tabs.SectionWatchLater && size.Get().Width < 800 }
 		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14), s.Wrap(narrowLater), s.When(narrowLater, s.Gap(8))).Children(func() {
 			title := ui.Text(sections[sec].title).Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text))
-			if sec == tabs.SectionHome || sec == tabs.SectionHistory || (sec == tabs.SectionFavorites && a.bili != nil) {
+			if sec == tabs.SectionHome || sec == tabs.SectionHistory || sec == tabs.SectionFavorites {
 				title.Style(s.AlignSelf(s.Baseline))
 			}
 			if sec == tabs.SectionHistory {
@@ -202,46 +199,21 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 			if sec == tabs.SectionHome {
 				a.categoryStrip(p, scroll)
 				a.topButton(p, scroll)
-				if a.bili != nil {
-					a.feedRefreshButton(p, sec, "换一换")
-				}
+				a.feedRefreshButton(p, sec, "换一换")
 				w.ActionButton(ui.Button(""), w.ListVideo, "批量打开").Label("批量后台打开 15 个视频").Tooltip("后台打开前 15 个视频").OnClick(func() {
 					before := len(a.tabs.Tabs.Peek())
 					var last tabs.TabID
-					defer func() { a.noteBackground(last, before, "") }()
-					opened := 0
-					openVisible := func(v tabs.VideoSnapshot) {
-						if !a.blocked(v) {
-							last = a.openVideoTab(v)
-							opened++
-						}
+					for _, v := range a.visibleHomeVideos(15) {
+						last = a.openVideoTab(v)
 					}
-					if a.bili != nil {
-						if d := a.feeds[sec].state.Peek(); d != nil {
-							for v := range d.homeVideos {
-								openVisible(v)
-								if opened == 15 {
-									break
-								}
-							}
-						}
-						return
-					}
-					for _, f := range catalog {
-						openVisible(f.snapshot())
-						if opened == 15 {
-							break
-						}
-					}
+					a.noteBackground(last, before, "")
 				})
 			} else if sec == tabs.SectionWatchLater {
 				ui.Spacer()
 				a.topButton(p, scroll)
 				w.Select(a.watchOrder, []string{"默认顺序", "时长升序", "时长降序"}).Label("稍后再看排序").Style(s.Width(116))
 				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.When(narrowLater, s.Width(s.Fill))).Children(func() {
-					if a.bili != nil {
-						a.laterActions(p)
-					}
+					a.laterActions(p)
 					w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(func() { a.audioQueue(sec) })
 					w.ActionButton(ui.PrimaryButton(""), w.Play, "全部连播").OnClick(func() {
 						videos := sortedLater(a.watchLater.Peek(), a.watchOrder.Peek())
@@ -251,44 +223,30 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 						}
 					})
 				})
-			} else if sec == tabs.SectionHistory && a.bili != nil {
+			} else if sec == tabs.SectionHistory {
 				a.historyActions(p, scroll)
 			} else if sec == tabs.SectionHot {
 				ui.Spacer()
 				a.topButton(p, scroll)
-				if a.bili != nil {
-					a.feedRefreshButton(p, sec, "刷新")
-					return
-				}
-				ui.Text("按播放量排序").Style(theme.Caption, s.TextColor(p.TextMuted))
-			} else {
-				if sec == tabs.SectionFavorites {
-					if a.bili != nil {
-						a.libraryTabs(p, scroll)
+				a.feedRefreshButton(p, sec, "刷新")
+			} else if sec == tabs.SectionFavorites {
+				a.libraryTabs(p, scroll)
+				ui.Spacer()
+				a.topButton(p, scroll)
+				play := func() { a.audioQueue(sec) }
+				ui.DynamicOn(func() bool { return size.Get().Width < 640 }, func(compact bool) {
+					if compact {
+						w.IconButton(w.Headphones, "仅音频连播", play)
+						return
 					}
-					ui.Spacer()
-					a.topButton(p, scroll)
-					play := func() { a.audioQueue(sec) }
-					ui.DynamicOn(func() bool { return size.Get().Width < 640 }, func(compact bool) {
-						if compact {
-							w.IconButton(w.Headphones, "仅音频连播", play)
-							return
-						}
-						w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(play)
-					})
-					return
-				}
-				ui.Text(map[tabs.BrowseSection]string{tabs.SectionHistory: "最近观看", tabs.SectionDevPreview: "控件与动效"}[sec]).Style(theme.Caption)
-				if sec == tabs.SectionHistory {
-					ui.Spacer()
-					a.topButton(p, scroll)
-				}
+					w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").OnClick(play)
+				})
 			}
 		})
-		if a.bili != nil && sec == tabs.SectionHistory {
+		if sec == tabs.SectionHistory {
 			ui.Row().Style(a.feedContent(), s.Gap(6), s.Align(s.Center)).Children(func() { a.historySearch(scroll) })
 		}
-		if a.bili != nil && sec == tabs.SectionFavorites {
+		if sec == tabs.SectionFavorites {
 			ui.Column().Style(a.feedContent()).Children(func() { a.folderActions(p, scroll) })
 		}
 		if f := a.feeds[sec]; f != nil {
@@ -299,51 +257,29 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 					}
 				}, a.feedLayout(p, scroll, f, func() { a.loadFeed(sec, 0, true) }))
 			})
-			return
 		}
-		w.TrackFeed(ui.ScrollView(), scroll).Style(s.Size(s.Fill), s.Padding(6, 0, 24)).Children(func() {
-			ui.Column().Style(a.feedContent()).Children(func() {
-				if sec == tabs.SectionWatchLater || sec == tabs.SectionHot {
-					a.videoList(p, sec, func() float32 { return size.Get().Width - 2*theme.PagePadX })
-					return
-				}
-				ui.Box().Style(s.Columns(func() s.TrackList {
-					return s.Repeat(a.cardColumns(size.Get().Width-2*theme.PagePadX), s.Fr(1))
-				}), s.Gap(theme.CardGap), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-					ui.DynamicOn(a.category.Get, func(category int) {
-						show := func(v tabs.VideoSnapshot) {
-							ui.Show(func() bool { return sec != tabs.SectionHome || !a.blocked(v) }, func() { a.videoCard(p, v) })
-						}
-						if sec == tabs.SectionHistory {
-							for _, v := range a.history {
-								a.recentVideoCard(p, v)
-							}
-							if len(a.history) > 0 {
-								return
-							}
-						}
-						for i, f := range catalog {
-							switch sec {
-							case tabs.SectionHome:
-								if category != 0 && f.category != category {
-									continue
-								}
-							case tabs.SectionFavorites:
-								if i%3 != 0 {
-									continue
-								}
-							case tabs.SectionHistory:
-								if i%4 != 2 {
-									continue
-								}
-							}
-							show(f.snapshot())
-						}
-					})
-				})
-			})
-		})
 	})
+}
+
+func (a *App) visibleHomeVideos(limit int) []tabs.VideoSnapshot {
+	home := a.feeds[tabs.SectionHome]
+	if home == nil {
+		return nil
+	}
+	d := home.state.Get()
+	if d == nil {
+		return nil
+	}
+	items := make([]tabs.VideoSnapshot, 0, limit)
+	for v := range d.homeVideos {
+		if !a.blocked(v) {
+			items = append(items, v)
+			if len(items) == limit {
+				break
+			}
+		}
+	}
+	return items
 }
 
 func (a *App) feedRefreshButton(p theme.Palette, sec tabs.BrowseSection, label string) {
@@ -385,16 +321,14 @@ func (a *App) filterScroll(sec tabs.BrowseSection) *ui.ScrollState {
 func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
 	w.FilterStrip(p, a.filterScroll(tabs.SectionHome), "分区", func(add w.FilterButton) {
 		for i, label := range categories {
-			if a.bili != nil && i != 0 && bili.RegionIDs[label] == 0 {
+			if i != 0 && bili.RegionIDs[label] == 0 {
 				continue
 			}
 			add(label, func() bool { return a.category.Get() == i }, func() {
 				a.category.Set(i)
 				scroll.ScrollTo(0, 0)
-				if a.bili != nil {
-					a.freshIdx = 0
-					a.reload(tabs.SectionHome)
-				}
+				a.freshIdx = 0
+				a.reload(tabs.SectionHome)
 			})
 		}
 	}).Style(s.Width(0), s.Grow(1), s.AlignSelf(s.Baseline))
@@ -418,49 +352,6 @@ func (a *App) authGate(p theme.Palette, sec tabs.BrowseSection) {
 		}
 		w.StateCard(p, icon, title, subtitle, "立即登录", func() { a.loginOpen.Set(true) }, w.LogIn)
 	})
-}
-
-func rankedFilms() []film {
-	list := slices.Clone(catalog)
-	views := func(f film) float64 { n, _ := strconv.ParseFloat(strings.TrimSuffix(f.views, "万"), 64); return n }
-	slices.SortStableFunc(list, func(a, b film) int { return cmp.Compare(views(b), views(a)) })
-	return list
-}
-
-func savedVideos() []tabs.VideoSnapshot {
-	var videos []tabs.VideoSnapshot
-	for i, f := range catalog {
-		if i%4 == 1 {
-			videos = append(videos, f.snapshot())
-		}
-	}
-	return videos
-}
-
-func (a *App) videoList(p theme.Palette, sec tabs.BrowseSection, availW func() float32) {
-	ui.Box().Style(s.Columns(func() s.TrackList {
-		cols := max(1, int((a.effectiveContentWidth(availW())+theme.CardGap)/460))
-		return s.Repeat(cols, s.Fr(1))
-	}), s.Gap(12), s.Width(s.Fill)).Children(func() {
-		if sec == tabs.SectionWatchLater {
-			ui.For(func() []tabs.VideoSnapshot { return sortedLater(a.watchLater.Get(), a.watchOrder.Get()) }, func(v tabs.VideoSnapshot) string { return v.ID }, func(v tabs.VideoSnapshot) { a.videoRow(p, sec, 0, v, card(v)) })
-			return
-		}
-		var videos []tabs.VideoSnapshot
-		for _, f := range rankedFilms() {
-			videos = append(videos, f.snapshot())
-		}
-		ui.Dynamic(func() { a.videoRows(p, sec, videos) })
-	})
-}
-
-func (a *App) videoRows(p theme.Palette, sec tabs.BrowseSection, videos []tabs.VideoSnapshot) {
-	for i, v := range videos {
-		if sec == tabs.SectionHot && a.blockedIn(filter.ScopeHot, v) {
-			continue
-		}
-		a.videoRow(p, sec, i, v, card(v))
-	}
 }
 
 // Animate moves inside a visible grid row only. No enter/exit effects on

@@ -9,16 +9,6 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 )
 
-// Keep a single source of truth so removing a chip also removes migrated IDs.
-func mergeLegacyAuthors(f *store.FilterConfig) {
-	for _, mid := range f.BlockedAuthorMIDs {
-		if mid > 0 && !slices.ContainsFunc(f.BlockedAuthors, func(u store.BlockedAuthor) bool { return u.MID == mid }) {
-			f.BlockedAuthors = append(slices.Clip(f.BlockedAuthors), store.BlockedAuthor{MID: mid})
-		}
-	}
-	f.BlockedAuthorMIDs = nil
-}
-
 func (a *App) filterEngine() *filter.Engine {
 	if a.compiledFilter == nil {
 		return nil

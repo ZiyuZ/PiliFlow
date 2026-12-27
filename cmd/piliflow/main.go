@@ -113,23 +113,9 @@ func main() {
 	mpvPath, _ := mpv.FindLibrary()
 	mygo.App.WhenReady(func() {
 		mgr := tabs.NewManager()
-		quality := cfg.Player.RenderQuality
-		if cfg.Appearance.LiteMode {
-			quality = "lite"
-		}
-		hwdec := cfg.Player.HardwareDecode
-		if hwdec == "" || hwdec == "auto" {
-			hwdec = "d3d11va,auto"
-		}
-		keepAlive := cfg.Player.KeepAliveTabs
-		if cfg.Appearance.LiteMode {
-			keepAlive = 1
-		}
 		a := app.New(cfg, path, mgr, func() player.Backend {
-			return player.NewPoolBackend(keepAlive, func() player.Backend {
-				return player.NewNativeBackend(func() (player.Backend, error) {
-					return mpv.New(mpv.Config{HWDec: hwdec, RenderQuality: quality})
-				})
+			return player.NewNativePool(func(opts player.RenderOptions) (player.Backend, error) {
+				return mpv.New(mpv.Config{RenderOptions: opts})
 			})
 		})
 		startupPage := cfg.Navigation.StartupPage

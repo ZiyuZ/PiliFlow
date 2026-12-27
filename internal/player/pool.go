@@ -2,6 +2,7 @@ package player
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"sync"
@@ -18,7 +19,8 @@ const (
 
 type poolSlot struct {
 	key     string
-	backend Backend
+	backend Backend // nil while a native engine is being created
+	initErr error
 	loaded  bool
 	src     MediaSource
 }
@@ -29,18 +31,18 @@ type poolSlot struct {
 // slot is currently active, so switching warm tabs never recreates the
 // player or re-buffers media.
 type PoolBackend struct {
-	detached      bool
-	maxSlots      int
-	factory       func() Backend
-	slots         []*poolSlot // MRU first
-	active        *poolSlot
-	closing       sync.WaitGroup
-	audioOnly     bool
-	videoHidden   bool
-	viewW, viewH  int
-	hwdec         string
-	renderQuality string
-	eng           *poolEngine
+	detached     bool
+	maxSlots     int
+	factory      func() Backend
+	native       func(RenderOptions) (Backend, error)
+	slots        []*poolSlot // MRU first
+	active       *poolSlot
+	closing      sync.WaitGroup
+	audioOnly    bool
+	videoHidden  bool
+	viewW, viewH int
+	opts         RenderOptions
+	eng          *poolEngine
 }
 
 var (
@@ -52,71 +54,64 @@ var (
 	_ videoVisibilitySetter = (*PoolBackend)(nil)
 )
 
-// NewPoolBackend creates an empty LRU keep-alive pool. maxSlots is clamped
-// to 1..5 (0 or negative becomes 3). A nil factory defaults to MockBackend.
-func NewPoolBackend(maxSlots int, factory func() Backend) *PoolBackend {
-	if maxSlots <= 0 {
-		maxSlots = defaultPoolSlots
+var ErrEngineUnavailable = errors.New("播放引擎初始化失败")
+
+type RenderOptions struct {
+	HWDec         string
+	RenderQuality string
+	Preview       bool // silent, short-lived cover playback outside the tab pool
+}
+
+// PreviewFactory snapshots the constructor so the worker never touches the pool.
+func (c *Controller) PreviewFactory() func() (Backend, error) {
+	p, ok := c.backend.(*PoolBackend)
+	if !ok || c.closed || p.native == nil {
+		return nil
 	}
-	maxSlots = clampPoolSlots(maxSlots)
+	create := p.native
+	return func() (Backend, error) { return create(RenderOptions{Preview: true}) }
+}
+
+// NewNativePool reserves slots immediately. ColdSlot and Preloader build their
+// native engines off the UI thread, using the preferences at request time.
+func NewNativePool(factory func(RenderOptions) (Backend, error)) *PoolBackend {
+	p := &PoolBackend{maxSlots: defaultPoolSlots, native: factory}
+	p.eng = &poolEngine{p: p, volume: 1, rate: 1}
+	return p
+}
+
+// NewPoolBackend is for inexpensive, synchronously created engines.
+func NewPoolBackend(maxSlots int, factory func() Backend) *PoolBackend {
+	p := NewNativePool(nil)
+	if maxSlots > 0 {
+		p.maxSlots = clampPoolSlots(maxSlots)
+	}
 	if factory == nil {
 		factory = func() Backend { return NewMockBackend() }
 	}
-	p := &PoolBackend{
-		maxSlots: maxSlots,
-		factory:  factory,
-	}
-	p.eng = &poolEngine{
-		p:      p,
-		volume: 1,
-		rate:   1,
-	}
+	p.factory = factory
 	return p
 }
 
 func clampPoolSlots(n int) int {
-	if n < minPoolSlots {
-		return minPoolSlots
-	}
-	if n > maxPoolSlots {
-		return maxPoolSlots
-	}
-	return n
+	return min(max(n, minPoolSlots), maxPoolSlots)
 }
 
 func (p *PoolBackend) Engine() ui.VideoEngine { return p.eng }
 
-func (p *PoolBackend) newSlot(key string) *poolSlot {
-	return &poolSlot{key: key, backend: p.factory()}
-}
-
-func (p *PoolBackend) applySettings(s *poolSlot) {
-	if s == nil || s.backend == nil {
-		return
-	}
-	if p.hwdec != "" {
-		if setter, ok := s.backend.(hwdecSetter); ok {
-			if err := setter.SetHWDec(p.hwdec); err != nil {
-				log.Printf("player: applying hardware decode mode %q: %v", p.hwdec, err)
-			}
+// Only update options changed while the worker was creating this engine.
+// Slots already in the pool receive changes directly from the setters.
+func (p *PoolBackend) configure(b Backend, previous RenderOptions) {
+	if setter, ok := b.(hwdecSetter); ok && p.opts.HWDec != previous.HWDec {
+		if err := setter.SetHWDec(p.opts.HWDec); err != nil {
+			log.Printf("player: applying hardware decode mode %q: %v", p.opts.HWDec, err)
 		}
 	}
-	if p.renderQuality != "" {
-		if setter, ok := s.backend.(renderQualitySetter); ok {
-			if err := setter.SetRenderQuality(p.renderQuality); err != nil {
-				log.Printf("player: applying render quality %q: %v", p.renderQuality, err)
-			}
+	if setter, ok := b.(renderQualitySetter); ok && p.opts.RenderQuality != previous.RenderQuality {
+		if err := setter.SetRenderQuality(p.opts.RenderQuality); err != nil {
+			log.Printf("player: applying render quality %q: %v", p.opts.RenderQuality, err)
 		}
 	}
-	if p.viewW > 0 && p.viewH > 0 {
-		if setter, ok := s.backend.(viewportSetter); ok {
-			setter.SetRenderViewport(p.viewW, p.viewH)
-		}
-	}
-	if setter, ok := s.backend.(videoVisibilitySetter); ok {
-		setter.SetVideoHidden(p.videoHidden)
-	}
-	s.backend.SetAudioOnly(p.audioOnly)
 }
 
 func (p *PoolBackend) detach(s *poolSlot) {
@@ -133,128 +128,93 @@ func (p *PoolBackend) detach(s *poolSlot) {
 	}
 }
 
-func (p *PoolBackend) moveToFront(s *poolSlot) {
-	for i, cur := range p.slots {
-		if cur == s {
-			if i == 0 {
-				return
-			}
-			copy(p.slots[1:i+1], p.slots[0:i])
-			p.slots[0] = s
-			return
-		}
-	}
-}
-
-func indexOfSlot(slots []*poolSlot, s *poolSlot) int {
-	for i, cur := range slots {
-		if cur == s {
-			return i
-		}
-	}
-	return -1
-}
-
-// Activate makes key the active slot. When a loaded slot for key exists it
-// becomes active without reloading and Activate reports true (warm hit).
-// Otherwise a new/reused slot becomes active, unloaded, and Activate
-// reports false so the caller can Load into it.
+// Activate leaves the active slot at index zero. The opposite end is
+// therefore always safe to reclaim, even when the budget is one.
 func (p *PoolBackend) Activate(key string) bool {
-	if key != "" {
-		var found *poolSlot
-		for _, s := range p.slots {
-			if s.key == key && s.loaded {
-				found = s
-				break
-			}
-		}
-		if found != nil {
-			if found == p.active {
-				p.moveToFront(found)
-				return true
-			}
-			if p.active != nil {
-				p.active.backend.Engine().Pause()
-				p.detach(p.active)
-			}
-			p.active = found
-			p.eng.republish = true
-			p.moveToFront(found)
-			p.attach(found)
-			p.applySettings(found)
-			p.eng.fireWake()
-			return true
-		}
-	}
-
-	// Miss: pause and detach the outgoing active slot so it stays warm but
-	// never emits frames or callbacks in the background.
-	if p.active != nil {
-		p.active.backend.Engine().Pause()
-		p.detach(p.active)
-	}
-
 	var target *poolSlot
 	for _, s := range p.slots {
-		if !s.loaded {
+		if key != "" && s.key == key && s.loaded {
 			target = s
 			break
 		}
 	}
-	if target == nil && key == "" && p.active != nil {
-		target = p.active
-		target.backend.Stop()
-		target.key = ""
-		target.loaded = false
-		target.src = MediaSource{}
+	if target != nil && target == p.active {
+		return true
+	}
+	if p.active != nil && p.active.backend != nil {
+		p.active.backend.Engine().Pause()
+		p.detach(p.active)
 	}
 	if target == nil {
-		if len(p.slots) < p.maxSlots {
-			target = p.newSlot("")
-			p.slots = append(p.slots, target)
-		} else {
-			victim := p.evictCandidate()
-			if victim == nil {
-				// maxSlots == 1 and the active slot is the only slot.
-				victim = p.active
-			}
-			if victim != nil {
-				if victim == p.active {
-					victim.backend.Stop()
-				} else {
-					victim.backend.Stop()
-					victim.loaded = false
-					victim.src = MediaSource{}
-				}
-				p.detach(victim)
-				target = victim
-			}
-		}
+		target = p.reserve(key)
 	}
-	if target == nil {
-		target = p.newSlot("")
-		p.slots = append(p.slots, target)
-	}
-	target.key = key
-	target.loaded = false
-	target.src = MediaSource{}
+	i := slices.Index(p.slots, target)
+	copy(p.slots[1:i+1], p.slots[:i])
+	p.slots[0] = target
 	p.active = target
-	p.eng.republish = false
-	p.moveToFront(target)
+	p.eng.republish = target.loaded
 	p.attach(target)
-	p.applySettings(target)
 	p.eng.fireWake()
-	return false
+	return target.loaded
 }
 
-func (p *PoolBackend) evictCandidate() *poolSlot {
-	for i := len(p.slots) - 1; i >= 0; i-- {
-		s := p.slots[i]
-		if s != p.active {
-			return s
+func (p *PoolBackend) reserve(key string) *poolSlot {
+	var slot *poolSlot
+	for _, s := range p.slots {
+		if !s.loaded {
+			slot = s
+			break
 		}
 	}
-	return nil
+	if slot == nil && key == "" {
+		slot = p.active
+	}
+	if slot == nil {
+		if len(p.slots) == p.maxSlots {
+			slot = p.slots[len(p.slots)-1]
+		} else {
+			slot = &poolSlot{}
+			if p.factory != nil {
+				slot.backend = p.factory()
+				p.configure(slot.backend, RenderOptions{})
+			}
+			p.slots = append(p.slots, slot)
+		}
+	}
+	if slot.loaded {
+		slot.backend.Stop()
+	}
+	*slot = poolSlot{key: key, backend: slot.backend}
+	return slot
+}
+
+// ColdSlot hands the worker an immutable factory and returns an installer
+// for the UI thread. A dropped or reassigned reservation rejects late results.
+func (c *Controller) ColdSlot() (func() (Backend, error), func(Backend, error) bool) {
+	p, ok := c.backend.(*PoolBackend)
+	if !ok || c.closed || p.native == nil || p.active == nil || p.active.backend != nil {
+		return nil, nil
+	}
+	slot, key := p.active, p.active.key
+	create, opts := p.native, p.opts
+	return func() (Backend, error) {
+			return create(opts)
+		}, func(b Backend, err error) bool {
+			if c.closed || p.active != slot || slot.key != key || slot.backend != nil {
+				return false
+			}
+			if err != nil || b == nil {
+				slot.initErr = ErrEngineUnavailable
+				if err != nil {
+					slot.initErr = fmt.Errorf("%w · %v", ErrEngineUnavailable, err)
+				}
+				return true
+			}
+			slot.backend, slot.initErr = b, nil
+			p.configure(b, opts)
+			p.attach(slot)
+			return true
+		}
 }
 
 func (p *PoolBackend) attach(s *poolSlot) {
@@ -278,6 +238,13 @@ func (p *PoolBackend) attach(s *poolSlot) {
 	eng.SetRate(rate)
 	eng.SetVolume(volume)
 	eng.SetMuted(muted)
+	if setter, ok := s.backend.(viewportSetter); ok {
+		setter.SetRenderViewport(p.viewW, p.viewH)
+	}
+	if setter, ok := s.backend.(videoVisibilitySetter); ok {
+		setter.SetVideoHidden(p.videoHidden)
+	}
+	s.backend.SetAudioOnly(p.audioOnly)
 }
 
 // Load loads src into the active slot, activating a slot keyed by src.ID
@@ -286,12 +253,12 @@ func (p *PoolBackend) Load(src MediaSource) error {
 	if p.active == nil || p.active.key != src.ID {
 		p.Activate(src.ID)
 	}
-	if p.active == nil {
-		p.Activate(src.ID)
-	}
 	target := p.active
-	if target == nil {
-		return errors.New("player: no active pool slot")
+	if target.initErr != nil {
+		return target.initErr
+	}
+	if target.backend == nil {
+		return ErrEngineUnavailable
 	}
 	err := target.backend.Load(src)
 	if err == nil {
@@ -299,6 +266,7 @@ func (p *PoolBackend) Load(src MediaSource) error {
 		target.src = src
 	} else {
 		target.loaded = false
+		target.src = MediaSource{}
 	}
 	p.eng.fireWake()
 	return err
@@ -330,22 +298,14 @@ func (p *PoolBackend) HasSlot(key string) bool {
 // it in place. Inactive slots have already been paused and detached by
 // Activate. Release their native resources off the UI thread.
 func (p *PoolBackend) Drop(key string) {
-	idx := -1
-	for i, s := range p.slots {
-		if s.key == key {
-			idx = i
-			break
-		}
-	}
+	idx := slices.IndexFunc(p.slots, func(s *poolSlot) bool { return s.key == key })
 	if idx < 0 {
 		return
 	}
 	s := p.slots[idx]
 	if len(p.slots) == 1 && s == p.active {
-		s.backend.Stop()
-		s.key = ""
-		s.loaded = false
-		s.src = MediaSource{}
+		p.Stop()
+		s.key, s.initErr = "", nil
 		return
 	}
 	p.retire(idx)
@@ -357,10 +317,19 @@ func (p *PoolBackend) retire(idx int) {
 	if s == p.active {
 		p.detach(s)
 		p.active = nil
-		s.backend.Engine().Pause()
+		if s.backend != nil {
+			s.backend.Engine().Pause()
+		}
+	}
+	p.release(s.backend)
+}
+
+func (p *PoolBackend) release(b Backend) {
+	if b == nil {
+		return
 	}
 	p.closing.Go(func() {
-		if err := s.backend.Close(); err != nil {
+		if err := b.Close(); err != nil {
 			log.Printf("player: closing retired slot: %v", err)
 		}
 	})
@@ -371,15 +340,7 @@ func (p *PoolBackend) retire(idx int) {
 func (p *PoolBackend) SetMaxSlots(n int) {
 	p.maxSlots = clampPoolSlots(n)
 	for len(p.slots) > p.maxSlots {
-		victim := p.evictCandidate()
-		if victim == nil {
-			break
-		}
-		idx := indexOfSlot(p.slots, victim)
-		if idx < 0 {
-			break
-		}
-		p.retire(idx)
+		p.retire(len(p.slots) - 1)
 	}
 }
 
@@ -388,7 +349,7 @@ func (p *PoolBackend) SlotCount() int { return len(p.slots) }
 
 func (p *PoolBackend) SetAudioOnly(on bool) {
 	p.audioOnly = on
-	if p.active != nil {
+	if p.active != nil && p.active.backend != nil {
 		p.active.backend.SetAudioOnly(on)
 	}
 }
@@ -402,7 +363,7 @@ func (p *PoolBackend) Diagnostics() Diagnostics {
 
 // SetHWDec remembers mode and applies it to every live slot.
 func (p *PoolBackend) SetHWDec(mode string) error {
-	p.hwdec = mode
+	p.opts.HWDec = mode
 	var firstErr error
 	for _, s := range p.slots {
 		if setter, ok := s.backend.(hwdecSetter); ok {
@@ -416,7 +377,7 @@ func (p *PoolBackend) SetHWDec(mode string) error {
 
 // SetRenderQuality remembers mode and applies it to every live slot.
 func (p *PoolBackend) SetRenderQuality(mode string) error {
-	p.renderQuality = mode
+	p.opts.RenderQuality = mode
 	var firstErr error
 	for _, s := range p.slots {
 		if setter, ok := s.backend.(renderQualitySetter); ok {
@@ -429,7 +390,7 @@ func (p *PoolBackend) SetRenderQuality(mode string) error {
 }
 
 // SetRenderViewport remembers the visible viewport pixel dimensions and
-// applies them to the active slot. Warm slots catch up in applySettings.
+// applies them to the active slot. Warm slots catch up in attach.
 func (p *PoolBackend) SetRenderViewport(w, h int) {
 	p.viewW, p.viewH = w, h
 	if s := p.active; s != nil {
@@ -461,7 +422,7 @@ func (p *PoolBackend) Screenshot(path string) error {
 
 // Stop unloads the active slot only, leaving other warm slots intact.
 func (p *PoolBackend) Stop() {
-	if p.active == nil {
+	if p.active == nil || p.active.backend == nil {
 		return
 	}
 	p.active.backend.Stop()

@@ -5,11 +5,9 @@ import (
 	"log"
 	"net/http"
 	"reflect"
-	"sync"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
-	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -45,9 +43,6 @@ type App struct {
 	feedController
 	queueController
 	desktopController
-	danmakuScorer                danmaku.Scorer
-	scorerMu                     sync.Mutex
-	scorerVersion                *ui.Signal[int]
 	audioMode                    *ui.Signal[bool]
 	chapterLoop                  *ui.Signal[int]
 	sleepTimer                   *ui.Signal[int]
@@ -66,7 +61,7 @@ type App struct {
 	win                   *mygo.Window
 	cfg                   *ui.Signal[store.Config]
 	path                  string
-	cfgSaver              *store.ConfigSaver
+	cfgSaver              *store.Saver[store.Config]
 	tabs                  *tabs.Manager
 	ctrl                  *player.Controller
 	full, diag, top, edge *ui.Signal[bool]
@@ -87,7 +82,6 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	if factory == nil {
 		factory = func() player.Backend { return player.NewMockBackend() }
 	}
-	mergeLegacyAuthors(&cfg.Filter)
 	backend := factory()
 	_, pooled := backend.(*player.PoolBackend)
 	a := &App{
@@ -126,8 +120,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a.imageClient = mediaClient
 	a.post = mygo.RunOnMain
 	a.toast = func(string) {}
-	a.cfgSaver = store.NewConfigSaver(path, 300*time.Millisecond, func(err error) { a.post(func() { a.toast("保存配置失败 · " + err.Error()) }) })
-	a.scorerVersion = ui.NewSignal(0)
+	a.cfgSaver = store.NewConfigSaver(path, 0, func(err error) { a.post(func() { a.toast("保存配置失败 · " + err.Error()) }) })
 	a.audioMode = ui.NewSignal(false)
 	a.chapterLoop = ui.NewSignal(-1)
 	a.sleepTimer = ui.NewSignal(0)
@@ -188,7 +181,6 @@ func effectiveRenderQuality(cfg store.Config) string {
 func (a *App) change(fn func(*store.Config)) {
 	c := a.cfg.Peek().Clone()
 	fn(&c)
-	mergeLegacyAuthors(&c.Filter)
 	if !reflect.DeepEqual(a.cfg.Peek().Filter, c.Filter) {
 		a.compiledFilter.Set(filter.New(c.Filter))
 	}
@@ -368,11 +360,11 @@ func (a *App) openFrom(v tabs.VideoSnapshot, front bool, cover string) {
 }
 
 func (a *App) activate(id tabs.TabID) {
-	a.saveBrowseScroll()
 	if id == tabs.BrowseTabID {
 		a.jump(a.tabs.BrowseSec.Peek())
 		return
 	}
+	a.saveBrowseScroll()
 	t, ok := a.tabs.TabByID(id)
 	if ok {
 		a.recordNav(navEntry{tabID: id})
@@ -467,12 +459,6 @@ func (a *App) closeTab(id tabs.TabID) {
 		return
 	}
 	a.forgetTab(id)
-	delete(a.tabOrigin, id)
-	a.dropUser(id)
-	if f := a.searches[id]; f != nil {
-		f.reset()
-	}
-	delete(a.searches, id)
 	if playing {
 		a.endPlayback()
 		a.closePip()

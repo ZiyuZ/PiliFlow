@@ -14,19 +14,10 @@ import (
 func subscriptionKey(it bili.Subscription) [2]int64 { return [2]int64{int64(it.Type), it.ID} }
 
 func (d *feedData) appendSubscriptions(items []bili.Subscription, more bool) {
-	seen := make(map[[2]int64]bool, len(d.subscriptions))
-	for _, it := range d.subscriptions {
-		seen[subscriptionKey(it)] = true
-	}
 	n := len(d.subscriptions)
-	d.subscriptions = d.subscriptions[:n:n]
-	for _, it := range items {
-		key := subscriptionKey(it)
-		if it.ID > 0 && (it.Type == 11 || it.Type == 21) && !seen[key] {
-			seen[key] = true
-			d.subscriptions = append(d.subscriptions, it)
-		}
-	}
+	d.subscriptions = mergePage(d.subscriptions, items, func(it bili.Subscription) ([2]int64, bool) {
+		return subscriptionKey(it), it.ID > 0 && (it.Type == 11 || it.Type == 21)
+	})
 	d.more = more && len(d.subscriptions) > n
 	d.page++
 }

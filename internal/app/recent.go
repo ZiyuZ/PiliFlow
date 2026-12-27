@@ -21,6 +21,7 @@ func (a *queueController) replaceHistory(list []tabs.VideoSnapshot) {
 func (a *App) selectHistoryOwner(uid string) {
 	if a.historyUID != uid {
 		a.startedTab = ""
+		a.searchHistory.Set(nil)
 		a.openedQuery.Set("")
 		a.onlyUnwatched.Set(false)
 		a.historyUID = uid

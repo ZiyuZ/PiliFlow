@@ -143,11 +143,12 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 				}
 				return err
 			}
-			rows, err = a.loadHome(ctx, c, d, category, rid, idx)
+			rows, d.more, err = loadHome(ctx, c, d, category, rid, idx)
 		case tabs.SectionHot:
-			rows, err = a.loadHot(ctx, c, d)
+			rows, err = c.Popular(ctx, d.page+1)
+			d.more = len(rows) > 0
 		case tabs.SectionWatchLater:
-			rows, err = a.loadWatchLater(ctx, c, d)
+			rows, err = c.WatchLater(ctx)
 		case tabs.SectionHistory:
 			rows, err = a.loadHistory(ctx, c, d)
 		case tabs.SectionFavorites:
@@ -161,12 +162,12 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 			d.appendPage(rows)
 			if sec == tabs.SectionHistory {
 				d.indexHistory()
-				if d.query != "" && len(d.items) == before {
-					d.more = false
-				}
 			}
-			if sec != tabs.SectionHistory && sec != tabs.SectionFavorites {
-				d.more = sec != tabs.SectionWatchLater && len(rows) > 0
+			// Some archive endpoints ignore the requested page. Never loop
+			// over identical results, even if the API still advertises more.
+			numbered := sec == tabs.SectionHome && rid != 0 || sec == tabs.SectionHot || sec == tabs.SectionHistory && d.query != ""
+			if numbered && len(d.items) == before {
+				d.more = false
 			}
 		}
 		return err
@@ -258,29 +259,20 @@ func (a *App) checkDynamicUpdates(ctx context.Context) {
 	}()
 }
 
-func (fc *feedController) loadHome(ctx context.Context, c *bili.Client, d *feedData, category string, rid, idx int) ([]bili.VideoItem, error) {
-	var rows []bili.VideoItem
-	var err error
+func loadHome(ctx context.Context, c *bili.Client, d *feedData, category string, rid, idx int) ([]bili.VideoItem, bool, error) {
 	if rid == 0 {
-		rows, err = c.HomeFeed(ctx, idx)
-	} else {
-		rows, err = c.RegionFeed(ctx, rid, d.page+1)
-		// The legacy region endpoint can return API -400 or -404 for every partition.
-		var apiErr *bili.APIError
-		if errors.As(err, &apiErr) && (apiErr.Code == -404 || apiErr.Code == -400) {
-			d.regionSearch = category
-			rows, err = c.SearchVideos(ctx, category, d.page+1)
-		}
+		rows, err := c.HomeFeed(ctx, idx)
+		return rows, len(rows) > 0, err
 	}
-	return rows, err
-}
-
-func (fc *feedController) loadHot(ctx context.Context, c *bili.Client, d *feedData) ([]bili.VideoItem, error) {
-	return c.Popular(ctx, d.page+1)
-}
-
-func (fc *feedController) loadWatchLater(ctx context.Context, c *bili.Client, d *feedData) ([]bili.VideoItem, error) {
-	return c.WatchLater(ctx)
+	if d.regionSearch == "" {
+		rows, more, err := c.RegionFeed(ctx, rid, d.page+1)
+		var apiErr *bili.APIError
+		if d.page > 0 || !errors.As(err, &apiErr) || apiErr.Code != -404 && apiErr.Code != -400 {
+			return rows, more, err
+		}
+		d.regionSearch = category
+	}
+	return c.SearchVideosFiltered(ctx, bili.SearchOptions{Keyword: d.regionSearch, Page: d.page + 1})
 }
 
 func (fc *feedController) loadHistory(ctx context.Context, c *bili.Client, d *feedData) ([]bili.VideoItem, error) {
@@ -344,17 +336,9 @@ func loadDynamic(ctx context.Context, c *bili.Client, d *feedData, uid int64, so
 
 	d.more = dynamic.HasMore && dynamic.Offset != "" && dynamic.Offset != d.offset
 	d.offset = dynamic.Offset
-	d.posts = d.posts[:len(d.posts):len(d.posts)]
-	seen := make(map[string]bool, len(d.posts))
-	for _, v := range d.posts {
-		seen[v.ID] = true
-	}
-	for _, v := range dynamic.Posts {
-		if (d.members == nil || d.members[v.AuthorMID]) && !seen[v.ID] {
-			d.posts = append(d.posts, v)
-			seen[v.ID] = true
-		}
-	}
+	d.posts = mergePage(d.posts, dynamic.Posts, func(p bili.DynamicPost) (string, bool) {
+		return p.ID, d.members == nil || d.members[p.AuthorMID]
+	})
 	return dynamic.UpdateBaseline, nil
 }
 

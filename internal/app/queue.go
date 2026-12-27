@@ -33,10 +33,9 @@ type queueController struct {
 }
 
 func newQueueController() queueController {
-	saved := savedVideos()
 	return queueController{
-		watchLaterCount: ui.NewSignal(len(saved)),
-		watchLater:      ui.NewSignalFunc(saved, nil),
+		watchLaterCount: ui.NewSignal(-1),
+		watchLater:      ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
 		queue:           ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
 		queueSource:     ui.NewSignal(""),
 		queueSort:       ui.NewSignal("default"),
@@ -55,23 +54,20 @@ func (a *queueController) setWatchLater(v []tabs.VideoSnapshot) {
 }
 
 func (a *App) startDynamicQueue() {
+	f := a.feeds[tabs.SectionDynamic]
+	if f == nil || f.state.Peek() == nil {
+		return
+	}
 	var videos []tabs.VideoSnapshot
-	if a.bili != nil {
-		if d := a.feeds[tabs.SectionDynamic].state.Peek(); d != nil {
-			for _, post := range d.posts {
-				if post.Video != nil && !a.blockedDynamic(post) && queueIndex(videos, post.Video.BVID) < 0 {
-					videos = append(videos, snapshot(*post.Video))
-				}
-			}
-		}
-	} else {
-		for _, post := range posts {
-			if post.video && !a.blockedSamplePost(post) {
-				videos = append(videos, catalog[post.film].snapshot())
-			}
+	seen := make(map[string]bool)
+	for _, post := range f.state.Peek().posts {
+		if v := post.Video; v != nil && !seen[v.BVID] && !a.blockedDynamic(post) {
+			videos = append(videos, snapshot(*v))
+			seen[v.BVID] = true
 		}
 	}
 	if len(videos) == 0 {
+		a.toast("当前动态中没有可连播的视频")
 		return
 	}
 	a.setQueue("动态连播", videos)

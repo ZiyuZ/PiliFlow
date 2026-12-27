@@ -5,8 +5,6 @@ import (
 	"log"
 	"maps"
 	"strconv"
-	"sync"
-	"sync/atomic"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bangumi"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
@@ -44,17 +42,11 @@ func (a *App) AttachBangumiScores(path string, initial map[string]float64) {
 	if path == "" {
 		return
 	}
-	var writeMu sync.Mutex
-	var latest atomic.Uint64
+	saver := store.NewSaver(path, store.SaveBangumiScores, nil)
 	a.bgm.saveScores = func(scores map[string]float64) {
-		revision := latest.Add(1)
+		write := saver.PrepareFlush(scores)
 		a.finish(func() {
-			writeMu.Lock()
-			defer writeMu.Unlock()
-			if revision != latest.Load() {
-				return
-			}
-			if err := store.SaveBangumiScores(path, scores); err != nil {
+			if err := write(); err != nil {
 				log.Print(err)
 			}
 		})

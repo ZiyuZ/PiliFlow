@@ -199,6 +199,8 @@ func SettingsRow(title, desc string, control func()) {
 }
 
 type Card struct {
+	Art                                           func(*ui.Painter, ui.Rect)
+	Preview                                       func()
 	PosterScores                                  func() string
 	Poster                                        bool
 	OpenFeedback                                  func() string
@@ -206,7 +208,6 @@ type Card struct {
 	OnAuthor                                      func()
 	CoverURL                                      string
 	Title, Author, Views, Date, Duration, Caption string
-	Art                                           int
 }
 
 func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {

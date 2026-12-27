@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -11,7 +13,6 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"strings"
 )
 
 var scales = []float64{.85, .9, 1, 1.1, 1.25, 1.5}
@@ -93,7 +94,7 @@ func (a *App) openSpecial(t bili.LinkTarget) bool {
 	case t.EpisodeID > 0 || t.SeasonID > 0:
 		a.open(seasonSnapshot(t.SeasonID, t.EpisodeID, ""), true)
 	case t.MID > 0:
-		id := a.tabs.OpenUser(tabs.UserSnapshot{MID: t.MID, Name: fmt.Sprintf("UID %d", t.MID), Sort: "pubdate"}, false)
+		id := a.tabs.OpenUser(tabs.UserSnapshot{MID: t.MID, Name: fmt.Sprintf("UID %d", t.MID), Sort: "pubdate"})
 		a.activate(id)
 	case t.RoomID > 0:
 		a.openLiveRoom(bili.LiveRoom{RoomID: t.RoomID, Title: fmt.Sprintf("直播间 %d", t.RoomID)}, true)
@@ -193,7 +194,7 @@ func (a *App) quickDialog(p theme.Palette) {
 				}
 			})
 			ui.Dynamic(func() {
-				h := a.searchHistory.Get()
+				h := a.visibleQueries()
 				if len(h) == 0 {
 					return
 				}

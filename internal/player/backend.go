@@ -2,7 +2,7 @@ package player
 
 import "github.com/egoist/mygo/ui"
 
-// Backend is one playback engine implementation (mock now, libmpv later).
+// Backend is one playback engine implementation.
 //
 // Its methods follow MyGo's main-thread rule: they are called on the main
 // thread one at a time, except Close, which may be called from any

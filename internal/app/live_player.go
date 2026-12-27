@@ -71,7 +71,6 @@ func (a *App) loadLiveStream(b *playback, qn int) {
 			a.connectLiveChat(b)
 		}
 		b.videoURLs, b.qualities, b.qn = st.URLs, st.Qualities, st.QN
-		a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) { v.Quality = st.QNLabel })
 		err := a.loadMedia(b.id, player.MediaSource{ID: a.sourceID(b.id, a.video(b.id).ID), Title: r.Title, Author: r.Uname, Kind: player.KindLive, PathOrURL: st.URLs[0], Headers: st.Headers, AspectRatio: 16.0 / 9})
 		b.stream.Set(&streamInfo{st.Qualities, st.QNLabel, err})
 		if err != nil {

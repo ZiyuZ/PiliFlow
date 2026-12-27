@@ -60,17 +60,7 @@ func (a *App) loadLibrary(kind int, more bool) {
 
 func (d *feedData) appendSeasons(items []bili.SeasonBrief, next bool) {
 	before := len(d.seasons)
-	seen := make(map[int64]bool, before+len(items))
-	for _, v := range d.seasons {
-		seen[v.ID] = true
-	}
-	d.seasons = d.seasons[:before:before]
-	for _, v := range items {
-		if v.ID > 0 && !seen[v.ID] {
-			d.seasons = append(d.seasons, v)
-			seen[v.ID] = true
-		}
-	}
+	d.seasons = mergePage(d.seasons, items, func(v bili.SeasonBrief) (int64, bool) { return v.ID, v.ID > 0 })
 	d.more = next && len(d.seasons) > before
 	d.page++
 }

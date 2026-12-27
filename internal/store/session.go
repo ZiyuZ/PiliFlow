@@ -8,18 +8,24 @@ type DynamicMark struct {
 }
 
 type SessionSnapshot struct {
-	DynamicMarks    []DynamicMark            `json:"dynamic_marks,omitempty"`
-	Tabs            []SessionTab             `json:"tabs"`
-	ActiveID        string                   `json:"active_id"`
-	BrowseSection   string                   `json:"browse_section"`
-	BrowseScroll    map[string]float32       `json:"browse_scroll"`
-	DynamicBaseline string                   `json:"dynamic_baseline,omitempty"`
-	SearchHistory   []string                 `json:"search_history,omitempty"`
-	RecentUID       string                   `json:"recent_uid,omitempty"`
-	RecentVideos    []RecentVideo            `json:"recent_videos,omitempty"`
-	OpenedVideos    map[string][]OpenedVideo `json:"opened_videos,omitempty"`
-	HistoryPaused   bool                     `json:"history_paused,omitempty"`
-	SettingsPage    int                      `json:"settings_page,omitempty"`
+	SessionHistory
+	Tabs          []SessionTab             `json:"tabs"`
+	ActiveID      string                   `json:"active_id"`
+	BrowseSection string                   `json:"browse_section"`
+	BrowseScroll  map[string]float32       `json:"browse_scroll"`
+	OpenedVideos  map[string][]OpenedVideo `json:"opened_videos,omitempty"`
+	SettingsPage  int                      `json:"settings_page,omitempty"`
+}
+
+// SessionHistory is frozen while browsing privately. Embedding keeps the
+// on-disk fields alongside the rest of the session.
+type SessionHistory struct {
+	DynamicMarks    []DynamicMark `json:"dynamic_marks,omitempty"`
+	DynamicBaseline string        `json:"dynamic_baseline,omitempty"`
+	SearchHistory   []string      `json:"search_history,omitempty"`
+	RecentUID       string        `json:"recent_uid,omitempty"`
+	RecentVideos    []RecentVideo `json:"recent_videos,omitempty"`
+	HistoryPaused   bool          `json:"history_paused,omitempty"`
 }
 
 // OpenedVideo contains no stream URLs, credentials or local file names.
@@ -84,13 +90,12 @@ func RemoveSearchHistory(list []string, query string) []string {
 
 // SessionTab deliberately excludes playback sources and temporary cover URLs.
 type SessionTab struct {
-	ID      string        `json:"id"`
-	Kind    string        `json:"kind"`
-	Title   string        `json:"title"`
-	ScrollY float32       `json:"scroll_y,omitempty"`
-	Query   string        `json:"query,omitempty"`
-	Video   *SessionVideo `json:"video,omitempty"`
-	User    *SessionUser  `json:"user,omitempty"`
+	ID    string        `json:"id"`
+	Kind  string        `json:"kind"`
+	Title string        `json:"title"`
+	Query string        `json:"query,omitempty"`
+	Video *SessionVideo `json:"video,omitempty"`
+	User  *SessionUser  `json:"user,omitempty"`
 }
 type SessionUser struct {
 	MID  int64  `json:"mid"`

@@ -10,6 +10,7 @@ import (
 // countdown commits. It has no callbacks into the visible VideoPlayer.
 type Prepared struct {
 	slot *poolSlot
+	opts RenderOptions
 	wake chan struct{}
 }
 
@@ -20,10 +21,22 @@ func (c *Controller) Preloader() func(MediaSource) *Prepared {
 	if !ok || c.closed || p.maxSlots < 2 {
 		return nil
 	}
-	settings := &PoolBackend{factory: p.factory, viewW: p.viewW, viewH: p.viewH, hwdec: p.hwdec, renderQuality: p.renderQuality}
+	create, factory := p.native, p.factory
+	opts, w, h := p.opts, p.viewW, p.viewH
 	return func(src MediaSource) *Prepared {
-		s := settings.newSlot("")
-		settings.applySettings(s)
+		s := &poolSlot{}
+		if create != nil {
+			b, err := create(opts)
+			if err != nil || b == nil {
+				return nil
+			}
+			s.backend = b
+		} else {
+			s.backend = factory()
+		}
+		if setter, ok := s.backend.(viewportSetter); ok {
+			setter.SetRenderViewport(w, h)
+		}
 		eng := s.backend.Engine()
 		eng.Pause()
 		if err := s.backend.Load(src); err != nil {
@@ -38,13 +51,17 @@ func (c *Controller) Preloader() func(MediaSource) *Prepared {
 			default:
 			}
 		})
-		return &Prepared{slot: s, wake: wake}
+		return &Prepared{slot: s, opts: opts, wake: wake}
 	}
 }
 
 func (m *Prepared) Wake() <-chan struct{} { return m.wake }
 func (m *Prepared) Frame()                { m.slot.backend.Engine().Frame(time.Now()) }
-func (m *Prepared) Close()                { _ = m.slot.backend.Close() }
+func (m *Prepared) Close() {
+	if m.slot != nil {
+		_ = m.slot.backend.Close()
+	}
+}
 func (m *Prepared) Ready() bool {
 	state, _ := m.slot.backend.Engine().State()
 	return state == ui.VideoReady
@@ -63,6 +80,13 @@ func (c *Controller) PlayPrepared(src MediaSource, m *Prepared) bool {
 	}
 	m.slot.src.ID = src.ID
 	if !mediaSourceEqual(src, m.slot.src) {
+		// Preferences or the resolved URL changed during the countdown.
+		// Reuse the initialized engine for the caller's normal Load.
+		if p.active.backend == nil {
+			m.slot.backend.Stop()
+			m.slot.loaded, m.slot.src = false, MediaSource{}
+			p.adopt(src, m)
+		}
 		return false
 	}
 	p.eng.adopting = true
@@ -73,13 +97,13 @@ func (c *Controller) PlayPrepared(src MediaSource, m *Prepared) bool {
 func (p *PoolBackend) adopt(src MediaSource, m *Prepared) {
 	old := p.active
 	p.detach(old)
-	p.closing.Go(func() { _ = old.backend.Close() })
+	p.release(old.backend)
 	next := m.slot
+	m.slot = nil
 	next.key = src.ID
-	p.slots[indexOfSlot(p.slots, old)] = next
-	p.active = next
-	p.eng.republish = true
+	p.slots[0], p.active = next, next
+	p.eng.republish = next.loaded
+	p.configure(next.backend, m.opts)
 	p.attach(next)
-	p.applySettings(next)
 	p.eng.fireWake()
 }

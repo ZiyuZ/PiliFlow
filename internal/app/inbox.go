@@ -88,18 +88,7 @@ func (a *App) loadMessages(more bool) {
 		if err != nil || base == nil {
 			return page, err
 		}
-		seen := make(map[int64]bool, len(base.Items))
-		for _, item := range base.Items {
-			seen[item.ID] = true
-		}
-		rows := base.Items[:len(base.Items):len(base.Items)]
-		for _, item := range page.Items {
-			if !seen[item.ID] {
-				rows = append(rows, item)
-				seen[item.ID] = true
-			}
-		}
-		page.Items = rows
+		page.Items = mergePage(base.Items, page.Items, func(m bili.Message) (int64, bool) { return m.ID, true })
 		return page, nil
 	}, func(page bili.MessagePage, err error) {
 		in.stop()

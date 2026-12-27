@@ -3,10 +3,9 @@ package app
 import (
 	"log"
 	"slices"
-	"sync"
-	"sync/atomic"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -16,23 +15,6 @@ import (
 // RestoreSessionArg asks the next instance (for example after an in-place
 // update relaunch) to restore open tabs even when StartupPage is not "restore".
 const RestoreSessionArg = "--restore-session"
-
-func ApplyStartupPage(mgr *tabs.Manager, sessionPath, startupPage string) {
-	applyStartupPage(mgr, ReadSession(sessionPath), startupPage)
-}
-
-// ReadSession runs before the UI event loop, even if tab restoration is off.
-func ReadSession(sessionPath string) store.SessionSnapshot {
-	var snap store.SessionSnapshot
-	if sessionPath != "" {
-		var err error
-		snap, err = store.LoadSession(sessionPath)
-		if err != nil {
-			log.Print(err)
-		}
-	}
-	return snap
-}
 
 func applyStartupPage(mgr *tabs.Manager, snap store.SessionSnapshot, startupPage string) {
 	switch startupPage {
@@ -49,163 +31,98 @@ func applyStartupPage(mgr *tabs.Manager, snap store.SessionSnapshot, startupPage
 	}
 }
 
-// AttachSessionPersistence captures immutable snapshots on the UI thread.
-// Serialize disk writes so the shutdown snapshot always wins.
-func AttachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string) func() {
-	snap, path, _ := store.LoadForStartup(sessionPath, store.LoadSession)
-	return attachSessionPersistence(mgr, path, startupPage, nil, snap, nil)
-}
-
-func (a *App) AttachSessionPersistence(sessionPath, startupPage string) func() {
-	snap, path, notice := store.LoadForStartup(sessionPath, store.LoadSession)
-	a.SetStartupNotices(notice)
-	return a.AttachLoadedSession(path, startupPage, snap, nil)
-}
-
-// AttachLoadedSession schedules the last disk write on exit. The caller must
-// wait for that work after the UI loop ends. A nil worker flushes inline.
+// AttachLoadedSession receives the snapshot loaded before the event loop.
+// Capture only immutable values on the UI thread, including at shutdown.
 func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store.SessionSnapshot, onExit func(func())) func() {
-	return attachSessionPersistence(a.tabs, sessionPath, startupPage, a, initial, onExit)
-}
-
-func attachSessionPersistence(mgr *tabs.Manager, sessionPath, startupPage string, a *App, initial store.SessionSnapshot, onExit func(func())) func() {
-	if a != nil && a.cfg.Peek().Player.Incognito && startupPage == "restore" {
+	if a.cfg.Peek().Player.Incognito && startupPage == "restore" {
 		startupPage = "home"
 	}
-	applyStartupPage(mgr, initial, startupPage)
-	if a != nil {
-		a.initHistory()
+	mgr := a.tabs
+	if initial.BrowseSection == string(tabs.SectionDevPreview) && !dev.Enabled() {
+		initial.BrowseSection = string(tabs.SectionHome)
 	}
+	applyStartupPage(mgr, initial, startupPage)
+	a.initHistory()
 	if sessionPath == "" {
 		return func() {}
 	}
-	if a != nil {
-		a.dynamicBaseline = initial.DynamicBaseline
-		if initial.OpenedVideos != nil {
-			a.opened.Set(initial.OpenedVideos)
+	a.dynamicBaseline = initial.DynamicBaseline
+	a.dynamicMarks = slices.Clone(initial.DynamicMarks)
+	a.searchHistory.Set(initial.SearchHistory)
+	a.restoreRecent(initial)
+	if initial.OpenedVideos != nil {
+		a.opened.Set(initial.OpenedVideos)
+	}
+	if startupPage == "restore" {
+		if initial.SettingsPage >= 0 && initial.SettingsPage < len(settingsPages) {
+			a.settingsPage.Set(initial.SettingsPage)
 		}
-		if !a.cfg.Peek().Player.Incognito {
-			a.dynamicMarks = slices.Clone(initial.DynamicMarks)
-			a.searchHistory.Set(initial.SearchHistory)
-			a.restoreRecent(initial)
-		}
-		if startupPage == "restore" {
-			if initial.SettingsPage >= 0 && initial.SettingsPage < len(settingsPages) {
-				a.settingsPage.Set(initial.SettingsPage)
-			}
-			for _, t := range initial.Tabs {
-				if t.Kind == string(tabs.KindNewTab) && keyword(t.Query) {
-					tab := a.searchTab(tabs.TabID(t.ID))
-					tab.input.Set(t.Query)
-					tab.restoreQuery = t.Query
-				}
+		for _, t := range initial.Tabs {
+			if t.Kind == string(tabs.KindNewTab) && keyword(t.Query) {
+				tab := a.searchTab(tabs.TabID(t.ID))
+				tab.input.Set(t.Query)
+				tab.restoreQuery = t.Query
 			}
 		}
 	}
+
+	// Private browsing hides previous activity without erasing it or recording
+	// what happens now. Never carry a different account's history forward.
+	history := initial.SessionHistory
 	snapshot := func() store.SessionSnapshot {
-		private := a != nil && a.cfg.Peek().Player.Incognito
+		private := a.cfg.Peek().Player.Incognito
 		snap := mgr.ExportSessionOptions(private)
-		if a == nil {
-			snap.OpenedVideos = initial.OpenedVideos
-			snap.DynamicBaseline = initial.DynamicBaseline
-			snap.DynamicMarks = initial.DynamicMarks
-			snap.SearchHistory = initial.SearchHistory
-			snap.RecentUID, snap.RecentVideos, snap.HistoryPaused = initial.RecentUID, initial.RecentVideos, initial.HistoryPaused
-		} else {
-			// Private sessions neither expose nor overwrite earlier opens.
-			snap.OpenedVideos = a.opened.Peek()
-			snap.DynamicBaseline = a.dynamicBaseline
-			if !private {
-				snap.DynamicMarks = slices.Clone(a.dynamicMarks)
-				snap.SearchHistory = slices.Clone(a.searchHistory.Peek())
-				a.captureSession(&snap)
+		snap.OpenedVideos = a.opened.Peek()
+		if private {
+			if history.RecentUID == a.historyUID {
+				snap.SessionHistory = history
 			}
+			return snap
 		}
+		snap.DynamicBaseline = a.dynamicBaseline
+		snap.DynamicMarks = slices.Clone(a.dynamicMarks)
+		snap.SearchHistory = a.searchHistory.Peek()
+		a.captureSession(&snap)
+		history = snap.SessionHistory
 		return snap
 	}
-	// Scheduling runs on the UI thread. Only writers take writeMu, so a
-	// slow disk never blocks scheduling another checkpoint during playback.
-	var writeMu sync.Mutex
-	var timer *time.Timer
-	var generation atomic.Uint64
-	var closed bool
-	save := func(snap store.SessionSnapshot) {
-		if err := store.SaveSession(sessionPath, snap); err != nil {
-			log.Print(err)
-		}
-	}
+	saver := store.NewSaver(sessionPath, store.SaveSession, func(err error) { log.Print(err) })
+	closed := false
 	schedule := func() {
-		if closed {
-			return
-		}
-		snap := snapshot()
-		if timer != nil {
-			timer.Stop()
-		}
-		key := generation.Add(1)
-		timer = time.AfterFunc(300*time.Millisecond, func() {
-			writeMu.Lock()
-			defer writeMu.Unlock()
-			if key == generation.Load() {
-				save(snap)
-			}
-		})
-	}
-	prepare := func() func() error {
-		if closed {
-			return func() error { return nil }
-		}
-		key := generation.Add(1)
-		if timer != nil {
-			timer.Stop()
-		}
-		snap := snapshot()
-		return func() error {
-			writeMu.Lock()
-			defer writeMu.Unlock()
-			if generation.Load() != key {
-				return nil
-			}
-			return store.SaveSession(sessionPath, snap)
+		if !closed {
+			saver.Schedule(snapshot())
 		}
 	}
-	if a != nil {
-		a.scheduleSessionSave = schedule
-		a.prepareSessionWrite = prepare
-	}
-	private := ui.NewMemo(func() bool { return a != nil && a.cfg.Get().Player.Incognito })
+	a.scheduleSessionSave = schedule
+	a.prepareSessionWrite = func() func() error { return saver.PrepareFlush(snapshot()) }
+	private := ui.NewMemo(func() bool { return a.cfg.Get().Player.Incognito })
 	ui.Effect(func() {
-		if a != nil {
-			_ = private.Get()
-			_ = a.searchHistory.Get()
-			_ = a.historyVersion.Get()
-			_ = a.opened.Get()
-			_ = a.paused.Get()
-			_ = a.settingsPage.Get()
-			_ = a.ctrl.Status.Get()
-			for _, t := range mgr.Tabs.Get() {
-				if t.Kind == tabs.KindNewTab {
-					_ = a.searchTab(t.ID).state.Get()
-				}
+		_ = private.Get()
+		_ = a.searchHistory.Get()
+		_ = a.historyVersion.Get()
+		_ = a.opened.Get()
+		_ = a.paused.Get()
+		_ = a.settingsPage.Get()
+		_ = a.ctrl.Status.Get()
+		for _, t := range mgr.Tabs.Get() {
+			if t.Kind == tabs.KindNewTab {
+				_ = a.searchTab(t.ID).state.Get()
 			}
 		}
-		_ = mgr.Tabs.Get()
 		_ = mgr.ActiveID.Get()
 		_ = mgr.BrowseSec.Get()
 		schedule()
 	})
-	if a != nil {
-		// A hot rebuild can terminate the process without running OnClosed.
-		ui.Watch(func() int64 { return int64(a.ctrl.Progress.Get() / (15 * time.Second)) }, func(_, _ int64) { schedule() })
-	}
+	// A hot rebuild can terminate the process without running OnClosed.
+	ui.Watch(func() int64 { return int64(a.ctrl.Progress.Get() / (15 * time.Second)) }, func(_, _ int64) { schedule() })
 	return func() {
 		if closed {
 			return
 		}
-		write := prepare()
 		closed = true
+		last := snapshot()
 		run := func() {
-			if err := write(); err != nil {
+			if err := saver.Close(last); err != nil {
 				log.Print(err)
 			}
 		}

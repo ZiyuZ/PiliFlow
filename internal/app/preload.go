@@ -25,7 +25,7 @@ type nextLoad struct {
 }
 
 func localSource(id string, v tabs.VideoSnapshot) player.MediaSource {
-	return player.MediaSource{ID: id, Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: aspect(v.ID), Duration: seconds(v.DurationSec), StartAt: seconds(v.PositionSec)}
+	return player.MediaSource{ID: id, Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: 16.0 / 9, Duration: seconds(v.DurationSec), StartAt: seconds(v.PositionSec)}
 }
 
 func initialPart(v tabs.VideoSnapshot, d *bili.VideoDetail) int {

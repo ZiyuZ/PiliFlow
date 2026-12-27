@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -17,7 +16,7 @@ func TestBackgroundBatchAndSession(t *testing.T) {
 	m.JumpToBrowse(SectionDynamic)
 	m.BrowseScroll[SectionDynamic] = 123
 	for i := range 40 {
-		v := VideoSnapshot{ID: fmt.Sprint(i), BVID: "BV1", CID: int64(i + 1), Title: "视频", CoverKey: "https://cdn/cover", LocalPath: "https://cdn/stream"}
+		v := VideoSnapshot{ID: fmt.Sprint(i), BVID: "BV1", CID: int64(i + 1), Title: "视频", CoverURL: "https://cdn/cover", LocalPath: "https://cdn/stream"}
 		id := m.OpenVideo(v, false)
 		tab, ok := m.TabByID(id)
 		if !ok || tab.Video == nil || tab.Video.ID != v.ID || m.ActiveID.Get() != BrowseTabID || m.PlayingID.Get() != "" {
@@ -61,16 +60,8 @@ func TestExportSessionOptionsIncognito(t *testing.T) {
 		PositionSec: 123.5, DrawerOpen: true, DrawerTab: DrawerTabComments,
 	}, true)
 	m.UpdateVideo(video, func(v *VideoSnapshot) { v.PositionSec = 123.5 })
-	m.OpenUser(UserSnapshot{MID: 7, Name: "Private User", Face: "https://cdn/face.jpg"}, false)
-	list := slices.Clone(m.Tabs.Peek())
-	list = append(list,
-		Tab{ID: "search-1", Kind: KindSearch, Title: "private query"},
-		Tab{ID: "collection-1", Kind: KindCollection, Title: "private collection"},
-	)
-	m.Tabs.Set(list)
-	if m.ActiveID.Peek() == BrowseTabID {
-		m.Activate(video)
-	}
+	m.OpenUser(UserSnapshot{MID: 7, Name: "Private User", Face: "https://cdn/face.jpg"})
+	m.OpenNewTab()
 
 	safe := m.ExportSessionOptions(true)
 	if safe.ActiveID != string(BrowseTabID) {
@@ -79,18 +70,12 @@ func TestExportSessionOptionsIncognito(t *testing.T) {
 	if len(safe.Tabs) != 0 {
 		t.Fatalf("incognito exported tabs: %+v", safe.Tabs)
 	}
-	for _, tab := range safe.Tabs {
-		switch TabKind(tab.Kind) {
-		case KindVideo, KindUser, KindSearch, KindCollection:
-			t.Fatalf("incognito leaked %s tab: %+v", tab.Kind, tab)
-		}
-	}
 	if len(safe.BrowseScroll) != 0 || safe.BrowseSection != string(SectionHistory) {
 		t.Fatalf("incognito browse state = %q %+v", safe.BrowseSection, safe.BrowseScroll)
 	}
 
 	full := m.ExportSessionOptions(false)
-	if full.ActiveID != string(video) || len(full.Tabs) != 4 {
+	if full.ActiveID != string(video) || len(full.Tabs) != 3 {
 		t.Fatalf("full export changed: active=%q tabs=%+v", full.ActiveID, full.Tabs)
 	}
 	var gotVideo *store.SessionTab

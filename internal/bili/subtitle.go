@@ -5,65 +5,54 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 )
 
-var subtitleTagRE = regexp.MustCompile(`(?s)<[^>]*>`)
+type subtitleDocument struct{ Body []SubtitleCue }
 
 // ParseSubtitleFile parses a local subtitle file into cues. The format is
 // detected from the extension or content: Bilibili BCC JSON, WebVTT, or SRT.
 func ParseSubtitleFile(filename string, data []byte) ([]SubtitleCue, error) {
-	text := string(data)
-	text = strings.TrimPrefix(text, "\ufeff")
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
+	text := strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff"))
+	if text == "" {
 		return nil, errors.New("bili: empty subtitle file")
 	}
-	ext := strings.ToLower(filepath.Ext(filename))
 	var cues []SubtitleCue
-	switch {
-	case ext == ".json" || strings.HasPrefix(trimmed, "{"):
-		var d struct {
-			Body []struct {
-				From    float64 `json:"from"`
-				To      float64 `json:"to"`
-				Content string  `json:"content"`
-			} `json:"body"`
-		}
-		if err := json.Unmarshal([]byte(trimmed), &d); err != nil {
+	if strings.EqualFold(filepath.Ext(filename), ".json") || strings.HasPrefix(text, "{") {
+		var d subtitleDocument
+		if err := json.Unmarshal([]byte(text), &d); err != nil {
 			return nil, fmt.Errorf("bili: parse subtitle json: %w", err)
 		}
-		for _, c := range d.Body {
-			content := cleanSubtitleText(c.Content)
-			if content == "" {
-				continue
-			}
-			cues = append(cues, SubtitleCue{From: c.From, To: c.To, Content: content})
-		}
-	case ext == ".vtt" || strings.HasPrefix(strings.ToUpper(trimmed), "WEBVTT"):
-		cues = parseTimedSubtitles(text)
-	default:
+		cues = d.Body
+	} else {
+		text = strings.ReplaceAll(text, "\r\n", "\n")
+		text = strings.ReplaceAll(text, "\r", "\n")
 		cues = parseTimedSubtitles(text)
 	}
+	cues = normalizeCues(cues)
 	if len(cues) == 0 {
 		return nil, errors.New("bili: no valid subtitle cues")
 	}
-	sort.SliceStable(cues, func(i, j int) bool { return cues[i].From < cues[j].From })
 	return cues, nil
 }
 
-func cleanSubtitleText(s string) string {
-	s = subtitleTagRE.ReplaceAllString(s, "")
-	return strings.TrimSpace(s)
+func normalizeCues(cues []SubtitleCue) []SubtitleCue {
+	out := cues[:0]
+	for _, cue := range cues {
+		if strings.Contains(cue.Content, "<") {
+			cue.Content = htmlTags.ReplaceAllString(cue.Content, "")
+		}
+		cue.Content = strings.TrimSpace(cue.Content)
+		if cue.Content != "" && cue.From >= 0 && cue.To > cue.From {
+			out = append(out, cue)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].From < out[j].From })
+	return out
 }
 
 func parseTimedSubtitles(text string) []SubtitleCue {
@@ -71,10 +60,10 @@ func parseTimedSubtitles(text string) []SubtitleCue {
 	var cues []SubtitleCue
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
-		if !strings.Contains(line, "-->") {
+		left, right, ok := strings.Cut(line, "-->")
+		if !ok {
 			continue
 		}
-		left, right, _ := strings.Cut(line, "-->")
 		from, okFrom := parseSubtitleTime(left)
 		to, okTo := parseSubtitleTime(right)
 		if !okFrom || !okTo {
@@ -94,11 +83,7 @@ func parseTimedSubtitles(text string) []SubtitleCue {
 			parts = append(parts, l)
 			i++
 		}
-		content := cleanSubtitleText(strings.Join(parts, "\n"))
-		if content == "" {
-			continue
-		}
-		cues = append(cues, SubtitleCue{From: from, To: to, Content: content})
+		cues = append(cues, SubtitleCue{From: from, To: to, Content: strings.Join(parts, "\n")})
 	}
 	return cues
 }
@@ -229,33 +214,9 @@ func (c *Client) FetchSubtitleCues(ctx context.Context, subtitleURL string) ([]S
 	if target == "" {
 		return nil, errors.New("bili: subtitle URL host not allowed")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
+	var d subtitleDocument
+	if err := c.mediaJSON(ctx, target, 32<<20, &d); err != nil {
 		return nil, err
 	}
-	for k, v := range c.StreamHeaders() {
-		req.Header.Set(k, v)
-	}
-	client := *c.http
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	res, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("bili: subtitles HTTP %d", res.StatusCode)
-	}
-	var d struct{ Body []SubtitleCue }
-	if err := json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(&d); err != nil {
-		return nil, err
-	}
-	cues := d.Body[:0]
-	for _, cue := range d.Body {
-		if strings.TrimSpace(cue.Content) != "" {
-			cues = append(cues, cue)
-		}
-	}
-	sort.SliceStable(cues, func(i, j int) bool { return cues[i].From < cues[j].From })
-	return cues, nil
+	return normalizeCues(d.Body), nil
 }
