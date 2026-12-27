@@ -26,6 +26,15 @@ func keyword(q string) bool {
 	return !link
 }
 
+func (a *App) resetAccountSearches() {
+	a.quick.Set(false)
+	for _, tab := range a.searches {
+		tab.reset()
+		tab.restoreQuery = ""
+		tab.input.Set("")
+	}
+}
+
 func (a *App) visibleQueries() []string {
 	auth := a.auth.Get()
 	if auth.IsBooting() || auth.Account.UID != a.historyUID || a.cfg.Get().Player.Incognito {
@@ -35,7 +44,7 @@ func (a *App) visibleQueries() []string {
 }
 
 func (a *App) recordQuery(q string) {
-	if a.cfg.Peek().Player.Incognito {
+	if a.cfg.Peek().Player.Incognito || a.auth.Peek().IsBooting() {
 		return
 	}
 	a.searchHistory.Set(store.PushSearchHistory(a.searchHistory.Peek(), q, 20))

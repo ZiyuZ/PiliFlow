@@ -108,7 +108,13 @@ func (a *App) openLinkedVideo(v tabs.VideoSnapshot, t bili.LinkTarget) {
 		a.open(v, true)
 		return
 	}
-	id := a.openVideoTab(v)
+	a.activateLinkedVideo(a.openVideoTab(v), t)
+}
+
+func (a *App) activateLinkedVideo(id tabs.TabID, t bili.LinkTarget) {
+	if a.playIntent[id] == finished {
+		a.playIntent[id] = stayPaused
+	}
 	a.linkJump[id] = t
 	a.activate(id)
 	// A warm session already has its metadata. Cold sessions consume the link when the detail arrives.
@@ -258,15 +264,25 @@ func (a *App) quickDialog(p theme.Palette) {
 				}
 			})
 			ui.Dynamic(func() {
-				if q := a.queue.Get(); len(q) > 0 {
-					w.ActionButton(ui.Button(""), w.Play, fmt.Sprintf("打开播放队列 · %d", len(q))).OnClick(func() {
-						a.quick.Set(false)
-						id := a.tabs.PlayingID.Peek()
-						if id != "" && queueIndex(q, a.video(id).ID) >= 0 {
-							a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabQueue })
-							a.activate(id)
-						} else {
-							a.playQueued(q[0], true)
+				q := a.queue.Get()
+				if !a.cfg.Get().Player.Incognito || len(q) > 0 {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+						if !a.cfg.Peek().Player.Incognito {
+							w.ActionButton(ui.Button(""), w.Bookmark, "时间书签").OnClick(func() {
+								a.quick.Set(false)
+								a.historyKind.Set(3)
+								a.tabs.BrowseScroll[tabs.SectionHistory] = 0
+								if scroll := a.scroll[tabs.SectionHistory]; scroll != nil {
+									scroll.ScrollTo(0, 0)
+								}
+								a.jump(tabs.SectionHistory)
+							})
+						}
+						if len(q) > 0 {
+							w.ActionButton(ui.Button(""), w.Play, fmt.Sprintf("打开播放队列 · %d", len(q))).OnClick(func() {
+								a.quick.Set(false)
+								a.openQueue(q)
+							})
 						}
 					})
 				}

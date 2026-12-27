@@ -98,7 +98,6 @@ func (a *App) switchProfile(uid string) {
 				a.loginOpen.Set(true)
 				return
 			}
-			a.auth.Set(AuthSnapshot{Status: AuthBooting})
 			a.changeSession(next)
 			a.showAccount(info)
 			a.toast("已切换至 " + info.Name)

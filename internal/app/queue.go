@@ -18,6 +18,7 @@ type queueController struct {
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
 	queueOriginal          []tabs.VideoSnapshot
+	savedQueue             *store.SavedQueue
 	shuffleOrder           []int
 	shuffleCurrent         string
 	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
@@ -78,6 +79,7 @@ func (a *App) startDynamicQueue() {
 
 func (a *queueController) setQueue(source string, videos []tabs.VideoSnapshot) {
 	a.resetShuffle()
+	a.savedQueue = nil
 	a.queueOriginal = videos
 	a.queueSource.Set(source)
 	a.queueSort.Set("default")
@@ -167,7 +169,7 @@ func (a *App) sortQueue(mode string) {
 		}
 	})
 	a.queueSort.Set(mode)
-	a.queue.Set(q)
+	a.setEditedQueue(q)
 }
 
 func (a *App) playNextInQueue(videoID string) {
@@ -181,7 +183,7 @@ func (a *App) playNextInQueue(videoID string) {
 	copy(q[start+1:i+1], q[start:i])
 	q[start] = v
 	a.queueSort.Set("default")
-	a.queue.Set(q)
+	a.setEditedQueue(q)
 }
 
 func (a *App) moveQueueItem(idx, delta int) {
@@ -193,7 +195,7 @@ func (a *App) moveQueueItem(idx, delta int) {
 	}
 	q[idx], q[j] = q[j], q[idx]
 	a.queueSort.Set("default")
-	a.queue.Set(q)
+	a.setEditedQueue(q)
 }
 
 func (a *App) removeQueueItem(idx int) {
@@ -202,7 +204,7 @@ func (a *App) removeQueueItem(idx int) {
 	if idx < start || idx >= len(q) {
 		return
 	}
-	a.queue.Set(slices.Delete(q, idx, idx+1))
+	a.setEditedQueue(slices.Delete(q, idx, idx+1))
 }
 
 type nextVideo struct {

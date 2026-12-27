@@ -116,9 +116,6 @@ func (a *App) enqueue(v tabs.VideoSnapshot, tail bool) {
 		return
 	}
 	q, _ := a.editableQueue()
-	if a.queueSource.Peek() == "标签连播" {
-		a.queueSource.Set("临时队列")
-	}
 	if i := queueIndex(q, v.ID); i >= 0 {
 		q = slices.Delete(q, i, i+1)
 	}
@@ -142,7 +139,7 @@ func (a *App) enqueue(v tabs.VideoSnapshot, tail bool) {
 		}
 	}
 	a.queueSort.Set("default")
-	a.queue.Set(q)
+	a.setEditedQueue(q)
 }
 
 func videoLink(v tabs.VideoSnapshot, sec int) string {

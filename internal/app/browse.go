@@ -124,7 +124,9 @@ func (a *App) browseSection(p theme.Palette, sec tabs.BrowseSection, scroll *ui.
 	}
 	if sec == tabs.SectionHistory {
 		ui.DynamicOn(a.historyKind.Get, func(kind int) {
-			if kind == 2 {
+			if kind == 3 {
+				a.bookmarksPage(p, scroll)
+			} else if kind == 2 {
 				a.viewingPage(p, scroll)
 			} else if kind == 1 {
 				a.openedPage(p, scroll)
@@ -190,7 +192,7 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 	size := page.Size()
 	page.Children(func() {
 		narrowLater := func() bool { return sec == tabs.SectionWatchLater && size.Get().Width < 800 }
-		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14), s.Wrap(narrowLater), s.When(narrowLater, s.Gap(8))).Children(func() {
+		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14), s.Wrap(func() bool { return narrowLater() || sec == tabs.SectionHistory }), s.When(narrowLater, s.Gap(8))).Children(func() {
 			title := ui.Text(sections[sec].title).Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text))
 			if sec == tabs.SectionHome || sec == tabs.SectionHistory || sec == tabs.SectionFavorites {
 				title.Style(s.AlignSelf(s.Baseline))

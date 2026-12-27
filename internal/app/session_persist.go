@@ -2,7 +2,6 @@ package app
 
 import (
 	"log"
-	"slices"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
@@ -46,10 +45,9 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 	if sessionPath == "" {
 		return func() {}
 	}
-	a.dynamicBaseline = initial.DynamicBaseline
-	a.dynamicMarks = slices.Clone(initial.DynamicMarks)
-	a.searchHistory.Set(initial.SearchHistory)
-	a.restoreRecent(initial)
+	a.otherHistories = initial.OtherHistories
+	a.bookmarkVideos = initial.BookmarkVideos
+	a.restoreHistory(initial.SessionHistory)
 	if initial.Viewing != nil {
 		a.viewing.Set(initial.Viewing)
 	}
@@ -72,26 +70,18 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 		}
 	}
 
-	// Private browsing hides previous activity without erasing it or recording
-	// what happens now. Never carry a different account's history forward.
-	history := initial.SessionHistory
 	snapshot := func() store.SessionSnapshot {
 		private := a.cfg.Peek().Player.Incognito
 		snap := mgr.ExportSessionOptions(private)
 		snap.OpenedVideos = a.opened.Peek()
 		snap.Bookmarks = a.bookmarks.Peek()
 		snap.Viewing = a.viewing.Peek()
-		if private {
-			if history.RecentUID == a.historyUID {
-				snap.SessionHistory = history
-			}
-			return snap
+		snap.BookmarkVideos = a.bookmarkVideos
+		if !private {
+			a.captureSession(&snap)
 		}
-		snap.DynamicBaseline = a.dynamicBaseline
-		snap.DynamicMarks = slices.Clone(a.dynamicMarks)
-		snap.SearchHistory = a.searchHistory.Peek()
-		a.captureSession(&snap)
-		history = snap.SessionHistory
+		snap.SessionHistory = a.saveHistory()
+		snap.OtherHistories = a.otherHistories
 		return snap
 	}
 	saver := store.NewSaver(sessionPath, store.SaveSession, func(err error) { log.Print(err) })
@@ -110,6 +100,7 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 		_ = a.historyVersion.Get()
 		_ = a.opened.Get()
 		_ = a.bookmarks.Get()
+		_ = a.queue.Get()
 		_ = a.paused.Get()
 		_ = a.settingsPage.Get()
 		_ = a.ctrl.Status.Get()
@@ -175,5 +166,4 @@ func (a *App) captureSession(snap *store.SessionSnapshot) {
 			a.updateHistory(v)
 		}
 	}
-	a.captureRecent(snap)
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -38,6 +39,10 @@ func healthyVOD(b *playback) bool {
 }
 
 func (a *App) takeWarm(id tabs.TabID) *playback {
+	if timer := a.warmTimers[id]; timer != nil {
+		timer.Stop()
+		delete(a.warmTimers, id)
+	}
 	b := a.warmPlaybacks[id]
 	delete(a.warmPlaybacks, id)
 	if i := slices.Index(a.warmOrder, id); i >= 0 {
@@ -91,6 +96,27 @@ func (a *App) trimWarm(limit int) {
 	}
 }
 
+// The pool budget bounds the number of engines, but each idle one can
+// still hold a decoder, demuxer cache and a device for the whole session.
+const warmIdleTimeout = 3 * time.Minute
+
+func (a *App) expireWarmAfterIdle(id tabs.TabID) {
+	ctx, post := a.lifetime, a.post
+	var timer *time.Timer
+	timer = time.AfterFunc(warmIdleTimeout, func() {
+		if ctx.Err() != nil {
+			return
+		}
+		post(func() {
+			// A tab may already have been reused and parked again.
+			if ctx.Err() == nil && a.warmTimers[id] == timer && id != a.tabs.PlayingID.Peek() {
+				a.dropWarm(id)
+			}
+		})
+	})
+	a.warmTimers[id] = timer
+}
+
 func (a *App) parkPlayback() {
 	a.coldID = ""
 	id := a.tabs.PlayingID.Peek()
@@ -105,6 +131,9 @@ func (a *App) parkPlayback() {
 	if (b == nil || healthyVOD(b)) && a.ctrl.HasWarmSlot(string(id)) {
 		a.warmPlaybacks[id] = b
 		a.warmOrder = append(a.warmOrder, id)
+		if effectiveKeepAlive(a.cfg.Peek()) > 1 {
+			a.expireWarmAfterIdle(id)
+		}
 		return
 	}
 	if b != nil {

@@ -14,13 +14,13 @@ import (
 )
 
 func (a *App) historyTabs(p theme.Palette, scroll *ui.ScrollState) {
-	w.SegmentedControl(p, []string{"观看历史", "最近打开", "观看统计"}, a.historyKind.Get, func(kind int) {
+	w.SegmentedControl(p, []string{"观看历史", "最近打开", "观看统计", "时间书签"}, a.historyKind.Get, func(kind int) {
 		if kind != a.historyKind.Peek() {
 			scroll.ScrollTo(0, 0)
 			a.tabs.BrowseScroll[tabs.SectionHistory] = 0
 			a.historyKind.Set(kind)
 		}
-	}, 264).Label("历史类型").Style(s.AlignSelf(s.Baseline))
+	}, 342).Label("历史类型").Style(s.AlignSelf(s.Baseline))
 }
 
 func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {

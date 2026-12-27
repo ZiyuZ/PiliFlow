@@ -21,7 +21,7 @@ import (
 
 func (a *App) bookmarkKey(id tabs.TabID) string {
 	v := a.video(id)
-	if v.IsLive || v.ID == "" || a.cfg.Get().Player.Incognito || a.auth.Get().IsBooting() {
+	if v.IsLive || v.ID == "" || strings.Contains(v.LocalPath, "://") || a.cfg.Get().Player.Incognito || a.auth.Get().IsBooting() {
 		return ""
 	}
 	media := v.ID
@@ -35,6 +35,14 @@ func (a *App) changeBookmark(id tabs.TabID, key string, sec int, note string, re
 	if key == "" || key != a.bookmarkKey(id) {
 		return
 	}
+	a.writeBookmark(key, a.video(id), sec, note, remove)
+}
+
+func (a *App) writeBookmark(key string, v tabs.VideoSnapshot, sec int, note string, remove bool) {
+	auth := a.auth.Peek()
+	if a.cfg.Peek().Player.Incognito || auth.IsBooting() || !strings.HasPrefix(key, auth.Account.UID+"/") {
+		return
+	}
 	all := maps.Clone(a.bookmarks.Peek())
 	rows := slices.Clone(all[key])
 	i, ok := slices.BinarySearchFunc(rows, sec, func(m store.Bookmark, t int) int { return cmp.Compare(m.Second, t) })
@@ -45,14 +53,22 @@ func (a *App) changeBookmark(id tabs.TabID, key string, sec int, note string, re
 		rows = slices.Delete(rows, i, i+1)
 	} else if ok {
 		rows[i].Note = note
+		rows[i].UpdatedAt = time.Now().UnixMilli()
 	} else {
-		rows = slices.Insert(rows, i, store.Bookmark{Second: sec, Note: note})
+		rows = slices.Insert(rows, i, store.Bookmark{Second: sec, Note: note, UpdatedAt: time.Now().UnixMilli()})
+	}
+	videos := maps.Clone(a.bookmarkVideos)
+	if videos == nil {
+		videos = make(map[string]store.SavedVideo)
 	}
 	if len(rows) == 0 {
+		delete(videos, key)
 		delete(all, key)
 	} else {
 		all[key] = rows
+		videos[key] = savedVideo(v)
 	}
+	a.bookmarkVideos = videos
 	a.bookmarks.Set(all)
 }
 func (a *App) addBookmark(id tabs.TabID, note string) {

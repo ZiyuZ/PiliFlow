@@ -18,18 +18,6 @@ func (a *queueController) replaceHistory(list []tabs.VideoSnapshot) {
 	a.historyVersion.Set(a.historyVersion.Peek() + 1)
 }
 
-func (a *App) selectHistoryOwner(uid string) {
-	if a.historyUID != uid {
-		a.startedTab = ""
-		a.searchHistory.Set(nil)
-		a.openedQuery.Set("")
-		a.onlyUnwatched.Set(false)
-		a.historyUID = uid
-		a.paused.Set(false)
-		a.replaceHistory(nil)
-	}
-}
-
 func (a *App) canRecordHistory() bool {
 	auth := a.auth.Peek()
 	return !auth.IsBooting() && auth.Account.UID == a.historyUID && !a.paused.Peek() && !a.cfg.Peek().Player.Incognito
@@ -116,7 +104,7 @@ func recentSnapshot(v store.RecentVideo) tabs.VideoSnapshot {
 	}
 }
 
-func (a *App) captureRecent(s *store.SessionSnapshot) {
+func (a *App) captureRecent(s *store.SessionHistory) {
 	s.RecentUID, s.HistoryPaused = a.historyUID, a.paused.Peek()
 	s.RecentVideos = make([]store.RecentVideo, 0, len(a.history))
 	for _, v := range a.history {
@@ -128,18 +116,20 @@ func (a *App) captureRecent(s *store.SessionSnapshot) {
 	}
 }
 
-func (a *App) restoreRecent(s store.SessionSnapshot) {
+func (a *App) restoreRecent(s store.SessionHistory) {
 	a.historyUID = s.RecentUID
+	var videos []tabs.VideoSnapshot
 	a.paused.Set(s.HistoryPaused)
 	for _, v := range s.RecentVideos {
 		if v.BVID == "" || v.DurationSec <= 0 || v.PositionSec <= 0 {
 			continue
 		}
-		a.history = append(a.history, recentSnapshot(v))
-		if len(a.history) == recentLimit {
+		videos = append(videos, recentSnapshot(v))
+		if len(videos) == recentLimit {
 			break
 		}
 	}
+	a.replaceHistory(videos)
 }
 
 func watchedFraction(position, duration float64) float32 {

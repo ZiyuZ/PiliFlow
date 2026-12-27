@@ -42,10 +42,12 @@ func (a *App) expireAuth(err error) bool {
 	if !errors.As(err, &api) || api.Code != -101 {
 		return false
 	}
+	a.rememberPosition()
+	a.rememberDynamic()
 	a.article.Set(bili.LinkTarget{})
-	a.dynamicMarks = nil
-	a.searchHistory.Set(nil)
+	a.dynamicUnread.Set(0)
 	a.stopDynamicUpdates()
+	a.resetAccountSearches()
 	a.inbox.reset()
 	a.resetCloudRules()
 	a.social.reset()

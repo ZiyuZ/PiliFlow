@@ -94,7 +94,7 @@ func (a *App) reloadActive() {
 		d := f.state.Peek()
 		switch sec {
 		case tabs.SectionHistory:
-			if a.historyKind.Peek() == 1 {
+			if a.historyKind.Peek() != 0 {
 				return
 			}
 		case tabs.SectionLive:

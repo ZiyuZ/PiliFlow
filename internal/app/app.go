@@ -20,6 +20,9 @@ import (
 
 type App struct {
 	viewing         *ui.Signal[map[string]map[string]store.ViewingDay]
+	bookmarkVideos  map[string]store.SavedVideo
+	savedHistory    store.SessionHistory
+	otherHistories  map[string]store.SessionHistory
 	bookmarks       *ui.Signal[map[string][]store.Bookmark]
 	inbox           *inboxState
 	bgm             *bangumiState
@@ -56,6 +59,7 @@ type App struct {
 
 	pooled        bool
 	warmPlaybacks map[tabs.TabID]*playback
+	warmTimers    map[tabs.TabID]*time.Timer
 	warmOrder     []tabs.TabID // inactive sessions, oldest first
 	playIntent    map[tabs.TabID]playIntent
 	lastHeartbeat <-chan struct{}
@@ -94,6 +98,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		pooled:            pooled,
 		linkJump:          make(map[tabs.TabID]bili.LinkTarget),
 		warmPlaybacks:     make(map[tabs.TabID]*playback),
+		warmTimers:        make(map[tabs.TabID]*time.Timer),
 		playIntent:        make(map[tabs.TabID]playIntent),
 		compiledFilter:    ui.NewSignal(filter.New(cfg.Filter)),
 		update:            newUpdateController(),
@@ -196,8 +201,17 @@ func (a *App) change(fn func(*store.Config)) {
 		a.compiledFilter.Set(filter.New(c.Filter))
 	}
 	nav := a.cfg.Peek().Navigation
+	privateChanged := a.cfg.Peek().Player.Incognito != c.Player.Incognito
+	if privateChanged && c.Player.Incognito {
+		a.rememberPosition()
+		a.rememberDynamic()
+		a.saveHistory()
+	}
 	cloudChanged := a.cfg.Peek().Player.DanmakuCloud != c.Player.DanmakuCloud
 	a.cfg.Set(c)
+	if privateChanged {
+		a.restoreHistory(a.savedHistory)
+	}
 	if cloudChanged {
 		a.refreshCloudRules()
 	}
@@ -302,16 +316,16 @@ func (a *App) allowBackgroundPlayback() bool {
 }
 
 func (a *App) remember() {
-	if b := a.live.Peek(); b.isLive() {
+	a.heartbeat(a.live.Peek(), true)
+	a.rememberPosition()
+}
+
+// Capture the outgoing tab locally before changing identities or privacy mode.
+func (a *App) rememberPosition() {
+	if b := a.live.Peek(); b != nil && (b.isLive() || b.stream.Peek() == nil || b.stream.Peek().err != nil) {
 		return
 	}
-	if !a.cfg.Peek().Player.Incognito {
-		a.heartbeat(a.live.Peek(), true)
-	}
-	if b := a.live.Peek(); b != nil && (b.stream.Peek() == nil || b.stream.Peek().err != nil) {
-		return
-	}
-	if id := a.tabs.PlayingID.Peek(); id != "" {
+	if id := a.tabs.PlayingID.Peek(); id != "" && id != a.coldID {
 		a.rememberEnd(id)
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) {
 			v.PositionSec = a.ctrl.Position.Peek().Seconds()

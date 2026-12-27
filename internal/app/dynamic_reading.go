@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -41,7 +42,7 @@ func (a *App) lastDynamic(scope string) string {
 }
 
 func (a *App) saveDynamic(scope, id string) {
-	if scope == "" || id == "" || a.lastDynamic(scope) == id {
+	if scope == "" || id == "" || a.cfg.Peek().Player.Incognito || !strings.HasPrefix(scope, a.historyUID+":") || a.lastDynamic(scope) == id {
 		return
 	}
 	marks := slices.DeleteFunc(a.dynamicMarks, func(m store.DynamicMark) bool { return m.Scope == scope })

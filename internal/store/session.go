@@ -8,17 +8,42 @@ type DynamicMark struct {
 }
 
 type Bookmark struct {
-	Second int    `json:"second"`
-	Note   string `json:"note,omitempty"`
+	UpdatedAt int64  `json:"updated_at,omitempty"`
+	Second    int    `json:"second"`
+	Note      string `json:"note,omitempty"`
 }
 
 type ViewingDay struct {
 	Hours   [24]int        `json:"hours"`
 	Authors map[string]int `json:"authors,omitempty"`
 }
+
+// SavedVideo contains reopenable metadata, never a playback stream URL.
+type SavedVideo struct {
+	RecentVideo
+	ID        string `json:"id"`
+	LocalPath string `json:"local_path,omitempty"`
+	RoomID    int64  `json:"room_id,omitempty"`
+}
+
+type SavedQueue struct {
+	Videos []SavedVideo `json:"videos"`
+	QueueCursor
+}
+
+// The current part can change independently of the item added to the queue.
+type QueueCursor struct {
+	Current     string  `json:"current,omitempty"`
+	CID         int64   `json:"cid,omitempty"`
+	PartIndex   int     `json:"part_index,omitempty"`
+	PositionSec float64 `json:"position_sec,omitempty"`
+}
+
 type SessionSnapshot struct {
-	Viewing   map[string]map[string]ViewingDay `json:"viewing,omitempty"`
-	Bookmarks map[string][]Bookmark            `json:"bookmarks,omitempty"`
+	OtherHistories map[string]SessionHistory        `json:"other_histories,omitempty"`
+	BookmarkVideos map[string]SavedVideo            `json:"bookmark_videos,omitempty"`
+	Viewing        map[string]map[string]ViewingDay `json:"viewing,omitempty"`
+	Bookmarks      map[string][]Bookmark            `json:"bookmarks,omitempty"`
 	SessionHistory
 	Tabs          []SessionTab             `json:"tabs"`
 	ActiveID      string                   `json:"active_id"`
@@ -31,6 +56,7 @@ type SessionSnapshot struct {
 // SessionHistory is frozen while browsing privately. Embedding keeps the
 // on-disk fields alongside the rest of the session.
 type SessionHistory struct {
+	Queue           *SavedQueue   `json:"queue,omitempty"`
 	DynamicMarks    []DynamicMark `json:"dynamic_marks,omitempty"`
 	DynamicBaseline string        `json:"dynamic_baseline,omitempty"`
 	SearchHistory   []string      `json:"search_history,omitempty"`

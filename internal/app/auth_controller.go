@@ -35,6 +35,7 @@ func newAuthController() authController {
 }
 
 func (a *App) restoreSession() {
+	a.selectHistoryOwner("")
 	ctx := a.session
 	a.auth.Set(AuthSnapshot{Status: AuthBooting})
 	a.feeds[tabs.SectionHome].state.Set(&feedData{loading: true})
@@ -106,6 +107,7 @@ func (a *App) loadAccount(closeDialog bool) {
 					a.persistAuth(bili.AuthCookies{})
 					return
 				}
+				a.selectHistoryOwner("")
 				a.auth.Set(AuthSnapshot{Status: AuthGuest, Reason: "账号信息读取失败，请检查网络后重试"})
 				if !a.loginOpen.Peek() {
 					a.toast("账号信息读取失败，请点击头像重试")
@@ -185,6 +187,11 @@ func (a *authController) enqueueAuth(cookies bili.AuthCookies, notify func(strin
 }
 
 func (a *App) changeSession(cookies bili.AuthCookies) {
+	a.rememberPosition()
+	a.rememberDynamic()
+	if cookies.SESSDATA != "" {
+		a.auth.Set(AuthSnapshot{Status: AuthBooting})
+	}
 	clear(a.pendingComment)
 	clear(a.linkJump)
 	a.article.Set(bili.LinkTarget{})
@@ -196,10 +203,9 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	clear(a.followVersion)
 	clear(a.dismissedBVIDs)
 	a.filterVersion.Set(a.filterVersion.Peek() + 1)
-	a.dynamicMarks = nil
-	a.searchHistory.Set(nil)
+	a.selectHistoryOwner("")
 	a.followedLive.reset()
-	a.setDynamicBaseline("")
+	a.dynamicUnread.Set(0)
 	clear(a.followPending)
 	a.inbox.reset()
 	a.libraryFeed.reset()
@@ -217,7 +223,6 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 		a.bili.SetCookies(cookies)
 	}
 	if b := a.live.Peek(); b != nil {
-		a.remember()
 		if b.isLive() {
 			a.startLivePlayback(b.id, a.video(b.id))
 		} else if b.isVOD() {
@@ -234,18 +239,12 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	for _, f := range a.feeds {
 		f.reset()
 	}
-	for _, f := range a.searches {
-		f.reset()
-	}
+	a.resetAccountSearches()
 	a.libraryBusy.Set(false)
-	a.paused.Set(false)
 	a.setWatchLater(nil)
 	a.watchLaterCount.Set(-1)
 	a.favoritesCount.Set(-1)
 	a.folderRequest = nil
-	a.replaceHistory(nil)
-	a.historyUID = ""
-	a.setQueue("", nil)
 	a.freshIdx = 0
 	a.category.Set(0)
 	a.reload(tabs.SectionHome)
@@ -257,10 +256,10 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 func (a *App) logout() {
 	a.removeProfile(a.auth.Peek().Account.UID)
 	a.loginOpen.Set(false)
-	a.auth.Set(AuthSnapshot{Status: AuthGuest})
 	if a.bili != nil {
 		a.changeSession(bili.AuthCookies{})
 	}
+	a.auth.Set(AuthSnapshot{Status: AuthGuest})
 }
 
 // LoginBySMS installs cookies on its client. Keep them private until the
