@@ -50,17 +50,7 @@ func (a *App) autoAdvance(ctx *ui.Context, id tabs.TabID, n nextVideo) {
 	}
 }
 
-func upNextPose(stageW float32, bar ui.Size, layout controlLayout) s.Transform {
-	pose := s.Transform{Scale: 1, X: -layout.inset}
-	right := stageW/2 + layout.x + bar.Width/2
-	left := stageW - 20 + pose.X - upNextWidth
-	if left < right+12 {
-		pose.Y = -bar.Height - 12
-	}
-	return pose
-}
-
-func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int], pose func() s.Transform) {
+func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 	ctx := ui.Current()
 	seconds := ui.NewSignal(3)
 	var preload <-chan *nextLoad
@@ -150,7 +140,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int], pose 
 		if n == (nextVideo{}) {
 			return
 		}
-		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Right(20), s.Bottom(20), s.Pose(pose), s.Width(upNextWidth), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Enter(s.Opacity(0), s.Scale(.98)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).MaterialFunc(theme.ControlMaterial).Children(func() {
+		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Width(upNextWidth), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Enter(s.Opacity(0), s.Scale(.98)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).MaterialFunc(theme.ControlMaterial).Children(func() {
 			ui.Text(func() string {
 				if n.leftCount > 0 {
 					return fmt.Sprintf("左侧还有 %d 个未播放视频 · %d 秒后继续", n.leftCount, seconds.Get())

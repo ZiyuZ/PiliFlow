@@ -57,18 +57,6 @@ func hasHeat(h *bili.Heatmap, duration time.Duration) bool {
 	return h != nil && len(h.Values) > 1 && h.Step > 0 && duration > 0
 }
 
-// Keep the same clearance above the controls when the heat curve appears.
-func (a *App) aboveControls(id tabs.TabID, bottom float32) func() float32 {
-	return func() float32 {
-		if a.cfg.Get().Player.TimelineHeat {
-			if t := a.currentTimeline(id); t != nil && hasHeat(t.heat.Get(), a.ctrl.Duration.Get()) {
-				return bottom + heatExtraHeight
-			}
-		}
-		return bottom
-	}
-}
-
 func (a *App) bindTimeline(id tabs.TabID) *timelineView {
 	current := ui.NewMemo(func() *videoTimeline { return a.currentTimeline(id) })
 	enabled := ui.NewMemo(func() *videoTimeline {

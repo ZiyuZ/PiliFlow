@@ -158,16 +158,16 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 			return inset
 		}
 		if overlay() || theme.Liquid() {
-			return 12
+			return drawerMargin
 		}
 		return 0
 	}),
 		s.Width(drawerWidth()),
 		s.Background(func() s.Color { return a.drawerBackground(p.Dark) }),
 		s.BorderWidth(0, 0, 0, 1), s.BorderColor(border),
-		s.When(func() bool { return overlay() || theme.Liquid() }, s.Top(12), s.Right(12), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1)),
+		s.When(func() bool { return overlay() || theme.Liquid() }, s.Top(drawerMargin), s.Right(drawerMargin), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1)),
 		s.When(dockedGlass, s.Width(drawerWidth()-20)), theme.OverlayShadow,
-		s.When(func() bool { return !open() }, s.Pose(s.Transform{X: drawerWidth() + 12}),
+		s.When(func() bool { return !open() }, s.Pose(s.Transform{X: drawerWidth() + drawerMargin}),
 			s.Opacity(0)),
 		ui.Animate(motion)).MaterialFunc(func() ui.Material {
 		if !overlay() {

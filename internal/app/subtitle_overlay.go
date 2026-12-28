@@ -187,7 +187,7 @@ func (f subtitleFrame) offset(width float32) float32 {
 	return min(f.centerX, (f.size.Width-width)/2-f.right-16)
 }
 
-func (a *App) subtitleOverlay(id tabs.TabID, hidden func() bool, frame func() subtitleFrame) {
+func (a *App) subtitleOverlay(id tabs.TabID, frame func() subtitleFrame, footer func() playerFooter) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
 		if !b.isVOD() || b.id != id {
 			return
@@ -210,12 +210,11 @@ func (a *App) subtitleOverlay(id tabs.TabID, hidden func() bool, frame func() su
 			}, func(cfg appearance) {
 				box := ui.Column().IgnoreInput(true)
 				size := box.Size()
-				aboveBar := a.aboveControls(id, 112)
+				lineSize := ui.NewSignal(ui.Size{})
 				bottom := func() float32 {
-					if hidden() {
-						return float32(cfg.SubtitleBottomPx)
-					}
-					return max(float32(cfg.SubtitleBottomPx), aboveBar())
+					f, width := area.Get(), lineSize.Get().Width
+					x := (f.size.Width-width)/2 + f.offset(width)
+					return max(float32(cfg.SubtitleBottomPx), footer().clearance(x, width))
 				}
 				ui.Watch(func() float32 {
 					height := size.Get().Height
@@ -232,9 +231,9 @@ func (a *App) subtitleOverlay(id tabs.TabID, hidden func() bool, frame func() su
 							return
 						}
 						text := ui.Text(line)
-						label := text.Size()
+						measurePanel(text, lineSize)
 						text.Style(s.MaxWidth(func() float32 { return area.Get().maxWidth() }),
-							s.X(func() float32 { return area.Get().offset(label.Get().Width) }),
+							s.X(func() float32 { return area.Get().offset(lineSize.Get().Width) }),
 							s.TextAlign(s.Center), s.FontSize(func() float32 { return area.Get().fontSize(cfg.SubtitleFontSize) }),
 							s.FontWeight(600), s.LineHeight(1.4), s.TextColor(s.RGBA(255, 255, 255, 1)),
 							s.Background(s.RGBA(8, 10, 14, float32(cfg.SubtitleBgOpacity))), s.Padding(5, 12), s.Radius(theme.RadiusSM),
@@ -256,7 +255,7 @@ func (a *App) resumePrompt(id tabs.TabID, p theme.Palette) {
 				return
 			}
 			dismiss := func() { b.vod.resumePromptSec.Set(0) }
-			ui.Row().OnPointer(blockStage).Style(theme.HintMotion(), s.Position(s.Absolute), s.Left(22), s.Bottom(a.aboveControls(id, 124)), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).MaterialFunc(theme.ControlMaterial).Children(func() {
+			ui.Row().OnPointer(blockStage).Style(theme.HintMotion(), s.Align(s.Center), s.Padding(4), s.Background(p.OverlaySurface), s.Radius(theme.RadiusMD)).MaterialFunc(theme.ControlMaterial).Children(func() {
 				ui.Button("从 " + stamp(seconds(sec)) + " 续播").OnClick(func() { a.seek(seconds(sec)); dismiss() })
 				w.IconButton(w.X, "忽略续播", dismiss, s.Size(26))
 			})

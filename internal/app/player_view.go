@@ -16,57 +16,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Resolve geometry and glass treatment together, including adaptive fallback.
-// When the right pillarbox alone already clears the drawer, keep the video
-// centered in place instead of shifting it unnecessarily; otherwise nudge only
-// as far left as needed before squeezing.
-func drawerLayout(size ui.Size, ratio float32, mode, fallback string) (s.Transform, bool) {
-	width, height := size.Width, size.Height
-	if width <= drawerWidth() || height <= 0 || ratio <= 0 || mode == "overlay" {
-		return s.Transform{Scale: 1}, true
-	}
-	fitted := min(width, height*ratio)
-	rightMargin := (width - fitted) / 2
-	if rightMargin >= drawerWidth() {
-		return s.Transform{Scale: 1}, false
-	}
-	if width-fitted >= drawerWidth() {
-		return s.Transform{X: -(drawerWidth() - rightMargin), Scale: 1}, false
-	}
-	if mode == "adaptive" && fallback == "overlay" {
-		return s.Transform{Scale: 1}, true
-	}
-	return s.Transform{
-		X:     -drawerWidth() / 2,
-		Scale: min(1, (width-drawerWidth())/fitted),
-	}, false
-}
-
-// Keep type, seek handles and hit targets at the user's chosen scale.
-// The drawer leaves room underneath when even compact controls won't fit beside it.
-type controlLayout struct {
-	width, x, inset float32
-	stacked         bool
-}
-
-func controlsLayout(stageW float32, open, overlay bool) controlLayout {
-	const maxWidth, margins, narrowest = 740, 28, 400
-	var layout controlLayout
-	if open {
-		layout.inset = drawerWidth()
-		if overlay {
-			layout.inset += 12
-		}
-		if stageW-margins-layout.inset < narrowest {
-			layout.stacked = true
-			layout.inset = 0
-		}
-	}
-	layout.width = min(maxWidth, max(1, stageW-margins-layout.inset))
-	layout.x = min(0, (stageW-layout.width-margins)/2-layout.inset)
-	return layout
-}
-
 func (a *App) video(id tabs.TabID) tabs.VideoSnapshot {
 	if t, ok := a.tabs.TabByID(id); ok && t.Video != nil {
 		return *t.Video
@@ -312,13 +261,28 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		}
 		return drawerLayout(size.Get(), ratio, cfg.DrawerMode, cfg.AdaptiveFallback)
 	}
-	layoutBar := ui.NewMemo(func() controlLayout {
+	drawerSpace := ui.NewMemo(func() float32 {
+		if !open() {
+			return 0
+		}
 		_, overlay := layout()
-		return controlsLayout(size.Get().Width, open(), overlay)
+		return drawerInset(overlay)
+	})
+	layoutBar := ui.NewMemo(func() controlLayout {
+		return controlsLayout(size.Get().Width, drawerSpace.Get())
 	})
 	hidden := func() bool {
 		return !layoutBar.Get().stacked && !a.audioMode.Get() && c.Status.Get() == player.Playing && !recent.Get() && !hover.Get() && !w.MenuOpen(ctx) && !ctx.PopoverMenuOpen()
 	}
+	controlsSize := ui.NewSignal(ui.Size{})
+	leftSize, rightSize := ui.NewSignal(ui.Size{}), ui.NewSignal(ui.Size{})
+	footer := ui.NewMemo(func() playerFooter {
+		bar := controlsSize.Get()
+		if a.audioMode.Get() || hidden() {
+			bar = ui.Size{}
+		}
+		return layoutFooter(size.Get().Width, drawerSpace.Get(), layoutBar.Get().x, bar, leftSize.Get(), rightSize.Get())
+	})
 	stage.Style(s.When(hidden, s.Cursor(s.CursorNone)))
 	stage.OnPointerMove(func(x, y float32) {
 		bounds := stage.Bounds()
@@ -335,9 +299,9 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		if preview.Peek() && !reveal {
 			inset := float32(0)
 			if _, overlay := layout(); overlay {
-				inset = 12
+				inset = drawerMargin
 			}
-			reveal = x >= bounds.W-drawerWidth()-inset && y >= inset && y < bounds.H-inset
+			reveal = x >= bounds.W-drawerSpace.Get() && y >= inset && y < bounds.H-inset
 		}
 		preview.Set(reveal)
 	}).OnHover(func(in bool) {
@@ -426,18 +390,14 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				_, overlay := layout()
 				return open() && !overlay
 			})
-			a.subtitleOverlay(id, hidden, func() subtitleFrame {
-				frame := subtitleFrame{size: size.Get()}
+			a.subtitleOverlay(id, func() subtitleFrame {
+				frame := subtitleFrame{size: size.Get(), right: drawerSpace.Get()}
 				if open() {
-					pose, overlay := layout()
+					pose, _ := layout()
 					frame.centerX = pose.X
-					frame.right = drawerWidth()
-					if overlay {
-						frame.right += 12
-					}
 				}
 				return frame
-			})
+			}, footer.Get)
 			a.stageGestures(p, wake, cancelAdvance, func() func() {
 				if _, overlay := layout(); open() && overlay {
 					return dismiss
@@ -465,21 +425,19 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		ui.Show(func() bool { return !a.audioMode.Get() && a.sleepTimer.Get() != 0 }, func() {
 			ui.Text(a.timerLabel).MaterialFunc(theme.ControlMaterial).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Right(20), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
 		})
-		a.resumePrompt(id, p)
 		ui.Show(func() bool { return a.live.Get() == nil && c.ErrText.Get() != "" }, func() {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
 		})
 		ui.Show(a.diag.Get, func() {
 			diagnosticsPanel(p, a.ctrl, theme.ControlMaterial, func() { a.diag.Set(false) })
 		})
-		controlsSize := ui.NewSignal(ui.Size{})
 		ui.Show(func() bool { return !a.audioMode.Get() }, func() {
 			trigger := ui.Box().IgnoreInput(open).AccessHidden(open)
 			trigger.Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
 				s.When(func() bool { return open() || hidden() && !trigger.FocusWithin() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
 				w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(theme.ControlMaterial).OnHover(hover.Set).OnPointer(cancelOnPress)
 			})
-			ui.Row().Style(s.Position(s.Absolute), s.Bottom(20), s.Left(14), s.Right(14),
+			ui.Row().Style(s.Position(s.Absolute), s.Bottom(stageEdge), s.Left(barMargin), s.Right(barMargin),
 				s.Justify(s.Center), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
 				s.Pose(func() s.Transform {
 					return s.Transform{X: layoutBar.Get().x, Scale: 1}
@@ -494,8 +452,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 					s.When(hidden,
 						s.Opacity(0), s.Y(12)), chromeMotion())
 				bar.MaterialFunc(theme.ControlMaterial).OnHover(hover.Set)
-				barSize := bar.Size()
-				ui.Effect(func() { controlsSize.Set(barSize.Get()) })
+				measurePanel(bar, controlsSize)
 				ui.Effect(func() {
 					if bar.FocusWithin() {
 						wake()
@@ -505,20 +462,29 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			})
 		})
 		a.watchAirdrops(id)
-		a.airdropPrompt(id, p, open)
 		a.drawer(id, open, dismiss, appDark, func() bool { _, overlay := layout(); return overlay }, func() float32 {
 			if !a.audioMode.Get() && layoutBar.Get().stacked {
-				return controlsSize.Get().Height + 32
+				return stageEdge + controlsSize.Get().Height + panelGap
 			}
 			return 0
 		})
 		if !ui.Untrack(func() bool { return a.video(id).IsLive }) {
-			a.upNext(id, p, nextSkip, func() s.Transform {
-				if a.audioMode.Get() {
-					return s.Transform{X: -layoutBar.Get().inset, Scale: 1}
-				}
-				return upNextPose(size.Get().Width, controlsSize.Get(), layoutBar.Get())
+			left := ui.Column().OnHover(hover.Set).Style(s.Position(s.Absolute), s.Left(stageEdge),
+				s.Bottom(func() float32 { return footer.Get().left.Y }), s.Align(s.Start),
+				ui.Animate(ui.Untrack(theme.TransitionDrawer)))
+			measurePanel(left, leftSize)
+			left.Children(func() {
+				a.resumePrompt(id, p)
+				a.airdropPrompt(id, p)
 			})
+			right := ui.Column().Style(s.Position(s.Absolute),
+				s.Right(func() float32 {
+					box := footer.Get().right
+					return size.Get().Width - box.X - box.W
+				}), s.Bottom(func() float32 { return footer.Get().right.Y }),
+				ui.Animate(ui.Untrack(theme.TransitionDrawer)))
+			measurePanel(right, rightSize)
+			right.Children(func() { a.upNext(id, p, nextSkip) })
 		} else {
 			ui.Show(func() bool { return !open() && !hidden() && !a.audioMode.Get() }, func() {
 				ui.Text(func() string {
