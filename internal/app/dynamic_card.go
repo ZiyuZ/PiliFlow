@@ -37,7 +37,14 @@ func dynamicParagraph(text string, p theme.Palette, quoted bool) {
 	})
 }
 
-func dynamicMetric(el ui.Element, icon *ui.SVG, label, count string, p theme.Palette) ui.Element {
+func dynamicMetric(p theme.Palette, icon *ui.SVG, label, count string, click func()) ui.Element {
+	var el ui.Element
+	if click == nil {
+		el = ui.Row()
+	} else {
+		el = ui.ButtonBase().OnClick(click).Style(theme.TapMotion(), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+	}
 	if count == "" {
 		count = "0"
 	}
@@ -118,31 +125,23 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 	}
 	footerBar := func(pad s.Attr) {
 		ui.Row().Style(full, pad).Children(func() {
-			metric := func(icon *ui.SVG, label, count string, click func()) {
-				el := ui.Row()
-				if click != nil {
-					el.Role(ui.RoleButton)
-					el.OnClick(click).Style(theme.TapMotion(), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
-				}
-				dynamicMetric(el, icon, label, count, p)
-			}
 			if post.ID != "" {
-				metric(w.Share, "复制动态链接", countLabel(post.Shares), func() {
+				dynamicMetric(p, w.Share, "复制动态链接", countLabel(post.Shares), func() {
 					mygo.Clipboard.WriteText("https://t.bilibili.com/" + post.ID)
 					a.toast("已复制动态链接")
 				})
 			} else {
-				metric(w.Share, "转发", countLabel(post.Shares), nil)
+				dynamicMetric(p, w.Share, "转发", countLabel(post.Shares), nil)
 			}
 			var comments func()
 			if post.CommentOID > 0 {
 				comments = func() { a.openDynamicComments(*post.DynamicPost) }
 			}
-			metric(w.MessageSquare, "评论", countLabel(post.Comments), comments)
+			dynamicMetric(p, w.MessageSquare, "评论", countLabel(post.Comments), comments)
 			if post.ID != "" {
 				a.dynamicLikeButton(*post.DynamicPost, p)
 			} else {
-				metric(w.ThumbsUp, "点赞", countLabel(post.Likes), nil)
+				dynamicMetric(p, w.ThumbsUp, "点赞", countLabel(post.Likes), nil)
 			}
 		})
 	}

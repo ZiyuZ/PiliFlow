@@ -56,7 +56,9 @@ func (a *App) dynamicLikeButton(d bili.DynamicPost, p theme.Palette) {
 		if v.on {
 			label = "取消点赞"
 		}
-		dynamicMetric(ui.ButtonBase(), w.ThumbsUp, label, countLabel(v.count), p).Disabled(func() bool { return sig.Get().busy }).Style(theme.HintMotion(), s.Cursor(s.CursorPointer), s.When(v.on, s.TextColor(p.AccentText), s.Background(p.AccentSoft)), s.Hover(s.TextColor(p.Accent))).OnClick(func() { a.toggleDynamicLike(d.ID, sig) })
+		dynamicMetric(p, w.ThumbsUp, label, countLabel(v.count), func() {
+			a.toggleDynamicLike(d.ID, sig)
+		}).Disabled(func() bool { return sig.Get().busy }).Style(s.When(v.on, s.TextColor(p.AccentText)))
 	})
 }
 func (a *App) toggleDynamicLike(id string, sig *ui.Signal[likeState]) {
