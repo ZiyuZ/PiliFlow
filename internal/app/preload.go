@@ -12,14 +12,11 @@ import (
 )
 
 type nextLoad struct {
+	vodSnapshot
 	session   context.Context
 	restart   bool
 	candidate nextVideo
 	video     tabs.VideoSnapshot
-	detail    bili.VideoDetail
-	season    seasonData
-	stream    bili.PlayStream
-	info      *bili.PlayerInfo
 	source    player.MediaSource
 	media     *player.Prepared
 }
@@ -88,11 +85,15 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 	ctx, cancel := context.WithCancel(parent)
 	ui.OnCleanup(cancel)
 	prefs, client, signed := a.cfg.Peek().Player, a.bili, a.auth.Peek().IsSignedIn()
+	saved, _ := a.savedPlayback(tab, v)
 	ready := make(chan *nextLoad)
 	a.finish(func() {
-		load := &nextLoad{candidate: n, video: v, restart: restart, session: parent}
+		load := &nextLoad{candidate: n, video: v, restart: restart, session: parent, vodSnapshot: saved}
 		if v.LocalPath != "" {
 			load.source = localSource("", v)
+		} else if saved.reused {
+			load.stream.SelectAudio(prefs.PreferredAudio)
+			load.source = streamSource("", v.Title, v.Author, int(v.DurationSec), seconds(v.PositionSec), load.stream)
 		} else if !load.resolve(ctx, client, prefs, signed) {
 			return
 		}
@@ -128,7 +129,9 @@ func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.Pla
 	v := r.video
 	bvid, cid, duration := onlineID(v), v.CID, int(v.DurationSec)
 	var err error
-	if v.IsPGC {
+	if r.detail.BVID != "" {
+		v.Title, v.Author = r.detail.Title, r.detail.Author
+	} else if v.IsPGC {
 		r.season, err = fetchSeasonData(ctx, client, v, signed, !p.Incognito)
 		if err != nil {
 			return false
@@ -146,15 +149,18 @@ func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.Pla
 	if cid <= 0 || bvid == "" {
 		return false
 	}
-	info := make(chan *bili.PlayerInfo, 1)
-	go func() {
-		i, err := client.FetchPlayerInfo(ctx, bvid, cid)
-		if err != nil {
-			info <- nil
-			return
-		}
-		info <- &i
-	}()
+	var info chan *bili.PlayerInfo
+	if r.info == nil {
+		info = make(chan *bili.PlayerInfo, 1)
+		go func() {
+			i, err := client.FetchPlayerInfo(ctx, bvid, cid)
+			if err != nil {
+				info <- nil
+				return
+			}
+			info <- &i
+		}()
+	}
 	if v.IsPGC {
 		r.stream, err = client.FetchPGCStream(ctx, v.EpisodeID, cid, bvid, p.PreferredQuality, p.PreferredCodec)
 	} else {
@@ -163,14 +169,17 @@ func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.Pla
 	if err != nil || r.stream.Preview {
 		return false
 	}
-	select {
-	case <-ctx.Done():
-		return false
-	case r.info = <-info:
-	case <-time.After(120 * time.Millisecond):
+	if info != nil {
+		select {
+		case <-ctx.Done():
+			return false
+		case r.info = <-info:
+		case <-time.After(120 * time.Millisecond):
+		}
 	}
 	start := seconds(r.video.PositionSec)
-	if !r.restart && !p.Incognito && p.AutoResume && r.info != nil {
+	// A restored tab already has the local position for this part.
+	if r.cid == 0 && !r.restart && !p.Incognito && p.AutoResume && r.info != nil {
 		i := *r.info
 		if progress := r.season.info.Status.Progress; v.IsPGC && progress.EpisodeID == v.EpisodeID && i.LastPlayTimeMS <= 0 {
 			i.LastPlayCID, i.LastPlayTimeMS = cid, int64(progress.Time)*1000

@@ -133,6 +133,49 @@ func ambientLight(video *ui.VideoPlayer) {
 	})
 }
 
+// Draw a blurred, quarter-size cover under the foreground player. Use the
+// same image size as the feed so a click normally reuses an existing image.
+func coverBackdrop(p theme.Palette, cover func() string) {
+	ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Insets(0), theme.FadeMotion(),
+		s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
+		ui.GradientFill(ui.LinearGradient{From: s.Hex("#202334").Mix(p.Accent, .12), To: s.Hex("#101118"), Angle: 160})).Children(func() {
+		ui.DynamicOn(cover, func(url string) {
+			if url == "" {
+				return
+			}
+			ui.Show(func() bool { return !theme.LiteMode.Get() }, func() {
+				ui.Box().Style(s.Size(s.Percent(25)), s.Scale(4.8), s.Opacity(.4), theme.ContentFade()).Children(func() {
+					w.RemoteImage(url, 640).Style(s.Blur(18))
+				})
+			})
+		})
+		ui.Box().Style(s.Position(s.Absolute), s.Insets(0), ui.GradientFill(ui.LinearGradient{
+			From: s.RGBA(8, 10, 18, .05), To: s.RGBA(8, 10, 18, .72), Angle: 180,
+		}))
+	})
+}
+
+func (a *App) loadingBackdrop(id tabs.TabID, p theme.Palette) {
+	ctx := ui.Current()
+	ui.Show(func() bool {
+		if theme.LiteMode.Get() || a.tabs.PlayingID.Get() != id || a.stageVideoReady(id) || a.ctrl.Status.Get() == player.Error {
+			return false
+		}
+		b := a.live.Get()
+		if !b.isVOD() || b.id != id {
+			return false
+		}
+		st := b.stream.Get()
+		return st == nil || st.err == nil
+	}, func() {
+		// Fast starts never mount an image or flash a second background.
+		show := ui.NewSignal(false)
+		ui.OnCleanup(ctx.After(110*time.Millisecond, func() { show.Set(true) }))
+		cover := ui.NewMemo(func() string { return a.video(id).CoverURL })
+		ui.Show(func() bool { return show.Get() && cover.Get() != "" }, func() { coverBackdrop(p, cover.Get) })
+	})
+}
+
 func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	c := a.ctrl
 	p := ui.Untrack(theme.ResolveCinema)
@@ -313,6 +356,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				a.musicStage(id, p, size.Get, layoutBar.Get, toggle)
 				return
 			}
+			a.loadingBackdrop(id, p)
 			ui.DynamicOn(func() string { return a.cfg.Get().Player.AspectMode }, func(mode string) {
 				fit := ui.Contain
 				if mode == "cover" {

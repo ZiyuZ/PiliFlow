@@ -59,6 +59,7 @@ func (a *App) replaceContinuous(v tabs.VideoSnapshot) {
 	if id == a.coldID {
 		a.coldID = ""
 	}
+	delete(a.savedVOD, id)
 	delete(a.pendingComment, id)
 	delete(a.linkJump, id)
 	a.tabs.UpdateVideo(id, func(out *tabs.VideoSnapshot) { *out = v })

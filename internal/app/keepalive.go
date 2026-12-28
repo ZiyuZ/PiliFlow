@@ -59,6 +59,7 @@ func (a *App) dropWarm(id tabs.TabID) {
 }
 
 func (a *App) forgetTab(id tabs.TabID) {
+	delete(a.savedVOD, id)
 	a.cancelTabClose(id)
 	if a.nav.autoFrom == id {
 		a.nav.autoFrom = ""
@@ -83,6 +84,7 @@ func (a *App) forgetTab(id tabs.TabID) {
 }
 
 func (a *App) clearWarm() {
+	clear(a.savedVOD)
 	for id := range a.warmPlaybacks {
 		a.dropWarm(id)
 	}
@@ -100,25 +102,30 @@ func (a *App) resizePool(n int) {
 
 func (a *App) trimWarm(limit int) {
 	for len(a.warmOrder) > limit {
-		a.dropWarm(a.warmOrder[0])
+		a.evictWarm(a.warmOrder[0])
 	}
 }
 
 // The pool budget bounds the number of engines, but each idle one can
 // still hold a decoder, demuxer cache and a device for the whole session.
 const warmIdleTimeout = 3 * time.Minute
+const recentIdleTimeout = 10 * time.Minute
 
-func (a *App) expireWarmAfterIdle(id tabs.TabID) {
+func (a *App) expireWarmAfterIdle(id tabs.TabID, delay time.Duration) {
 	ctx, post := a.lifetime, a.post
 	var timer *time.Timer
-	timer = time.AfterFunc(warmIdleTimeout, func() {
+	timer = time.AfterFunc(delay, func() {
 		if ctx.Err() != nil {
 			return
 		}
 		post(func() {
 			// A tab may already have been reused and parked again.
 			if ctx.Err() == nil && a.warmTimers[id] == timer && id != a.tabs.PlayingID.Peek() {
-				a.dropWarm(id)
+				if delay == warmIdleTimeout && len(a.warmOrder) > 0 && a.warmOrder[len(a.warmOrder)-1] == id {
+					a.expireWarmAfterIdle(id, recentIdleTimeout-warmIdleTimeout)
+					return
+				}
+				a.evictWarm(id)
 			}
 		})
 	})
@@ -140,7 +147,7 @@ func (a *App) parkPlayback() {
 		a.warmPlaybacks[id] = b
 		a.warmOrder = append(a.warmOrder, id)
 		if effectiveKeepAlive(a.cfg.Peek()) > 1 {
-			a.expireWarmAfterIdle(id)
+			a.expireWarmAfterIdle(id, warmIdleTimeout)
 		}
 		return
 	}
@@ -159,8 +166,11 @@ func (a *App) activatePlayback(id tabs.TabID, v tabs.VideoSnapshot) bool {
 	if ok {
 		a.takeWarm(id)
 	}
+	// Reserve first: a full pool can recycle its LRU engine instead of closing
+	// it just before another instance is needed.
+	warm := a.ctrl.ActivateSlot(string(id))
 	a.trimWarm(effectiveKeepAlive(a.cfg.Peek()) - 1)
-	if a.ctrl.ActivateSlot(string(id)) && ok {
+	if warm && ok {
 		a.live.Set(b)
 		a.ctrl.SetAudioOnly(a.audioMode.Peek())
 		a.syncLoop()

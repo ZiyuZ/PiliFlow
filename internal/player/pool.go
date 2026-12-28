@@ -20,6 +20,7 @@ const (
 type poolSlot struct {
 	key     string
 	backend Backend // nil while a native engine is being created
+	reuse   Backend // detached LRU engine awaiting a worker-side stop
 	initErr error
 	loaded  bool
 	src     MediaSource
@@ -182,10 +183,14 @@ func (p *PoolBackend) reserve(key string) *poolSlot {
 			p.slots = append(p.slots, slot)
 		}
 	}
-	if slot.loaded {
+	if slot.loaded && p.native != nil {
+		// Stop can wait for the old demuxer. Reuse the native instance on
+		// the same worker that would otherwise construct a new one.
+		slot.reuse, slot.backend = slot.backend, nil
+	} else if slot.loaded {
 		slot.backend.Stop()
 	}
-	*slot = poolSlot{key: key, backend: slot.backend}
+	*slot = poolSlot{key: key, backend: slot.backend, reuse: slot.reuse}
 	return slot
 }
 
@@ -198,7 +203,13 @@ func (c *Controller) ColdSlot() (func() (Backend, error), func(Backend, error) b
 	}
 	slot, key := p.active, p.active.key
 	create, opts := p.native, p.opts
+	reuse := slot.reuse
+	slot.reuse = nil
 	return func() (Backend, error) {
+			if reuse != nil {
+				reuse.Stop()
+				return reuse, nil
+			}
 			return create(opts)
 		}, func(b Backend, err error) bool {
 			if c.closed || p.active != slot || slot.key != key || slot.backend != nil {
@@ -326,6 +337,7 @@ func (p *PoolBackend) retire(idx int) {
 		}
 	}
 	p.release(s.backend)
+	p.release(s.reuse)
 }
 
 func (p *PoolBackend) release(b Backend) {
@@ -451,6 +463,11 @@ func (p *PoolBackend) releaseSlots() error {
 	var firstErr error
 	for _, s := range p.slots {
 		p.detach(s)
+		if s.reuse != nil {
+			if err := s.reuse.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
 		if s.backend != nil {
 			if err := s.backend.Close(); err != nil && firstErr == nil {
 				firstErr = err

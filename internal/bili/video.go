@@ -299,8 +299,33 @@ func (d playData) stream(qn int, preferCodec string) (PlayStream, error) {
 		return PlayStream{}, ErrNoPlayableStream
 	}
 	s.VideoURL = s.VideoURLs[0]
+	s.ReuseUntil = streamDeadline(s)
 	s.QualityLabel, s.Qualities = qualityOptions(labels, available, s.Quality)
 	return s, nil
+}
+
+// A different sound track may be selected on resume. Respect the earliest
+// expiry across the primary video and audio tracks, allowing for startup.
+func streamDeadline(s PlayStream) time.Time {
+	now := time.Now()
+	expiry := func(raw string) time.Time {
+		u, err := url.Parse(raw)
+		if err == nil {
+			if sec, err := strconv.ParseInt(u.Query().Get("deadline"), 10, 64); err == nil {
+				return time.Unix(sec, 0).Add(-time.Minute)
+			}
+		}
+		return now.Add(20 * time.Minute)
+	}
+	until := expiry(s.VideoURL)
+	for _, track := range s.AudioTracks {
+		if len(track.URLs) > 0 {
+			if t := expiry(track.URLs[0]); t.Before(until) {
+				until = t
+			}
+		}
+	}
+	return until
 }
 
 func playQuery(bvid string, cid int64, qn int) url.Values {

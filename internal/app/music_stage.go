@@ -17,23 +17,7 @@ func (a *App) musicStage(id tabs.TabID, p theme.Palette, stageSize func() ui.Siz
 	// The backdrop follows the artwork. Playback checkpoints and drawer changes
 	// must not remount the controls or restart the entrance animation.
 	cover := ui.NewMemo(func() string { return a.video(id).CoverURL })
-	ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Insets(0), theme.FadeMotion(),
-		s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
-		ui.GradientFill(ui.LinearGradient{From: s.Hex("#202334").Mix(p.Accent, .12), To: s.Hex("#101118"), Angle: 160})).Children(func() {
-		ui.DynamicOn(cover.Get, func(url string) {
-			if url == "" {
-				return
-			}
-			ui.Show(func() bool { return !theme.LiteMode.Get() }, func() {
-				ui.Box().Style(s.Size(s.Percent(25)), s.Scale(4.8), s.Opacity(.4), theme.ContentFade()).Children(func() {
-					w.RemoteImage(url, 640).Style(s.Blur(18))
-				})
-			})
-		})
-		ui.Box().Style(s.Position(s.Absolute), s.Insets(0), ui.GradientFill(ui.LinearGradient{
-			From: s.RGBA(8, 10, 18, .05), To: s.RGBA(8, 10, 18, .72), Angle: 180,
-		}))
-	})
+	coverBackdrop(p, cover.Get)
 	stage := ui.Row().Style(theme.AudioMotion(false), s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(func() float32 { return layout().inset }),
 		s.Align(s.Center), s.Justify(s.Center), s.Gap(40))
 	// Start at the final size even on the first frame after switching from video.

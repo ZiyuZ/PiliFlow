@@ -196,6 +196,7 @@ type AudioTrack struct {
 }
 
 type PlayStream struct {
+	ReuseUntil         time.Time
 	MediaDuration      time.Duration
 	AudioTracks        []AudioTrack
 	Preview            bool

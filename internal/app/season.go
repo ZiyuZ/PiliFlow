@@ -152,6 +152,12 @@ func (a *App) toggleSeason(b *playback) {
 			return
 		}
 		state.following.Set(on)
+		for tab, cached := range a.savedVOD {
+			if cached.season.info.ID == id {
+				cached.season.info.Status.Follow = int(boolCount(on))
+				a.savedVOD[tab] = cached
+			}
+		}
 		for _, other := range a.warmPlaybacks {
 			if other.isVOD() && other.vod.season != nil && other.vod.season.info.ID == id {
 				other.vod.season.following.Set(on)

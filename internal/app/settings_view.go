@@ -241,7 +241,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					settingSelect(a, "默认清晰度", "选择 B 站视频源的优先清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
 					choice("偏好视频编码", "视频源可用时优先选择此编码", []string{"自动", "HEVC", "AVC", "AV1"}, []string{"auto", "hevc", "avc", "av1"}, func(c *store.Config) *string { return &c.Player.PreferredCodec })
 					choice("硬件解码", "自动模式优先使用显卡解码", []string{"自动", "关闭（软解）"}, []string{"auto", "no"}, func(c *store.Config) *string { return &c.Player.HardwareDecode })
-					managed("标签页保活数量", "切换视频时保留近期播放实例，后台闲置 3 分钟后释放", func(disabled bool) {
+					managed("标签页保活数量", "包含当前视频。最近切走的实例最多保留 10 分钟，其余闲置 3 分钟后释放", func(disabled bool) {
 						w.SegmentedControl(p, []string{"1", "2", "3", "4", "5"}, func() int { return effectiveKeepAlive(a.cfg.Get()) - 1 }, func(i int) {
 							if !disabled {
 								a.change(func(c *store.Config) { c.Player.KeepAliveTabs = i + 1 })

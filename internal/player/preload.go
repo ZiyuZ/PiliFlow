@@ -98,6 +98,7 @@ func (p *PoolBackend) adopt(src MediaSource, m *Prepared) {
 	old := p.active
 	p.detach(old)
 	p.release(old.backend)
+	p.release(old.reuse)
 	next := m.slot
 	m.slot = nil
 	next.key = src.ID

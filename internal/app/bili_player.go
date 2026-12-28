@@ -128,6 +128,7 @@ func (a *App) reloadActive() {
 		return
 	}
 	if !v.IsLive {
+		delete(a.savedVOD, id)
 		a.toast("正在重新加载视频…")
 	}
 	if b := a.live.Peek(); b != nil && b.id == id && b.stream.Peek() != nil && errors.Is(b.stream.Peek().err, player.ErrEngineUnavailable) {
@@ -189,7 +190,13 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 	ctx, cancel := context.WithCancel(a.session)
 	b := newPlayback(ctx, cancel, id)
 	b.vod.ready = ready
-	b.vod.skipCloudResume = next != nil && next.restart
+	if next == nil {
+		if saved, ok := a.savedPlayback(id, v); ok {
+			next = &nextLoad{vodSnapshot: saved}
+		}
+	}
+	delete(a.savedVOD, id)
+	b.vod.skipCloudResume = next != nil && (next.restart || next.cid != 0)
 	a.live.Set(b)
 	if v.IsPGC {
 		if next != nil {
@@ -224,11 +231,15 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 		a.fetchRelations(b)
 		part := initialPart(v, &d)
 		a.loadPartWithPrefetch(b, part, v.PositionSec, 0, pre)
-		fetchPlayback(a, ctx, func(ctx context.Context) ([]string, error) { return client.FetchVideoTags(ctx, bvid) }, func(tags []string, err error) {
-			if err == nil && b.vod.detail.Peek() == &d && onlineID(a.video(id)) == bvid {
-				b.vod.tags.Set(tags)
-			}
-		})
+		if next != nil && next.tags != nil {
+			b.vod.tags.Set(next.tags)
+		} else {
+			fetchPlayback(a, ctx, func(ctx context.Context) ([]string, error) { return client.FetchVideoTags(ctx, bvid) }, func(tags []string, err error) {
+				if err == nil && b.vod.detail.Peek() == &d && onlineID(a.video(id)) == bvid {
+					b.vod.tags.Set(tags)
+				}
+			})
+		}
 		b.vod.oid = d.AID
 		b.vod.upMID = d.AuthorMID
 		a.openVideoComments(b)
@@ -238,7 +249,11 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 	} else {
 		fetchPlayback(a, ctx, func(ctx context.Context) (bili.VideoDetail, error) { return client.FetchVideoDetail(ctx, bvid) }, applyDetail)
 	}
-	a.loadRelated(b, bvid)
+	if next != nil && next.related != nil {
+		b.vod.related.Set(next.related)
+	} else {
+		a.loadRelated(b, bvid)
+	}
 }
 
 func (a *App) loadRelated(b *playback, bvid string) {
@@ -274,6 +289,9 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	var next *nextLoad
 	if pre != nil && pre.next != nil {
 		next = pre.next
+		if next.cid != 0 && next.cid != cid {
+			next = nil
+		}
 		pre = nil
 	}
 	bvid := onlineID(v)
@@ -387,7 +405,9 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	codec := prefs.PreferredCodec
 	requestStream := func(ctx context.Context) (bili.PlayStream, error) {
 		var res streamResult
-		if pre != nil && pre.cid == cid && pre.qn == qn && pre.codec == codec {
+		if next != nil && next.reused {
+			res.stream = next.stream
+		} else if pre != nil && pre.cid == cid && pre.qn == qn && pre.codec == codec {
 			defer pre.cancel()
 			select {
 			case res = <-pre.done:
@@ -424,6 +444,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 			}
 			return
 		}
+		b.vod.resolved = resolvedStream{stream: s, cid: cid, qn: qn, codec: codec, reused: next != nil && next.reused}
 		preferred := b.vod.audioChoice
 		if preferred == "" {
 			preferred = prefs.PreferredAudio
@@ -452,7 +473,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 			}
 		}
 		src := streamSource(a.sourceID(b.id, bvid), d.Title, d.Author, duration, seconds(pos), s)
-		if next != nil {
+		if next != nil && next.media != nil {
 			src.StartAt = next.source.StartAt
 			err = a.playPreloaded(b.id, src, next)
 		} else {
@@ -492,7 +513,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	b.sending.Set(false)
 	b.vod.dmBase = nil
 	b.dm.Set(nil)
-	if next != nil {
+	if next != nil && next.media != nil {
 		applyStream(next.stream, nil)
 	} else {
 		fetchPlayback(a, ctx, requestStream, applyStream)
@@ -771,7 +792,7 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	if b.stream.Peek().err != nil {
 		pos = src.StartAt
 	}
-	expired := b.isVOD() && !b.refreshed && !b.loadedAt.IsZero() && time.Since(b.loadedAt) > 20*time.Minute
+	expired := b.isVOD() && !b.refreshed && (b.vod.resolved.reused || !b.loadedAt.IsZero() && time.Since(b.loadedAt) > 20*time.Minute)
 	audioStream := a.backgroundAudio() && src.AudioURL != ""
 	for !expired && (!audioStream && b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs)) {
 		if !audioStream && b.videoIdx+1 < len(b.videoURLs) {

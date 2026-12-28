@@ -60,6 +60,7 @@ type App struct {
 
 	pooled        bool
 	warmPlaybacks map[tabs.TabID]*playback
+	savedVOD      map[tabs.TabID]vodSnapshot
 	warmTimers    map[tabs.TabID]*time.Timer
 	warmOrder     []tabs.TabID // inactive sessions, oldest first
 	playIntent    map[tabs.TabID]playIntent
@@ -101,6 +102,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		pooled:            pooled,
 		linkJump:          make(map[tabs.TabID]bili.LinkTarget),
 		warmPlaybacks:     make(map[tabs.TabID]*playback),
+		savedVOD:          make(map[tabs.TabID]vodSnapshot),
 		warmTimers:        make(map[tabs.TabID]*time.Timer),
 		playIntent:        make(map[tabs.TabID]playIntent),
 		compiledFilter:    ui.NewSignal(filter.New(cfg.Filter)),
