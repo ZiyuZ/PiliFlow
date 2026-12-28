@@ -232,8 +232,10 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("播完退出全屏", "没有下一项且未单曲循环时退出全屏", func(c *store.Config) *bool { return &c.Player.ExitFullscreen })
 					intSlider(a, p, "后台音量", "切到其他页面或最小化后，保留原音量的百分比，画中画除外", w.SliderInputOptions{Min: 0, Max: 100, Step: 5, Unit: "%"}, func(c *store.Config) *int { return &c.Player.BackgroundVolume })
 					choice("自动播放下一个视频", "顺序连播会依次播放队列和右侧标签。推荐连播还会在末尾继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
+					conditionalSettings(func() bool { return a.cfg.Get().Player.AutoPlayNext != "off" }, func() {
+						choice("连播时的上一标签页", "自动切换后生效。延迟期间切回上一页会取消关闭。", []string{"立即关闭", "3 秒后关闭", "保留"}, []string{"close", "delay", "keep"}, func(c *store.Config) *string { return &c.Player.PreviousTabOnAdvance })
+					})
 					toggle("播完移出稍后再看", "播放结束时，将已加载的稍后再看列表中的当前视频从 B 站移除", func(c *store.Config) *bool { return &c.Player.AutoRemoveLater })
-					toggle("连播时关闭上一页", "关闭后无法后退查看上一条视频的评论", func(c *store.Config) *bool { return &c.Navigation.AutoCloseQueuedTab })
 				})
 				group("视频源与解码", func() {
 					settingSelect(a, "默认清晰度", "选择 B 站视频源的优先清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })

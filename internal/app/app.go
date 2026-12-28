@@ -394,6 +394,7 @@ func (a *App) openFrom(v tabs.VideoSnapshot, front bool, cover string) {
 }
 
 func (a *App) activate(id tabs.TabID) {
+	a.cancelTabClose(id)
 	if id == tabs.BrowseTabID {
 		a.jump(a.tabs.BrowseSec.Peek())
 		return

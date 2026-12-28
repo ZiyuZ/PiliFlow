@@ -13,6 +13,43 @@ import (
 
 const upNextWidth = 310
 
+func (a *App) cancelTabClose(id tabs.TabID) {
+	if cancel := a.pendingTabClose[id]; cancel != nil {
+		cancel()
+		delete(a.pendingTabClose, id)
+	}
+}
+
+// Only the end-of-video countdown owns automatic closing. A manual Next
+// command shares playNext but can leave a partially watched video behind.
+func (a *App) autoAdvance(ctx *ui.Context, id tabs.TabID, n nextVideo) {
+	p := a.cfg.Peek().Player
+	// In these modes the open tabs themselves can be the repeating playlist.
+	tabLoop := (p.LoopMode == "list" || p.LoopMode == "shuffle") && len(a.queue.Peek()) == 0 && len(a.defaultEpisodes(id)) == 0
+	a.playNext(id, n)
+	if next := a.tabs.PlayingID.Peek(); next == "" || next == id || next != a.tabs.ActiveID.Peek() {
+		return
+	}
+	a.nav.autoFrom = id
+	if old, ok := a.tabs.TabByID(id); !ok || old.Pinned || tabLoop || p.AutoPlayNext == "off" {
+		return
+	}
+	switch p.PreviousTabOnAdvance {
+	case "close":
+		a.closeTab(id)
+	case "delay":
+		// This timer outlives the outgoing player view. Returning to the tab
+		// cancels it even if the user switches away again before it fires.
+		a.pendingTabClose[id] = ctx.After(3*time.Second, func() {
+			delete(a.pendingTabClose, id)
+			p := a.cfg.Peek().Player
+			if p.PreviousTabOnAdvance == "delay" && p.AutoPlayNext != "off" && id != a.tabs.ActiveID.Peek() && id != a.tabs.PlayingID.Peek() {
+				a.closeTab(id)
+			}
+		})
+	}
+}
+
 func upNextPose(stageW float32, bar ui.Size, layout controlLayout) s.Transform {
 	pose := s.Transform{Scale: 1, X: -layout.inset}
 	right := stageW/2 + layout.x + bar.Width/2
@@ -72,10 +109,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, pose func() s.Transform) {
 			default:
 			}
 			cancel()
-			a.playNext(id, n)
-			if a.tabs.PlayingID.Peek() != id && a.tabs.PlayingID.Peek() == a.tabs.ActiveID.Peek() {
-				a.nav.autoFrom = id
-			}
+			a.autoAdvance(ctx, id, n)
 		}
 	}
 	var stopTimer func()

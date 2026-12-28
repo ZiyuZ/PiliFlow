@@ -17,6 +17,7 @@ type queueController struct {
 	continuousVideos       []tabs.VideoSnapshot
 	wheelUntil             time.Time
 	nextLoad               *nextLoad // owned only during the countdown's play command
+	pendingTabClose        map[tabs.TabID]func()
 	watchLaterCount        *ui.Signal[int]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
@@ -40,6 +41,7 @@ type queueController struct {
 
 func newQueueController() queueController {
 	return queueController{
+		pendingTabClose: make(map[tabs.TabID]func()),
 		watchLaterCount: ui.NewSignal(-1),
 		watchLater:      ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
 		queue:           ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
@@ -322,11 +324,6 @@ func (a *App) playNext(id tabs.TabID, n nextVideo) {
 		a.playQueued(n.video, a.video(id).DrawerOpen)
 	} else {
 		a.playTab(a.openVideoTab(n.video), false)
-	}
-	if a.cfg.Peek().Navigation.AutoCloseQueuedTab && a.tabs.PlayingID.Peek() != id && a.tabs.PlayingID.Peek() == a.tabs.ActiveID.Peek() {
-		if old, ok := a.tabs.TabByID(id); ok && old.Kind == tabs.KindVideo {
-			a.closeTab(id)
-		}
 	}
 }
 

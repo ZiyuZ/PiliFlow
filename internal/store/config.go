@@ -132,7 +132,6 @@ type NavigationConfig struct {
 	StartupPage             string   `toml:"startup_page"`
 	NewTabPosition          string   `toml:"new_tab_position"`
 	CloseFocus              string   `toml:"close_focus"`
-	AutoCloseQueuedTab      bool     `toml:"auto_close_queued_tab"`
 	CloseBehavior           string   `toml:"close_behavior"`
 	ShowMessageBadge        bool     `toml:"show_message_badge"`
 	ShowDynamicBadge        bool     `toml:"show_dynamic_badge"`
@@ -188,6 +187,7 @@ type PlayerConfig struct {
 	OverlayMaterial       string    `toml:"overlay_material"`
 	GlassStrength         int       `toml:"glass_strength"`
 	AutoPlayNext          string    `toml:"auto_play_next"`
+	PreviousTabOnAdvance  string    `toml:"previous_tab_on_advance"`
 	DrawerHoverReveal     bool      `toml:"drawer_hover_reveal"`
 	ControlsHideSec       float64   `toml:"controls_hide_sec"`
 	DrawerMode            string    `toml:"drawer_mode"`
@@ -395,7 +395,8 @@ func DefaultConfig() Config {
 			DanmakuFontSize: 24, DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", DanmakuBold: true, RememberRate: true,
 			BackgroundVolume: 100, PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
-			OverlayMaterial: "liquid", GlassStrength: 65, AutoPlayNext: "queue", ExitFullscreen: true, DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
+			AutoPlayNext: "queue", PreviousTabOnAdvance: "delay", ExitFullscreen: true,
+			OverlayMaterial: "liquid", GlassStrength: 65, DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
 			PreferredAudio: "standard", DanmakuAvoidSubs: true, DanmakuCloud: true, TimelineHeat: true, TimelineShots: true,
 			CommunityAuto: []string{"sponsor", "interaction", "padding"}, CommunityHighlights: true,
 			PreferredQuality: 0, PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5,
@@ -478,6 +479,11 @@ func Load(path string) (Config, error) {
 	case "queue", "related", "off":
 	default:
 		cfg.Player.AutoPlayNext = DefaultConfig().Player.AutoPlayNext
+	}
+	switch cfg.Player.PreviousTabOnAdvance {
+	case "close", "delay", "keep":
+	default:
+		cfg.Player.PreviousTabOnAdvance = defaults.Player.PreviousTabOnAdvance
 	}
 	if !slices.Contains([]string{"dark", "light", "system"}, cfg.Player.DrawerTheme) {
 		cfg.Player.DrawerTheme = defaults.Player.DrawerTheme

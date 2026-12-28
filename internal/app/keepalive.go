@@ -59,6 +59,10 @@ func (a *App) dropWarm(id tabs.TabID) {
 }
 
 func (a *App) forgetTab(id tabs.TabID) {
+	a.cancelTabClose(id)
+	if a.nav.autoFrom == id {
+		a.nav.autoFrom = ""
+	}
 	if a.continuousTab == id {
 		a.continuousTab = ""
 		a.continuousVideos = nil
