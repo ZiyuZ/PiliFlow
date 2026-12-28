@@ -350,8 +350,9 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
 					floatSlider(a, p, "弹幕不透明度", "调整弹幕文字的可见度", w.SliderInputOptions{Min: 10, Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuOpacity })
 					intSlider(a, p, "字号", "弹幕文字大小", w.SliderInputOptions{Min: 12, Max: 48, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.DanmakuFontSize })
-					toggle("粗体", "加粗弹幕文字", func(c *store.Config) *bool { return &c.Player.DanmakuBold })
+					a.danmakuFontSettings(p)
 					choice("文字效果", "增强同时使用细描边和柔影，可右键播放画面切换对比", danmakuEffectNames, danmakuEffects, func(c *store.Config) *string { return &c.Player.DanmakuEffect })
+					a.danmakuPreview()
 					floatSlider(a, p, "滚动速度", "窗口和全屏保持相同速度，长短弹幕同速滚动", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
 					floatSlider(a, p, "显示区域", "占视频画面高度的比例", w.SliderInputOptions{Min: 10, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuArea })
 					a.settingRow("同屏密度上限", "0 表示不限，开启后最少 10 条", func() {

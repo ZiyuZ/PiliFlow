@@ -156,11 +156,12 @@ type PlayerConfig struct {
 	Tuning           [7]int     `toml:"tuning"`
 	AutoRemoveLater  bool       `toml:"auto_remove_later"`
 
+	DanmakuFontFamily     string    `toml:"danmaku_font_family"`
 	DanmakuFontSize       int       `toml:"danmaku_font_size"`
+	DanmakuFontWeight     int       `toml:"danmaku_font_weight"`
 	DanmakuSpeedScale     float64   `toml:"danmaku_speed_scale"`
 	DanmakuArea           float64   `toml:"danmaku_area"`
 	DanmakuEffect         string    `toml:"danmaku_outline"`
-	DanmakuBold           bool      `toml:"danmaku_bold"`
 	DanmakuBlockTop       bool      `toml:"danmaku_block_top"`
 	DanmakuBlockBottom    bool      `toml:"danmaku_block_bottom"`
 	DanmakuBlockScroll    bool      `toml:"danmaku_block_scroll"`
@@ -393,7 +394,7 @@ func DefaultConfig() Config {
 			ThreadedReplies: true, FoldPosts: true,
 		},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .95, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
-			DanmakuFontSize: 24, DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", DanmakuBold: true, RememberRate: true,
+			DanmakuFontSize: 24, DanmakuFontWeight: 700, DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", RememberRate: true,
 			BackgroundVolume: 100, PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			AutoPlayNext: "queue", PreviousTabOnAdvance: "delay", ExitFullscreen: true,
@@ -499,6 +500,9 @@ func Load(path string) (Config, error) {
 	}
 	if p.DanmakuFontSize < 12 || p.DanmakuFontSize > 48 {
 		p.DanmakuFontSize = pdefaults.DanmakuFontSize
+	}
+	if p.DanmakuFontWeight < 400 || p.DanmakuFontWeight > 700 || p.DanmakuFontWeight%100 != 0 {
+		p.DanmakuFontWeight = pdefaults.DanmakuFontWeight
 	}
 	if !(p.DanmakuArea >= .1 && p.DanmakuArea <= 1) {
 		p.DanmakuArea = pdefaults.DanmakuArea

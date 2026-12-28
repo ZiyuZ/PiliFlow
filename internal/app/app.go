@@ -82,6 +82,7 @@ type App struct {
 	imageLightbox         *ui.Signal[lightboxState]
 	settingsPage          *ui.Signal[int]
 	settingTarget         *ui.Signal[settingHit]
+	danmakuFonts          *ui.Signal[[]string]
 	scroll                map[tabs.BrowseSection]*ui.ScrollState
 	strip                 *ui.ScrollState
 	filterStrips          map[tabs.BrowseSection]*ui.ScrollState

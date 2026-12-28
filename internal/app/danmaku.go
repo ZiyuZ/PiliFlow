@@ -11,6 +11,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -189,6 +190,25 @@ type bullet struct {
 	ink           bulletInk
 }
 
+const defaultBulletFonts = "Microsoft YaHei UI, Segoe UI Variable Text, PingFang SC, Noto Sans CJK SC, sans-serif"
+
+func bulletFont(cfg store.PlayerConfig) ui.Font {
+	family := defaultBulletFonts
+	if cfg.DanmakuFontFamily != "" {
+		family = cfg.DanmakuFontFamily + ", " + family
+	}
+	return ui.Font{Family: family, Size: float32(cfg.DanmakuFontSize), Weight: cfg.DanmakuFontWeight}
+}
+
+func shapeBullet(text string, color uint32, font ui.Font) bullet {
+	glyphs := ui.Shape(text, font)
+	if len(glyphs) == 0 {
+		return bullet{}
+	}
+	tail := glyphs[len(glyphs)-1]
+	return bullet{glyphs: glyphs, width: tail.X + tail.Advance, ascent: font.Metrics().Ascent, ink: newBulletInk(color, font.Size)}
+}
+
 var (
 	danmakuEffectNames = []string{"增强", "描边", "柔影", "无"}
 	danmakuEffects     = []string{"enhanced", "outline", "soft", "none"}
@@ -260,8 +280,7 @@ func (t *bullet) reframe(pos, oldSpeed, speed float64, viewWidth float32) {
 
 // Only changes affecting lane assignment or text metrics invalidate shaped text.
 type laneSettings struct {
-	size    int
-	bold    bool
+	font    ui.Font
 	density int
 }
 
@@ -317,6 +336,7 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 			var lastWidth float32
 			var data, incoming *bulletCache
 			var previous laneSettings
+			font := ui.NewMemo(func() ui.Font { return bulletFont(a.cfg.Get().Player) })
 			el := ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(0), s.When(docked, s.Right(drawerWidth())), s.Overflow(s.Clip))
 			ctx := ui.Current()
 			scale := ctx.Scale()
@@ -365,7 +385,7 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 					height = max(height, 1.38*float32(cfg.DanmakuFontSize)+4)
 				}
 				n := bulletLanes(r.H, height, float32(cfg.DanmakuArea), inset, b.isVOD() && cfg.DanmakuAvoidSubs)
-				settings := laneSettings{cfg.DanmakuFontSize, cfg.DanmakuBold, cfg.DanmakuDensity}
+				settings := laneSettings{font.Peek(), cfg.DanmakuDensity}
 				lookback := max(fixedBulletSeconds, float64(r.W+incoming.batch.MaxScrollEm*float32(cfg.DanmakuFontSize))/speed)
 				reset := pos < last || pos-last > lookback || settings != previous
 				if incoming != data {
@@ -421,24 +441,15 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 						if tracks[lane].end > item.TimeSec {
 							continue
 						}
-						weight := 500
-						if cfg.DanmakuBold {
-							weight = 700
-						}
-						fontSize := float32(cfg.DanmakuFontSize)
+						face := settings.font
 						if cfg.DanmakuEnlargeMerged {
-							fontSize *= item.Scale
+							face.Size *= item.Scale
 						}
-						font := ui.Font{Family: "Microsoft YaHei UI, Segoe UI Variable Text, PingFang SC, sans-serif", Size: fontSize, Weight: weight}
-						glyphs := ui.Shape(item.DisplayText, font)
-						if len(glyphs) == 0 {
+						t := shapeBullet(item.DisplayText, item.Color, face)
+						if len(t.glyphs) == 0 {
 							break
 						}
-						tail := glyphs[len(glyphs)-1]
-						t := bullet{
-							glyphs: glyphs, width: tail.X + tail.Advance, ascent: font.Metrics().Ascent,
-							start: item.TimeSec, mode: item.Mode, ink: newBulletInk(item.Color, fontSize),
-						}
+						t.start, t.mode = item.TimeSec, item.Mode
 						t.enter(r.W, speed)
 						if t.end > pos {
 							tracks[lane] = t
