@@ -283,23 +283,28 @@ func (a *App) userPause() {
 	a.ctrl.Pause()
 }
 
+// A tab restored after its player was released can be paused at EOF.
+func (a *App) playbackEnded(id tabs.TabID) bool {
+	return id != "" && id == a.tabs.PlayingID.Get() && (a.ctrl.Status.Get() == player.Ended || a.playIntent[id] == finished) && a.ctrl.Source.Get().Kind != player.KindLive
+}
+
+// Generic play commands must never turn an ended video into a replay.
 func (a *App) userPlay() {
-	if id := a.tabs.PlayingID.Peek(); id != "" {
-		if a.playIntent[id] == finished {
-			a.seek(0)
-		}
-		a.playIntent[id] = resumeOnReturn
+	id := a.tabs.PlayingID.Peek()
+	if id == "" || a.playbackEnded(id) {
+		return
 	}
-	a.ctrl.Play()
+	a.playIntent[id] = resumeOnReturn
+	a.ctrl.Resume()
 }
 
 func (a *App) togglePlaying() {
 	id := a.tabs.PlayingID.Peek()
-	if id == "" {
+	if id == "" || a.playbackEnded(id) {
 		return
 	}
 	switch a.ctrl.Status.Peek() {
-	case player.Paused, player.Ended:
+	case player.Paused:
 		a.userPlay()
 	case player.Loading, player.Buffering:
 		if a.playIntent[id] == resumeOnReturn {

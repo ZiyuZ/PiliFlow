@@ -182,7 +182,7 @@ func TestEndedVideoStaysStoppedOnReturn(t *testing.T) {
 		if st := a.ctrl.Status.Peek(); (st != player.Ended && st != player.Paused) || a.ctrl.Position.Peek() != time.Minute {
 			t.Fatal("tab return replayed video", slots, st, a.ctrl.Position.Peek())
 		}
-		a.togglePlaying()
+		a.pressPlayButton(id)
 		if a.ctrl.Status.Peek() != player.Playing || a.ctrl.Position.Peek() >= time.Second {
 			t.Fatal("manual replay failed", slots, a.ctrl.Status.Peek(), a.ctrl.Position.Peek())
 		}

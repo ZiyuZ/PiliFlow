@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -178,22 +177,12 @@ func (a *App) audioTransport(id tabs.TabID, p theme.Palette, live bool, compact 
 		if skip {
 			w.IconButton(w.SkipBack, "上一个", func() { a.mediaCommand(mygo.MediaPrevious, 0) }, s.Size(40), s.Radius(theme.RadiusPill), s.Hover(s.Background(p.OverlayHover)))
 		}
-		playing := func() bool { return a.ctrl.Status.Get() == player.Playing }
-		label := func() string {
-			if playing() {
-				return "暂停"
-			}
-			return "播放"
-		}
-		ui.ButtonBase().Label(label).Tooltip(label).OnClick(func() { a.toggleVideo(id) }).Style(theme.TapMotion(), s.Size(54),
+		label := func() string { return a.playControl(id).label }
+		ui.ButtonBase().Label(label).Tooltip(label).OnClick(func() { a.pressPlayButton(id) }).Style(theme.TapMotion(), s.Size(54),
 			s.Background(p.Accent), s.TextColor(p.OnAccent), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusPill),
 			s.Hover(s.Background(p.AccentHover)), s.Shadow(s.BoxShadow{Y: 4, Blur: 18, Color: p.Accent.Alpha(.2)})).Children(func() {
-			ui.DynamicOn(playing, func(on bool) {
-				icon := w.Play
-				if on {
-					icon = w.Pause
-				}
-				ui.Icon(icon).Style(theme.HintMotion(), s.Size(26))
+			ui.DynamicOn(func() playControl { return a.playControl(id) }, func(control playControl) {
+				ui.Icon(control.icon).Style(theme.HintMotion(), s.Size(26))
 			})
 		})
 		if skip {

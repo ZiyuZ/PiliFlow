@@ -190,7 +190,9 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 		if a.full.Get() {
 			full = "退出全屏"
 		}
-		m.Item(play, ui.ShortcutText(0, a.key("play_pause"))).OnClick(func() { a.toggleVideo(id) })
+		if !a.playbackEnded(id) {
+			m.Item(play, ui.ShortcutText(0, a.key("play_pause"))).OnClick(func() { a.toggleVideo(id) })
+		}
 		if v.IsLive {
 			m.Item("重新连接直播", ui.ShortcutText(ui.Ctrl, ui.KeyR)).OnClick(a.reloadActive)
 		} else if onlineID(v) != "" {

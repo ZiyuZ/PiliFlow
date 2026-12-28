@@ -523,7 +523,6 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 }
 
 func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layout func() controlLayout) {
-	c := a.ctrl
 	live := ui.Untrack(func() bool { return a.video(id).IsLive })
 	visible := func(name string) bool { return !slices.Contains(a.cfg.Peek().Player.HiddenControls, name) }
 	timeline := a.playbackSeek(id, p, hidden, live)
@@ -549,12 +548,8 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 			gap, button, volumeWidth = 3, 28, 34
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(gap), s.Align(s.Center)).Children(func() {
-			ui.DynamicOn(func() bool { return c.Status.Get() == player.Playing }, func(playing bool) {
-				if playing {
-					w.IconButton(w.Pause, "暂停", a.togglePlaying, theme.HintMotion(), s.Size(button))
-				} else {
-					w.IconButton(w.Play, "播放", func() { a.toggleVideo(id) }, theme.HintMotion(), s.Size(button))
-				}
+			ui.DynamicOn(func() playControl { return a.playControl(id) }, func(control playControl) {
+				w.IconButton(control.icon, control.label, func() { a.pressPlayButton(id) }, theme.HintMotion(), s.Size(button))
 			})
 			if !live {
 				if visible("下一个") {
@@ -630,6 +625,30 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 	})
 }
 
+type playControl struct {
+	icon  *ui.SVG
+	label string
+}
+
+func (a *App) playControl(id tabs.TabID) playControl {
+	if a.playbackEnded(id) {
+		return playControl{w.RotateCcw, "重播"}
+	}
+	if a.ctrl.Status.Get() == player.Playing && a.tabs.PlayingID.Get() == id {
+		return playControl{w.Pause, "暂停"}
+	}
+	return playControl{w.Play, "播放"}
+}
+
+func (a *App) pressPlayButton(id tabs.TabID) {
+	if a.playbackEnded(id) {
+		a.seek(0)
+		a.userPlay()
+		return
+	}
+	a.toggleVideo(id)
+}
+
 func (a *App) toggleVideo(id tabs.TabID) {
 	if a.tabs.PlayingID.Peek() != id {
 		a.playTab(id, false)
@@ -654,7 +673,11 @@ func (a *App) playbackSeek(id tabs.TabID, p theme.Palette, hidden func() bool, l
 			marks: func() []store.Bookmark { return a.bookmarks.Get()[a.bookmarkKey(id)] },
 			seek: func(t time.Duration) {
 				if a.tabs.PlayingID.Peek() == id {
+					resume := a.playbackEnded(id) && t < c.Duration.Peek()
 					a.seek(t)
+					if resume {
+						a.userPlay()
+					}
 				}
 			},
 			undoAdvance: func() { a.undoAdvance() },

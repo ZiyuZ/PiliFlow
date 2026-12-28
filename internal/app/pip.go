@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
@@ -75,12 +74,8 @@ func (a *App) pipView() {
 		ui.Video(a.ctrl.VideoPlayer()).Fit(ui.Contain).Style(s.Size(s.Fill))
 		ui.Row().Style(theme.HoverMotion(), s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(40), s.Padding(4), s.Background(p.OverlaySurface), s.When(func() bool { return !over.Get() }, s.Opacity(0))).MaterialFunc(theme.ControlMaterial).Children(func() {
 			ui.Spacer().DragWindow().Style(s.Height(s.Fill))
-			ui.DynamicOn(a.ctrl.Status.Get, func(st player.BackendStatus) {
-				icon := w.Play
-				if st == player.Playing {
-					icon = w.Pause
-				}
-				w.IconButton(icon, "播放 / 暂停", a.togglePlaying, theme.HintMotion())
+			ui.DynamicOn(func() playControl { return a.playControl(a.tabs.PlayingID.Get()) }, func(control playControl) {
+				w.IconButton(control.icon, control.label, func() { a.pressPlayButton(a.tabs.PlayingID.Peek()) }, theme.HintMotion())
 			})
 			w.IconButton(w.Maximize2, "回到主窗口", a.restorePip)
 			w.IconButton(w.X, "关闭画中画", a.closePip)
