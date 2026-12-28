@@ -188,7 +188,7 @@ func (a *App) watchModes() {
 					}
 				}
 			}
-			if a.sleepTimer.Peek() == -2 && id != "" && !v.IsLive && a.nextAt(id, 0) == (nextVideo{}) {
+			if a.sleepTimer.Peek() == -2 && id != "" && !v.IsLive && a.nextAt(id, 0, true) == (nextVideo{}) {
 				a.sleepStop = true
 				a.sleepTimer.Set(0)
 				mygo.App.Quit()

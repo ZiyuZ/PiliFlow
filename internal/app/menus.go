@@ -269,7 +269,7 @@ func (a *App) cleanupTabs(duplicates bool) map[tabs.TabID]bool {
 			var k key
 			if v := t.Video; v != nil {
 				if !duplicates {
-					if !protected && !v.IsLive && (a.playIntent[t.ID] == finished || v.DurationSec > 0 && v.PositionSec >= v.DurationSec) {
+					if !protected && a.tabFinished(t) {
 						remove[t.ID] = true
 					}
 					continue

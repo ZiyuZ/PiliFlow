@@ -145,6 +145,10 @@ func (m *Manager) OpenSequence(v VideoSnapshot) TabID {
 	return m.addTab(Tab{Sequence: true, Kind: KindVideo, Title: v.Title, Video: &v}, "video-")
 }
 
+func (m *Manager) HasVideo(v VideoSnapshot) bool {
+	return matchingVideo(m.Tabs.Get(), v) != ""
+}
+
 func (m *Manager) OpenVideo(v VideoSnapshot, activate bool) TabID {
 	list := m.Tabs.Peek()
 	id := matchingVideo(list, v)

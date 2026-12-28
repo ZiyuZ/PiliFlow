@@ -697,12 +697,13 @@ func mergeSegment(old, added []bili.DanmakuItem) ([]bili.DanmakuItem, bool) {
 	return append(out, old...), false
 }
 
-func (a *App) relatedNext(id tabs.TabID, skip int) (tabs.VideoSnapshot, bool) {
+func (a *App) relatedNext(id tabs.TabID, skip int, automatic bool) (tabs.VideoSnapshot, bool) {
 	if b := a.live.Get(); b.isVOD() && b.id == id {
 		if r := b.vod.related.Get(); r != nil {
 			for _, item := range r.items {
 				v := snapshot(item)
-				if a.blockedIn(filter.ScopeRelated, v) {
+				// Recommendations must not reopen a tab that auto-advance skipped.
+				if a.blockedIn(filter.ScopeRelated, v) || automatic && a.tabs.HasVideo(v) {
 					continue
 				}
 				if skip == 0 {

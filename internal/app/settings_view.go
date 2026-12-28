@@ -231,7 +231,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				group("播放结束后", func() {
 					toggle("播完退出全屏", "没有下一项且未单曲循环时退出全屏", func(c *store.Config) *bool { return &c.Player.ExitFullscreen })
 					intSlider(a, p, "后台音量", "切到其他页面或最小化后，保留原音量的百分比，画中画除外", w.SliderInputOptions{Min: 0, Max: 100, Step: 5, Unit: "%"}, func(c *store.Config) *int { return &c.Player.BackgroundVolume })
-					choice("自动播放下一个视频", "顺序连播会依次播放队列和右侧标签。推荐连播还会在末尾继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
+					choice("自动播放下一个视频", "队列和右侧标签播完后，等待 5 秒再播放左侧未开始的视频。推荐连播还会继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.AutoPlayNext != "off" }, func() {
 						choice("连播时的上一标签页", "自动切换后生效。延迟期间切回上一页会取消关闭。", []string{"立即关闭", "3 秒后关闭", "保留"}, []string{"close", "delay", "keep"}, func(c *store.Config) *string { return &c.Player.PreviousTabOnAdvance })
 					})

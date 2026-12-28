@@ -97,11 +97,11 @@ func (a *App) next(id tabs.TabID) {
 	if a.stepChapter(1) {
 		return
 	}
-	if v, tab, ok := a.resolveNextVideo(id); ok {
-		a.playNext(id, nextVideo{v, tab})
+	if n := a.nextAt(id, 0, false); n != (nextVideo{}) {
+		a.playNext(id, n)
 		return
 	}
-	if v, ok := a.relatedNext(id, 0); ok {
+	if v, ok := a.relatedNext(id, 0, false); ok {
 		a.open(v, true)
 	}
 }

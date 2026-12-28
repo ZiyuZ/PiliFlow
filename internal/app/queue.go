@@ -220,21 +220,24 @@ func (a *App) removeQueueItem(idx int) {
 }
 
 type nextVideo struct {
-	video tabs.VideoSnapshot
-	tab   tabs.TabID
+	video     tabs.VideoSnapshot
+	tab       tabs.TabID
+	leftCount int // Remaining unstarted tabs when wrapping back to the left.
 }
 
-func (a *App) resolveNextVideo(id tabs.TabID) (tabs.VideoSnapshot, tabs.TabID, bool) {
-	n := a.nextAt(id, 0)
-	return n.video, n.tab, n != (nextVideo{})
+func (a *App) tabFinished(t tabs.Tab) bool {
+	v := t.Video
+	return v != nil && !v.IsLive && (a.playIntent[t.ID] == finished || v.DurationSec > 0 && v.PositionSec >= v.DurationSec)
 }
 
-// Skip walks the same sequence as automatic playback, without opening skipped tabs.
-func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
-	t, ok := a.tabs.TabByID(id)
-	if !ok || t.Video == nil || skip < 0 {
+// Explicit Next can resume a paused tab. Only auto-advance wraps to the left.
+func (a *App) nextAt(id tabs.TabID, skip int, automatic bool) nextVideo {
+	list := a.tabs.Tabs.Get()
+	index := slices.IndexFunc(list, func(t tabs.Tab) bool { return t.ID == id })
+	if index < 0 || list[index].Video == nil || skip < 0 {
 		return nextVideo{}
 	}
+	t := list[index]
 	if id == a.continuousTab {
 		i := queueIndex(a.continuousVideos, t.Video.ID)
 		if i >= 0 && i+1+skip < len(a.continuousVideos) {
@@ -283,26 +286,44 @@ func (a *App) nextAt(id tabs.TabID, skip int) nextVideo {
 	if len(episodes) > 0 {
 		return nextVideo{}
 	}
-	after := false
-	for _, tab := range a.tabs.Tabs.Get() {
-		if tab.ID == id {
-			after = true
+	var left nextVideo
+	for step := 1; step < len(list); step++ {
+		i := (index + step) % len(list)
+		if i < index && !automatic {
+			break
+		}
+		tab := list[i]
+		if tab.Sequence || tab.Video == nil {
 			continue
 		}
-		if !after || tab.Sequence || tab.Video == nil {
+		if automatic && (a.playIntent[tab.ID] == stayPaused || a.tabFinished(tab)) {
+			continue
+		}
+		// A partially watched tab to the left is a stopping point the user left behind.
+		if i < index && (tab.Video.IsLive || tab.Video.PositionSec > 0) {
 			continue
 		}
 		// Reusing existing tabs can put already played items after the queue tail.
 		if current >= 0 && queueIndex(a.queueOriginal, tab.Video.ID) >= 0 {
 			continue
 		}
-		if skip == 0 {
+		if skip > 0 {
+			skip--
+			continue
+		}
+		if i > index {
 			return nextVideo{video: *tab.Video, tab: tab.ID}
 		}
-		skip--
+		if left.leftCount == 0 {
+			left.video, left.tab = *tab.Video, tab.ID
+		}
+		left.leftCount++
+	}
+	if left.leftCount > 0 {
+		return left
 	}
 	if a.cfg.Get().Player.AutoPlayNext == "related" {
-		v, _ := a.relatedNext(id, skip)
+		v, _ := a.relatedNext(id, skip, automatic)
 		return nextVideo{video: v}
 	}
 	return nextVideo{}

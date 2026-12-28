@@ -77,7 +77,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, pose func() s.Transform) {
 	previous := a.ctrl.Status.Peek()
 	ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
 		if status == player.Ended && previous != player.Ended && a.playIntent[id] == resumeOnReturn {
-			if canAdvance() && a.nextAt(id, 0) != (nextVideo{}) {
+			if canAdvance() && a.nextAt(id, 0, true) != (nextVideo{}) {
 				skip.Set(0)
 			} else if a.full.Peek() && a.cfg.Peek().Player.ExitFullscreen && a.cfg.Peek().Player.LoopMode != "single" && a.tabs.ActiveID.Peek() == id {
 				a.fullscreen()
@@ -91,7 +91,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, pose func() s.Transform) {
 		if skip.Get() < 0 || a.tabs.ActiveID.Get() != id || a.ctrl.Status.Get() != player.Ended || !canAdvance() {
 			return nextVideo{}
 		}
-		return a.nextAt(id, skip.Get())
+		return a.nextAt(id, skip.Get(), true)
 	}
 	play := func() {
 		if n := candidate(); n != (nextVideo{}) {
@@ -127,7 +127,11 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, pose func() s.Transform) {
 			cancel()
 			return
 		}
-		seconds.Set(3)
+		if n.leftCount > 0 {
+			seconds.Set(5)
+		} else {
+			seconds.Set(3)
+		}
 		preload = a.preloadNext(id, n)
 		var tick func()
 		tick = func() {
@@ -148,7 +152,12 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, pose func() s.Transform) {
 			return
 		}
 		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Position(s.Absolute), s.Right(20), s.Bottom(20), s.Pose(pose), s.Width(upNextWidth), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Enter(s.Opacity(0), s.Scale(.98)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).MaterialFunc(theme.ControlMaterial).Children(func() {
-			ui.Text(func() string { return fmt.Sprintf("即将播放 · %ds", seconds.Get()) }).Style(theme.Caption, theme.Tabular, s.TextColor(p.Accent))
+			ui.Text(func() string {
+				if n.leftCount > 0 {
+					return fmt.Sprintf("左侧还有 %d 个未播放视频 · %d 秒后继续", n.leftCount, seconds.Get())
+				}
+				return fmt.Sprintf("即将播放 · %ds", seconds.Get())
+			}).Style(theme.Caption, theme.Tabular, s.TextColor(p.Accent))
 			ui.Text(n.video.Title).Style(theme.CardTitle, s.MaxLines(1), s.TextColor(p.Text))
 			ui.Text(n.video.Author+" · "+durationLabel(n.video)).Style(theme.Caption, theme.Tabular, s.MaxLines(1), s.TextColor(p.TextSecondary))
 			ui.Row().Style(s.Gap(8), s.PaddingTop(4)).Children(func() {
