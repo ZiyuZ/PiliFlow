@@ -15,13 +15,14 @@ import (
 )
 
 type dynamicReading struct {
-	scope    string
-	scroll   *ui.ScrollState
-	viewport ui.Element
-	cards    map[string]ui.Element
-	anchor   *ui.Signal[string]
-	atTop    *ui.Signal[bool]
-	seeking  *ui.Signal[bool]
+	scope          string
+	scroll         *ui.ScrollState
+	viewport       ui.Element
+	dividerVisible bool
+	cards          map[string]ui.Element
+	anchor         *ui.Signal[string]
+	atTop          *ui.Signal[bool]
+	seeking        *ui.Signal[bool]
 }
 
 func (a *App) readingScope(filter int) string {
@@ -57,14 +58,24 @@ func (r *dynamicReading) pastTop() bool {
 	return h > 0 && r.scroll.Y() >= h/2
 }
 
-// Only seed an initial reading position. Once a boundary exists, scrolling
-// must neither replace an unseen divider nor undo a completed visit.
+// A refresh or filter change keeps an existing boundary until it has been read.
 func (a *App) rememberDynamic() {
+	if r := a.activeReading; r != nil && r.anchor.Peek() == "" {
+		a.saveDynamicPosition()
+	}
+}
+
+// Leaving for a video is a reading break. Record where to resume even if
+// the previous visit's divider is still on a page we haven't loaded.
+func (a *App) saveDynamicPosition() {
 	r := a.activeReading
-	if r == nil || r.scope == "" || r.anchor.Peek() != "" || r.seeking.Peek() || !r.pastTop() || a.cfg.Peek().Player.Incognito {
+	if r == nil || r.scope == "" || r.seeking.Peek() || r.dividerVisible || !r.pastTop() {
 		return
 	}
-	a.saveDynamic(r.scope, r.visibleCard())
+	// Don't bring back a divider that just scrolled out of view.
+	if id := r.visibleCard(); id != r.anchor.Peek() {
+		a.saveDynamic(r.scope, id)
+	}
 }
 
 // Only an explicit request may move the viewport to the divider.
@@ -159,14 +170,20 @@ func (r *dynamicReading) visibleCard() string {
 	return id
 }
 
-func (r *dynamicReading) button(p theme.Palette) {
+func (r *dynamicReading) button(p theme.Palette, wide func() bool) {
 	ui.Show(func() bool { return r.anchor.Get() != "" && !r.atTop.Get() }, func() {
 		ui.DynamicOn(r.seeking.Get, func(on bool) {
 			label, icon := "回到上次阅读", w.Bookmark
 			if on {
 				label, icon = "取消定位", w.X
 			}
-			w.IconButton(icon, label, func() { r.seeking.Set(!on) }, s.Size(30), s.TextColor(p.AccentText), s.Background(p.AccentSoft))
+			ui.ButtonBase().Label(label).Tooltip(label).OnClick(func() { r.seeking.Set(!on) }).Style(
+				theme.TapMotion(), s.NoShrink(true), s.Height(30), s.Padding(0, 7), s.Gap(5), s.Align(s.Center),
+				s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.TextColor(p.AccentText), s.Background(p.AccentSoft),
+				s.Hover(s.Background(p.TabHoverBg))).Children(func() {
+				ui.Icon(icon).Style(s.Size(16))
+				ui.Show(wide, func() { ui.Text(label).Style(theme.Caption, s.FontWeight(500)) })
+			})
 		})
 	})
 }
@@ -180,7 +197,9 @@ func (r *dynamicReading) divider(p theme.Palette, seen func()) {
 		line()
 	})
 	visible := el.InView(ui.InViewOptions{Amount: .5})
+	ui.OnCleanup(func() { r.dividerVisible = false })
 	ui.Watch(visible.Get, func(inView, _ bool) {
+		r.dividerVisible = inView
 		if inView {
 			seen()
 		}

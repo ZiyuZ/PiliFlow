@@ -73,7 +73,7 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 					}
 				})
 				a.topButton(p, scroll)
-				reading.button(p)
+				reading.button(p, func() bool { return size.Get().Width >= 1100 })
 				ui.DynamicOn(func() int {
 					if compact() {
 						return a.dynamicUnread.Get()

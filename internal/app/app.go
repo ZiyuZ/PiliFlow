@@ -349,13 +349,17 @@ func (a *App) rememberPosition() {
 	}
 }
 
-func (a *App) saveBrowseScroll() {
+func (a *App) saveBrowseScroll(toVideo bool) {
 	if a.tabs.ActiveID.Peek() != tabs.BrowseTabID {
 		return
 	}
 	sec := a.tabs.BrowseSec.Peek()
 	if sec == tabs.SectionDynamic && a.bili != nil {
-		a.rememberDynamic()
+		if toVideo {
+			a.saveDynamicPosition()
+		} else {
+			a.rememberDynamic()
+		}
 		delete(a.tabs.BrowseScroll, sec)
 		return
 	}
@@ -365,7 +369,7 @@ func (a *App) saveBrowseScroll() {
 }
 
 func (a *App) jump(sec tabs.BrowseSection) {
-	a.saveBrowseScroll()
+	a.saveBrowseScroll(false)
 	if a.full.Peek() {
 		a.fullscreen()
 	}
@@ -402,8 +406,8 @@ func (a *App) activate(id tabs.TabID) {
 		a.jump(a.tabs.BrowseSec.Peek())
 		return
 	}
-	a.saveBrowseScroll()
 	t, ok := a.tabs.TabByID(id)
+	a.saveBrowseScroll(ok && t.Kind == tabs.KindVideo)
 	if ok {
 		a.recordNav(navEntry{tabID: id})
 	}

@@ -24,6 +24,7 @@ func (a *App) closePip() {
 
 func (a *App) restorePip() {
 	if id := a.tabs.PlayingID.Peek(); id != "" {
+		a.saveBrowseScroll(true)
 		a.tabs.Activate(id)
 		a.recordNav(navEntry{tabID: id})
 		if b := a.live.Peek(); b != nil && b.isLive() {
