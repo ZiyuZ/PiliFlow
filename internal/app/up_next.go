@@ -60,9 +60,8 @@ func upNextPose(stageW float32, bar ui.Size, layout controlLayout) s.Transform {
 	return pose
 }
 
-func (a *App) upNext(id tabs.TabID, p theme.Palette, pose func() s.Transform) {
+func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int], pose func() s.Transform) {
 	ctx := ui.Current()
-	skip := ui.NewSignal(-1)
 	seconds := ui.NewSignal(3)
 	var preload <-chan *nextLoad
 	cancel := func() { skip.Set(-1) }

@@ -204,6 +204,20 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			wake()
 		}
 	})
+	// A negative skip count means there is no end-of-video countdown.
+	nextSkip := ui.NewSignal(-1)
+	cancelAdvance := func() bool {
+		if nextSkip.Peek() < 0 {
+			return false
+		}
+		nextSkip.Set(-1)
+		return true
+	}
+	cancelOnPress := func(e ui.PointerEvent) {
+		if e.Kind == ui.PointerPress && e.Button == 0 {
+			cancelAdvance()
+		}
+	}
 	// Only explicit opens belong to the tab snapshot. D pins a hover preview.
 	preview := ui.NewSignal(false)
 	open := func() bool { return a.video(id).DrawerOpen || preview.Get() }
@@ -214,6 +228,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		}
 	}
 	toggle := func() {
+		cancelAdvance()
 		preview.Set(false)
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
 	}
@@ -353,7 +368,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				return
 			}
 			if mode == 2 {
-				a.musicStage(id, p, size.Get, layoutBar.Get, toggle)
+				a.musicStage(id, p, size.Get, layoutBar.Get, toggle, cancelOnPress)
 				return
 			}
 			a.loadingBackdrop(id, p)
@@ -412,7 +427,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				return open() && !overlay
 			})
 			a.subtitleOverlay(id, p, hidden)
-			a.stageGestures(p, wake, func() func() {
+			a.stageGestures(p, wake, cancelAdvance, func() func() {
 				if _, overlay := layout(); open() && overlay {
 					return dismiss
 				}
@@ -451,7 +466,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			trigger := ui.Box().IgnoreInput(open).AccessHidden(open)
 			trigger.Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
 				s.When(func() bool { return open() || hidden() && !trigger.FocusWithin() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
-				w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(theme.ControlMaterial).OnHover(hover.Set)
+				w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(theme.ControlMaterial).OnHover(hover.Set).OnPointer(cancelOnPress)
 			})
 			ui.Row().Style(s.Position(s.Absolute), s.Bottom(20), s.Left(14), s.Right(14),
 				s.Justify(s.Center), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
@@ -487,7 +502,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			return 0
 		})
 		if !ui.Untrack(func() bool { return a.video(id).IsLive }) {
-			a.upNext(id, p, func() s.Transform {
+			a.upNext(id, p, nextSkip, func() s.Transform {
 				if a.audioMode.Get() {
 					return s.Transform{X: -layoutBar.Get().inset, Scale: 1}
 				}

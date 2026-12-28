@@ -26,7 +26,7 @@ const (
 	ignored
 )
 
-func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() func()) {
+func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() bool, singleClick func() func()) {
 	ctx, c := ui.Current(), a.ctrl
 	hud := ui.NewSignal("")
 	fast := ui.NewSignal(false)
@@ -175,6 +175,11 @@ func (a *App) stageGestures(p theme.Palette, wake func(), singleClick func() fun
 			wake()
 			reset()
 			if menuActive {
+				return
+			}
+			// Consume this press before the double-click delay can turn it into a replay.
+			if cancelAdvance() {
+				stop(&pending)
 				return
 			}
 			x, y, width = px, py, max(1, float64(surface.Bounds().W))
