@@ -177,7 +177,12 @@ func (r *dynamicReading) button(p theme.Palette, wide func() bool) {
 			if on {
 				label, icon = "取消定位", w.X
 			}
-			ui.ButtonBase().Label(label).Tooltip(label).OnClick(func() { r.seeking.Set(!on) }).Style(
+			ui.ButtonBase().Label(label).Tooltip(func() string {
+				if wide() {
+					return ""
+				}
+				return label
+			}).OnClick(func() { r.seeking.Set(!on) }).Style(
 				theme.TapMotion(), s.NoShrink(true), s.Height(30), s.Padding(0, 7), s.Gap(5), s.Align(s.Center),
 				s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.TextColor(p.AccentText), s.Background(p.AccentSoft),
 				s.Hover(s.Background(p.TabHoverBg))).Children(func() {

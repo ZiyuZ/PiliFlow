@@ -148,11 +148,16 @@ func (a *App) audioHeading(id tabs.TabID, p theme.Palette, current func() int, s
 func (a *App) audioTransport(id tabs.TabID, p theme.Palette, live bool, compact func() bool) {
 	visible := a.controlVisible
 	menu := func(icon *ui.SVG, name string, label func() string, active func() bool, build func(*w.Menu)) {
-		w.MenuButton(ui.ButtonBase().Label(name).Tooltip(label), build).Style(theme.TapMotion(), s.Height(34), s.Gap(5), s.Padding(0, 7),
+		w.MenuButton(ui.ButtonBase().Label(name).Tooltip(func() string {
+			if compact() {
+				return label()
+			}
+			return ""
+		}), build).Style(theme.TapMotion(), s.Height(34), s.Gap(5), s.Padding(0, 7),
 			s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.When(active, s.TextColor(p.Accent)),
 			s.Hover(s.Background(p.OverlayHover), s.TextColor(p.Text))).Children(func() {
 			ui.Icon(icon).Style(s.Size(17))
-			ui.Show(func() bool { return !compact() }, func() { ui.Text(label).Style(theme.Body, theme.Tabular, s.MaxLines(1)) })
+			ui.Show(func() bool { return !compact() }, func() { ui.Text(label).TooltipTruncated().Style(theme.Body, theme.Tabular, s.MaxLines(1)) })
 			if icon == w.Clock {
 				ui.Show(func() bool { return compact() && a.sleepTimer.Get() > 0 }, func() {
 					ui.Text(func() string { n := a.sleepTimer.Get(); return fmt.Sprintf("%02d:%02d", n/60, n%60) }).Style(theme.Micro, theme.Tabular)

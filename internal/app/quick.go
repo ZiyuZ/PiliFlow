@@ -331,7 +331,7 @@ func (a *App) quickDialog(p theme.Palette) {
 					}
 					row := ui.ButtonBase().Style(theme.HoverMotion(), s.Width(s.Fill), s.Height(34), s.NoShrink(true), s.Padding(0, 10))
 					item(i, o, row)
-					row.Children(func() { ui.Text(o.title).Style(s.Width(s.Fill), s.MaxLines(1)) })
+					row.Children(func() { ui.Text(o.title).TooltipTruncated().Style(s.Width(s.Fill), s.MaxLines(1)) })
 				}
 			})
 		})

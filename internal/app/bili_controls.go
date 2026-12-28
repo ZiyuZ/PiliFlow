@@ -162,7 +162,14 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 			if st == nil || len(st.options) == 0 {
 				return
 			}
-			w.MenuButton(ui.ButtonBase().Label("切换清晰度").Tooltip(st.label).Style(button, s.MaxWidth(78)), func(m *w.Menu) {
+			label := qualityButtonLabel(st.label)
+			quality := ui.ButtonBase().Label("切换清晰度").Style(button, s.MaxWidth(78))
+			if label == st.label {
+				quality.TooltipTruncated()
+			} else {
+				quality.Tooltip(st.label)
+			}
+			w.MenuButton(quality, func(m *w.Menu) {
 				if b.isVOD() && len(b.vod.audioTracks) > 1 {
 					m.Submenu("音轨", a.trackMenu(b, st))
 					m.Separator()
@@ -180,7 +187,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 					})
 				}
 			}).Children(func() {
-				ui.Text(qualityButtonLabel(st.label)).Style(theme.Caption, s.MaxLines(1))
+				ui.Text(label).Style(theme.Caption, s.MaxLines(1))
 			})
 		})
 	})

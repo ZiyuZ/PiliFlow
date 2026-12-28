@@ -165,7 +165,7 @@ func liveAvatar(r bili.LiveRoom, p theme.Palette) {
 func (a *App) roomCard(r bili.LiveRoom, p theme.Palette) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 		a.roomLink(r, p, false)
-		author := ui.Text(r.Uname).Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
+		author := ui.Text(r.Uname).TooltipTruncated().Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
 		if r.UID > 0 {
 			author.Label("查看 "+r.Uname+" 的空间").OnClick(func() { a.openUser(r.UID, r.Uname, r.Face) }).Style(theme.HoverMotion(), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 		}
@@ -177,7 +177,7 @@ func (a *App) roomLink(r bili.LiveRoom, p theme.Palette, flush bool) {
 	if flush {
 		radius, titleStyle = 0, s.Of(theme.CardTitle, s.Padding(0, 16, 11), s.MaxLines(2))
 	}
-	ui.Column().Group().Role(ui.RoleButton).Focusable().Label(r.Title).Tooltip(r.Title).OnClick(func() {
+	ui.Column().Group().Role(ui.RoleButton).Focusable().Label(r.Title).OnClick(func() {
 		a.openLiveRoom(r, true)
 	}).Style(theme.CardMotion(), s.Width(s.Fill), s.Cursor(s.CursorPointer), s.Gap(8), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() {
 		var preview func(*ui.Signal[float32])
@@ -201,6 +201,6 @@ func (a *App) roomLink(r bili.LiveRoom, p theme.Palette, flush bool) {
 				ui.Text(detail).Style(badge, s.Right(8), s.Bottom(8), s.MaxWidth(s.Percent(94)), s.SingleLine(true), s.Background(s.RGBA(0, 0, 0, .65)))
 			}
 		})
-		ui.Text(r.Title).Style(titleStyle)
+		ui.Text(r.Title).TooltipTruncated().Style(titleStyle)
 	})
 }

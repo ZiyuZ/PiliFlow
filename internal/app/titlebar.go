@@ -213,7 +213,7 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 				cue := a.tabCue.Get()
 				return cue != nil && cue.id == l.id && m.ActiveID.Get() == cue.origin
 			}
-			el := w.ContextMenu(strip.Tab().Group().Label("切换到"+l.title).Tooltip(l.title), a.tabMenu(l.id)).Style(pill,
+			el := w.ContextMenu(strip.Tab().Group().Label("切换到"+l.title).TooltipTruncated(), a.tabMenu(l.id)).Style(pill,
 				s.MinWidth(theme.TabMinWidth),
 				s.MaxWidth(theme.TabMaxWidth),
 				s.Width(width), s.Shrink(0), s.PaddingRight(4),

@@ -125,12 +125,12 @@ func searchRank(p theme.Palette, i int, q string, choose func(string)) {
 	if i < len(colors) {
 		bg, ink = colors[i], s.Hex("#FFFFFF")
 	}
-	ui.ButtonBase().Group().Label(q).Tooltip(q).OnClick(func() { choose(q) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Height(36), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
+	ui.ButtonBase().Group().Label(q).OnClick(func() { choose(q) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Height(36), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Padding(0, 7), s.Gap(12)).Children(func() {
 			ui.Box().Style(s.Size(21), s.Radius(6), s.Background(bg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Text(strconv.Itoa(i+1)).Style(theme.Tabular, s.FontSize(13), s.FontWeight(700), s.TextColor(ink))
 			})
-			ui.Text(q).Style(s.FontSize(14), s.TextColor(p.Text), s.MaxLines(1), s.MinWidth(0), s.Grow(1))
+			ui.Text(q).TooltipTruncated().Style(s.FontSize(14), s.TextColor(p.Text), s.MaxLines(1), s.MinWidth(0), s.Grow(1))
 			ui.Icon(w.ChevronRight).Style(theme.HoverMotion(), s.Size(15), s.TextColor(p.TextMuted), s.Opacity(0), s.GroupHover(s.Opacity(1)))
 		})
 	})

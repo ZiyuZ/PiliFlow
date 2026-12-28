@@ -222,13 +222,13 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 							})
 						})
 						ui.Show(func() bool { return a.cfg.Get().Navigation.ContinuousHome }, func() {
-							toolbarAction(w.Play, "连续观看", compactHome).Disabled(empty.Get).OnClick(a.startContinuous)
+							toolbarAction(w.Play, "连续观看", "", compactHome).Disabled(empty.Get).OnClick(a.startContinuous)
 						})
 					})
 					a.topButton(p, scroll)
 					a.homeBatchButtons(p, scroll)
 					a.feedRefreshButton(p, sec, "换一换", compactHome)
-					toolbarAction(w.ListVideo, "批量打开", compactHome).Label("批量后台打开 15 个视频").Tooltip("后台打开前 15 个视频").Disabled(empty.Get).OnClick(func() {
+					toolbarAction(w.ListVideo, "批量打开", "后台打开前 15 个视频", compactHome).Label("批量后台打开 15 个视频").Disabled(empty.Get).OnClick(func() {
 						before := len(a.tabs.Tabs.Peek())
 						var last tabs.TabID
 						for _, v := range a.visibleHomeVideos(15) {
@@ -320,8 +320,17 @@ func (a *App) visibleHomeVideos(limit int) []tabs.VideoSnapshot {
 	return items
 }
 
-func toolbarAction(icon *ui.SVG, label string, compact func() bool) ui.Element {
-	return ui.Button("").Label(label).Tooltip(label).Style(s.NoShrink(true), s.Gap(6), s.When(compact, s.Padding(6, 9))).Children(func() {
+func toolbarButton(label, hint string, compact func() bool) ui.Element {
+	return ui.Button("").Label(label).Tooltip(func() string {
+		if hint == "" && compact() {
+			return label
+		}
+		return hint
+	}).Style(s.NoShrink(true), s.Gap(6), s.When(compact, s.Padding(6, 9)))
+}
+
+func toolbarAction(icon *ui.SVG, label, hint string, compact func() bool) ui.Element {
+	return toolbarButton(label, hint, compact).Children(func() {
 		ui.Icon(icon).Style(s.Size(16))
 		ui.Show(func() bool { return !compact() }, func() { ui.Text(label).Style(theme.Body, s.FontWeight(500)) })
 	})
@@ -337,10 +346,10 @@ func (a *App) feedRefreshButton(p theme.Palette, sec tabs.BrowseSection, label s
 		return ""
 	}, func(failure string) {
 		if failure != "" {
-			toolbarAction(w.RefreshCw, "重试", compact).Tooltip("刷新失败 · " + failure).OnClick(refresh)
+			toolbarAction(w.RefreshCw, "重试", "刷新失败 · "+failure, compact).OnClick(refresh)
 			return
 		}
-		ui.Button("").Label(label).Tooltip(label).Style(s.Gap(6), s.NoShrink(true), s.When(compact, s.Padding(6, 9))).Disabled(func() bool { d := f.state.Get(); return d != nil && d.loading }).OnClick(refresh).Children(func() {
+		toolbarButton(label, "", compact).Disabled(func() bool { d := f.state.Get(); return d != nil && d.loading }).OnClick(refresh).Children(func() {
 			ui.DynamicOn(func() bool {
 				d := f.state.Get()
 				return d != nil && d.loading

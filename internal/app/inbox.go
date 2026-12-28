@@ -268,7 +268,7 @@ func (a *App) notification(p theme.Palette, m bili.Message) {
 		}
 		body.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-				ui.Text(title).Tooltip(title).Style(theme.HoverMotion(), s.GroupHover(s.TextColor(p.AccentText)), theme.CardTitle, s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ui.Text(title).TooltipTruncated().Style(theme.HoverMotion(), s.GroupHover(s.TextColor(p.AccentText)), theme.CardTitle, s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				ui.Text(when).Style(theme.Caption, s.NoShrink(true), s.TextColor(p.TextMuted))
 			})
 			if m.Body != "" {

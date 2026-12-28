@@ -78,7 +78,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 		}).Style(full, s.Cursor(s.CursorPointer))
 	}
 	videoDetails := func() {
-		ui.Text(v.Title).Style(theme.HoverMotion(), theme.CardTitle, full, s.MaxLines(2), s.GroupHover(s.TextColor(p.AccentText)))
+		ui.Text(v.Title).TooltipTruncated().Style(theme.HoverMotion(), theme.CardTitle, full, s.MaxLines(2), s.GroupHover(s.TextColor(p.AccentText)))
 		if c.Views != "" {
 			ui.Text(c.Views+" 播放").Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
 		}
@@ -170,12 +170,12 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 			}
 			if reading {
 				target := post.Reading
-				ui.ButtonBase().Label("阅读原文").Tooltip("阅读原文").OnClick(func() { a.openTarget(target) }).Style(theme.HoverMotion(), full, s.Cursor(s.CursorPointer), s.Align(s.Center), s.Gap(8), s.TextColor(p.AccentText), s.Hover(s.Background(p.AccentSoft))).Children(func() {
+				ui.ButtonBase().Label("阅读原文").OnClick(func() { a.openTarget(target) }).Style(theme.HoverMotion(), full, s.Cursor(s.CursorPointer), s.Align(s.Center), s.Gap(8), s.TextColor(p.AccentText), s.Hover(s.Background(p.AccentSoft))).Children(func() {
 					title := post.QuoteTitle
 					if title == "" {
 						title = "阅读原文"
 					}
-					ui.Text(title).Style(theme.CardTitle, s.Width(0), s.Grow(1), s.MaxLines(3))
+					ui.Text(title).TooltipTruncated().Style(theme.CardTitle, s.Width(0), s.Grow(1), s.MaxLines(3))
 					ui.Icon(w.ChevronRight).Style(s.Size(16))
 				})
 				if text := post.QuoteText; text != "" && text != post.QuoteTitle {

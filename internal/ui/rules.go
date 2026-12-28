@@ -12,7 +12,7 @@ import (
 
 func RemovableChip(p theme.Palette, name, removeLabel string, activate, remove func()) {
 	if activate == nil && remove != nil {
-		ui.ButtonBase().Label(removeLabel).Tooltip(name).Style(theme.TapMotion(), s.Gap(6), s.Padding(4, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText), s.Cursor(s.CursorPointer)).OnClick(remove).Children(func() {
+		ui.ButtonBase().Label(removeLabel).TooltipTruncated().Style(theme.TapMotion(), s.Gap(6), s.Padding(4, 8), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText), s.Cursor(s.CursorPointer)).OnClick(remove).Children(func() {
 			ui.Text(name).Style(theme.Caption, s.MaxLines(1), s.MaxWidth(240))
 			ui.Icon(X).Style(s.Size(12))
 		})
@@ -20,7 +20,7 @@ func RemovableChip(p theme.Palette, name, removeLabel string, activate, remove f
 	}
 	ui.Row().Style(theme.HoverMotion(), s.Align(s.Center), s.Background(p.Surface), s.Hover(s.Background(p.SurfaceHover)), s.Radius(theme.RadiusPill), s.PaddingRight(5)).Children(func() {
 		if activate != nil {
-			ui.ButtonBase().Label(name).Tooltip(name).OnClick(activate).Style(theme.HoverMotion(), s.Padding(7, 4, 7, 14), s.MaxWidth(204), s.Cursor(s.CursorPointer), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() { ui.Text(name).Style(theme.Body, s.MaxLines(1)) })
+			ui.ButtonBase().Label(name).TooltipTruncated().OnClick(activate).Style(theme.HoverMotion(), s.Padding(7, 4, 7, 14), s.MaxWidth(204), s.Cursor(s.CursorPointer), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() { ui.Text(name).Style(theme.Body, s.MaxLines(1)) })
 		} else {
 			ui.Text(name).Style(theme.Body, theme.Tabular, s.Padding(6, 8))
 		}
@@ -93,7 +93,7 @@ func (e RuleEditor[T]) Manage(p theme.Palette, title string) {
 						}
 						ui.Text(kind).Style(theme.Micro, s.Width(48), s.TextAlign(s.Center), s.TextColor(p.AccentText), s.Background(p.AccentSoft), s.Padding(3, 6), s.Radius(theme.RadiusSM))
 					}
-					ui.Text(label).Tooltip(label).Style(theme.Body, s.Width(0), s.Grow(1), s.MaxLines(2))
+					ui.Text(label).TooltipTruncated().Style(theme.Body, s.Width(0), s.Grow(1), s.MaxLines(2))
 					IconButton(X, "移除"+label, func() { e.Remove(&v) }, s.Size(28), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Danger)))
 				})
 			}).EstimatedRowHeight(37).TrackScroll(scroll).Style(s.Width(s.Fill), s.MinHeight(0), s.Height(func() float32 { return float32(min(222, len(items.Get())*42)) }))

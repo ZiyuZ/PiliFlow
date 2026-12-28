@@ -549,7 +549,7 @@ func (a *setup) body(p theme.Palette, phase string) {
 				ui.Icon(w.FolderOpen).Style(s.Size(16), s.Shrink(0), s.TextColor(p.TextSecondary))
 				ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(2)).Children(func() {
 					ui.Text("安装位置").Style(theme.Micro, s.TextColor(p.TextMuted))
-					ui.Text(a.dir.Get).Tooltip(a.dir.Peek()).Style(theme.Caption, s.TextColor(p.Text), s.Width(s.Fill), s.MaxLines(1))
+					ui.Text(a.dir.Get).TooltipTruncated().Style(theme.Caption, s.TextColor(p.Text), s.Width(s.Fill), s.MaxLines(1))
 				})
 			})
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.Hairline))
@@ -648,7 +648,7 @@ func (a *setup) body(p theme.Palette, phase string) {
 		a.cardBox(p, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(6)).Children(func() {
 				ui.Text("操作未能完成").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.Danger))
-				ui.Text(a.failure).Tooltip(a.failure).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill), s.MaxLines(4))
+				ui.Text(a.failure).TooltipTruncated().Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill), s.MaxLines(4))
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
@@ -692,7 +692,7 @@ func (a *setup) body(p theme.Palette, phase string) {
 					ui.Text("关闭此窗口后会自动完成最终清理").Style(theme.Caption, s.TextColor(p.TextMuted))
 				} else {
 					ui.Text("PiliFlow 已安装就绪").Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
-					ui.Text(a.dir.Get).Tooltip(a.dir.Peek()).Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
+					ui.Text(a.dir.Get).TooltipTruncated().Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
 				}
 			})
 		})
@@ -734,7 +734,7 @@ func (a *setup) modeCard(p theme.Palette, icon *ui.SVG, title, detail string, ch
 			})
 			ui.Column().Style(s.Grow(1), s.Gap(5), s.Align(s.Start)).Children(func() {
 				ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
-				ui.Text(detail).Tooltip(detail).Style(theme.Caption, s.MaxLines(2), s.TextColor(p.TextSecondary))
+				ui.Text(detail).TooltipTruncated().Style(theme.Caption, s.MaxLines(2), s.TextColor(p.TextSecondary))
 			})
 			ui.Icon(w.ChevronRight).Style(s.Size(17), s.TextColor(p.TextMuted))
 		})

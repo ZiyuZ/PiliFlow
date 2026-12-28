@@ -254,7 +254,7 @@ func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
 		theme.CardMotion()).Children(func() {
 		Cover(c)
 		ui.Column().Style(s.Gap(4), s.Padding(0, 3, 6)).Children(func() {
-			ui.Text(c.Title).Tooltip(c.Title).Style(theme.CardTitle, s.TextColor(p.Text))
+			ui.Text(c.Title).TooltipTruncated().Style(theme.CardTitle, s.TextColor(p.Text))
 			var parts []string
 			if c.Author != "" {
 				parts = append(parts, c.Author)
@@ -270,13 +270,13 @@ func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
 			}
 			meta := strings.Join(parts, "  ·  ")
 			if c.OnAuthor != nil && c.Author != "" {
-				ui.Row().Tooltip(meta).Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				ui.Row().TooltipTruncated().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 					ui.ButtonBase().Label(c.Author).OnClick(c.OnAuthor).Style(theme.HoverMotion(), s.MaxWidth(s.Percent(60)), s.Shrink(1), s.MinWidth(0), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.AccentText))).Children(func() { ui.Text(c.Author).Style(theme.Caption, s.MaxLines(1)) })
 					ui.Text(meta[len(c.Author):]).Style(theme.Caption, s.MinWidth(0), s.Shrink(1), s.TextColor(p.TextMuted), s.MaxLines(1))
 				})
 				return
 			}
-			ui.Text(meta).Tooltip(meta).Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
+			ui.Text(meta).TooltipTruncated().Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
 		})
 	})
 }
