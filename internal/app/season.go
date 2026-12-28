@@ -240,7 +240,7 @@ func (a *App) seasonEpisodes(b *playback, p theme.Palette) {
 					a.openSeasonPart(episodeVideo(season, e))
 				}
 			}).Children(func() {
-				ui.Text(e.Name()).Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ui.Text(e.Name()).TooltipTruncated().Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				if e.Badge != "" {
 					w.Badge(p, e.Badge)
 				}

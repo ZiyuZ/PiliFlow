@@ -133,6 +133,7 @@ type UGCSeasonSection struct {
 type UGCSeasonEpisode struct {
 	ID, AID, CID          int64
 	BVID, Title, CoverURL string
+	PubDate               int64
 	DurationSec           int
 }
 

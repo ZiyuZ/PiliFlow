@@ -22,11 +22,13 @@ type rawSeason struct {
 			ID, Aid, Cid       int64
 			Bvid, Title, Cover string
 			Arc                struct {
-				Pic      string
-				Duration int
+				Pic, Title string
+				Pubdate    int64
+				Duration   int
 			}
 			Page struct {
 				Cid      int64
+				Part     string
 				Duration int
 			}
 		}
@@ -49,12 +51,21 @@ func (r *rawSeason) season() *UGCSeason {
 			if dur == 0 {
 				dur = ep.Page.Duration
 			}
+			// The collection can clip both titles before the UI sees them.
+			// Keep custom episode names unless a longer title extends them.
+			title := first(ep.Title, ep.Arc.Title, ep.Page.Part)
+			for _, full := range []string{ep.Arc.Title, ep.Page.Part} {
+				if len(full) > len(title) && strings.HasPrefix(full, title) {
+					title = full
+				}
+			}
 			out.Episodes = append(out.Episodes, UGCSeasonEpisode{
 				ID:          ep.ID,
 				AID:         ep.Aid,
 				CID:         cid,
 				BVID:        ep.Bvid,
-				Title:       ep.Title,
+				Title:       title,
+				PubDate:     ep.Arc.Pubdate,
 				CoverURL:    mediaURL(first(ep.Arc.Pic, ep.Cover)),
 				DurationSec: dur,
 			})

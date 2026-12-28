@@ -133,7 +133,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					a.loadPart(b, i, a.partResume(page.CID), b.qn)
 				}).Children(func() {
 					ui.Text(fmt.Sprintf("P%d", page.Page)).Style(theme.Mono)
-					ui.Text(title).Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+					ui.Text(title).TooltipTruncated().Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 					a.partBadge(p, tabs.VideoSnapshot{ID: d.BVID, BVID: d.BVID, CID: page.CID, DurationSec: float64(page.DurationSec)})
 					ui.Text(stamp(seconds(float64(page.DurationSec)))).Style(muted)
 				})
@@ -257,7 +257,7 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 	}
 	active := ui.NewSignal(initial)
 	ui.Column().Style(s.Padding(12), s.Gap(8), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
-		ui.Text("合集 · "+season.Title).Style(theme.SectionTitle, s.MaxLines(2))
+		ui.Text("合集 · "+season.Title).TooltipTruncated().Style(theme.SectionTitle, s.MaxLines(2))
 		ui.Row().Children(func() {
 			ui.Text(fmt.Sprintf("共 %d 集", len(videos))).Style(theme.Caption, s.TextColor(p.TextMuted))
 			ui.Spacer()
@@ -291,8 +291,24 @@ func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 			over := ui.NewSignal(false)
 			row := ui.ButtonBase().Label("播放合集中的" + ep.Title).Selected(func() bool { return ep.BVID == d.BVID }).OnHover(over.Set)
 			row.Style(s.Direction(s.Horizontal), s.Align(s.Center), theme.HoverMotion(), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Gap(8), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)), s.When(func() bool { return ep.BVID == d.BVID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.openRelated(v) }).Children(func() {
-				ui.Text(ep.Title).TooltipTruncated().Style(theme.Body, s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
-				a.partBadge(p, v)
+				ui.Column().Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+					cut := ui.Text(ep.Title).Style(theme.Body, s.Width(s.Fill), s.MaxLines(2)).Truncated()
+					row.Tooltip(func() string {
+						if cut.Get() {
+							return ep.Title
+						}
+						return ""
+					})
+					if ep.PubDate > 0 {
+						ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+							ui.Text(time.Unix(ep.PubDate, 0).Format("2006-01-02")).Style(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted))
+							a.partBadge(p, v)
+						})
+					}
+				})
+				if ep.PubDate <= 0 {
+					a.partBadge(p, v)
+				}
 				showAction := func() bool { return over.Get() || row.FocusWithin() }
 				// The duration still sizes this slot when the alternate action is visible.
 				ui.Box().Style(s.MinWidth(32), s.Height(28), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
