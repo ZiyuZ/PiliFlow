@@ -107,7 +107,8 @@ func DownloadLibMPV(ctx context.Context, dir string, src MPVSource, report func(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	for _, name := range []string{"license.lgpl", "libmpv.license", mpvDLLName} {
+	// A locked DLL must not leave the old engine with the new build revision.
+	for _, name := range []string{mpvDLLName, "license.lgpl", "libmpv.license"} {
 		err := os.Rename(filepath.Join(stage, name), filepath.Join(dir, name))
 		if err != nil && (name == mpvDLLName || !errors.Is(err, os.ErrNotExist)) {
 			return err

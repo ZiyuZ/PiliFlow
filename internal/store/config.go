@@ -45,6 +45,7 @@ type BangumiConfig struct {
 
 type UpdateConfig struct {
 	AutoCheck         bool `toml:"auto_check"`
+	CheckEngine       bool `toml:"check_engine"`
 	IncludePrerelease bool `toml:"include_prerelease"`
 }
 

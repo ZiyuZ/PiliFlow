@@ -16,6 +16,31 @@ import (
 
 const dllName = "libmpv-2.dll"
 
+// FileVersion reads the version resource without loading or locking the DLL.
+// The fixed numeric version is the libmpv ABI, not the mpv release.
+func FileVersion(path string) string {
+	n, err := windows.GetFileVersionInfoSize(path, nil)
+	if err != nil || n == 0 {
+		return ""
+	}
+	buf := make([]byte, n)
+	data := unsafe.Pointer(&buf[0])
+	if windows.GetFileVersionInfo(path, 0, n, data) != nil {
+		return ""
+	}
+	var lang *[2]uint16
+	var size uint32
+	if windows.VerQueryValue(data, `\VarFileInfo\Translation`, unsafe.Pointer(&lang), &size) != nil || size < 4 {
+		return ""
+	}
+	key := fmt.Sprintf(`\StringFileInfo\%04x%04x\FileVersion`, lang[0], lang[1])
+	var text *uint16
+	if windows.VerQueryValue(data, key, unsafe.Pointer(&text), &size) != nil || size == 0 {
+		return ""
+	}
+	return windows.UTF16ToString(unsafe.Slice(text, size))
+}
+
 func FindLibrary() (string, error) {
 	if p := os.Getenv("PILIFLOW_LIBMPV"); p != "" {
 		return filepath.Abs(p)

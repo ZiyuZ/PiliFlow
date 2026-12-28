@@ -4,15 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"os"
 	"path/filepath"
 	"runtime"
 	"syscall"
 
 	"github.com/ZiyuZ/PiliFlow/internal/installer"
+	"github.com/ZiyuZ/PiliFlow/internal/player/mpv"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/ZiyuZ/PiliFlow/internal/updater"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -25,15 +27,60 @@ type mpvSetup struct {
 	failure, installedPath *ui.Signal[string]
 	restartNeeded          *ui.Signal[bool]
 	progress               *ui.Signal[installer.Progress]
+	installed              *ui.Signal[updater.MPVBuild]
+	versionRequest         uint64
+	update                 *ui.Signal[engineUpdate]
+}
+
+type engineUpdate struct {
+	latest           updater.MPVBuild
+	checking, failed bool
 }
 
 func newMPVSetup(dir string, src installer.MPVSource) *mpvSetup {
 	return &mpvSetup{
+		installed: ui.NewSignal(updater.MPVBuild{}), update: ui.NewSignal(engineUpdate{}),
 		dir: dir, source: src, installedPath: ui.NewSignal(""),
 		restartNeeded: ui.NewSignal(false), missing: ui.NewSignal(true),
 		open: ui.NewSignal(false), busy: ui.NewSignal(false),
 		failure: ui.NewSignal(""), progress: ui.NewSignal(installer.Progress{}),
 	}
+}
+
+func (a *App) readEngineVersion() {
+	m := a.mpvSetup
+	if m == nil || m.missing.Peek() {
+		return
+	}
+	m.versionRequest++
+	path, ctx, request := m.installedPath.Peek(), a.lifetime, m.versionRequest
+	go func() {
+		build := updater.InstalledMPVBuild(path, mpv.FileVersion(path))
+		a.post(func() {
+			if ctx.Err() == nil && a.mpvSetup == m && m.versionRequest == request {
+				m.installed.Set(build)
+			}
+		})
+	}()
+}
+
+func (m *mpvSetup) hasUpdate() bool {
+	latest, local := m.update.Get().latest, m.installed.Get()
+	if latest.Version == "" || local.Version == "" {
+		return false
+	}
+	// The original slim package predates revision metadata.
+	if local.Revision == 0 {
+		local.Revision = 1
+	}
+	return latest.NewerThan(local)
+}
+
+func (m *mpvSetup) downloadBuild() updater.MPVBuild {
+	if m.installed.Get().Version == "" || m.hasUpdate() {
+		return m.update.Get().latest
+	}
+	return m.installed.Get()
 }
 
 func (a *App) SetMPVPath(exe, path string) {
@@ -54,7 +101,7 @@ func mpvPicker(win *mygo.Window) mygo.OpenDialogOptions {
 	return mygo.OpenDialogOptions{Parent: win, Title: "选择本地 libmpv-2.dll", Filters: []mygo.FileFilter{{Name: "Windows DLL", Extensions: []string{"dll"}}}}
 }
 
-const mpvLocked = "播放引擎正在使用中，请退出 PiliFlow 后替换或通过安装程序更新"
+const mpvLocked = "播放引擎正在使用中。请重启 PiliFlow，在播放视频前进入「设置 → 关于」检查并更新引擎。"
 
 func (a *App) openMPVManager() {
 	if m := a.mpvSetup; m != nil {
@@ -79,6 +126,9 @@ func (a *App) installMPV(local string) {
 	m.progress.Set(installer.Progress{})
 	m.busy.Set(true)
 	ctx, dir, source := a.lifetime, m.dir, m.source
+	if build := m.downloadBuild(); build.Revision > 0 {
+		source = build.Source()
+	}
 	go func() {
 		var err error
 		if local != "" {
@@ -112,6 +162,8 @@ func (a *App) installMPV(local string) {
 			m.open.Set(false)
 			m.installedPath.Set(filepath.Join(m.dir, "libmpv-2.dll"))
 			m.missing.Set(false)
+			m.installed.Set(updater.MPVBuild{})
+			a.readEngineVersion()
 			if !missing {
 				a.toast("播放引擎已更新")
 				return
@@ -158,11 +210,15 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 			}
 			ui.Show(m.restartNeeded.Get, func() { ui.Text(mpvLocked).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.Danger)) })
 			ui.Show(func() bool { return m.failure.Get() != "" }, func() { ui.Text(m.failure.Get).Style(s.Width(s.Fill), s.MaxLines(4), s.TextColor(p.Danger)) })
-			label := "自动下载（推荐）"
-			if !m.missing.Peek() {
-				label = "重新下载"
-			}
-			ui.PrimaryButton(label).Disabled(m.restartNeeded.Get).Style(s.Width(s.Fill), s.Height(38)).OnClick(func() { a.installMPV("") })
+			ui.PrimaryButton(func() string {
+				if m.hasUpdate() {
+					return "更新至 " + m.update.Get().latest.String()
+				}
+				if m.missing.Get() {
+					return "自动下载（推荐）"
+				}
+				return "重新下载"
+			}).Disabled(m.restartNeeded.Get).Style(s.Width(s.Fill), s.Height(38)).OnClick(func() { a.installMPV("") })
 			ui.Button("选择本地 libmpv-2.dll").Disabled(m.restartNeeded.Get).Style(s.Width(s.Fill)).OnClick(func() {
 				paths, err := mygo.Dialog.Open(mpvPicker(a.win))
 				if err != nil {

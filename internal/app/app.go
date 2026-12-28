@@ -524,6 +524,7 @@ func (a *App) SetStartupNotices(notices ...string) {
 func (a *App) View() {
 	ctx := ui.Current()
 	a.toast = ctx.Toast
+	a.readEngineVersion()
 	for i, msg := range a.startupNotices {
 		ui.OnCleanup(ctx.After(time.Duration(i)*4*time.Second, func() { a.toast(msg) }))
 	}

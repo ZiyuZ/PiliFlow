@@ -132,11 +132,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 			a.settingRow(name, "", func() { ui.Text(value).Style(theme.Caption, s.TextColor(p.TextSecondary)) })
 		}
 		metric("libmpv 版本", func() string {
-			d := a.ctrl.Diag.Get()
-			if d.EngineVersion != "" && d.BackendName != "mock" {
-				return d.EngineVersion
-			}
-			return "按需加载（首次播放真实视频时初始化）"
+			return a.engineVersion()
 		})
 		metric("渲染路径", func() string {
 			d := a.ctrl.Diag.Get()
@@ -154,6 +150,57 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 				return "关闭（软解）"
 			}
 			return "自动"
+		})
+	})
+}
+
+func (a *App) engineVersion() string {
+	d := a.ctrl.Diag.Get()
+	if d.EngineVersion != "" && d.BackendName == "libmpv" {
+		return d.EngineVersion
+	}
+	if m := a.mpvSetup; m != nil {
+		if m.missing.Get() {
+			return "未安装"
+		}
+		if local := m.installed.Get(); local.Version != "" {
+			return local.String() + "（文件版本）"
+		}
+	}
+	return "首次播放后显示版本号"
+}
+
+func (a *App) engineUpdateRow(m *mpvSetup) {
+	ui.Dynamic(func() {
+		state, local := m.update.Get(), m.installed.Get()
+		label := "检查 PiliFlow 发布的 Windows 版 libmpv"
+		if local.Version != "" {
+			label = "当前版本 " + local.String()
+		}
+		switch {
+		case state.checking:
+			label = "正在检查播放引擎更新…"
+		case state.failed:
+			label = "未能获取播放引擎版本，请稍后重试"
+		case m.missing.Get():
+			label = "未安装播放引擎"
+			if state.latest.Version != "" {
+				label += " · 可下载 " + state.latest.String()
+			}
+		case m.hasUpdate():
+			label += " · 可更新至 " + state.latest.String()
+		case state.latest.Version != "" && local.Version == "":
+			label = "最新版本 " + state.latest.String() + " · 无法识别本地版本"
+		case state.latest.Version != "":
+			label += " · 无可用更新"
+		}
+		a.settingRow("播放引擎（libmpv）", label, func() {
+			if m.missing.Get() {
+				ui.PrimaryButton("下载引擎").Disabled(m.busy.Get).OnClick(a.openMPVManager)
+			} else if m.hasUpdate() {
+				ui.PrimaryButton("更新引擎").Disabled(m.busy.Get).OnClick(a.openMPVManager)
+			}
+			ui.Button("检查引擎更新").Disabled(func() bool { return state.checking || m.busy.Get() }).OnClick(func() { a.checkVersions(true, true) })
 		})
 	})
 }
@@ -202,6 +249,9 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 	group("软件更新", func() {
 		a.settingsToggle("启动时自动检查更新", "启动后静默检查，发现新版本时在设置旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
 		a.settingsToggle("接收预发布版本", "同时接收 GitHub 上标为预发布的版本", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
+		if a.mpvSetup != nil {
+			a.settingsToggle("同时检查播放引擎更新", "检查 PiliFlow 更新时一并查询 libmpv 版本，确认后才下载", func(c *store.Config) *bool { return &c.Update.CheckEngine })
+		}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
 			ui.DynamicOn(func() string { return a.update.state.Get().status }, func(status string) {
 				st := a.update.state.Peek()
@@ -294,16 +344,15 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 				}
 			})
 		})
+		if a.mpvSetup != nil {
+			a.engineUpdateRow(a.mpvSetup)
+		}
 	})
 	group("许可与致谢", func() {
 		show := ui.NewSignal(false)
 		var selected resources.Credit
 		for _, credit := range resources.Credits() {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Padding(12, 16), s.Align(s.Center)).Children(func() {
-				ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(4)).Children(func() {
-					ui.Text(credit.Name).Style(theme.Body, s.FontWeight(600))
-					ui.Text(credit.Role).Style(theme.Caption, s.TextColor(p.TextSecondary))
-				})
+			w.SettingsRow(credit.Name, credit.Role, func() {
 				pill(credit.License)
 				if credit.URL != "" {
 					label := "官网"
@@ -312,16 +361,23 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 					}
 					ui.Button(label).Label(credit.Name + " " + label).Tooltip(credit.URL).OnClick(open(credit.URL))
 				}
-				if credit.LicenseText != "" {
-					ui.Button("查看许可证").Label("查看许可证 " + credit.Name).OnClick(func() { selected = credit; show.Set(true) })
-				}
+				ui.Button("查看许可证").Label("查看许可证 " + credit.Name).OnClick(func() { selected = credit; show.Set(true) })
 			})
 		}
-		w.DialogFrame(p, show, selected.LicenseTitle, s.Percent(84), 16, func(panel ui.Element, p theme.Palette) {
+		w.DialogFrame(p, show, "开源许可证", s.Percent(84), 16, func(panel ui.Element, p theme.Palette) {
 			panel.Style(s.MaxWidth(880), s.Height(s.Percent(82)))
 			w.DialogTitle(selected.LicenseTitle, "关闭许可证", func() { show.Set(false) }, func() {
 				ui.Button("复制许可证").OnClick(func() { mygo.Clipboard.WriteText(selected.LicenseText); a.toast("已复制许可证") })
 			})
+			if selected.Notice != "" {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+					ui.Text(selected.Notice).Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextSecondary))
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.Button("上游源码").OnClick(open(selected.SourceURL))
+						ui.Button("构建脚本").OnClick(open(selected.BuildURL))
+					})
+				})
+			}
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(16, 18), s.Radius(theme.RadiusMD), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
 				for _, paragraph := range strings.Split(selected.LicenseText, "\n\n") {
 					ui.Text(paragraph).Style(theme.Mono, s.Width(s.Fill), s.TextColor(p.TextSecondary), s.PaddingBottom(12))
@@ -341,10 +397,7 @@ func (a *App) versionDetails(info version.Info) string {
 		platform = "Windows"
 	}
 	d := a.ctrl.Diag.Peek()
-	engine, path := d.EngineVersion, d.RenderPath
-	if engine == "" || d.BackendName == "mock" {
-		engine = "未加载"
-	}
+	engine, path := a.engineVersion(), d.RenderPath
 	if path == "" || d.BackendName == "mock" {
 		path = "D3D11 共享纹理"
 	}

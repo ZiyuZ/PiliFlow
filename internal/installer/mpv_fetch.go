@@ -24,7 +24,8 @@ const (
 	mpvReleaseURL    = "https://github.com/ZiyuZ/PiliFlow/releases/download/libmpv-slim-0.42.0-r1/"
 	mpvArchiveSHA256 = "ce741166c4bae4c2a3954b30e38738c57b4f04c558efab3584edfcdd1cd6fa1d"
 
-	DefaultMPVArchiveURL  = mpvReleaseURL + "libmpv-slim-lgpl-windows-amd64.zip"
+	MPVArchiveName        = "libmpv-slim-lgpl-windows-amd64.zip"
+	DefaultMPVArchiveURL  = mpvReleaseURL + MPVArchiveName
 	DefaultMPVChecksumURL = mpvReleaseURL + "SHA256SUMS"
 
 	mpvDLLName        = "libmpv-2.dll"

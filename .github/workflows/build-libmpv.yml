@@ -397,6 +397,8 @@ jobs:
           ninja -C "$WORK/mpv/build"
 
       - name: Verify standalone DLL imports & exports, package archive
+        env:
+          ENGINE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           dll="$WORK/mpv/build/libmpv-2.dll"
@@ -436,6 +438,7 @@ jobs:
           GNU Lesser General Public License, version 2.1 or (at your option) any
           later version (LGPL-2.1-or-later).
 
+          Engine tag:     ${ENGINE_TAG}
           mpv ref:        ${MPV_REF} / ${MPV_COMMIT} (https://github.com/mpv-player/mpv)
           FFmpeg ref:     ${FFMPEG_REF} / ${FFMPEG_COMMIT} (https://github.com/FFmpeg/FFmpeg)
           libplacebo:     ${LIBPLACEBO_REF} (https://github.com/haasn/libplacebo)

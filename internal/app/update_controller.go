@@ -51,7 +51,7 @@ func newUpdateController() updateController {
 
 func (a *App) hasAvailableUpdate() bool {
 	status := a.update.state.Get().status
-	return status == "available" || status == "ready"
+	return status == "available" || status == "ready" || a.mpvSetup != nil && a.mpvSetup.hasUpdate()
 }
 
 func (a *App) scheduleUpdateCheck() {
@@ -78,19 +78,53 @@ func (u *updateController) stop() {
 }
 
 func (a *App) checkUpdates(manual bool) {
+	a.checkVersions(manual, false)
+}
+
+func (a *App) checkVersions(manual, engineOnly bool) {
 	u := &a.update
 	status := u.state.Peek().status
-	if u.stopped || status == "checking" || status == "downloading" || status == "ready" || status == "applying" {
+	if u.stopped || !engineOnly && (status == "checking" || status == "downloading" || status == "ready" || status == "applying") {
 		return
 	}
+	m := a.mpvSetup
+	engine := (engineOnly || a.cfg.Peek().Update.CheckEngine) && m != nil && !m.update.Peek().checking && !m.busy.Peek()
+	if engineOnly && !engine {
+		return
+	}
+	if engine {
+		st := m.update.Peek()
+		st.checking, st.failed = true, false
+		m.update.Set(st)
+	}
 	current, pre := version.Current().Version, a.cfg.Peek().Update.IncludePrerelease
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	u.state.Set(updateState{status: "checking", cancel: cancel})
+	ctx, cancel := context.WithTimeout(a.lifetime, 45*time.Second)
+	if !engineOnly {
+		u.state.Set(updateState{status: "checking", cancel: cancel})
+	}
 	go func() {
-		info, newer, err := u.updater.Check(ctx, current, pre)
 		defer cancel()
+		var info *updater.ReleaseInfo
+		var newer bool
+		var latest updater.MPVBuild
+		var err error
+		if engine {
+			info, newer, latest, err = u.updater.CheckBoth(ctx, current, pre)
+		} else {
+			info, newer, err = u.updater.Check(ctx, current, pre)
+		}
 		a.post(func() {
 			if u.stopped {
+				return
+			}
+			if engine && a.mpvSetup == m {
+				if err != nil || latest.Version == "" {
+					m.update.Set(engineUpdate{latest: m.update.Peek().latest, failed: manual})
+				} else {
+					m.update.Set(engineUpdate{latest: latest})
+				}
+			}
+			if engineOnly {
 				return
 			}
 			switch {
@@ -103,7 +137,7 @@ func (a *App) checkUpdates(manual bool) {
 			default:
 				u.state.Set(updateState{status: "latest"})
 				if manual {
-					a.toast("当前已是最新版本")
+					a.toast("PiliFlow 已是最新版本")
 				}
 			}
 		})

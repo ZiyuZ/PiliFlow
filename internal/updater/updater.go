@@ -177,47 +177,79 @@ func (c *Client) Check(ctx context.Context, currentVersion string, includePrerel
 			return nil, false, nil
 		}
 	} else {
-		endpoint := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=10",
-			c.apiBase(), url.PathEscape(c.owner()), url.PathEscape(c.repo()))
-		resp, status, err := c.get(ctx, endpoint, currentVersion)
+		list, err := c.listReleases(ctx, currentVersion, 10)
 		if err != nil {
-			return nil, false, fmt.Errorf("检查更新失败: %w", err)
+			return nil, false, err
 		}
-		if status == http.StatusNotFound {
-			resp.Body.Close()
-			return nil, false, nil
-		}
-		if status != http.StatusOK {
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			resp.Body.Close()
-			return nil, false, fmt.Errorf("检查更新失败: HTTP %d: %s", status, strings.TrimSpace(string(body)))
-		}
-		var releases []apiRelease
-		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&releases)
-		resp.Body.Close()
-		if decodeErr != nil {
-			return nil, false, fmt.Errorf("解析版本信息失败: %w", decodeErr)
-		}
-		found := false
-		for _, r := range releases {
-			if r.Draft || r.Prerelease && !includePrerelease {
-				continue
-			}
-			if version.Normalize(r.TagName) == "" {
-				continue
-			}
-			if !found || version.Compare(r.TagName, release.TagName) > 0 {
-				release = r
-				found = true
-			}
-		}
-		if !found {
-			return nil, false, nil
-		}
+		info, newer := c.appRelease(list, currentVersion, includePrerelease)
+		return info, newer, nil
 	}
-
 	info := c.toReleaseInfo(release)
 	return &info, version.IsNewer(info.Version, currentVersion), nil
+}
+
+func (c *Client) listReleases(ctx context.Context, current string, limit int) ([]apiRelease, error) {
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=%d", c.apiBase(), url.PathEscape(c.owner()), url.PathEscape(c.repo()), limit)
+	resp, status, err := c.get(ctx, endpoint, current)
+	if err != nil {
+		return nil, fmt.Errorf("检查更新失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if status == http.StatusNotFound {
+		return nil, nil
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("检查更新失败: HTTP %d", status)
+	}
+	var list []apiRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&list); err != nil {
+		return nil, fmt.Errorf("解析版本信息失败: %w", err)
+	}
+	return list, nil
+}
+
+func (c *Client) appRelease(list []apiRelease, current string, includePrerelease bool) (*ReleaseInfo, bool) {
+	var best apiRelease
+	for _, r := range list {
+		if r.Draft || r.Prerelease && !includePrerelease || !strings.HasPrefix(r.TagName, "v") {
+			continue
+		}
+		if best.TagName == "" || version.IsNewer(r.TagName, best.TagName) {
+			best = r
+		}
+	}
+	if best.TagName == "" {
+		return nil, false
+	}
+	info := c.toReleaseInfo(best)
+	return &info, version.IsNewer(info.Version, current)
+}
+
+// CheckBoth shares one request across the app and the independently tagged
+// engine. Engine packages are published as prereleases even for stable mpv.
+func (c *Client) CheckBoth(ctx context.Context, current string, pre bool) (*ReleaseInfo, bool, MPVBuild, error) {
+	list, err := c.listReleases(ctx, current, 100)
+	if err != nil {
+		return nil, false, MPVBuild{}, err
+	}
+	var engine MPVBuild
+	for _, r := range list {
+		if r.Draft || !strings.HasPrefix(r.TagName, "libmpv-slim-") {
+			continue
+		}
+		build := ParseMPVTag(r.TagName)
+		if build.Version == "" || !build.NewerThan(engine) {
+			continue
+		}
+		for _, asset := range r.Assets {
+			if asset.Name == installer.MPVArchiveName {
+				engine = build
+				break
+			}
+		}
+	}
+	info, newer := c.appRelease(list, current, pre)
+	return info, newer, engine, nil
 }
 
 // get performs a GitHub API GET request with the required headers. The
