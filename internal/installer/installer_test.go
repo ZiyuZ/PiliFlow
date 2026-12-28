@@ -111,14 +111,14 @@ func TestDownloadLibMPVReplacement(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(archive) }))
 	defer server.Close()
 	src := MPVSource{ArchiveURL: server.URL, HTTP: server.Client(), ExpectedSHA256: fmt.Sprintf("%064d", 0)}
-	if err := DownloadLibMPV(t.Context(), dir, src, nil); !errors.Is(err, ErrChecksumMismatch) {
+	if _, err := PrepareLibMPV(t.Context(), dir, "", src, nil); !errors.Is(err, ErrChecksumMismatch) {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(dest); err != nil || string(data) != "old" {
 		t.Fatal(string(data), err)
 	}
 	src.ExpectedSHA256 = fmt.Sprintf("%x", sha256.Sum256(archive))
-	if err := DownloadLibMPV(t.Context(), dir, src, nil); err != nil {
+	if _, err := PrepareLibMPV(t.Context(), dir, "", src, nil); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(dest); err != nil || string(data) != "MZnew" {

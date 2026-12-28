@@ -125,6 +125,15 @@ func main() {
 	initial, sessionPath, sessionNotice := store.LoadForStartup(sessionPath, store.LoadSession)
 	scores, scoresPath, scoresNotice := store.LoadForStartup(filepath.Join(data, "bangumi-scores.json"), store.LoadBangumiScores)
 	var finalWrites sync.WaitGroup
+	engineNotice := ""
+	enginePending, err := installer.ApplyPendingLibMPV(dir)
+	if err != nil {
+		log.Print(err)
+		engineNotice = "播放引擎更新未完成"
+		if enginePending {
+			engineNotice += "，已保留下载，下次启动时自动重试"
+		}
+	}
 	mpvPath, _ := mpv.FindLibrary()
 	mygo.App.WhenReady(func() {
 		mgr := tabs.NewManager()
@@ -144,8 +153,8 @@ func main() {
 		a.SetBili(client, mygo.RunOnMain)
 		a.SetShutdownRunner(finalWrites.Go)
 		a.AttachBangumiScores(scoresPath, scores)
-		a.SetMPVPath(exe, mpvPath)
-		a.SetStartupNotices(configNotice, sessionNotice, scoresNotice)
+		a.SetMPVPath(exe, mpvPath, enginePending)
+		a.SetStartupNotices(configNotice, sessionNotice, scoresNotice, engineNotice)
 		a.SetOnClose(func() { cleanupDev(); flush() })
 		a.Run()
 	})

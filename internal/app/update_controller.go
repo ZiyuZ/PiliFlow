@@ -51,7 +51,7 @@ func newUpdateController() updateController {
 
 func (a *App) hasAvailableUpdate() bool {
 	status := a.update.state.Get().status
-	return status == "available" || status == "ready" || a.mpvSetup != nil && a.mpvSetup.hasUpdate()
+	return status == "available" || status == "ready" || a.mpvSetup != nil && (a.mpvSetup.restartNeeded.Get() || a.mpvSetup.hasUpdate())
 }
 
 func (a *App) scheduleUpdateCheck() {
@@ -84,11 +84,11 @@ func (a *App) checkUpdates(manual bool) {
 func (a *App) checkVersions(manual, engineOnly bool) {
 	u := &a.update
 	status := u.state.Peek().status
-	if u.stopped || !engineOnly && (status == "checking" || status == "downloading" || status == "ready" || status == "applying") {
+	if u.stopped || a.restarting() || !engineOnly && (status == "checking" || status == "downloading" || status == "ready") {
 		return
 	}
 	m := a.mpvSetup
-	engine := (engineOnly || a.cfg.Peek().Update.CheckEngine) && m != nil && !m.update.Peek().checking && !m.busy.Peek()
+	engine := (engineOnly || a.cfg.Peek().Update.CheckEngine) && m != nil && !m.update.Peek().checking && !m.busy.Peek() && !m.restartNeeded.Peek()
 	if engineOnly && !engine {
 		return
 	}
@@ -219,9 +219,28 @@ func (a *App) cancelUpdateDownload() {
 	a.update.state.Set(updateState{status: "available", release: st.release})
 }
 
+func (a *App) restarting() bool {
+	status := a.update.state.Peek().status
+	return status == "applying" || status == "relaunching"
+}
+
+func (a *App) restartBlocked() bool {
+	switch a.update.state.Get().status {
+	case "checking", "downloading", "applying", "relaunching":
+		return true
+	}
+	return a.mpvSetup != nil && a.mpvSetup.busy.Get()
+}
+
 func (a *App) applyUpdateAndRelaunch() {
 	st := a.update.state.Peek()
-	if a.update.stopped || st.status != "ready" || st.stagedPath == "" {
+	if a.update.stopped || ui.Untrack(a.restartBlocked) {
+		return
+	}
+	// Both updates share a single save and relaunch. The engine is picked
+	// up at startup, after the previous process has released the DLL.
+	applyApp := st.status == "ready" && st.stagedPath != ""
+	if !applyApp && (a.mpvSetup == nil || !a.mpvSetup.restartNeeded.Peek()) {
 		return
 	}
 	a.remember()
@@ -241,7 +260,7 @@ func (a *App) applyUpdateAndRelaunch() {
 			return
 		}
 		saved := err == nil
-		if saved {
+		if saved && applyApp {
 			err = bundle.ApplyInPlace(st.targetPath, st.stagedPath)
 		}
 		if ctx.Err() != nil {

@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
-	"syscall"
 
 	"github.com/ZiyuZ/PiliFlow/internal/installer"
 	"github.com/ZiyuZ/PiliFlow/internal/player/mpv"
@@ -66,6 +64,9 @@ func (a *App) readEngineVersion() {
 }
 
 func (m *mpvSetup) hasUpdate() bool {
+	if m.restartNeeded.Get() {
+		return false
+	}
 	latest, local := m.update.Get().latest, m.installed.Get()
 	if latest.Version == "" || local.Version == "" {
 		return false
@@ -84,12 +85,13 @@ func (m *mpvSetup) downloadBuild() updater.MPVBuild {
 	return m.installed.Get()
 }
 
-func (a *App) SetMPVPath(exe, path string) {
+func (a *App) SetMPVPath(exe, path string, pending bool) {
 	if runtime.GOOS != "windows" {
 		return
 	}
 	if exe != "" {
 		m := newMPVSetup(filepath.Dir(exe), installer.DefaultMPVSource())
+		m.restartNeeded.Set(pending)
 		if path != "" {
 			m.installedPath.Set(path)
 			m.missing.Set(false)
@@ -102,27 +104,20 @@ func mpvPicker(win *mygo.Window) mygo.OpenDialogOptions {
 	return mygo.OpenDialogOptions{Parent: win, Title: "选择本地 libmpv-2.dll", Filters: []mygo.FileFilter{{Name: "Windows DLL", Extensions: []string{"dll"}}}}
 }
 
-const mpvLocked = "播放引擎正在使用中。请重启 PiliFlow，在播放视频前进入「设置 → 关于」检查并更新引擎。"
+const engineReady = "新版播放引擎已就绪，下次启动 PiliFlow 时生效"
 
 func (a *App) openMPVManager() {
 	if m := a.mpvSetup; m != nil {
-		m.restartNeeded.Set(!m.missing.Peek() && a.ctrl.Diag.Peek().BackendName == "libmpv")
 		m.open.Set(true)
 	}
 }
 
 func (a *App) installMPV(local string) {
 	m := a.mpvSetup
-	if m == nil || m.busy.Peek() {
+	if m == nil || m.busy.Peek() || m.restartNeeded.Peek() || a.restarting() {
 		return
 	}
 	missing := m.missing.Peek()
-	if !missing && a.ctrl.Diag.Peek().BackendName == "libmpv" {
-		m.restartNeeded.Set(true)
-		m.open.Set(true)
-		return
-	}
-	m.restartNeeded.Set(false)
 	m.failure.Set("")
 	m.progress.Set(installer.Progress{})
 	ctx, dir, source := a.lifetime, m.dir, m.source
@@ -134,18 +129,13 @@ func (a *App) installMPV(local string) {
 		source = build.Source()
 	}
 	go func() {
-		var err error
-		if local != "" {
-			err = installer.InstallLocalLibMPV(local, dir)
-		} else {
-			err = installer.DownloadLibMPV(ctx, dir, source, func(done, total int64) {
-				a.post(func() {
-					if ctx.Err() == nil && a.mpvSetup == m && m.busy.Peek() {
-						m.progress.Set(installer.Progress{Done: done, Total: total})
-					}
-				})
+		pending, err := installer.PrepareLibMPV(ctx, dir, local, source, func(done, total int64) {
+			a.post(func() {
+				if ctx.Err() == nil && a.mpvSetup == m && m.busy.Peek() {
+					m.progress.Set(installer.Progress{Done: done, Total: total})
+				}
 			})
-		}
+		})
 		a.post(func() {
 			if a.lifetime.Err() != nil || a.mpvSetup != m {
 				return
@@ -160,12 +150,15 @@ func (a *App) installMPV(local string) {
 				return
 			}
 			if err != nil {
-				if !missing && (a.ctrl.Diag.Peek().BackendName == "libmpv" || errors.Is(err, os.ErrPermission) || runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(32))) {
-					m.restartNeeded.Set(true)
-				} else {
-					m.failure.Set(err.Error())
-				}
+				m.failure.Set(err.Error())
 				m.open.Set(true)
+				return
+			}
+			if pending {
+				m.restartNeeded.Set(true)
+				if !m.open.Peek() {
+					a.toast(engineReady)
+				}
 				return
 			}
 			m.open.Set(false)
@@ -185,6 +178,14 @@ func (a *App) installMPV(local string) {
 	}()
 }
 
+func (m *mpvSetup) progressText() string {
+	v := m.progress.Get()
+	if v.Total <= 0 {
+		return "正在准备播放引擎…"
+	}
+	return fmt.Sprintf("正在下载播放引擎（%.1f / %.1f MB）", float64(v.Done)/(1<<20), float64(v.Total)/(1<<20))
+}
+
 func (a *App) mpvSetupDialog(p theme.Palette) {
 	m := a.mpvSetup
 	if m == nil {
@@ -194,20 +195,19 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 		panel.Style(s.Padding(24))
 		if m.missing.Peek() {
 			ui.Text("需要播放引擎（libmpv）").Style(theme.SectionTitle)
-			ui.Text("PiliFlow 使用开源 LGPL 播放引擎 libmpv 进行硬件解码播放（约 10 MB，仅首次需要下载，后续更新无需重复下载）。").Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
+			ui.Text("PiliFlow 使用开源播放引擎 libmpv 进行硬件解码。首次播放需下载约 10 MB，也可以选择本地文件。").Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
 		} else {
 			ui.Text("管理播放引擎（libmpv）").Style(theme.SectionTitle)
 			ui.Text(m.installedPath.Get).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
 		}
-		ui.DynamicOn(m.busy.Get, func(busy bool) {
-			if busy {
-				ui.Text(func() string {
-					v := m.progress.Get()
-					if v.Total <= 0 {
-						return "正在准备播放引擎…"
-					}
-					return fmt.Sprintf("正在下载 libmpv (%.1f / %.1f MB)…", float64(v.Done)/(1<<20), float64(v.Total)/(1<<20))
-				}).Style(theme.Body, theme.Tabular)
+		ui.Dynamic(func() {
+			if m.restartNeeded.Get() {
+				ui.Text(engineReady).Style(theme.Body, s.Width(s.Fill))
+				a.restartButton()
+				return
+			}
+			if m.busy.Get() {
+				ui.Text(m.progressText).Style(theme.Body, theme.Tabular)
 				ui.ProgressBar(func() float64 {
 					v := m.progress.Get()
 					if v.Total <= 0 {
@@ -220,7 +220,6 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 				}
 				return
 			}
-			ui.Show(m.restartNeeded.Get, func() { ui.Text(mpvLocked).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.Danger)) })
 			ui.Show(func() bool { return m.failure.Get() != "" }, func() { ui.Text(m.failure.Get).Style(s.Width(s.Fill), s.MaxLines(4), s.TextColor(p.Danger)) })
 			ui.PrimaryButton(func() string {
 				if m.hasUpdate() {
@@ -230,8 +229,8 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 					return "自动下载（推荐）"
 				}
 				return "重新下载"
-			}).Disabled(m.restartNeeded.Get).Style(s.Width(s.Fill), s.Height(38)).OnClick(func() { a.installMPV("") })
-			ui.Button("选择本地 libmpv-2.dll").Disabled(m.restartNeeded.Get).Style(s.Width(s.Fill)).OnClick(func() {
+			}).Style(s.Width(s.Fill), s.Height(38)).OnClick(func() { a.installMPV("") })
+			ui.Button("选择本地 libmpv-2.dll").Style(s.Width(s.Fill)).OnClick(func() {
 				paths, err := mygo.Dialog.Open(mpvPicker(a.win))
 				if err != nil {
 					m.failure.Set(err.Error())
@@ -245,7 +244,7 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 				return "后台继续"
 			}
 			if m.restartNeeded.Get() {
-				return "知道了"
+				return "稍后重启"
 			}
 			return "稍后再说"
 		}).Style(s.AlignSelf(s.Center)).OnClick(func() { m.open.Set(false) })

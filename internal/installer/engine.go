@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 )
@@ -87,34 +88,73 @@ func emitProgress(onProgress func(Progress), p Progress) {
 
 var ErrChecksumMismatch = errors.New("installer: libmpv checksum mismatch")
 
-// DownloadLibMPV also supports explicit replacement. Keep the existing DLL
-// usable until the new archive has passed checksum verification.
-func DownloadLibMPV(ctx context.Context, dir string, src MPVSource, report func(int64, int64)) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if !HasLibMPV(dir) {
-		return EnsureLibMPV(ctx, dir, src, report)
-	}
+const pendingMPVDir = ".mpv-pending"
+
+// PrepareLibMPV publishes a complete update, even if playback starts while
+// downloading. Only a locked DLL needs to wait for the next launch.
+func PrepareLibMPV(ctx context.Context, dir, local string, src MPVSource, report func(int64, int64)) (pending bool, err error) {
 	stage, err := os.MkdirTemp(dir, ".mpv-update-*")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.RemoveAll(stage)
-	if err := EnsureLibMPV(ctx, stage, src, report); err != nil {
-		return err
+	if local != "" {
+		err = InstallLocalLibMPV(local, stage)
+	} else {
+		err = EnsureLibMPV(ctx, stage, src, report)
+	}
+	if err != nil {
+		return false, err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
-	// A locked DLL must not leave the old engine with the new build revision.
-	for _, name := range []string{mpvDLLName, "license.lgpl", "libmpv.license"} {
-		err := os.Rename(filepath.Join(stage, name), filepath.Join(dir, name))
-		if err != nil && (name == mpvDLLName || !errors.Is(err, os.ErrNotExist)) {
+	err = replaceMPVDLL(stage, dir)
+	if mpvInUse(err) && HasLibMPV(dir) {
+		err = os.Rename(stage, filepath.Join(dir, pendingMPVDir))
+		return err == nil, err
+	}
+	if err != nil {
+		return false, err
+	}
+	return false, moveMPVLicenses(stage, dir)
+}
+
+func mpvInUse(err error) bool {
+	return runtime.GOOS == "windows" && (errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.Errno(32)))
+}
+
+func replaceMPVDLL(stage, dir string) error {
+	return os.Rename(filepath.Join(stage, mpvDLLName), filepath.Join(dir, mpvDLLName))
+}
+
+// Keep the build revision alongside the DLL that it describes.
+func moveMPVLicenses(stage, dir string) error {
+	for _, name := range []string{"libmpv.license", "license.lgpl"} {
+		if err := os.Rename(filepath.Join(stage, name), filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
 	return nil
+}
+
+// ApplyPendingLibMPV runs before the first player is created. MyGo can
+// launch this process just before the previous process releases the DLL.
+func ApplyPendingLibMPV(dir string) (pending bool, err error) {
+	stage := filepath.Join(dir, pendingMPVDir)
+	if !HasLibMPV(stage) {
+		return false, nil
+	}
+	err = replaceMPVDLL(stage, dir)
+	for i := 0; i < 20 && mpvInUse(err); i++ {
+		time.Sleep(75 * time.Millisecond)
+		err = replaceMPVDLL(stage, dir)
+	}
+	if err != nil {
+		return true, err
+	}
+	defer os.RemoveAll(stage)
+	return false, moveMPVLicenses(stage, dir)
 }
 
 const errFileLockedMessage = "请先关闭正在运行的 PiliFlow 后重试"
@@ -340,6 +380,10 @@ var installedFileNames = []string{
 	"LICENSE",
 	"libmpv.LICENSE",
 	"LICENSE.LGPL",
+	pendingMPVDir + "/" + mpvDLLName,
+	pendingMPVDir + "/libmpv.license",
+	pendingMPVDir + "/license.lgpl",
+	pendingMPVDir,
 }
 
 func removeInstalledFiles(ctx context.Context, opts UninstallOptions, onProgress func(Progress)) error {

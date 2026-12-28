@@ -162,8 +162,41 @@ func (a *App) engineVersion() string {
 	return "首次播放后显示版本号"
 }
 
+func (a *App) restartButton() {
+	ui.PrimaryButton(func() string {
+		switch a.update.state.Get().status {
+		case "applying", "relaunching":
+			return "正在重启…"
+		case "ready":
+			if a.mpvSetup != nil && a.mpvSetup.restartNeeded.Get() {
+				return "重启并更新应用和引擎"
+			}
+			return "立即重启并更新"
+		}
+		return "立即重启"
+	}).Disabled(a.restartBlocked).OnClick(a.applyUpdateAndRelaunch)
+}
+
 func (a *App) engineUpdateRow(m *mpvSetup) {
 	ui.Dynamic(func() {
+		const title = "播放引擎（libmpv）"
+		if m.restartNeeded.Get() {
+			a.settingRow(title, engineReady, func() {
+				if a.update.state.Get().status != "ready" {
+					a.restartButton()
+				}
+			})
+			return
+		}
+		if m.busy.Get() {
+			a.settingRow(title, "", func() {
+				ui.Text(m.progressText).Style(theme.Caption, theme.Tabular)
+				if cancel := m.cancelDownload; cancel != nil {
+					ui.Button("取消下载").OnClick(cancel)
+				}
+			})
+			return
+		}
 		state, local := m.update.Get(), m.installed.Get()
 		label := "检查 PiliFlow 发布的 Windows 版 libmpv"
 		if local.Version != "" {
@@ -186,13 +219,15 @@ func (a *App) engineUpdateRow(m *mpvSetup) {
 		case state.latest.Version != "":
 			label += " · 无可用更新"
 		}
-		a.settingRow("播放引擎（libmpv）", label, func() {
-			if m.missing.Get() {
-				ui.PrimaryButton("下载引擎").Disabled(m.busy.Get).OnClick(a.openMPVManager)
-			} else if m.hasUpdate() {
-				ui.PrimaryButton("更新引擎").Disabled(m.busy.Get).OnClick(a.openMPVManager)
+		a.settingRow(title, label, func() {
+			if m.missing.Get() || m.hasUpdate() {
+				action := "更新引擎"
+				if m.missing.Get() {
+					action = "下载引擎"
+				}
+				ui.PrimaryButton(action).OnClick(func() { a.installMPV("") })
 			}
-			ui.Button("检查引擎更新").Disabled(func() bool { return state.checking || m.busy.Get() }).OnClick(func() { a.checkVersions(true, true) })
+			ui.Button("检查引擎更新").Disabled(state.checking).OnClick(func() { a.checkVersions(true, true) })
 		})
 	})
 }
@@ -242,7 +277,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 		a.settingsToggle("启动时自动检查更新", "启动后静默检查，发现新版本时在设置旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
 		a.settingsToggle("接收预发布版本", "同时接收 GitHub 上标为预发布的版本", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
 		if a.mpvSetup != nil {
-			a.settingsToggle("同时检查播放引擎更新", "检查 PiliFlow 更新时一并查询 libmpv 版本，确认后才下载", func(c *store.Config) *bool { return &c.Update.CheckEngine })
+			a.settingsToggle("同时检查播放引擎更新", "检查 PiliFlow 更新时一并查询 libmpv 版本", func(c *store.Config) *bool { return &c.Update.CheckEngine })
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
 			ui.DynamicOn(func() string { return a.update.state.Get().status }, func(status string) {
@@ -309,7 +344,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
 						ui.Text("v"+r.Version+" 已准备就绪").Style(theme.Body, s.TextColor(p.Text))
 						ui.Spacer()
-						ui.PrimaryButton("立即重启并更新").OnClick(a.applyUpdateAndRelaunch)
+						a.restartButton()
 					})
 				default:
 					label := "当前版本 v" + info.Version
