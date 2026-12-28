@@ -119,7 +119,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 			return
 		}
 		button := s.Of(theme.TapMotion(), s.Padding(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
-		if !small {
+		if !small && a.controlVisible("弹幕开关") {
 			bulletLabel := func() string {
 				if a.cfg.Get().Player.DanmakuEnabled {
 					return "关闭弹幕"
@@ -129,6 +129,8 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 			ui.ButtonBase().Label(bulletLabel).Tooltip(bulletLabel).Style(button).OnClick(a.toggleBullets).Children(func() {
 				ui.Text("弹").Style(theme.Body, s.FontWeight(600), s.TextColor(p.TextMuted), s.When(func() bool { return a.cfg.Get().Player.DanmakuEnabled }, s.TextColor(p.Accent)))
 			})
+		}
+		if !small && a.controlVisible("发送弹幕") {
 			w.IconButton(w.Send, "发送弹幕", func() { a.openDanmakuDrawer(id) }, s.Size(28), s.TextColor(p.TextSecondary), s.Hover(s.TextColor(p.Accent)))
 		}
 		if b.isVOD() {

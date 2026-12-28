@@ -77,7 +77,7 @@ func (a *App) musicStage(id tabs.TabID, p theme.Palette, stageSize func() ui.Siz
 								w.MenuButton(ui.ButtonBase().Label("音轨").Tooltip("选择音轨"), a.trackMenu(b, st)).Style(theme.TapMotion(), s.Size(32), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover))).Children(func() { ui.Icon(w.Headphones).Style(s.Size(18)) })
 							})
 						})
-						if !slices.Contains(a.cfg.Peek().Player.HiddenControls, "倍速") {
+						if a.controlVisible("倍速") {
 							a.speedButton(p)
 						}
 					}
@@ -146,7 +146,7 @@ func (a *App) audioHeading(id tabs.TabID, p theme.Palette, current func() int, s
 }
 
 func (a *App) audioTransport(id tabs.TabID, p theme.Palette, live bool, compact func() bool) {
-	visible := func(name string) bool { return !slices.Contains(a.cfg.Peek().Player.HiddenControls, name) }
+	visible := a.controlVisible
 	menu := func(icon *ui.SVG, name string, label func() string, active func() bool, build func(*w.Menu)) {
 		w.MenuButton(ui.ButtonBase().Label(name).Tooltip(label), build).Style(theme.TapMotion(), s.Height(34), s.Gap(5), s.Padding(0, 7),
 			s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary), s.When(active, s.TextColor(p.Accent)),

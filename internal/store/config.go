@@ -151,7 +151,7 @@ type PlayerConfig struct {
 	ExitFullscreen   bool       `toml:"exit_fullscreen"`
 	DrawerPages      []string   `toml:"drawer_pages,omitempty"`
 	HiddenDrawer     []string   `toml:"hidden_drawer,omitempty"`
-	HiddenControls   []string   `toml:"hidden_controls,omitempty"`
+	HiddenControls   []string   `toml:"hidden_controls"`
 	NormalizeAudio   bool       `toml:"normalize_audio"`
 	Tuning           [7]int     `toml:"tuning"`
 	AutoRemoveLater  bool       `toml:"auto_remove_later"`
@@ -396,7 +396,7 @@ func DefaultConfig() Config {
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .95, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,
 			DanmakuFontSize: 24, DanmakuFontWeight: 700, DanmakuSpeedScale: 1.0, DanmakuArea: .5, DanmakuEffect: "enhanced", RememberRate: true,
 			BackgroundVolume: 100, PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
-			ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
+			HiddenControls: []string{"截图", "播放诊断"}, ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			AutoPlayNext: "queue", PreviousTabOnAdvance: "delay", ExitFullscreen: true,
 			OverlayMaterial: "liquid", GlassStrength: 65, DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
 			PreferredAudio: "standard", DanmakuAvoidSubs: true, DanmakuCloud: true, TimelineHeat: true, TimelineShots: true,

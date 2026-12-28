@@ -36,11 +36,13 @@ func (a *App) layoutEditor(p theme.Palette, l layoutList) {
 		w.DialogTitle(l.title, "关闭", func() { open.Set(false) }, func() {
 			ui.Button("恢复默认").OnClick(func() {
 				a.change(func(c *store.Config) {
+					defaults := store.DefaultConfig()
+					defaultOrder, defaultHidden := l.fields(&defaults)
 					order, hidden := l.fields(c)
 					if order != nil {
-						*order = nil
+						*order = *defaultOrder
 					}
-					*hidden = nil
+					*hidden = *defaultHidden
 				})
 			})
 		})
@@ -94,8 +96,14 @@ func (a *App) homeLayoutSettings(p theme.Palette) {
 	a.layoutEditor(p, layoutList{"首页视频卡片", "选择封面和标题旁显示的信息", []string{"作者", "播放量", "发布日期", "时长", "观看进度"}, func(c *store.Config) (*[]string, *[]string) { return nil, &c.Navigation.HiddenCardFields }})
 }
 
+var controlLabels = []string{"下一个", "循环模式", "仅音频", "画中画", "截图", "画面变换", "弹幕开关", "发送弹幕", "倍速", "播放诊断"}
+
+func (a *App) controlVisible(name string) bool {
+	return !slices.Contains(a.cfg.Peek().Player.HiddenControls, name)
+}
+
 func (a *App) playerLayoutSettings(p theme.Palette) {
 	_, labels := drawerTabs(tabs.VideoSnapshot{})
 	a.layoutEditor(p, layoutList{"播放器抽屉页面", "调整视频详情页的顺序和显示，保留简介", labels, func(c *store.Config) (*[]string, *[]string) { return &c.Player.DrawerPages, &c.Player.HiddenDrawer }})
-	a.layoutEditor(p, layoutList{"控制栏按钮", "隐藏不常用的操作，快捷键仍然可用", []string{"下一个", "循环模式", "仅音频", "画中画", "截图", "画面变换", "倍速", "播放诊断"}, func(c *store.Config) (*[]string, *[]string) { return nil, &c.Player.HiddenControls }})
+	a.layoutEditor(p, layoutList{"控制栏按钮", "选择常用按钮，截图和播放诊断也可从右键菜单打开", controlLabels, func(c *store.Config) (*[]string, *[]string) { return nil, &c.Player.HiddenControls }})
 }

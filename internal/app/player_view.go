@@ -535,7 +535,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 
 func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layout func() controlLayout) {
 	live := ui.Untrack(func() bool { return a.video(id).IsLive })
-	visible := func(name string) bool { return !slices.Contains(a.cfg.Peek().Player.HiddenControls, name) }
+	visible := a.controlVisible
 	timeline := a.playbackSeek(id, p, hidden, live)
 	sizeClass := func() int {
 		w := layout().width
@@ -572,15 +572,24 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 			toolStyle := s.Of(theme.TapMotion(), s.Size(28), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)))
 			if compact {
 				hasTools := visible("仅音频") || visible("画中画") || visible("截图") || visible("画面变换") || visible("播放诊断") || !live && visible("循环模式")
-				if hasTools || small && (live || isOnlineVideo(ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) }))) {
+				hasDanmaku := func() bool {
+					if !small || !(visible("弹幕开关") || visible("发送弹幕")) {
+						return false
+					}
+					b := a.live.Get()
+					return b != nil && b.id == id
+				}
+				ui.Show(func() bool { return hasTools || hasDanmaku() }, func() {
 					w.MenuButton(ui.ButtonBase().Label("更多播放操作").Tooltip("更多播放操作"), func(m *w.Menu) {
-						if small {
-							if b := a.live.Get(); b != nil && b.id == id {
+						if hasDanmaku() {
+							if visible("弹幕开关") {
 								m.Checked("显示弹幕", a.cfg.Get().Player.DanmakuEnabled).OnClick(a.toggleBullets)
+							}
+							if visible("发送弹幕") {
 								m.Item("发送弹幕").OnClick(func() { a.openDanmakuDrawer(id) })
-								if hasTools {
-									m.Separator()
-								}
+							}
+							if hasTools {
+								m.Separator()
 							}
 						}
 						if !live && visible("循环模式") {
@@ -602,7 +611,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 							m.Checked("播放诊断", a.diag.Get()).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
 						}
 					}).Style(toolStyle).Children(func() { ui.Icon(w.Settings).Style(s.Size(18)) })
-				}
+				})
 			} else {
 				if !live && visible("循环模式") {
 					ui.DynamicOn(func() string { return a.cfg.Get().Player.LoopMode }, func(mode string) {
