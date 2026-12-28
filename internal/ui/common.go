@@ -111,6 +111,13 @@ func SettingsGroup(p theme.Palette, name string, rows func()) ui.Element {
 	return ui.Column().Style(s.Width(s.Fill), s.Background(p.Surface), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(rows)
 }
 
+// SettingsAction keeps a standalone action aligned with the inset of SettingsRow.
+func SettingsAction(label string, click func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16)).Children(func() {
+		ui.Button(label).Style(s.Width(s.Fill)).OnClick(click)
+	})
+}
+
 func PageFooter(p theme.Palette, loading, failed bool, load func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Height(60), s.Align(s.Center), s.Gap(8)).Children(func() {
 		if loading {

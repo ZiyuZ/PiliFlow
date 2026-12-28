@@ -5,6 +5,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -95,7 +96,10 @@ func (a *App) shortcutSettings() {
 			})
 		})
 	}
-	ui.Button("恢复默认快捷键").OnClick(func() { capture.Set(""); a.change(func(c *store.Config) { c.Shortcuts = store.DefaultShortcuts() }) })
+	a.markSetting(w.SettingsAction("恢复默认快捷键", func() {
+		capture.Set("")
+		a.change(func(c *store.Config) { c.Shortcuts = store.DefaultShortcuts() })
+	}), "恢复默认快捷键", false)
 }
 
 func globalShortcuts(p theme.Palette) {
