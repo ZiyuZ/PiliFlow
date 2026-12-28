@@ -147,12 +147,12 @@ func (c *Client) PostCommentByType(ctx context.Context, oid int64, commentType i
 	return commentFromReply(*d.Reply, false), nil
 }
 
-func (c *Client) PostDanmaku(ctx context.Context, aid, cid, progressMS int64, msg string, mode, fontSize int, color uint32) error {
+func (c *Client) PostDanmaku(ctx context.Context, aid, cid, progressMS int64, msg string, mode, fontSize int, color uint32) (int64, error) {
 	if strings.TrimSpace(msg) == "" {
-		return errors.New("bili: empty danmaku")
+		return 0, errors.New("bili: empty danmaku")
 	}
 	if utf8.RuneCountInString(msg) > 100 {
-		return errors.New("bili: danmaku too long (max 100 characters)")
+		return 0, errors.New("bili: danmaku too long (max 100 characters)")
 	}
 	if mode <= 0 {
 		mode = 1
@@ -163,10 +163,18 @@ func (c *Client) PostDanmaku(ctx context.Context, aid, cid, progressMS int64, ms
 	if color == 0 {
 		color = 0xffffff
 	}
-	return c.postInteraction(ctx, "/x/v2/dm/post", url.Values{
+	var posted struct {
+		ID    flexInt64 `json:"dmid"`
+		IDStr flexInt64 `json:"dmid_str"`
+	}
+	err := c.postInteraction(ctx, "/x/v2/dm/post", url.Values{
 		"type": {"1"}, "oid": {num(cid)}, "msg": {msg}, "aid": {num(aid)}, "progress": {num(progressMS)},
 		"color": {num(int64(color))}, "fontsize": {strconv.Itoa(fontSize)}, "pool": {"0"}, "mode": {strconv.Itoa(mode)}, "rnd": {num(time.Now().UnixMicro())},
-	}, nil)
+	}, &posted)
+	if posted.ID == 0 {
+		posted.ID = posted.IDStr
+	}
+	return int64(posted.ID), err
 }
 
 func (c *Client) ReportHeartbeat(ctx context.Context, aid, cid, playedTimeSec int64) error {

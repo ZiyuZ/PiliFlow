@@ -255,10 +255,10 @@ func TestIsAllowedMediaHost(t *testing.T) {
 
 func TestDanmakuLengthLimits(t *testing.T) {
 	c := NewClient()
-	if err := c.PostDanmaku(context.Background(), 1, 2, 0, " ", 0, 0, 0); err == nil {
+	if _, err := c.PostDanmaku(context.Background(), 1, 2, 0, " ", 0, 0, 0); err == nil {
 		t.Fatal("blank VOD danmaku should fail")
 	}
-	if err := c.PostDanmaku(context.Background(), 1, 2, 0, strings.Repeat("弹", 101), 0, 0, 0); err == nil {
+	if _, err := c.PostDanmaku(context.Background(), 1, 2, 0, strings.Repeat("弹", 101), 0, 0, 0); err == nil {
 		t.Fatal("101-rune VOD danmaku should fail")
 	}
 	if err := c.SendLiveDanmaku(context.Background(), 1, " ", 0); err == nil {

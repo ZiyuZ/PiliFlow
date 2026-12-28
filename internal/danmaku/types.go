@@ -21,6 +21,7 @@ type Options struct {
 
 // Bullet is a processed danmaku bullet, possibly representing a merged cluster.
 type Bullet struct {
+	Own      bool
 	ID       int64
 	TimeSec  float64
 	Mode     int

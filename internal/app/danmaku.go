@@ -167,7 +167,7 @@ func (a *App) processBulletBatch(b *playback, cache *bulletCache) {
 }
 
 func admitBullet(tracks []bullet, item danmaku.Bullet, limit int) bool {
-	if limit <= 0 || item.Count >= 3 {
+	if item.Own || limit <= 0 || item.Count >= 3 {
 		return true
 	}
 	active := 0
@@ -182,7 +182,32 @@ func admitBullet(tracks []bullet, item danmaku.Bullet, limit int) bool {
 	return true
 }
 
+// The sender gets the first free lane, then the soonest expiring
+// ordinary message's lane. Other messages never evict one in flight.
+func bulletLane(tracks []bullet, item danmaku.Bullet) int {
+	candidate := -1
+	for i := range tracks {
+		lane := i
+		if item.Mode == 4 {
+			lane = len(tracks) - 1 - i
+		}
+		t := tracks[lane]
+		if t.end <= item.TimeSec {
+			return lane
+		}
+		if !item.Own {
+			continue
+		}
+		if candidate < 0 || (tracks[candidate].own && !t.own) || (tracks[candidate].own == t.own && t.end < tracks[candidate].end) {
+			candidate = lane
+		}
+	}
+	return candidate
+}
+
 type bullet struct {
+	own           bool
+	lineHeight    float32
 	glyphs        []ui.Glyph
 	width, ascent float32
 	start, end    float64
@@ -206,7 +231,8 @@ func shapeBullet(text string, color uint32, font ui.Font) bullet {
 		return bullet{}
 	}
 	tail := glyphs[len(glyphs)-1]
-	return bullet{glyphs: glyphs, width: tail.X + tail.Advance, ascent: font.Metrics().Ascent, ink: newBulletInk(color, font.Size)}
+	metrics := font.Metrics()
+	return bullet{glyphs: glyphs, width: tail.X + tail.Advance, ascent: metrics.Ascent, lineHeight: metrics.Ascent + metrics.Descent, ink: newBulletInk(color, font.Size)}
 }
 
 var (
@@ -321,7 +347,7 @@ func bulletLanes(height, line, area, inset float32, avoid bool) int {
 	return max(1, int(available/line))
 }
 
-func (a *App) danmaku(id tabs.TabID, docked func() bool) {
+func (a *App) danmaku(id tabs.TabID, right func() float32) {
 	c := a.ctrl
 	ui.DynamicOn(a.live.Get, func(b *playback) {
 		if b == nil || b.id != id {
@@ -337,7 +363,7 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 			var data, incoming *bulletCache
 			var previous laneSettings
 			font := ui.NewMemo(func() ui.Font { return bulletFont(a.cfg.Get().Player) })
-			el := ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(0), s.When(docked, s.Right(drawerWidth())), s.Overflow(s.Clip))
+			el := ui.Box().HitTest(func(float32, float32, ui.Rect) bool { return false }).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(right), s.Overflow(s.Clip))
 			ctx := ui.Current()
 			scale := ctx.Scale()
 			var animating bool
@@ -391,8 +417,13 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 				if incoming != data {
 					// Appending a future segment must not reshuffle visible lanes.
 					if (b.isLive() || incoming.extended) && data != nil && data.raw != incoming.raw {
-						// Expiring old chat rows must not move bullets already in flight.
-						next = sort.Search(len(items), func(i int) bool { return items[i].TimeSec > last })
+						// A post or live batch can arrive just behind the playback clock.
+						// Don't skip new rows, or restart the lanes already in flight.
+						cutoff := last
+						if old := data.raw.items; len(old) > 0 {
+							cutoff = min(last, old[len(old)-1].TimeSec)
+						}
+						next = sort.Search(len(items), func(i int) bool { return items[i].TimeSec > cutoff })
 					} else {
 						reset = true
 					}
@@ -433,28 +464,33 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 					if !admitBullet(tracks, item, cfg.DanmakuDensity) {
 						continue
 					}
-					for j := range tracks {
-						lane := j
-						if item.Mode == 4 {
-							lane = n - 1 - j
+					lane := bulletLane(tracks, item)
+					if lane < 0 {
+						continue
+					}
+					face := settings.font
+					if cfg.DanmakuEnlargeMerged {
+						face.Size *= item.Scale
+					}
+					t := shapeBullet(item.DisplayText, item.Color, face)
+					if len(t.glyphs) == 0 {
+						continue
+					}
+					t.start, t.mode, t.own = item.TimeSec, item.Mode, item.Own
+					if t.own {
+						t.width += 12
+					}
+					t.enter(r.W, speed)
+					if t.own && t.mode <= 3 {
+						// Show the leading glyph immediately, even on a paused frame.
+						lead := min(t.width, face.Size+6)
+						if !playing {
+							lead = min(t.width+4, r.W)
 						}
-						if tracks[lane].end > item.TimeSec {
-							continue
-						}
-						face := settings.font
-						if cfg.DanmakuEnlargeMerged {
-							face.Size *= item.Scale
-						}
-						t := shapeBullet(item.DisplayText, item.Color, face)
-						if len(t.glyphs) == 0 {
-							break
-						}
-						t.start, t.mode = item.TimeSec, item.Mode
-						t.enter(r.W, speed)
-						if t.end > pos {
-							tracks[lane] = t
-						}
-						break
+						t.end -= float64(lead) / speed
+					}
+					if t.end > pos {
+						tracks[lane] = t
 					}
 				}
 				alpha := float32(cfg.DanmakuOpacity)
@@ -488,6 +524,16 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 
 func drawBullet(p *ui.Painter, t bullet, x, y, alpha float32, effect string) {
 	ink := t.ink
+	if t.own {
+		frame := ui.Rect{X: x, Y: y - t.ascent - 2, W: t.width, H: t.lineHeight + 4}
+		p.Border(frame, s.RGBA(0, 0, 0, .68*alpha), 3, 3)
+		frame.X++
+		frame.Y++
+		frame.W -= 2
+		frame.H -= 2
+		p.Border(frame, s.RGBA(255, 255, 255, alpha), 1, 2)
+		x += 6
+	}
 	if effect == "none" {
 		p.Glyphs(t.glyphs, x, y, ink.original.Alpha(alpha))
 		return

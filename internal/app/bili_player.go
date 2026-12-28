@@ -684,7 +684,8 @@ func mergeSegment(old, added []bili.DanmakuItem) ([]bili.DanmakuItem, bool) {
 		return delta, false
 	}
 	out := make([]bili.DanmakuItem, 0, len(old)+n)
-	if old[len(old)-1].TimeSec <= delta[0].TimeSec {
+	// Equal timestamps can include a new post on the current paused frame.
+	if old[len(old)-1].TimeSec < delta[0].TimeSec {
 		return append(append(out, old...), delta...), true
 	}
 	for _, item := range delta {

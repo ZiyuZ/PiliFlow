@@ -393,10 +393,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 					}
 				})
 			})
-			a.danmaku(id, func() bool {
-				_, overlay := layout()
-				return open() && !overlay
-			})
+			a.danmaku(id, drawerSpace.Get)
 			a.subtitleOverlay(id, func() subtitleFrame {
 				frame := subtitleFrame{size: size.Get(), right: drawerSpace.Get()}
 				if open() {

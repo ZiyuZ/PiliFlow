@@ -104,17 +104,20 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 			size, color := b.vod.dmSize.Peek(), b.colorSignal().Peek()
 			mode := []int{1, 5, 4}[b.vod.mode.Peek()]
 			client, aid, cid, at := a.bili, b.vod.detail.Peek().AID, b.vod.dmCID, a.ctrl.Position.Peek()
-			fetchPlayback(a, b.vod.dmCtx, func(ctx context.Context) (string, error) {
-				return msg, client.PostDanmaku(ctx, aid, cid, at.Milliseconds(), msg, mode, size, color)
-			}, func(body string, err error) {
+			fetchPlayback(a, b.vod.dmCtx, func(ctx context.Context) (int64, error) {
+				return client.PostDanmaku(ctx, aid, cid, at.Milliseconds(), msg, mode, size, color)
+			}, func(id int64, err error) {
 				b.sending.Set(false)
 				if err != nil {
 					a.writeError(err)
 					return
 				}
-				item := bili.DanmakuItem{ID: -time.Now().UnixNano(), TimeSec: at.Seconds(), Text: body, Mode: mode, FontSize: size, Color: color}
+				if id == 0 {
+					id = -time.Now().UnixNano()
+				}
+				item := bili.DanmakuItem{Own: true, ID: id, TimeSec: at.Seconds(), Text: msg, Mode: mode, FontSize: size, Color: color}
 				a.addDanmakuItems(b, []bili.DanmakuItem{item})
-				if strings.TrimSpace(b.bullet.Peek()) == body {
+				if strings.TrimSpace(b.bullet.Peek()) == msg {
 					b.bullet.Set("")
 				}
 				if !a.cfg.Peek().Player.DanmakuEnabled {

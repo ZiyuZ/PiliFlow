@@ -164,6 +164,12 @@ func Append(previous Batch, items []bili.DanmakuItem, opts Options) Batch {
 			active = active[1:]
 		}
 
+		// Keep the author's own message in chronological order without
+		// indexing it for exact or fuzzy matches.
+		if item.Own {
+			active = append(active, &cluster{item: item, count: 1, bestRaw: item.Text})
+			continue
+		}
 		key := clusterKey{modeCategory(mode), Canonical(item.Text)}
 		if match := exact[key]; match != nil {
 			match.add(item.Text)
@@ -204,7 +210,7 @@ func (b *Batch) emit(item bili.DanmakuItem, raw string, count int, enlarge bool)
 		b.MaxScrollEm = max(b.MaxScrollEm, scrollEm)
 	}
 	b.Bullets = append(b.Bullets, Bullet{
-		ID: item.ID, TimeSec: item.TimeSec, Mode: item.Mode, FontSize: item.FontSize,
+		Own: item.Own, ID: item.ID, TimeSec: item.TimeSec, Mode: item.Mode, FontSize: item.FontSize,
 		Color: item.Color, MidHash: item.MidHash, RawText: raw, DisplayText: display,
 		Count: count, Scale: scale, ScrollEm: scrollEm,
 	})

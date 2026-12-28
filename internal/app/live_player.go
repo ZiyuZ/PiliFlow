@@ -152,6 +152,7 @@ func (a *App) dispatchLiveBatch(ctx context.Context, b *playback, batch []bili.L
 			return
 		}
 		at := time.Since(b.live.startedAt).Seconds()
+		uid := a.auth.Peek().Account.UID
 		var chat []bili.LiveMessage
 		var items []bili.DanmakuItem
 		for _, msg := range batch {
@@ -167,7 +168,8 @@ func (a *App) dispatchLiveBatch(ctx context.Context, b *playback, batch []bili.L
 				}
 				b.live.chatSequence++
 				chat = append(chat, msg)
-				items = append(items, bili.DanmakuItem{TimeSec: at, Mode: 1, FontSize: 25, Color: msg.Color, Text: msg.Text, MidHash: strconv.FormatInt(msg.AuthorUID, 10)})
+				sender := strconv.FormatInt(msg.AuthorUID, 10)
+				items = append(items, bili.DanmakuItem{Own: msg.AuthorUID > 0 && sender == uid, TimeSec: at, Mode: 1, FontSize: 25, Color: msg.Color, Text: msg.Text, MidHash: sender})
 			}
 		}
 		if len(chat) > 0 {

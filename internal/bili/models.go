@@ -230,6 +230,7 @@ type Comment struct {
 }
 
 type DanmakuItem struct {
+	Own            bool // Confirmed local send or matching live chat author.
 	ID             int64
 	TimeSec        float64
 	Mode, FontSize int
