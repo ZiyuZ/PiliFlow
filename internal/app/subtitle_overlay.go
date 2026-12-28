@@ -164,7 +164,30 @@ func cueLookup(cues []bili.SubtitleCue) func(float64) string {
 	}
 }
 
-func (a *App) subtitleOverlay(id tabs.TabID, p theme.Palette, hidden func() bool) {
+// centerX is the video's offset from the stage center. The drawer can occupy
+// a black bar, move the video partway, or float above an unmoved picture.
+type subtitleFrame struct {
+	size           ui.Size
+	centerX, right float32
+}
+
+func (f subtitleFrame) fontSize(base int) float32 {
+	// Use a 480p reference viewport. The shorter constraint keeps tall and
+	// ultrawide windows from enlarging the captions disproportionately.
+	scale := min(f.size.Height/480, f.size.Width*9/(16*480))
+	return float32(math.Round(float64(float32(base) * min(3.5, max(1, scale)))))
+}
+
+func (f subtitleFrame) maxWidth() float32 {
+	return max(1, min(f.size.Width*.78, f.size.Width-f.right-32))
+}
+
+func (f subtitleFrame) offset(width float32) float32 {
+	// Leave short lines centered. Only shift a line if the drawer would cover it.
+	return min(f.centerX, (f.size.Width-width)/2-f.right-16)
+}
+
+func (a *App) subtitleOverlay(id tabs.TabID, hidden func() bool, frame func() subtitleFrame) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
 		if !b.isVOD() || b.id != id {
 			return
@@ -176,6 +199,7 @@ func (a *App) subtitleOverlay(id tabs.TabID, p theme.Palette, hidden func() bool
 			}
 			lookup := cueLookup(cues)
 			second := cueLookup(b.vod.secondary.subCues.Get())
+			area := ui.NewMemo(frame)
 			type appearance struct {
 				SubtitleFontSize, SubtitleBottomPx int
 				SubtitleBgOpacity                  float64
@@ -184,28 +208,37 @@ func (a *App) subtitleOverlay(id tabs.TabID, p theme.Palette, hidden func() bool
 				c := a.cfg.Get().Player
 				return appearance{c.SubtitleFontSize, c.SubtitleBottomPx, c.SubtitleBgOpacity}
 			}, func(cfg appearance) {
-				passive := func(float32, float32, ui.Rect) bool { return false }
-				box := ui.Box().HitTest(passive)
+				box := ui.Column().IgnoreInput(true)
 				size := box.Size()
 				aboveBar := a.aboveControls(id, 112)
 				bottom := func() float32 {
 					if hidden() {
 						return float32(cfg.SubtitleBottomPx)
 					}
-					return aboveBar()
+					return max(float32(cfg.SubtitleBottomPx), aboveBar())
 				}
 				ui.Watch(func() float32 {
-					return bottom() + size.Get().Height + 8
+					height := size.Get().Height
+					if height == 0 {
+						return 0
+					}
+					return bottom() + height + 8
 				}, func(v, _ float32) { b.vod.subtitleInset.Set(v) })
 				ui.OnCleanup(func() { b.vod.subtitleInset.Set(0) })
-				box.Style(s.Position(s.Absolute), s.Bottom(bottom), s.Left(0), s.Right(0), s.Align(s.Center), s.Justify(s.Center),
-					s.When(func() bool { return a.video(id).DrawerOpen }, s.Right(drawerWidth())),
+				box.Style(s.Position(s.Absolute), s.Bottom(bottom), s.Left(0), s.Width(s.Fill), s.Align(s.Center),
 					ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
 					ui.DynamicOn(func() string { pos := a.ctrl.Position.Get().Seconds(); return bilingualLine(lookup(pos), second(pos)) }, func(line string) {
 						if line == "" {
 							return
 						}
-						ui.Text(line).HitTest(passive).Style(s.MaxWidth(s.Percent(78)), s.TextAlign(s.Center), s.FontSize(cfg.SubtitleFontSize), s.FontWeight(600), s.LineHeight(1.4), s.TextColor(s.RGBA(255, 255, 255, 1)), s.Background(s.RGBA(8, 10, 14, float32(cfg.SubtitleBgOpacity))), s.Padding(5, 12), s.Radius(theme.RadiusSM))
+						text := ui.Text(line)
+						label := text.Size()
+						text.Style(s.MaxWidth(func() float32 { return area.Get().maxWidth() }),
+							s.X(func() float32 { return area.Get().offset(label.Get().Width) }),
+							s.TextAlign(s.Center), s.FontSize(func() float32 { return area.Get().fontSize(cfg.SubtitleFontSize) }),
+							s.FontWeight(600), s.LineHeight(1.4), s.TextColor(s.RGBA(255, 255, 255, 1)),
+							s.Background(s.RGBA(8, 10, 14, float32(cfg.SubtitleBgOpacity))), s.Padding(5, 12), s.Radius(theme.RadiusSM),
+							ui.Animate(ui.Untrack(theme.TransitionDrawer)))
 					})
 				})
 			})

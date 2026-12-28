@@ -426,7 +426,18 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				_, overlay := layout()
 				return open() && !overlay
 			})
-			a.subtitleOverlay(id, p, hidden)
+			a.subtitleOverlay(id, hidden, func() subtitleFrame {
+				frame := subtitleFrame{size: size.Get()}
+				if open() {
+					pose, overlay := layout()
+					frame.centerX = pose.X
+					frame.right = drawerWidth()
+					if overlay {
+						frame.right += 12
+					}
+				}
+				return frame
+			})
 			a.stageGestures(p, wake, cancelAdvance, func() func() {
 				if _, overlay := layout(); open() && overlay {
 					return dismiss
