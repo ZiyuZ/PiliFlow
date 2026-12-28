@@ -332,14 +332,15 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 								ui.Button(label).OnClick(func() {
 									a.change(func(c *store.Config) {
 										d := &c.Player
+										ref := store.DefaultConfig().Player
+										d.DanmakuFontSize = ref.DanmakuFontSize
 										switch label {
 										case "清爽":
-											d.DanmakuFontSize, d.DanmakuOpacity, d.DanmakuArea, d.DanmakuDensity = 19, .76, .30, 24
+											d.DanmakuOpacity, d.DanmakuArea, d.DanmakuDensity = .76, .30, 24
 										case "热闹":
-											d.DanmakuFontSize, d.DanmakuOpacity, d.DanmakuArea, d.DanmakuDensity = 24, 1, .85, 0
+											d.DanmakuOpacity, d.DanmakuArea, d.DanmakuDensity = 1, .85, 0
 										default:
-											ref := store.DefaultConfig().Player
-											d.DanmakuFontSize, d.DanmakuOpacity, d.DanmakuArea, d.DanmakuDensity = ref.DanmakuFontSize, ref.DanmakuOpacity, ref.DanmakuArea, ref.DanmakuDensity
+											d.DanmakuOpacity, d.DanmakuArea, d.DanmakuDensity = ref.DanmakuOpacity, ref.DanmakuArea, ref.DanmakuDensity
 										}
 									})
 								})

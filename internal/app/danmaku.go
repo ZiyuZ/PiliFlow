@@ -195,28 +195,30 @@ var (
 )
 
 type bulletInk struct {
-	fill, edge   s.Color
-	stroke, blur float32
+	original, fill, edge s.Color
+	stroke, blur         float32
 }
 
-// Compute contrast once when shaping a run. At relative luminance ~0.179
-// white and black have equal contrast against the foreground color.
+// Keep saturated colors legible against a dark contour. Lift dim colors
+// once at shaping time, without sampling video frames or adding a draw pass.
 func newBulletInk(rgb uint32, size float32) bulletInk {
 	fill := s.RGB(uint8(rgb>>16), uint8(rgb>>8), uint8(rgb))
-	linear := func(channel uint8) float64 {
-		c := float64(channel) / 255
-		if c <= .04045 {
-			return c / 12.92
-		}
-		return math.Pow((c+.055)/1.055, 2.4)
-	}
-	luminance := .2126*linear(fill.R) + .7152*linear(fill.G) + .0722*linear(fill.B)
+	original := fill
+	r, g, b := float32(fill.R), float32(fill.G), float32(fill.B)
+	peak := max(r, g, b)
+	luma := .299*r + .587*g + .114*b
 	edge := s.RGB(0, 0, 0)
-	if luminance < .179 {
-		edge = s.RGB(255, 255, 255)
+	if peak-min(r, g, b) >= 40 {
+		gain := max(float32(1), 232/peak)
+		fill = s.RGB(uint8(r*gain), uint8(g*gain), uint8(b*gain))
+		if luma *= gain; luma < 124 {
+			fill = fill.Mix(s.RGB(255, 255, 255), (124-luma)/(255-luma))
+		}
+	} else if luma < 118 {
+		edge = s.RGB(248, 248, 248)
 	}
 	// GlyphStroke straddles the contour. The final fill covers its inner half.
-	return bulletInk{fill: fill, edge: edge,
+	return bulletInk{original: original, fill: fill, edge: edge,
 		stroke: max(1.5, min(4, size*.10)),
 		blur:   max(2, min(7, size*.16)),
 	}
@@ -475,13 +477,17 @@ func (a *App) danmaku(id tabs.TabID, docked func() bool) {
 
 func drawBullet(p *ui.Painter, t bullet, x, y, alpha float32, effect string) {
 	ink := t.ink
+	if effect == "none" {
+		p.Glyphs(t.glyphs, x, y, ink.original.Alpha(alpha))
+		return
+	}
 	fill := ink.fill.Alpha(alpha)
 	if effect == "enhanced" || effect == "soft" {
-		strength := float32(.58)
+		shade, strength := s.RGB(0, 0, 0), float32(.68)
 		if effect == "soft" {
-			strength = .90
+			shade, strength = ink.edge, .90
 		}
-		p.GlyphShadow(t.glyphs, x, y, fill, 0, 0, ink.blur, ink.edge.Alpha(alpha*strength))
+		p.GlyphShadow(t.glyphs, x, y, fill, 0, 0, ink.blur, shade.Alpha(alpha*strength))
 	}
 	if effect == "enhanced" || effect == "outline" {
 		p.GlyphStroke(t.glyphs, x, y, fill, ink.stroke, ink.edge.Alpha(alpha))
