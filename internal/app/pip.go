@@ -71,12 +71,30 @@ func (a *App) pipView() {
 			a.ctrl.SetRenderViewport(int(math.Ceil(float64(sz.Width*sc))), int(math.Ceil(float64(sz.Height*sc))))
 		}
 	})
+	ui.Shortcut(0, a.key("mute"), a.ctrl.ToggleMute)
+	ui.Shortcut(0, a.key("play_pause"), a.togglePlaying)
+	ui.Shortcut(0, ui.KeyEscape, a.restorePip)
 	root.Children(func() {
 		ui.Video(a.ctrl.VideoPlayer()).Fit(ui.Contain).Style(s.Size(s.Fill))
-		ui.Row().Style(theme.HoverMotion(), s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(40), s.Padding(4), s.Background(p.OverlaySurface), s.When(func() bool { return !over.Get() }, s.Opacity(0))).MaterialFunc(theme.ControlMaterial).Children(func() {
+		ui.Box().Style(s.Position(s.Absolute), s.Insets(0)).OnClick(a.togglePlaying)
+		ui.Show(func() bool { return over.Get() && !a.video(a.tabs.PlayingID.Get()).IsLive && a.ctrl.Duration.Get() > 0 }, func() {
+			ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(3), s.Background(p.Hairline)).Children(func() {
+				ui.Box().Style(s.Height(s.Fill), s.Width(func() s.Length {
+					return s.Percent(min(100, max(0, 100*float32(a.ctrl.Progress.Get())/float32(max(1, a.ctrl.Duration.Get())))))
+				}), s.Background(p.Accent))
+			})
+		})
+		ui.Row().Style(theme.HoverMotion(), s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(42), s.Padding(4), s.Background(p.OverlaySurface), s.When(func() bool { return !over.Get() }, s.Opacity(0))).MaterialFunc(theme.ControlMaterial).Children(func() {
 			ui.Spacer().DragWindow().Style(s.Height(s.Fill))
 			ui.DynamicOn(func() playControl { return a.playControl(a.tabs.PlayingID.Get()) }, func(control playControl) {
 				w.IconButton(control.icon, control.label, func() { a.pressPlayButton(a.tabs.PlayingID.Peek()) }, theme.HintMotion())
+			})
+			ui.DynamicOn(a.ctrl.Muted.Get, func(muted bool) {
+				if muted {
+					w.IconButton(w.VolumeX, "取消静音", a.ctrl.ToggleMute)
+				} else {
+					w.IconButton(w.Volume2, "静音", a.ctrl.ToggleMute)
+				}
 			})
 			w.IconButton(w.Maximize2, "回到主窗口", a.restorePip)
 			w.IconButton(w.X, "关闭画中画", a.closePip)

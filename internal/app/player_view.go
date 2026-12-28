@@ -169,8 +169,15 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	}
 	// Only explicit opens belong to the tab snapshot. D pins a hover preview.
 	preview := ui.NewSignal(false)
+	atEdge := ui.NewSignal(false)
+	ui.Effect(func() {
+		if atEdge.Get() && !a.video(id).DrawerOpen && !preview.Get() && a.cfg.Get().Player.DrawerHoverReveal {
+			ui.OnCleanup(ctx.After(200*time.Millisecond, func() { preview.Set(true) }))
+		}
+	})
 	open := func() bool { return a.video(id).DrawerOpen || preview.Get() }
 	dismiss := func() {
+		atEdge.Set(false)
 		preview.Set(false)
 		if a.video(id).DrawerOpen {
 			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = false })
@@ -178,6 +185,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	}
 	toggle := func() {
 		cancelAdvance()
+		atEdge.Set(false)
 		preview.Set(false)
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
 	}
@@ -254,6 +262,9 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		}
 	})
 	layout := func() (s.Transform, bool) {
+		if preview.Get() && !a.video(id).DrawerOpen {
+			return s.Transform{Scale: 1}, true
+		}
 		cfg := a.cfg.Get().Player
 		ratio := c.Source.Get().AspectRatio
 		if d := c.VideoSize.Get(); d.Width > 0 && d.Height > 0 {
@@ -288,29 +299,25 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		bounds := stage.Bounds()
 		a.pointer = ui.Point{X: bounds.X + x, Y: bounds.Y + y}
 		wake()
-		if !a.cfg.Peek().Player.DrawerHoverReveal || a.video(id).DrawerOpen {
+		if !a.cfg.Peek().Player.DrawerHoverReveal || a.video(id).DrawerOpen || bounds.W <= 0 {
+			atEdge.Set(false)
 			return
 		}
-		if bounds.W <= 0 {
-			return
+		atEdge.Set(x >= bounds.W-drawerMargin)
+		if preview.Peek() && x < bounds.W-drawerSpace.Get() && !w.MenuOpen(ctx) && !ctx.PopoverMenuOpen() {
+			preview.Set(false)
 		}
-		// Keep the gap beside the floating drawer inside the hot zone.
-		reveal := x >= bounds.W-12
-		if preview.Peek() && !reveal {
-			inset := float32(0)
-			if _, overlay := layout(); overlay {
-				inset = drawerMargin
-			}
-			reveal = x >= bounds.W-drawerSpace.Get() && y >= inset && y < bounds.H-inset
-		}
-		preview.Set(reveal)
 	}).OnHover(func(in bool) {
 		if !in {
-			preview.Set(false)
+			atEdge.Set(false)
+			if !w.MenuOpen(ctx) && !ctx.PopoverMenuOpen() {
+				preview.Set(false)
+			}
 		}
 	})
 	ui.Watch(func() bool { return a.cfg.Get().Player.DrawerHoverReveal }, func(enabled, _ bool) {
 		if !enabled {
+			atEdge.Set(false)
 			preview.Set(false)
 		}
 	})
@@ -332,7 +339,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				return
 			}
 			if mode == 2 {
-				a.musicStage(id, p, size.Get, layoutBar.Get, toggle, cancelOnPress)
+				a.musicStage(id, p, size.Get, drawerSpace.Get, toggle, cancelOnPress)
 				return
 			}
 			a.loadingBackdrop(id, p)
@@ -398,20 +405,21 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				}
 				return frame
 			}, footer.Get)
-			a.stageGestures(p, wake, cancelAdvance, func() func() {
+			a.stageGestures(p, wake, cancelAdvance, drawerSpace.Get, func() (func(), bool) {
 				if _, overlay := layout(); open() && overlay {
-					return dismiss
+					return dismiss, true
 				}
 				if a.tabs.PlayingID.Peek() != id || (!a.video(id).IsLive && a.cfg.Peek().Player.ClickTogglePlay) {
-					return func() { a.toggleVideo(id) }
+					return func() { a.toggleVideo(id) }, false
 				}
-				return nil
+				return nil, false
 			})
 		})
-		a.streamStatus(id, p)
+		a.streamStatus(id, p, drawerSpace.Get)
 		ui.Show(func() bool { return a.tabs.ActiveID.Get() == id && a.tabs.PlayingID.Get() != id && a.live.Get() == nil }, func() {
 			v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
-			ui.Column().Style(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			coverBackdrop(p, func() string { return v.CoverURL })
+			ui.Column().Style(s.Position(s.Absolute), s.Insets(0), s.Right(drawerSpace.Get), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Column().Style(theme.FadeMotion(), s.MaxWidth(420), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
 					ui.Text("继续观看").Style(theme.Caption, s.TextColor(p.TextSecondary))
 					ui.Text(v.Title).Style(theme.HUDTitle, s.MaxLines(2), s.TextColor(p.Text))
@@ -423,7 +431,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			})
 		})
 		ui.Show(func() bool { return !a.audioMode.Get() && a.sleepTimer.Get() != 0 }, func() {
-			ui.Text(a.timerLabel).MaterialFunc(theme.ControlMaterial).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Right(20), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
+			ui.Text(a.timerLabel).MaterialFunc(theme.ControlMaterial).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Right(func() float32 { return drawerSpace.Get() + stageEdge }), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
 		})
 		ui.Show(func() bool { return a.live.Get() == nil && c.ErrText.Get() != "" }, func() {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
@@ -499,6 +507,10 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	})
 }
 
+func (a *App) shortcutHint(title, action string) string {
+	return title + " (" + a.binding(action) + ")"
+}
+
 func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layout func() controlLayout) {
 	live := ui.Untrack(func() bool { return a.video(id).IsLive })
 	visible := a.controlVisible
@@ -526,7 +538,12 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(gap), s.Align(s.Center)).Children(func() {
 			ui.DynamicOn(func() playControl { return a.playControl(id) }, func(control playControl) {
-				w.IconButton(control.icon, control.label, func() { a.pressPlayButton(id) }, theme.HintMotion(), s.Size(button))
+				w.IconButton(control.icon, control.label, func() { a.pressPlayButton(id) }, theme.HintMotion(), s.Size(button)).Tooltip(func() string {
+					if a.playbackEnded(id) {
+						return "重播"
+					}
+					return a.shortcutHint(control.label, "play_pause")
+				})
 			})
 			if !live {
 				if visible("下一个") {
@@ -586,13 +603,13 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 					})
 				}
 				if visible("仅音频") {
-					w.IconButton(w.Headphones, "仅音频", a.toggleAudio, s.Size(26), s.When(a.audioMode.Get, s.TextColor(p.Accent)))
+					w.IconButton(w.Headphones, "仅音频", a.toggleAudio, s.Size(28), s.When(a.audioMode.Get, s.TextColor(p.Accent))).Tooltip(a.shortcutHint("仅音频", "audio_mode"))
 				}
 				if visible("画中画") {
-					w.IconButton(w.PictureInPicture2, "画中画", a.togglePip, s.Size(26))
+					w.IconButton(w.PictureInPicture2, "画中画", a.togglePip, s.Size(28)).Tooltip(a.shortcutHint("画中画", "pip"))
 				}
 				if visible("截图") {
-					w.IconButton(w.Camera, "截图", a.screenshot, s.Size(26))
+					w.IconButton(w.Camera, "截图", a.screenshot, s.Size(28)).Tooltip(a.shortcutHint("截图", "screenshot"))
 				}
 				if visible("画面变换") {
 					w.MenuButton(ui.ButtonBase().Label("画面变换").Tooltip("缩放、旋转与画面速览"), pictureMenu).Style(toolStyle).Children(func() { ui.Icon(w.PictureTools).Style(s.Size(17)) })
@@ -604,7 +621,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 				a.speedButton(p)
 			}
 			if !compact && visible("播放诊断") {
-				w.IconButton(w.Info, "播放诊断", func() { a.diag.Set(!a.diag.Peek()) }, s.When(a.diag.Get, s.TextColor(p.Accent)))
+				w.IconButton(w.Info, "播放诊断", func() { a.diag.Set(!a.diag.Peek()) }, s.Size(28), s.When(a.diag.Get, s.TextColor(p.Accent)))
 			}
 			a.fullscreenButton(button)
 		})
@@ -666,7 +683,7 @@ func (a *App) playbackSeek(id tabs.TabID, p theme.Palette, hidden func() bool, l
 					}
 				}
 			},
-			undoAdvance: func() { a.undoAdvance() },
+			undoAdvance: func() { a.undoAdvance() }, canUndoAdvance: a.canUndoAdvance, interval: a.loopRange,
 		}
 		bar.render(p, hidden)
 	}
@@ -677,9 +694,9 @@ func (a *App) volumeControls(p theme.Palette, hidden func() bool, button, volume
 	c := a.ctrl
 	ui.DynamicOn(c.Muted.Get, func(muted bool) {
 		if muted {
-			w.IconButton(w.VolumeX, "取消静音", c.ToggleMute, theme.HintMotion(), s.Size(button))
+			w.IconButton(w.VolumeX, "取消静音", c.ToggleMute, theme.HintMotion(), s.Size(button)).Tooltip(a.shortcutHint("取消静音", "mute"))
 		} else {
-			w.IconButton(w.Volume2, "静音", c.ToggleMute, theme.HintMotion(), s.Size(button))
+			w.IconButton(w.Volume2, "静音", c.ToggleMute, theme.HintMotion(), s.Size(button)).Tooltip(a.shortcutHint("静音", "mute"))
 		}
 	})
 	volume := ui.NewSignal(c.Volume.Peek())
@@ -699,9 +716,9 @@ func (a *App) speedButton(p theme.Palette) {
 func (a *App) fullscreenButton(button float32) {
 	ui.DynamicOn(a.full.Get, func(full bool) {
 		if full {
-			w.IconButton(w.Minimize2, "退出全屏", a.fullscreen, theme.HintMotion(), s.Size(button))
+			w.IconButton(w.Minimize2, "退出全屏", a.fullscreen, theme.HintMotion(), s.Size(button)).Tooltip(a.shortcutHint("退出全屏", "fullscreen"))
 		} else {
-			w.IconButton(w.Maximize2, "全屏", a.fullscreen, theme.HintMotion(), s.Size(button))
+			w.IconButton(w.Maximize2, "全屏", a.fullscreen, theme.HintMotion(), s.Size(button)).Tooltip(a.shortcutHint("全屏", "fullscreen"))
 		}
 	})
 }

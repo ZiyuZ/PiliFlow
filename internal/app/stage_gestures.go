@@ -26,7 +26,7 @@ const (
 	ignored
 )
 
-func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() bool, singleClick func() func()) {
+func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() bool, right func() float32, singleClick func() (action func(), immediate bool)) {
 	ctx, c := ui.Current(), a.ctrl
 	hud := ui.NewSignal("")
 	fast := ui.NewSignal(false)
@@ -72,7 +72,7 @@ func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() b
 			ctx.Post(func() { menuActive = menuOpen() })
 		}
 	})
-	surface := ui.Box().Label("视频画面").Style(s.Position(s.Absolute), s.Insets(0))
+	surface := ui.Box().Label("视频画面").Style(s.Position(s.Absolute), s.Insets(0), s.Right(right))
 	surface.OnScroll(func(e ui.ScrollEvent) bool {
 		if mode == idle && e.DY != 0 && a.continuousActive() {
 			if time.Now().After(a.wheelUntil) {
@@ -89,11 +89,15 @@ func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() b
 		show(fmt.Sprintf("音量 %.0f%%", 100*c.Volume.Peek()), true)
 		return true
 	})
+	var dismissed bool
 	click := func(px, py float64) {
 		cfg := a.cfg.Peek().Player
 		if pending != nil {
 			stop(&pending)
 			if cfg.DoubleClickZones && math.Hypot(px-lastX, py-lastY) <= 12 {
+				if dismissed {
+					return
+				}
 				switch {
 				case c.Source.Peek().Kind == player.KindLive:
 					a.fullscreen()
@@ -113,7 +117,12 @@ func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() b
 			}
 		}
 		// Capture the intended action before waiting for a possible double click.
-		action = singleClick()
+		action, dismissed = singleClick()
+		if dismissed {
+			// Close an overlay immediately. Consume the second click of a double-click.
+			action()
+			action = nil
+		}
 		if cfg.DoubleClickZones {
 			lastX, lastY = px, py
 			pending = ctx.After(280*time.Millisecond, func() {
@@ -147,7 +156,7 @@ func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() b
 		switch mode {
 		case seeking:
 			d := c.Duration.Peek()
-			target = min(d, start+time.Duration(dx/width*float64(90*time.Second)))
+			target = min(d, start+time.Duration(dx/width*float64(min(90*time.Second, d))))
 			if target < 0 && a.canUndoAdvance() {
 				show("松开返回上一个视频", false)
 				return

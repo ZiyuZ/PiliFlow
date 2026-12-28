@@ -79,7 +79,7 @@ func (a *App) watchViewingTime() {
 
 func (a *App) viewingPage(p theme.Palette, scroll *ui.ScrollState) {
 	ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18)).Children(func() {
-		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
+		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14), s.Wrap(true)).Children(func() {
 			ui.Text("历史").Style(theme.PageTitle, s.AlignSelf(s.Baseline), s.TextColor(p.Text))
 			a.historyTabs(p, scroll)
 		})
@@ -112,12 +112,24 @@ func (a *App) viewingPage(p theme.Palette, scroll *ui.ScrollState) {
 							authors[name] += n
 						}
 					}
-					duration := func(sec int) string { return stamp(time.Duration(sec) * time.Second) }
+					duration := func(sec int) string {
+						switch {
+						case sec >= 3600:
+							if sec/60%60 == 0 {
+								return fmt.Sprintf("%d 小时", sec/3600)
+							}
+							return fmt.Sprintf("%d 小时 %d 分", sec/3600, sec/60%60)
+						case sec >= 60:
+							return fmt.Sprintf("%d 分钟", sec/60)
+						default:
+							return fmt.Sprintf("%d 秒", sec)
+						}
+					}
 					ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 						for i, title := range []string{"今天", "近 7 天", "近 30 天"} {
 							ui.Column().Style(s.Grow(1), s.Gap(6), s.Padding(18), s.Radius(theme.RadiusMD), s.Background(p.Surface)).Children(func() {
 								ui.Text(title).Style(theme.Caption, s.TextColor(p.TextMuted))
-								ui.Text(duration([]int{today, week, total}[i])).Style(theme.PageTitle, theme.Tabular, s.TextColor(p.Text))
+								ui.Text(duration([]int{today, week, total}[i])).Style(theme.SectionTitle, theme.Tabular, s.TextColor(p.Text))
 							})
 						}
 					})

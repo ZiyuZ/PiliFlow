@@ -38,9 +38,7 @@ func (a *App) bindZoom(ctx *ui.Context) {
 func (a *App) globalKeys(ctx *ui.Context) {
 	a.bindZoom(ctx)
 	ui.Shortcut(ui.Ctrl, ui.KeyK, func() {
-		if !ctx.FocusTakesText() {
-			a.quick.Set(true)
-		}
+		a.quick.Set(true)
 	})
 	ui.Shortcut(ui.Ctrl, ui.KeyV, func() {
 		if !ctx.FocusTakesText() {
@@ -234,76 +232,107 @@ func (a *App) quickDialog(p theme.Palette) {
 			}
 			return out
 		}
-		switchTo := func(t tabs.Tab) { a.quick.Set(false); a.activate(t.ID) }
+		type option struct {
+			group, title string
+			icon         *ui.SVG
+			run          func()
+		}
+		options := ui.NewMemoFunc(func() []option {
+			q := strings.TrimSpace(input.Get())
+			var rows []option
+			for _, t := range matches() {
+				rows = append(rows, option{"已打开", t.Title, nil, func() { a.quick.Set(false); a.activate(t.ID) }})
+			}
+			for _, sec := range append(defaultRail, tabs.SectionSettings) {
+				title := sections[sec].title
+				if strings.Contains(strings.ToLower(title), strings.ToLower(q)) {
+					rows = append(rows, option{"页面", title, sections[sec].icon, func() { a.quick.Set(false); a.jump(sec) }})
+				}
+			}
+			if !a.cfg.Get().Player.Incognito && strings.Contains("时间书签", q) {
+				rows = append(rows, option{"快捷操作", "时间书签", w.Bookmark, func() {
+					a.quick.Set(false)
+					a.historyKind.Set(3)
+					a.tabs.BrowseScroll[tabs.SectionHistory] = 0
+					if sc := a.scroll[tabs.SectionHistory]; sc != nil {
+						sc.ScrollTo(0, 0)
+					}
+					a.jump(tabs.SectionHistory)
+				}})
+			}
+			if queue := a.queue.Get(); len(queue) > 0 && strings.Contains("打开播放队列", q) {
+				rows = append(rows, option{"快捷操作", fmt.Sprintf("打开播放队列 · %d", len(queue)), w.Play, func() {
+					a.quick.Set(false)
+					a.openQueue(queue)
+				}})
+			}
+			if q == "" {
+				h := a.visibleQueries()
+				for _, term := range h[:min(6, len(h))] {
+					rows = append(rows, option{"最近搜索", term, nil, func() { choose(term) }})
+				}
+			} else {
+				for _, term := range list.Get() {
+					rows = append(rows, option{"搜索建议", term, nil, func() { choose(term) }})
+				}
+			}
+			return rows
+		}, nil)
 		submit := func() {
-			if i := selected.Peek(); i >= 0 && i < len(list.Peek()) {
-				choose(list.Peek()[i])
+			if i, rows := selected.Peek(), options.Peek(); i >= 0 && i < len(rows) {
+				rows[i].run()
 				return
 			}
 			choose(input.Peek())
 		}
+		panel.Style(s.MaxHeight(s.Percent(90)))
 		w.DialogTitle("快捷搜索与跳转", "关闭快捷搜索", func() { a.quick.Set(false) }, nil)
-		w.SearchBar(p, input, ui.NewSignal(true), list, selected, submit, dismiss, nil, keyword, nil)
-		ui.Dynamic(func() {
-			hits := matches()
-			if len(hits) == 0 {
-				return
-			}
-			ui.Text(fmt.Sprintf("已打开 · %d", len(hits))).Style(theme.Caption, s.TextColor(p.TextMuted))
-			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(112)).Children(func() {
-				for _, t := range hits {
-					ui.ButtonBase().Label("切换到 "+t.Title).OnClick(func() { switchTo(t) }).Style(theme.HoverMotion(), s.Height(36), s.Width(s.Fill), s.Radius(theme.RadiusSM), s.Padding(0, 10), s.Hover(s.Background(p.TabHoverBg)), s.Cursor(s.CursorPointer)).Children(func() {
-						ui.Text(t.Title).Style(s.Width(s.Fill), s.MaxLines(1), s.TextColor(p.Text))
-					})
-				}
-			})
-		})
-		ui.Dynamic(func() {
-			items := list.Get()
-			if len(items) > 0 {
-				w.SearchSuggestions(p, items, selected, choose)
-			}
-		})
-		ui.Show(func() bool { return strings.TrimSpace(input.Get()) == "" }, func() {
-			ui.Box().Style(s.Width(s.Fill), s.Gap(8), s.Columns(s.Repeat(3, s.Fr(1)))).Children(func() {
-				for _, sec := range append(defaultRail, tabs.SectionSettings) {
-					item := sections[sec]
-					w.ActionButton(ui.Button(""), item.icon, item.title).OnClick(func() { a.quick.Set(false); a.jump(sec) })
-				}
-			})
+		w.SearchBar(p, input, ui.NewSignal(true), func() int { return len(options.Peek()) }, selected, submit, func() { a.quick.Set(false) }, nil, keyword, nil, nil)
+		window := ui.Current().Size()
+		scroll := ui.NewScrollState()
+		ui.Watch(input.Get, func(_, _ string) { scroll.ScrollTo(0, 0) })
+		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.MinHeight(0), s.MaxHeight(func() float32 { return max(90, window.Get().Height*.9-164) }), s.Gap(8)).Children(func() {
 			ui.Dynamic(func() {
-				q := a.queue.Get()
-				if !a.cfg.Get().Player.Incognito || len(q) > 0 {
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-						if !a.cfg.Peek().Player.Incognito {
-							w.ActionButton(ui.Button(""), w.Bookmark, "时间书签").OnClick(func() {
-								a.quick.Set(false)
-								a.historyKind.Set(3)
-								a.tabs.BrowseScroll[tabs.SectionHistory] = 0
-								if scroll := a.scroll[tabs.SectionHistory]; scroll != nil {
-									scroll.ScrollTo(0, 0)
-								}
-								a.jump(tabs.SectionHistory)
-							})
-						}
-						if len(q) > 0 {
-							w.ActionButton(ui.Button(""), w.Play, fmt.Sprintf("打开播放队列 · %d", len(q))).OnClick(func() {
-								a.quick.Set(false)
-								a.openQueue(q)
-							})
+				rows := options.Get()
+				item := func(i int, o option, el ui.Element) {
+					active := func() bool { return selected.Get() == i }
+					el.Label(o.title).OnClick(o.run).Style(s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)), s.Focused(s.Background(p.AccentSoft)))
+					ui.Watch(active, func(on, _ bool) {
+						if on {
+							el.ScrollIntoView(ui.ScrollIntoViewOptions{})
 						}
 					})
 				}
-				h := a.visibleQueries()
-				if len(h) == 0 {
+				if strings.TrimSpace(input.Get()) == "" {
+					ui.Box().Style(s.Width(s.Fill), s.Gap(8), s.Columns(s.Repeat(3, s.Fr(1)))).Children(func() {
+						for i, o := range rows {
+							if o.icon != nil {
+								item(i, o, w.ActionButton(ui.Button(""), o.icon, o.title))
+							}
+						}
+					})
+					if len(rows) > 0 && rows[len(rows)-1].group == "最近搜索" {
+						ui.Text("最近搜索").Style(theme.Caption, s.TextColor(p.TextMuted))
+						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
+							for i, o := range rows {
+								if o.group == "最近搜索" {
+									item(i, o, ui.Button(o.title).Style(s.MaxWidth(180), s.Radius(theme.RadiusPill)))
+								}
+							}
+						})
+					}
 					return
 				}
-				ui.Text("最近搜索").Style(theme.Caption, s.TextColor(p.TextMuted))
-				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
-					for _, q := range h[:min(6, len(h))] {
-						ui.Button(q).OnClick(func() { choose(q) }).Style(s.MaxWidth(180), s.Radius(theme.RadiusPill))
+				group := ""
+				for i, o := range rows {
+					if o.group != group {
+						group = o.group
+						ui.Text(group).Style(theme.Caption, s.TextColor(p.TextMuted))
 					}
-				})
+					row := ui.ButtonBase().Style(theme.HoverMotion(), s.Width(s.Fill), s.Height(34), s.NoShrink(true), s.Padding(0, 10))
+					item(i, o, row)
+					row.Children(func() { ui.Text(o.title).Style(s.Width(s.Fill), s.MaxLines(1)) })
+				}
 			})
 		})
 	})

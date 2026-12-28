@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
@@ -36,7 +37,14 @@ func (a *App) articleDialog(p theme.Palette) {
 func (a *App) reader(p theme.Palette, t bili.LinkTarget, closeReader func()) {
 	article := ui.NewSignal((*bili.Article)(nil))
 	problem := ui.NewSignal("")
-	font := ui.NewSignal(float32(17))
+	font := func() float32 { return float32(a.cfg.Get().Appearance.ArticleFontSize) }
+	adjust := func(delta int) func() {
+		return func() {
+			a.change(func(c *store.Config) {
+				c.Appearance.ArticleFontSize = max(14, min(26, c.Appearance.ArticleFontSize+delta))
+			})
+		}
+	}
 	scroll := ui.NewScrollState()
 	var stop context.CancelFunc
 	ui.OnCleanup(func() {
@@ -79,9 +87,9 @@ func (a *App) reader(p theme.Palette, t bili.LinkTarget, closeReader func()) {
 		ui.Text("专栏阅读").Style(theme.Body, s.FontWeight(600))
 		ui.Spacer().DragWindow().Style(s.Height(s.Fill))
 		a.topButton(p, scroll)
-		w.IconButton(w.Minus, "减小字号", func() { font.Set(max(14, font.Peek()-1)) }, s.Size(28))
-		ui.Text(func() string { return fmt.Sprintf("%.0f", font.Get()) }).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextSecondary))
-		w.IconButton(w.Plus, "增大字号", func() { font.Set(min(26, font.Peek()+1)) }, s.Size(28))
+		w.IconButton(w.Minus, "减小字号", adjust(-1), s.Size(28))
+		ui.Text(func() string { return fmt.Sprintf("%.0f", font()) }).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextSecondary))
+		w.IconButton(w.Plus, "增大字号", adjust(1), s.Size(28))
 		w.IconButton(w.ExternalLink, "在浏览器中阅读原文", web, s.Margin(0, 12, 0, 4))
 		a.windowButtons(p)
 	})
@@ -107,7 +115,7 @@ func (a *App) reader(p theme.Palette, t bili.LinkTarget, closeReader func()) {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(810), s.AlignSelf(s.Center), s.Gap(18), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.Padding(36, 34, 44)).Children(func() {
 				ui.Text(doc.Title).Selectable().Style(s.Width(s.Fill), s.FontWeight(700), s.FontSize(27), s.LineHeight(1.35))
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-					ui.Text(doc.Author).Style(theme.Body, s.FontWeight(600), s.TextColor(p.AccentText), s.MaxLines(1), s.MinWidth(0))
+					ui.Text(doc.Author).Style(theme.Body, s.FontWeight(600), s.TextColor(p.TextSecondary), s.MaxLines(1), s.MinWidth(0))
 					ui.Text(doc.Date).Style(theme.Caption, s.TextColor(p.TextMuted))
 				})
 				divider := func() { ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.Hairline)) }
@@ -119,10 +127,10 @@ func (a *App) reader(p theme.Palette, t bili.LinkTarget, closeReader func()) {
 					case "image":
 						a.readerImage(p, doc, b)
 					default:
-						el := ui.Text(b.Text).Selectable().Style(s.Width(s.Fill), s.FontSize(font.Get), s.LineHeight(1.78))
+						el := ui.Text(b.Text).Selectable().Style(s.Width(s.Fill), s.FontSize(font), s.LineHeight(1.78))
 						switch b.Kind {
 						case "heading":
-							el.Style(s.MarginTop(12), s.FontSize(func() float32 { return font.Get() + 4 }), s.FontWeight(650), s.LineHeight(1.4))
+							el.Style(s.MarginTop(12), s.FontSize(func() float32 { return font() + 4 }), s.FontWeight(650), s.LineHeight(1.4))
 						case "quote":
 							el.Style(s.TextColor(p.TextSecondary), s.BorderWidth(0, 0, 0, 3), s.BorderColor(p.Accent), s.Padding(6, 14))
 						case "code":
@@ -164,7 +172,7 @@ func (a *App) readerImage(p theme.Palette, doc *bili.Article, b bili.ArticleBloc
 			}
 			ui.Show(func() bool { return src.Get() == nil }, func() {
 				ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Text("点击查看原图").Style(theme.Caption, s.TextColor(p.TextMuted))
+					ui.Text("正在加载配图…").Style(theme.Caption, s.TextColor(p.TextMuted))
 				})
 			})
 			ui.Image(src.Get).Fit(ui.Contain).Style(s.Size(s.Fill))

@@ -15,7 +15,7 @@ var messageKinds = [4]string{"回复我的", "@我的", "收到的赞", "系统�
 
 func (a *App) railSettings(p theme.Palette) {
 	open := ui.NewSignal(false)
-	a.settingRow("侧边栏", "调整页面顺序、可见性和数字气泡", func() {
+	a.settingRow("侧边栏", "调整页面顺序、可见性和数字角标", func() {
 		ui.Button("自定义").Label("自定义侧边栏").OnClick(func() { open.Set(true) })
 	})
 	w.DialogFrame(p, open, "侧边栏设置", 510, 10, func(panel ui.Element, p theme.Palette) {
@@ -69,7 +69,7 @@ func (a *App) railEditor(p theme.Palette) {
 	ui.Row().Style(row, s.TextColor(p.TextMuted), s.Height(26)).Children(func() {
 		ui.Text("页面").Style(theme.Caption, s.Grow(1))
 		column(60, func() { ui.Text("排序").Style(theme.Caption) })
-		column(76, func() { ui.Text("数字气泡").Style(theme.Caption) })
+		column(76, func() { ui.Text("数字角标").Style(theme.Caption) })
 		column(52, func() { ui.Text("显示").Style(theme.Caption) })
 	})
 	list := ui.List(order, func(sec tabs.BrowseSection) tabs.BrowseSection { return sec }, func(sec tabs.BrowseSection, r ui.ListRow) {
@@ -96,7 +96,7 @@ func (a *App) railEditor(p theme.Palette) {
 					read := func() bool { nav := a.cfg.Get().Navigation; return *field(&nav) }
 					on := ui.NewSignal(ui.Untrack(read))
 					ui.Watch(read, func(value, _ bool) { on.Set(value) })
-					ui.Checkbox(on, "").Label(info.title + "数字气泡").Disabled(func() bool { return !visible() }).OnChange(func() {
+					ui.Checkbox(on, "").Label(info.title + "数字角标").Disabled(func() bool { return !visible() }).OnChange(func() {
 						a.change(func(c *store.Config) { *field(&c.Navigation) = on.Peek() })
 					})
 				}

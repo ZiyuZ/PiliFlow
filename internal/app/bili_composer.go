@@ -71,7 +71,12 @@ func (a *App) commentComposer(b *commentState, p theme.Palette) {
 			})
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.TextInput(b.comment).Placeholder("发表评论…").OnSubmit(send).Label("发表评论").Style(s.Width(0), s.MinWidth(0), s.Grow(1), s.Height(36))
+			input := ui.TextInput(b.comment).Placeholder("发表评论…").OnSubmit(send).Label("发表评论").Style(s.Width(0), s.MinWidth(0), s.Grow(1), s.Height(36))
+			ui.Watch(b.replying.Get, func(target, prev *bili.Comment) {
+				if target != nil && target != prev {
+					input.Focus(ui.FocusOptions{PreventScroll: true})
+				}
+			})
 			ui.PrimaryButton("发送").Style(s.Height(36), s.NoShrink(true), s.Padding(0, 14)).Disabled(func() bool {
 				list := b.comments.Get()
 				return list == nil || list.loading || b.posting.Get() || strings.TrimSpace(b.comment.Get()) == ""

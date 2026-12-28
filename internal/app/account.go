@@ -33,7 +33,7 @@ func accountAvatar(p theme.Palette, auth AuthSnapshot, size s.Length) {
 }
 
 func (a *App) logoutButton(p theme.Palette) {
-	w.ActionButton(ui.Button(""), w.LogOut, "退出登录").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OnAccent))).OnClick(a.logout)
+	w.ActionButton(ui.Button(""), w.LogOut, "退出登录").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OverlayText))).OnClick(w.ConfirmDialog(p, "退出登录", "将移除当前账号在本机保存的登录凭据，再次登录需要重新验证。", a.logout))
 }
 
 func (a *App) accountSettings(p theme.Palette) {

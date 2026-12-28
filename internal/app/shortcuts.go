@@ -63,7 +63,12 @@ func (a *App) bind(action, name string) {
 		if v == name && k != action {
 			keys[k] = keys[action]
 			if a.toast != nil {
-				a.toast("已交换重复的快捷键")
+				for _, pair := range shortcutActions {
+					if pair[0] == k {
+						a.toast("已与「" + pair[1] + "」交换快捷键")
+						break
+					}
+				}
 			}
 			break
 		}
@@ -72,7 +77,7 @@ func (a *App) bind(action, name string) {
 	a.change(func(c *store.Config) { c.Shortcuts = keys })
 }
 
-func (a *App) shortcutSettings() {
+func (a *App) shortcutSettings(p theme.Palette) {
 	capture := ui.NewSignal("")
 	ui.DynamicOn(capture.Get, func(action string) {
 		if action == "" {
@@ -96,14 +101,14 @@ func (a *App) shortcutSettings() {
 			})
 		})
 	}
-	a.markSetting(w.SettingsAction("恢复默认快捷键", func() {
+	a.markSetting(w.SettingsAction("恢复默认快捷键", w.ConfirmDialog(p, "恢复默认快捷键", "将覆盖所有自定义播放快捷键。", func() {
 		capture.Set("")
 		a.change(func(c *store.Config) { c.Shortcuts = store.DefaultShortcuts() })
-	}), "恢复默认快捷键", false)
+	})), "恢复默认快捷键", false)
 }
 
 func globalShortcuts(p theme.Palette) {
-	shortcuts := [][2]string{{"Esc", "退出全屏/关闭抽屉"}, {"Ctrl+T", "新标签页"}, {"Ctrl+W", "关闭标签页"}, {"Ctrl+Shift+T", "恢复已关标签"}, {"Ctrl+K", "快捷搜索与跳转"}, {"Ctrl+Tab / Ctrl+Shift+Tab", "下一个 / 上一个标签页"}, {"Ctrl+1", "返回浏览页"}, {"Ctrl+2–8 / Ctrl+9", "指定位置 / 最后一个标签页"}, {"Ctrl+= / Ctrl+-", "放大 / 缩小界面"}, {"Ctrl+0", "重置界面缩放"}, {"Alt+←", "后退"}, {"Alt+→", "前进"}, {"Ctrl+R / F5", "刷新页面或重新加载视频"}}
+	shortcuts := [][2]string{{"Esc", "退出全屏/关闭抽屉"}, {"Ctrl+T", "新标签页"}, {"Home", "回到顶部"}, {"Ctrl+V", "粘贴链接打开"}, {"Ctrl+W", "关闭标签页"}, {"Ctrl+Shift+T", "恢复已关标签"}, {"Ctrl+K", "快捷搜索与跳转"}, {"Ctrl+Tab / Ctrl+Shift+Tab", "下一个 / 上一个标签页"}, {"Ctrl+1", "返回浏览页"}, {"Ctrl+2–8 / Ctrl+9", "指定位置 / 最后一个标签页"}, {"Ctrl+= / Ctrl+-", "放大 / 缩小界面"}, {"Ctrl+0", "重置界面缩放"}, {"Alt+←", "后退"}, {"Alt+→", "前进"}, {"Ctrl+R / F5", "刷新页面或重新加载视频"}}
 	for i := 0; i < len(shortcuts); i += 2 {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(12)).Children(func() {
 			for _, pair := range shortcuts[i:min(i+2, len(shortcuts))] {

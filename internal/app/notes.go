@@ -71,20 +71,21 @@ func (a *App) writeBookmark(key string, v tabs.VideoSnapshot, sec int, note stri
 	a.bookmarkVideos = videos
 	a.bookmarks.Set(all)
 }
-func (a *App) addBookmark(id tabs.TabID, note string) {
+func (a *App) addBookmark(id tabs.TabID, note string) bool {
 	key := a.bookmarkKey(id)
 	st := a.ctrl.Status.Peek()
 	if key == "" || a.tabs.PlayingID.Peek() != id || st != player.Playing && st != player.Paused {
-		a.toast("请在普通模式下播放点播视频后添加书签")
-		return
+		a.toast("请先播放视频，直播和无痕模式下无法添加书签")
+		return false
 	}
 	sec := int(a.ctrl.Position.Peek() / time.Second)
 	if strings.TrimSpace(note) == "" && slices.ContainsFunc(a.bookmarks.Peek()[key], func(m store.Bookmark) bool { return m.Second == sec }) {
 		a.toast("此处已有书签")
-		return
+		return false
 	}
 	a.changeBookmark(id, key, sec, strings.TrimSpace(note), false)
 	a.toast("已添加书签 · " + stamp(time.Duration(sec)*time.Second))
+	return true
 }
 
 func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
@@ -116,7 +117,11 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 				return
 			}
 			input := ui.NewSignal("")
-			add := func() { a.addBookmark(id, input.Peek()); input.Set("") }
+			add := func() {
+				if a.addBookmark(id, input.Peek()) {
+					input.Set("")
+				}
+			}
 			ui.Row().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
 				ui.TextInput(input).Placeholder("当前位置的备注（可选）").OnSubmit(add).Label("时间书签备注").Style(s.Width(0), s.Grow(1))
 				ui.Button("添加书签").OnClick(add)
@@ -131,15 +136,19 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 					for _, m := range rows {
 						at := time.Duration(m.Second) * time.Second
 						note := ui.NewSignal(m.Note)
-						save := func() { a.changeBookmark(id, key, m.Second, strings.TrimSpace(note.Peek()), false) }
+						save := func() {
+							if text := strings.TrimSpace(note.Peek()); text != m.Note {
+								a.changeBookmark(id, key, m.Second, text, false)
+							}
+						}
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 							ui.Button(stamp(at)).OnClick(func() { a.seek(at) }).Style(theme.Tabular)
-							ui.TextInput(note).Placeholder("添加备注").OnSubmit(save).Label("编辑书签备注").Style(s.Width(0), s.Grow(1))
+							ui.TextInput(note).Placeholder("添加备注").OnSubmit(save).OnFocusLeave(save).Label("编辑书签备注").Style(s.Width(0), s.Grow(1))
 							ui.Show(func() bool { return m.Note != note.Get() }, func() { ui.Button("保存").OnClick(save) })
 							if v := a.video(id); v.IsPGC || v.BVID != "" {
 								w.IconButton(w.Share, "复制时间链接", func() { mygo.Clipboard.WriteText(videoLink(v, m.Second)); a.toast("已复制书签链接") })
 							}
-							w.IconButton(w.Trash2, "删除书签", func() { a.changeBookmark(id, key, m.Second, "", true) })
+							w.IconButton(w.Trash2, "删除书签", w.ConfirmDialog(p, "删除书签", "将删除 "+stamp(at)+" 处的书签和备注。", func() { a.changeBookmark(id, key, m.Second, "", true) }))
 						})
 					}
 				})

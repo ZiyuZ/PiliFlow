@@ -334,9 +334,9 @@ func (s *smsAttempt) login(cid int, tel, code, key string, fail func(string)) {
 }
 
 type qrView struct {
-	bitmap          [][]bool
-	message         string
-	failed, scanned bool
+	bitmap                   [][]bool
+	message                  string
+	failed, scanned, expired bool
 }
 
 func (a *App) liveQR(p theme.Palette) {
@@ -402,7 +402,7 @@ func (a *App) liveQR(p theme.Palette) {
 				case bili.QRScanned:
 					publish(qrView{bitmap: bitmap, message: "已扫码，请在手机上确认登录", scanned: true})
 				case bili.QRExpired:
-					publish(qrView{message: "二维码已过期，请点击刷新"})
+					publish(qrView{expired: true, message: "二维码已过期，请点击刷新"})
 					return
 				case bili.QRConfirmed:
 					a.post(func() {
@@ -432,27 +432,29 @@ func (a *App) liveQR(p theme.Palette) {
 				}
 				return 216
 			}, func(side int) {
+				if v.expired || v.failed {
+					w.ActionButton(ui.Button(""), w.RefreshCw, "刷新二维码").Style(s.Size(side), s.Justify(s.Center)).OnClick(refresh)
+					return
+				}
 				ui.Box().Style(s.Size(side), s.Radius(theme.RadiusMD), s.Background(s.Hex("#ffffff")), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					if v.bitmap != nil {
 						drawQR(v.bitmap, side-4)
-					} else if v.failed {
-						ui.Icon(w.RefreshCw).Style(s.Size(30), s.TextColor(theme.Light.TextMuted))
 					} else {
 						ui.Spinner().Label("正在生成二维码").Style(s.Size(30), s.TextColor(theme.Light.AccentText))
 					}
 				})
 			})
-			color, label := p.Text, "刷新二维码"
+			color := p.Text
 			if v.scanned {
 				color = p.AccentText
 			}
 			if v.failed {
-				color, label = p.Danger, "重试"
+				color = p.Danger
 			}
 			ui.Row().Style(s.Align(s.Center), s.Gap(12), s.Wrap(true), s.Justify(s.Center)).Children(func() {
 				ui.Text(v.message).Style(theme.Body, s.TextColor(color))
-				if v != loading {
-					w.ActionButton(ui.Button(""), w.RefreshCw, label).OnClick(refresh)
+				if v != loading && !v.failed && !v.expired {
+					w.ActionButton(ui.Button(""), w.RefreshCw, "刷新二维码").OnClick(refresh)
 				}
 			})
 		})

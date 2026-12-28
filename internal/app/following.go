@@ -132,14 +132,14 @@ func (a *App) groupStrip(p theme.Palette, strip *ui.ScrollState, current *ui.Sig
 		}).Style(s.Width(0), s.Grow(1))
 	})
 }
-func (a *App) followFilters(p theme.Palette) {
+func (a *App) followFilters(p theme.Palette, centered s.Attr) {
 	open := ui.NewSignal(false)
 	ui.OnCleanup(ui.Current().After(0, func() {
 		if a.social.groups.Peek() == nil {
 			a.loadFollowGroups()
 		}
 	}))
-	ui.Row().Style(a.feedContent(), s.Gap(8), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(centered, s.Gap(8), s.Align(s.Center)).Children(func() {
 		a.groupStrip(p, a.filterScroll(tabs.SectionDynamic), a.social.source, a.selectSource)
 		ui.DynamicOn(a.social.source.Get, func(src dynamicSource) {
 			if src.id > 0 && !src.group {

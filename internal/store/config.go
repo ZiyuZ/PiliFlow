@@ -106,6 +106,7 @@ type AppearanceConfig struct {
 	CardWidthPx      int     `toml:"card_width_px"`
 	ContentWidth     string  `toml:"content_width"`
 	ContentWidthPx   int     `toml:"content_width_px"`
+	ArticleFontSize  int     `toml:"article_font_size"`
 	DynamicLayout    string  `toml:"dynamic_layout"`
 	DynamicCardStyle string  `toml:"dynamic_card_style"`
 }
@@ -386,7 +387,7 @@ func normalizeFilter(f FilterConfig) FilterConfig {
 
 func DefaultConfig() Config {
 	return Config{
-		Appearance: AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, DynamicLayout: "auto", DynamicCardStyle: "flush"},
+		Appearance: AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
 		Navigation: NavigationConfig{
 			ClickOpensInBackground: true, BackgroundFeedback: "auto",
 			StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit",
@@ -450,6 +451,7 @@ func Load(path string) (Config, error) {
 	if cfg.Appearance.ContentWidthPx < MinContentWidth || cfg.Appearance.ContentWidthPx > MaxContentWidth {
 		cfg.Appearance.ContentWidthPx = defaults.Appearance.ContentWidthPx
 	}
+	cfg.Appearance.ArticleFontSize = max(14, min(26, cfg.Appearance.ArticleFontSize))
 	if !slices.Contains([]string{"auto", "two", "single"}, cfg.Appearance.DynamicLayout) {
 		cfg.Appearance.DynamicLayout = defaults.Appearance.DynamicLayout
 	}

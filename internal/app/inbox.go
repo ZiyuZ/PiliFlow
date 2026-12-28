@@ -129,9 +129,14 @@ func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
 		return
 	}
 	ui.OnCleanup(in.stop)
+	ui.Watch(scroll.Y, func(y, prev float32) {
+		if y > prev && scroll.MaxY()-y <= 180 && in.problem.Peek() == "" {
+			a.loadMessages(true)
+		}
+	})
 	ui.OnCleanup(ui.Current().After(0, func() { a.loadMessages(false) }))
 	refresh := func() { scroll.ScrollTo(0, 0); a.loadMessages(false) }
-	ui.Column().Style(s.Size(s.Fill), s.Padding(theme.PagePadY, 0), s.Gap(16)).Children(func() {
+	ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(16)).Children(func() {
 		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
 			ui.Text("消息").Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text), s.AlignSelf(s.Baseline))
 			w.FilterStrip(p, a.filterScroll(tabs.SectionMessages), "消息分类", func(add w.FilterButton) {

@@ -71,13 +71,13 @@ func LiveCover(url string, radius float32, preview func(*ui.Signal[float32]), ba
 
 func cover(c Card, height s.Attr, radius float32, width, badgeInset int, overlay ...func()) {
 	p := theme.OnDark
-	box := ui.Box().Style(s.Width(s.Fill), height, s.Radius(radius), s.Overflow(s.Clip),
-		ui.GradientFill(ui.LinearGradient{From: s.Hex("#14375E"), To: s.Hex("#72C9CD"), Angle: 155}))
+	box := ui.Box().Style(s.Width(s.Fill), height, s.Radius(radius), s.Overflow(s.Clip), s.Background(s.Palette.SurfaceHover))
 	box.Children(func() {
 		var image ui.Element
 		if c.CoverURL != "" {
 			image = RemoteImage(c.CoverURL, width).Label("视频封面")
 		} else {
+			box.Style(ui.GradientFill(ui.LinearGradient{From: s.Hex("#14375E"), To: s.Hex("#72C9CD"), Angle: 155}))
 			art := c.Art
 			if art == nil {
 				art = drawPlaceholder

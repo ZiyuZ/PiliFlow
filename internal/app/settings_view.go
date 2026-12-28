@@ -117,9 +117,9 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			switch page {
 			case 0:
 				group("", func() {
-					choice("主题", "影院始终使用深色背景", []string{"跟随系统", "浅色", "深色"}, []string{"system", "light", "dark"}, func(c *store.Config) *string { return &c.Appearance.Theme })
+					choice("主题", "播放器始终使用深色背景", []string{"跟随系统", "浅色", "深色"}, []string{"system", "light", "dark"}, func(c *store.Config) *string { return &c.Appearance.Theme })
 					a.accentSettings(p)
-					toggle("性能模式", "关闭玻璃模糊、复杂过渡动效与高开销画面缩放，降低显卡占用", func(c *store.Config) *bool { return &c.Appearance.LiteMode })
+					toggle("性能模式", "关闭玻璃、环境光和复杂动效，减少后台视频占用并降低渲染开销", func(c *store.Config) *bool { return &c.Appearance.LiteMode })
 					managed("减少动效", "减少位移和缩放，只保留短暂淡入淡出", func(disabled bool) {
 						on := ui.NewSignal(disabled || a.cfg.Peek().Appearance.ReduceMotion)
 						ui.Watch(func() bool { return a.cfg.Get().Appearance.ReduceMotion }, func(v, _ bool) { on.Set(disabled || v) })
@@ -170,7 +170,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						intSlider(a, p, "封面目标宽度", "按可用宽度自动排成整列，实际宽度略有浮动", w.SliderInputOptions{Min: store.MinCardWidth, Max: store.MaxCardWidth, Step: 10, Unit: "px"}, func(c *store.Config) *int { return &c.Appearance.CardWidthPx })
 					})
 					choice("动态布局", "控制动态页面的分栏方式", []string{"自动瀑布流", "双列", "单列"}, []string{"auto", "two", "single"}, func(c *store.Config) *string { return &c.Appearance.DynamicLayout })
-					choice("动态卡片样式", "三段通栏让视频封面顶到卡片左右边缘", []string{"三段通栏", "内嵌卡片"}, []string{"flush", "inset"}, func(c *store.Config) *string { return &c.Appearance.DynamicCardStyle })
+					choice("动态卡片样式", "选择视频封面是否铺满卡片宽度", []string{"封面铺满", "内嵌卡片"}, []string{"flush", "inset"}, func(c *store.Config) *string { return &c.Appearance.DynamicCardStyle })
 				})
 			case 1:
 				group("", func() {
@@ -191,7 +191,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					})
 					toggle("折叠连续动态", "同一 UP 主在半小时内连续发布的动态只展开第一条，保留阅读分界", func(c *store.Config) *bool { return &c.Navigation.FoldPosts })
 					toggle("隐藏已看完的视频", "在首页、动态、投稿和收藏中隐藏已有完整观看进度的视频", func(c *store.Config) *bool { return &c.Navigation.HideCompleted })
-					toggle("折叠已屏蔽评论", "保留一行提示，点击可临时展开，关闭时直接隐藏", func(c *store.Config) *bool { return &c.Navigation.FoldFiltered })
+
 					toggle("评论树状显示", "按回复关系排列楼中楼，视频和动态评论均生效", func(c *store.Config) *bool { return &c.Navigation.ThreadedReplies })
 					toggle("首页连续观看入口", "在推荐页显示连续观看，用一个标签顺序播放当前推荐", func(c *store.Config) *bool { return &c.Navigation.ContinuousHome })
 					toggle("动态视频悬停预览", "停留半秒后静音分段预览", func(c *store.Config) *bool { return &c.Navigation.DynamicPreview })
@@ -199,24 +199,21 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("首页封面悬停预览", "悬停半秒后静音预览，横移鼠标定位片段，移开即停", func(c *store.Config) *bool { return &c.Navigation.HomeCoverPreview })
 				})
 				group("点击打开新标签行为", func() {
-					behavior := func(title string, backgroundFirst bool, field func(*store.Config) *bool) {
-						names := []string{"前台打开", "后台打开"}
-						if backgroundFirst {
-							slices.Reverse(names)
-						}
+					behavior := func(title string, field func(*store.Config) *bool) {
+						names := []string{"后台打开", "前台打开"}
 						a.settingRow(title, "", func() {
 							w.SegmentedControl(p, names, func() int {
 								c := a.cfg.Get()
-								if *field(&c) == backgroundFirst {
+								if *field(&c) {
 									return 0
 								}
 								return 1
-							}, func(i int) { a.change(func(c *store.Config) { *field(c) = (i == 0) == backgroundFirst }) }, 206)
+							}, func(i int) { a.change(func(c *store.Config) { *field(c) = i == 0 }) }, 206)
 						})
 					}
-					behavior("浏览页点击视频", true, func(c *store.Config) *bool { return &c.Navigation.ClickOpensInBackground })
-					behavior("点击 UP 主空间", false, func(c *store.Config) *bool { return &c.Navigation.OpenUserInBackground })
-					behavior("点击推荐 / 合集视频", false, func(c *store.Config) *bool { return &c.Navigation.OpenRelatedInBackground })
+					behavior("浏览页点击视频", func(c *store.Config) *bool { return &c.Navigation.ClickOpensInBackground })
+					behavior("点击 UP 主空间", func(c *store.Config) *bool { return &c.Navigation.OpenUserInBackground })
+					behavior("点击推荐 / 合集视频", func(c *store.Config) *bool { return &c.Navigation.OpenRelatedInBackground })
 					choice("后台打开反馈", "视频封面上显示打开结果，无封面时在点击处提示", []string{"自动", "带文字", "仅标签栏"}, []string{"auto", "text", "tabs"}, func(c *store.Config) *string { return &c.Navigation.BackgroundFeedback })
 				})
 				group("标签页与窗口", func() {
@@ -230,7 +227,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 			case 2:
 				group("播放结束后", func() {
 					toggle("播完退出全屏", "没有下一项且未单曲循环时退出全屏", func(c *store.Config) *bool { return &c.Player.ExitFullscreen })
-					intSlider(a, p, "后台音量", "切到其他页面或最小化后，保留原音量的百分比，画中画除外", w.SliderInputOptions{Min: 0, Max: 100, Step: 5, Unit: "%"}, func(c *store.Config) *int { return &c.Player.BackgroundVolume })
+
 					choice("自动播放下一个视频", "队列和右侧标签播完后，等待 5 秒再播放左侧未开始的视频。推荐连播还会继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.AutoPlayNext != "off" }, func() {
 						choice("连播时的上一标签页", "自动切换后生效。延迟期间切回上一页会取消关闭。", []string{"立即关闭", "3 秒后关闭", "保留"}, []string{"close", "delay", "keep"}, func(c *store.Config) *string { return &c.Player.PreviousTabOnAdvance })
@@ -241,7 +238,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					settingSelect(a, "默认清晰度", "选择 B 站视频源的优先清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
 					choice("偏好视频编码", "视频源可用时优先选择此编码", []string{"自动", "HEVC", "AVC", "AV1"}, []string{"auto", "hevc", "avc", "av1"}, func(c *store.Config) *string { return &c.Player.PreferredCodec })
 					choice("硬件解码", "自动模式优先使用显卡解码", []string{"自动", "关闭（软解）"}, []string{"auto", "no"}, func(c *store.Config) *string { return &c.Player.HardwareDecode })
-					managed("标签页保活数量", "包含当前视频。最近切走的实例最多保留 10 分钟，其余闲置 3 分钟后释放", func(disabled bool) {
+					managed("保持活跃的视频标签数", "含当前视频。刚切走的视频最多保留 10 分钟，其余闲置 3 分钟后释放", func(disabled bool) {
 						w.SegmentedControl(p, []string{"1", "2", "3", "4", "5"}, func() int { return effectiveKeepAlive(a.cfg.Get()) - 1 }, func(i int) {
 							if !disabled {
 								a.change(func(c *store.Config) { c.Player.KeepAliveTabs = i + 1 })
@@ -305,6 +302,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 
 					toggle("自动续播上次观看进度", "自动跳转到云端或本地上次观看位置", func(c *store.Config) *bool { return &c.Player.AutoResume })
 					toggle("后台标签保持音频播放", "返回浏览页时继续播放声音，暂停视频解码", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
+					intSlider(a, p, "后台音量", "切到其他页面或最小化后，保留原音量的百分比，画中画除外", w.SliderInputOptions{Min: 0, Max: 100, Step: 5, Unit: "%"}, func(c *store.Config) *int { return &c.Player.BackgroundVolume })
 				})
 				group("字幕", func() {
 					choice("自动字幕偏好", "", []string{"关闭", "优先人工字幕", "自动含 AI"}, []string{"off", "prefer_human", "auto"}, func(c *store.Config) *string { return &c.Player.SubtitlePref })
@@ -322,10 +320,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("画布拖动（左右进退 / 右侧调音量）", "松开后跳转至预览位置", func(c *store.Config) *bool { return &c.Player.DragGestures })
 					toggle("画面滚轮调节音量", "按所选音量步进调节", func(c *store.Config) *bool { return &c.Player.WheelVolume })
 				})
-				group("自定义播放快捷键", a.shortcutSettings)
+				group("自定义播放快捷键", func() { a.shortcutSettings(p) })
 				group("全局快捷键速查", func() { globalShortcuts(p) })
 			case 4:
 				group("显示", func() {
+					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
 					a.settingRow("弹幕预设", "一次调整字号、透明度、区域和密度，可继续微调", func() {
 						ui.Row().Style(s.Gap(6)).Children(func() {
 							for _, label := range []string{"清爽", "标准", "热闹"} {
@@ -347,7 +346,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 							}
 						})
 					})
-					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
+
 					floatSlider(a, p, "弹幕不透明度", "调整弹幕文字的可见度", w.SliderInputOptions{Min: 10, Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuOpacity })
 					intSlider(a, p, "字号", "弹幕文字大小", w.SliderInputOptions{Min: 12, Max: 48, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.DanmakuFontSize })
 					a.danmakuFontSettings(p)
@@ -370,7 +369,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						}})
 					})
 				})
-				group("智能合并与空降（Pakku 引擎）", func() {
+				group("弹幕合并与空降", func() {
 					toggle("合并重复弹幕", "将相近时间内的重复或近似弹幕合并为 ×N", func(c *store.Config) *bool { return &c.Player.DanmakuMerge })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.DanmakuMerge }, func() {
 						intSlider(a, p, "合并时间窗口", "在此时间范围内合并相似弹幕", w.SliderInputOptions{Min: 5, Max: 120, Step: 5, Unit: "秒"}, func(c *store.Config) *int { return &c.Player.DanmakuMergeWindowSec })
@@ -516,7 +515,9 @@ func floatSlider(a *App, p theme.Palette, title, desc string, opts w.SliderInput
 }
 
 func (a *App) accentSettings(p theme.Palette) {
-	ui.Column().Style(s.Padding(10, 16), s.Gap(10), s.Width(s.Fill)).Children(func() {
+	palette := ui.Column().Style(s.Padding(10, 16), s.Gap(10), s.Width(s.Fill))
+	a.markSetting(palette, "主题强调色", false)
+	palette.Children(func() {
 		ui.Text("主题强调色").Style(theme.Body, s.FontWeight(500))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Wrap(true)).Children(func() {
 			for _, opt := range []struct{ key, name string }{{"pink", "珊瑚粉"}, {"blue", "冰川蓝"}, {"green", "翠绿"}, {"amber", "琥珀金"}, {"system", "跟随系统"}} {

@@ -12,18 +12,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) musicStage(id tabs.TabID, p theme.Palette, stageSize func() ui.Size, layout func() controlLayout, toggleDrawer func(), cancelOnPress func(ui.PointerEvent)) {
+func (a *App) musicStage(id tabs.TabID, p theme.Palette, stageSize func() ui.Size, right func() float32, toggleDrawer func(), cancelOnPress func(ui.PointerEvent)) {
 	// The backdrop follows the artwork. Playback checkpoints and drawer changes
 	// must not remount the controls or restart the entrance animation.
 	cover := ui.NewMemo(func() string { return a.video(id).CoverURL })
 	coverBackdrop(p, cover.Get)
-	stage := ui.Row().Style(theme.AudioMotion(false), s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(func() float32 { return layout().inset }),
+	stage := ui.Row().Style(theme.AudioMotion(false), s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(right),
 		s.Align(s.Center), s.Justify(s.Center), s.Gap(40))
 	stage.OnPointer(cancelOnPress)
 	// Start at the final size even on the first frame after switching from video.
 	size := ui.NewMemo(func() ui.Size {
 		sz := stageSize()
-		sz.Width -= layout().inset
+		sz.Width -= right()
 		return sz
 	})
 	wide := ui.NewMemo(func() bool { return size.Get().Width >= 880 && size.Get().Height >= 410 && len(a.chapters()) > 0 })

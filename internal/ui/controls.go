@@ -17,7 +17,7 @@ var click = s.Of(s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM))
 func IconButton[V ui.SVGValue](icon V, label string, fn func(), attrs ...s.Attr) ui.Element {
 	el := ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn).Group().Style(center, click, s.Size(34),
 		s.TextColor(s.Palette.Text),
-		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.SurfaceHover)),
 		ui.Animate(ui.Untrack(theme.TransitionHover))).Style(attrs...)
 	el.Children(func() {
 		ui.Icon(icon).Style(s.Size(18), s.GroupPressed(s.Scale(.90)), ui.Animate(ui.Untrack(theme.TransitionPress)))
@@ -118,7 +118,7 @@ func settingSlider(p theme.Palette, value *ui.Signal[float64], opts SliderInputO
 	var ticks int
 	if opts.Step > 0 {
 		n := int(math.Floor((opts.Max-opts.Min)/opts.Step+1e-9)) + 1
-		if n <= 61 {
+		if n <= 15 {
 			ticks = n
 		}
 	}
@@ -149,9 +149,15 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 	round := func(v float64) float64 { return math.Round(max(opts.Min, min(opts.Max, v))*precision) / precision }
 	format := func(v float64) string { return strconv.FormatFloat(round(v), 'f', -1, 64) }
 	value := ui.NewSignal(ui.Untrack(opts.Value))
-	input := ui.NewSignal(format(value.Peek()))
+	display := func(v float64) string {
+		if opts.ZeroLabel != "" && v == 0 {
+			return ""
+		}
+		return format(v)
+	}
+	input := ui.NewSignal(display(value.Peek()))
 	invalid := ui.NewSignal(false)
-	syncValue := func(v float64) { value.Set(v); input.Set(format(v)) }
+	syncValue := func(v float64) { value.Set(v); input.Set(display(v)) }
 	ui.Watch(opts.Value, func(v, _ float64) { syncValue(v) })
 	change := func(v float64) {
 		v = round(v)
@@ -161,7 +167,11 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 		}
 	}
 	commit := func() {
-		v, err := strconv.ParseFloat(strings.TrimSpace(input.Peek()), 64)
+		text := strings.TrimSpace(input.Peek())
+		if text == "" && opts.ZeroLabel != "" && value.Peek() == 0 {
+			return
+		}
+		v, err := strconv.ParseFloat(text, 64)
 		if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
 			invalid.Set(true)
 			syncValue(ui.Untrack(opts.Value))
@@ -180,9 +190,18 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 		hint := fmt.Sprintf("可输入 %s 至 %s%s", format(opts.Min), format(opts.Max), opts.Unit)
 		if opts.ZeroLabel != "" {
 			hint += "，0 表示" + opts.ZeroLabel
+			field.Placeholder(opts.ZeroLabel)
+			if len([]rune(opts.ZeroLabel)) > 3 {
+				field.Style(s.Width(88))
+			}
 		}
 		field.Tooltip(hint).Style(s.When(invalid.Get, s.BorderColor(p.Danger)))
-		ui.Text(opts.Unit).Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(20))
+		ui.Text(func() string {
+			if opts.ZeroLabel != "" && value.Get() == 0 {
+				return ""
+			}
+			return opts.Unit
+		}).Style(theme.Caption, s.TextColor(p.TextMuted), s.MinWidth(20), s.NoShrink(true))
 	})
 }
 

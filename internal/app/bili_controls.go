@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
@@ -15,11 +16,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
+func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
 		if b == nil || b.id != id {
 			return
 		}
+		buffering := ui.NewSignal(false)
+		ui.Watch(func() bool { st := a.ctrl.Status.Get(); return st == player.Loading || st == player.Buffering }, func(on, _ bool) {
+			buffering.Set(false)
+			if on {
+				ui.OnCleanup(ui.Current().After(180*time.Millisecond, func() { buffering.Set(true) }))
+			}
+		})
 		ui.DynamicOn(func() string {
 			st := b.stream.Get()
 			if st == nil {
@@ -32,27 +40,30 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 				return "播放引擎初始化失败"
 			}
 			if b.isLive() && (st.err != nil || a.ctrl.Status.Get() == player.Error || a.ctrl.Status.Get() == player.Ended) {
-				if b.live.room.Get().LiveStatus == 0 || b.live.room.Get().LiveStatus == 2 {
+				if b.live.room.Get().LiveStatus == 2 {
+					return "主播正在轮播"
+				}
+				if b.live.room.Get().LiveStatus == 0 {
 					return "主播暂未开播"
 				}
 				return "直播连接中断"
 			}
 			if b.isVOD() {
+				if st.err == nil && b.isPreview() && a.ctrl.Status.Get() == player.Ended {
+					return "试看结束"
+				}
 				if d := b.vod.detail.Get(); d != nil && d.ChargingExclusive {
 					var api *bili.APIError
 					if d.RequiresCharge && (errors.Is(st.err, bili.ErrNoPlayableStream) ||
 						errors.As(st.err, &api) && (api.Code == -403 || api.Code == -10403)) {
 						return "充电专属视频"
 					}
-					if st.err == nil && b.isPreview() && a.ctrl.Status.Get() == player.Ended {
-						return "试看结束"
-					}
 				}
 			}
 			if st.err != nil || a.ctrl.Status.Get() == player.Error {
 				return "无法播放视频"
 			}
-			if a.ctrl.Status.Get() == player.Loading || a.ctrl.Status.Get() == player.Buffering {
+			if buffering.Get() {
 				return "正在缓冲…"
 			}
 			return ""
@@ -60,20 +71,31 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette) {
 			if msg == "" {
 				return
 			}
-			ui.Column().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Column().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Insets(0), s.Right(right), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				if msg == "充电专属视频" || msg == "试看结束" {
-					w.StateCard(p, w.Zap, msg, "开通对应充电档位后，按 F5 刷新观看完整版。", "在哔哩哔哩查看", func() {
-						if err := mygo.Shell.OpenExternal("https://www.bilibili.com/video/" + a.video(id).BVID); err != nil {
+					v := a.video(id)
+					description := "请在哔哩哔哩查看完整版的观看条件。"
+					if v.ChargingExclusive || msg == "充电专属视频" {
+						description = "开通对应充电档位后，刷新观看完整版。"
+					}
+					w.StateCard(p, w.Zap, msg, description, "在哔哩哔哩查看", func() {
+						if err := mygo.Shell.OpenExternal(videoLink(v, -1)); err != nil {
 							a.toast("无法打开浏览器")
 						}
 					}, w.ExternalLink)
+					ui.Button("刷新").OnClick(a.reloadActive)
 				} else if msg == "播放引擎初始化失败" {
 					w.StateCard(p, w.Play, msg, "请检查设置中的 libmpv 播放引擎，或重新初始化。", "重试", func() { a.activate(id) })
-				} else if msg == "主播暂未开播" || msg == "直播连接中断" {
+				} else if msg == "主播暂未开播" || msg == "主播正在轮播" || msg == "直播连接中断" {
 					w.StateCard(p, w.Radio, msg, "稍后可重新连接直播间。", "刷新直播流", func() { a.startLivePlayback(id, a.video(id)) })
 				} else if msg == "无法播放视频" {
 					description := "请检查网络连接和账号的播放权限。"
-					if st := b.stream.Peek(); st != nil && st.err != nil && a.video(id).IsPGC {
+					if st := b.stream.Peek(); st != nil && st.err != nil {
+						var api *bili.APIError
+						if errors.As(st.err, &api) && api.Code == -101 && !a.auth.Get().IsSignedIn() {
+							w.StateCard(p, w.LogIn, msg, friendlyError(st.err), "去登录", func() { a.loginOpen.Set(true) })
+							return
+						}
 						description = friendlyError(st.err)
 					}
 					w.StateCard(p, w.Play, msg, description, "重试", func() {
@@ -126,7 +148,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 				}
 				return "开启弹幕"
 			}
-			ui.ButtonBase().Label(bulletLabel).Tooltip(bulletLabel).Style(button).OnClick(a.toggleBullets).Children(func() {
+			ui.ButtonBase().Label(bulletLabel).Tooltip(func() string { return a.shortcutHint(bulletLabel(), "danmaku") }).Style(button).OnClick(a.toggleBullets).Children(func() {
 				ui.Text("弹").Style(theme.Body, s.FontWeight(600), s.TextColor(p.TextMuted), s.When(func() bool { return a.cfg.Get().Player.DanmakuEnabled }, s.TextColor(p.Accent)))
 			})
 		}
@@ -158,10 +180,23 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 					})
 				}
 			}).Children(func() {
-				ui.Text(strings.SplitN(strings.TrimSpace(st.label), " ", 2)[0]).Style(theme.Caption, s.MaxLines(1))
+				ui.Text(qualityButtonLabel(st.label)).Style(theme.Caption, s.MaxLines(1))
 			})
 		})
 	})
+}
+
+func qualityButtonLabel(label string) string {
+	for _, extra := range []string{"60帧", "高码率", "HDR", "杜比"} {
+		if strings.Contains(label, extra) {
+			base, _, _ := strings.Cut(strings.TrimSpace(label), " ")
+			if !strings.Contains(base, extra) {
+				return base + " " + extra
+			}
+		}
+	}
+	base, _, _ := strings.Cut(strings.TrimSpace(label), " ")
+	return base
 }
 
 func (a *App) trackMenu(b *playback, st *streamInfo) func(*w.Menu) {

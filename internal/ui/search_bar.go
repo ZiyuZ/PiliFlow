@@ -12,9 +12,9 @@ import (
 
 const searchBarWidth = 760
 
-func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[bool], suggestions *ui.Signal[[]string], selected *ui.Signal[int], submit, dismiss, openFile func(), keyword func(string) bool, extra func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(18, theme.PagePadX, 22), s.Shrink(0),
-		s.When(compact.Get, s.Padding(14, theme.PagePadX, 10))).Children(func() {
+func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[bool], optionCount func() int, selected *ui.Signal[int], submit, dismiss, openFile func(), keyword func(string) bool, extra func(), quick func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(18, theme.PagePadX, 22), s.Shrink(0),
+		s.When(compact.Get, s.Padding(14, theme.PagePadX, 10)), s.When(quick == nil, s.Padding(0))).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(searchBarWidth), s.Height(58), s.Align(s.Center), s.Gap(10), s.Padding(6, 6, 6, 18),
 			s.Radius(18), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
 			s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Color: p.BadgeBg.Alpha(.06)}),
@@ -26,22 +26,26 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 				Placeholder("搜索视频、UP 主，或粘贴 B 站链接、BV 号").OnSubmit(submit)
 			field.OnTextKey(func(k ui.TextKey) bool {
 				if k.Mods == ui.Ctrl && k.Key == ui.KeyK {
-					field.SetTextSelection(0, utf8.RuneCountInString(input.Peek()))
+					if quick != nil {
+						quick()
+					} else {
+						field.SetTextSelection(0, utf8.RuneCountInString(input.Peek()))
+					}
 					return true
 				}
-				list := suggestions.Peek()
-				if k.Mods != 0 || len(list) == 0 {
+				count := optionCount()
+				if k.Mods != 0 || count == 0 {
 					return false
 				}
 				switch k.Key {
 				case ui.KeyEscape:
 					dismiss()
 				case ui.KeyDown:
-					selected.Set((selected.Peek() + 1) % len(list))
+					selected.Set((selected.Peek() + 1) % count)
 				case ui.KeyUp:
 					i := selected.Peek()
 					if i <= 0 {
-						i = len(list)
+						i = count
 					}
 					selected.Set(i - 1)
 				default:
@@ -51,7 +55,7 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 			})
 			field.AutoFocus().Label("搜索视频或 UP 主").Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Overflow(s.Clip), s.FontSize(16), s.TextColor(p.Text), s.When(compact.Get, s.FontSize(15)))
 
-			ui.Show(func() bool { return input.Get() == "" }, func() {
+			ui.Show(func() bool { return quick != nil && input.Get() == "" }, func() {
 				ui.Text("Ctrl K").Style(theme.Micro, s.TextColor(p.TextMuted), s.Padding(3, 7), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
 			})
 			ui.Show(func() bool { return input.Get() != "" }, func() {

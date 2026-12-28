@@ -62,7 +62,7 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 	page := ui.Column().Style(s.Size(s.Fill), s.PaddingTop(theme.PagePadY), s.Gap(18))
 	size := page.Size()
 	page.Children(func() {
-		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14)).Children(func() {
+		ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(14), s.Wrap(true)).Children(func() {
 			ui.Text("历史").Style(theme.PageTitle, s.NoShrink(true), s.TextColor(p.Text), s.AlignSelf(s.Baseline))
 			a.historyTabs(p, scroll)
 			ui.Spacer()

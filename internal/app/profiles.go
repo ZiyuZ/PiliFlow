@@ -8,13 +8,14 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func (a *App) accountSwitcher(p theme.Palette, auth AuthSnapshot) {
 	if auth.IsSignedIn() {
-		a.settingRow("添加账号", "切换前将当前登录保存在系统凭据库。退出登录会移除当前账号。", func() {
+		a.settingRow("添加账号", "切换前将当前登录保存在Windows 凭据管理器。退出登录会移除当前账号。", func() {
 			ui.Button("添加账号").Disabled(a.profileBusy.Get).OnClick(func() { a.switchProfile("") })
 		})
 	}
@@ -25,7 +26,7 @@ func (a *App) accountSwitcher(p theme.Palette, auth AuthSnapshot) {
 			}
 			a.settingRow(profile.Name, "UID "+profile.UID, func() {
 				ui.Button("切换").Disabled(a.profileBusy.Get).OnClick(func() { a.switchProfile(profile.UID) })
-				ui.Button("移除").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger)).OnClick(func() { a.removeProfile(profile.UID) })
+				ui.Button("移除").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger)).OnClick(w.ConfirmDialog(p, "移除账号", "将移除「"+profile.Name+"」在本机保存的登录凭据。", func() { a.removeProfile(profile.UID) }))
 			})
 		}
 	})

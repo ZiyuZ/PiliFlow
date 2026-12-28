@@ -134,7 +134,7 @@ func (a *App) rangeMenu(m *w.Menu) {
 		a.loopRange.Set(r)
 		a.seek(r.from)
 	})
-	m.Item("清除区间").Disabled(!r.set).OnClick(func() { a.picture.Set(pictureView{}); a.loopRange.Set(loopRange{}) })
+	m.Item("清除区间").Disabled(!r.set).OnClick(func() { a.loopRange.Set(loopRange{}) })
 }
 func (a *App) watchModes() {
 	hidden := ui.Current().WindowHidden()

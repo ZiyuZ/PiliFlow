@@ -32,7 +32,7 @@ func SurfacePalette(p Palette) Palette {
 		return p
 	}
 	glass := Dark
-	glass.setAccent(p.Accent)
+	glass.setAccent(AccentColorFor(AccentChoice.Get(), true, SystemAccent.Get()))
 	return Current.Get().Apply(glass)
 }
 

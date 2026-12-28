@@ -275,13 +275,22 @@ func sameGridRows(a, b *feedData) bool {
 	return len(a.seasons) > 0 && len(a.seasons) == len(b.seasons) && &a.seasons[0] == &b.seasons[0]
 }
 
+func (a *App) posterColumns(width float32) int {
+	available := a.effectiveContentWidth(width) + theme.CardGap
+	return max(1, int(available/(a.cardBaseWidth()*.6+theme.CardGap)+.5))
+}
+func skeletonGrid(content s.Attr, cols func() int, count int, render func()) {
+	ui.Box().Style(s.Width(s.Fill), content, s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList { return s.Repeat(cols(), s.Fr(1)) })).Children(func() {
+		for range count {
+			render()
+		}
+	})
+}
+
 func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSection, get func() *feedData, width func() float32, retry func(), layout w.GridLayout) {
 	d := ui.Untrack(get)
 	posters := d != nil && d.seasonType != 0
-	posterCols := func() int {
-		available := a.effectiveContentWidth(width()) + theme.CardGap
-		return max(1, int(available/(a.cardBaseWidth()*.6+theme.CardGap)+.5))
-	}
+	posterCols := func() int { return a.posterColumns(width()) }
 	if d != nil && len(d.seasons) > 0 {
 		a.homeSeasonGrid(p, get, posterCols, layout)
 		return
@@ -329,25 +338,18 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		layout.Estimate = 110
 	}
 	if d == nil || d.loading && len(d.items) == 0 {
-		ui.Box().Style(s.Width(s.Fill), layout.Content, s.Align(s.Start), s.Gap(theme.CardGap), s.Columns(func() s.TrackList { return s.Repeat(cols(), s.Fr(1)) })).Children(func() {
-			if compact {
-				n := 8
-				if sec == tabs.SectionWatchLater {
-					n = 6
-				}
-				for range n {
-					w.CompactRowSkeleton(p)
-				}
-			} else if posters {
-				for range 16 {
-					w.PosterCardSkeleton(p)
-				}
-			} else {
-				for range 12 {
-					w.VideoCardSkeleton(p)
-				}
+		switch {
+		case compact:
+			n := 8
+			if sec == tabs.SectionWatchLater {
+				n = 6
 			}
-		})
+			skeletonGrid(layout.Content, cols, n, func() { w.CompactRowSkeleton(p) })
+		case posters:
+			skeletonGrid(layout.Content, cols, 16, func() { w.PosterCardSkeleton(p) })
+		default:
+			skeletonGrid(layout.Content, cols, 12, func() { w.VideoCardSkeleton(p) })
+		}
 		return
 	}
 	if sec == tabs.SectionWatchLater {
@@ -408,7 +410,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	})
 	if scope == filter.ScopeSearch || !compact {
 		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
-			ui.Text("视频已全部过滤").Style(theme.Body, s.TextColor(p.TextMuted))
+			ui.Text("当前视频均已过滤").Style(theme.Body, s.TextColor(p.TextMuted), s.AlignSelf(s.Center), s.Padding(12))
 		})
 	}
 }

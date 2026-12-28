@@ -110,6 +110,7 @@ func (a *App) rateRules(p theme.Palette) {
 		ui.Dynamic(func() {
 			rules := a.cfg.Get().Player.RateRules
 			if len(rules) == 0 {
+				ui.Text("还没有倍速规则，添加后会按列表顺序匹配。").Style(theme.Caption, s.TextColor(p.TextMuted))
 				return
 			}
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(min(240, len(rules)*40))).Children(func() {
@@ -121,9 +122,9 @@ func (a *App) rateRules(p theme.Palette) {
 					ui.Row().Style(s.Width(s.Fill), s.Height(40), s.Align(s.Center), s.Gap(8)).Children(func() {
 						ui.Text(fmt.Sprintf("%s · %s", label, r.Key)).Style(theme.Body, s.Width(0), s.Grow(1), s.MaxLines(1))
 						ui.Text(rateLabel(r.Rate)).Style(theme.Body, s.TextColor(p.AccentText))
-						if i > 0 {
-							w.IconButton(w.ChevronUp, "提高优先级", func() { a.change(func(c *store.Config) { v := c.Player.RateRules; v[i], v[i-1] = v[i-1], v[i] }) }, s.Size(26))
-						}
+						move := func(j int) { a.change(func(c *store.Config) { v := c.Player.RateRules; v[i], v[j] = v[j], v[i] }) }
+						w.IconButton(w.ChevronUp, "提高优先级", func() { move(i - 1) }, s.Size(26)).Disabled(i == 0)
+						w.IconButton(w.ChevronDown, "降低优先级", func() { move(i + 1) }, s.Size(26)).Disabled(i == len(rules)-1)
 						w.IconButton(w.X, "删除规则", func() {
 							a.change(func(c *store.Config) { c.Player.RateRules = slices.Delete(c.Player.RateRules, i, i+1) })
 						}, s.Size(26))

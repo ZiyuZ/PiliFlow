@@ -37,6 +37,7 @@ func (a *App) filterSettings(p theme.Palette, group func(string, func())) {
 		a.videoRules(p)
 	})
 	group("评论过滤", func() {
+		a.settingsToggle("折叠已屏蔽评论", "保留一行提示，点击可临时展开，关闭时直接隐藏", func(c *store.Config) *bool { return &c.Navigation.FoldFiltered })
 		intSlider(a, p, "最低用户等级", "", w.SliderInputOptions{Max: 6, Step: 1, Unit: "级", ZeroLabel: "不限"}, func(c *store.Config) *int { return &c.Filter.CommentMinLevel })
 		a.settingsToggle("隐藏带图评论", "", func(c *store.Config) *bool { return &c.Filter.CommentHidePictures })
 		a.filterRules(p, "评论关键词黑名单", "", func(f *store.FilterConfig) *[]string { return &f.CommentBlockKeywords }, a.previewComment)

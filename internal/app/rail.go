@@ -73,7 +73,8 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 			s.Opacity(0)),
 		s.When(a.full.Get, s.X(-theme.RailWidth),
 			s.Opacity(0)), chromeMotion()).MaterialFunc(theme.FloatingChrome(p.Dark, hidden)).Children(func() {
-		column := ui.Column().Style(s.Size(s.Fill), s.Align(s.Center), s.Padding(6, 0), s.Gap(3))
+		concealed := func() bool { return a.full.Get() || hidden() && !a.edge.Get() }
+		column := ui.Column().IgnoreInput(concealed).AccessHidden(concealed).Style(s.Size(s.Fill), s.Align(s.Center), s.Padding(6, 0), s.Gap(3))
 		room := column.Size()
 		column.Children(func() {
 			a.railItems(p, func() float32 { return room.Get().Height })

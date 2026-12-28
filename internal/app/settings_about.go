@@ -99,11 +99,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 		if a.path != "" {
 			dir = filepath.Dir(a.path)
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(12)).Children(func() {
-			ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(4)).Children(func() {
-				ui.Text("应用数据目录").Style(theme.Body, s.FontWeight(500))
-				ui.Text(dir).Tooltip(dir).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill))
-			})
+		a.settingRow("应用数据目录", dir, func() {
 			ui.Button("打开目录").Disabled(a.path == "").OnClick(func() {
 				if err := mygo.Shell.OpenPath(dir); err != nil {
 					ctx.Toast("无法打开目录 · " + err.Error())
@@ -119,11 +115,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 					path = "未安装（首次播放时可一键下载）"
 					label = "下载引擎"
 				}
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(10, 16), s.Gap(12)).Children(func() {
-					ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(4)).Children(func() {
-						ui.Text("播放引擎文件").Style(theme.Body, s.FontWeight(500))
-						ui.Text(path).Tooltip(path).Style(theme.Caption, s.TextColor(p.TextSecondary), s.Width(s.Fill), s.MaxLines(2))
-					})
+				a.settingRow("播放引擎文件", path, func() {
 					ui.Button(label).OnClick(a.openMPVManager)
 				})
 			})

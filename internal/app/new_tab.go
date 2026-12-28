@@ -139,8 +139,8 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	ui.Watch(input.Get, func(q, _ string) {
 		q = strings.TrimSpace(q)
 		dismiss()
-		scroll.ScrollTo(0, 0)
 		if q == "" {
+			scroll.ScrollTo(0, 0)
 			compact.Set(false)
 		}
 		if q != "" && tab.restoreQuery == q {
@@ -150,7 +150,9 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 			if d.query == q {
 				return
 			}
-			results.reset()
+			if q == "" || !keyword(d.query) {
+				results.reset()
+			}
 		}
 		suggest(q)
 	})
@@ -192,7 +194,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		if dev.Enabled() {
 			openFile = a.openFile
 		}
-		w.SearchBar(p, input, compact, suggestions, selected, submit, dismiss, openFile, keyword, func() {
+		bar := w.SearchBar(p, input, compact, func() int { return len(suggestions.Peek()) }, selected, submit, dismiss, openFile, keyword, func() {
 			guest := ui.NewSignal(results.guestSearch)
 			ui.Checkbox(guest, "游客搜索").Tooltip("当前标签的搜索与联想不使用登录账号").OnChange(func() {
 				results.guestSearch = guest.Peek()
@@ -206,7 +208,8 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 					suggest(input.Peek())
 				}
 			})
-		})
+		}, func() { dismiss(); a.quick.Set(true) })
+		barSize := bar.Size()
 		hasResults := ui.NewMemo(func() bool { return results.state.Get() != nil })
 		ui.DynamicOn(hasResults.Get, func(active bool) {
 			var body ui.Element
@@ -221,16 +224,6 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 					content = s.Size(s.Fill)
 				}
 				ui.Column().Style(content).Children(func() {
-					ui.Dynamic(func() {
-						list := suggestions.Get()
-						if len(list) != 0 {
-							if active {
-								ui.Column().Style(a.feedContent()).Children(func() { w.SearchSuggestions(p, list, selected, choose) })
-							} else {
-								w.SearchSuggestions(p, list, selected, choose)
-							}
-						}
-					})
 					type phase struct {
 						query string
 						users bool
@@ -257,6 +250,17 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 							a.feedGrid(p, filter.ScopeSearch, "", results.state.Get, width, submit, a.feedLayout(p, scroll, results, more))
 						}
 					})
+				})
+			})
+		})
+		ui.Dynamic(func() {
+			list := suggestions.Get()
+			if len(list) == 0 {
+				return
+			}
+			ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.Top(func() float32 { return barSize.Get().Height }), s.ZIndex(1)).OnClick(dismiss).Children(func() {
+				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(s.Percent(90)), s.Padding(0, theme.PagePadX)).Children(func() {
+					w.SearchSuggestions(p, list, selected, choose)
 				})
 			})
 		})

@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	setupInstallW, setupInstallH     = 440, 396
-	setupUninstallW, setupUninstallH = 440, 344
+	setupInstallW, setupInstallH     = 440, 440
+	setupUninstallW, setupUninstallH = 440, 378
 )
 
 var ErrPortable = errors.New("选择便携运行")
@@ -413,7 +413,7 @@ func clamp01(v float64) float64 {
 
 func (a *setup) view() {
 	icon := aboutIcon()
-	p := theme.Resolve(false)
+	p := theme.Resolve(ui.Current().Theme().Dark)
 	ctx := ui.Current()
 	ui.Effect(func() {
 		if !a.entered.Peek() {
@@ -428,9 +428,9 @@ func (a *setup) view() {
 		Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.06}},
 		Pose:      true, Opacity: true,
 	}
-	heroFrom := s.Hex("#FFF0F5")
+	heroFrom := p.Bg.Mix(p.Accent, .10)
 	if a.opts.Uninstall {
-		heroFrom = s.Hex("#F3F4F8")
+		heroFrom = p.Surface
 	}
 
 	ui.Themed(ui.Untrack(p.Theme)).Style(s.Size(s.Fill), s.Background(p.Bg), s.Overflow(s.Clip)).Children(func() {
@@ -534,7 +534,7 @@ func (a *setup) body(p theme.Palette, phase string) {
 			install, detail = "更新已安装的 PiliFlow", "沿用原安装目录，保留配置与观看记录"
 		}
 		a.modeCard(p, w.Monitor, install, detail, func() { a.phase.Set("idle") })
-		a.modeCard(p, w.FolderOpen, "便携运行", "在当前目录展开，程序和数据可一起带走", func() {
+		a.modeCard(p, w.FolderOpen, "便携运行", "程序与数据保存在 "+filepath.Dir(a.opts.ExePath), func() {
 			a.portable = true
 			a.close()
 		})
@@ -570,11 +570,11 @@ func (a *setup) body(p theme.Palette, phase string) {
 			ui.ButtonBase().Label("确认卸载").OnClick(a.start).Style(
 				s.Height(40), s.Grow(1), s.Radius(10), s.Cursor(s.CursorPointer),
 				s.Align(s.Center), s.Justify(s.Center),
-				s.Background(p.Danger),
+				s.Background(p.DangerFill),
 				s.Hover(s.Background(p.DangerHover)),
 				s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
 			).Children(func() {
-				ui.Text("确认卸载").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
+				ui.Text("确认卸载").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.OverlayText))
 			})
 		})
 
@@ -656,15 +656,18 @@ func (a *setup) body(p theme.Palette, phase string) {
 			ui.Spacer()
 			if phase == "launchError" {
 				ui.ButtonBase().Label("重试").OnClick(a.launch).Style(s.Height(38), s.Padding(0, 18), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover))).Children(func() {
-					ui.Text("重试").Style(s.FontSize(13), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
+					ui.Text("重试").Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.OnAccent))
 				})
 				return
 			}
+			if !a.opts.Uninstall {
+				ui.Button("返回修改").OnClick(func() { a.phase.Set("idle") }).Style(s.Height(38))
+			}
 			if a.progress.Peek().Stage == installer.StageLibMPV {
-				ui.Button("选择本地 libmpv-2.dll").OnClick(func() { a.browse(true) }).Style(s.Height(38), s.Radius(theme.RadiusSM))
+				ui.Button("选择本地 DLL").OnClick(func() { a.browse(true) }).Style(s.Height(38), s.Radius(theme.RadiusSM))
 			}
 			ui.ButtonBase().Label("重试").OnClick(a.start).Style(s.Height(38), s.Padding(0, 18), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover))).Children(func() {
-				ui.Text("重试").Style(s.FontSize(13), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
+				ui.Text("重试").Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.OnAccent))
 			})
 		})
 
@@ -701,7 +704,7 @@ func (a *setup) body(p theme.Palette, phase string) {
 					s.Background(p.Accent),
 					s.Hover(s.Background(p.AccentHover)), s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
 				).Children(func() {
-					ui.Text("完成").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
+					ui.Text("完成").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.OnAccent))
 				})
 				return
 			}
@@ -712,8 +715,8 @@ func (a *setup) body(p theme.Palette, phase string) {
 				s.Background(p.Accent),
 				s.Hover(s.Background(p.AccentHover)), s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
 			).Children(func() {
-				ui.Icon(w.Play).Style(s.Size(15), s.TextColor(s.Hex("#FFFFFF")))
-				ui.Text("立即启动").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
+				ui.Icon(w.Play).Style(s.Size(15), s.TextColor(p.OnAccent))
+				ui.Text("立即启动").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.OnAccent))
 			})
 		})
 	}
@@ -731,7 +734,7 @@ func (a *setup) modeCard(p theme.Palette, icon *ui.SVG, title, detail string, ch
 			})
 			ui.Column().Style(s.Grow(1), s.Gap(5), s.Align(s.Start)).Children(func() {
 				ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
-				ui.Text(detail).Style(theme.Caption, s.TextColor(p.TextSecondary))
+				ui.Text(detail).Tooltip(detail).Style(theme.Caption, s.MaxLines(2), s.TextColor(p.TextSecondary))
 			})
 			ui.Icon(w.ChevronRight).Style(s.Size(17), s.TextColor(p.TextMuted))
 		})
@@ -837,7 +840,7 @@ func (a *setup) installOptions(p theme.Palette) {
 				s.Hover(s.Background(p.AccentHover)),
 				s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
 			).Disabled(strings.TrimSpace(dir) == "").OnClick(a.start).Children(func() {
-				ui.Text(label).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
+				ui.Text(label).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.OnAccent))
 			})
 		})
 	})

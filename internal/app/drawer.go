@@ -199,7 +199,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 				return
 			}
 			tab := choices[i]
-			if tab == tabs.DrawerTabMarks || tab == tabs.DrawerTabDanmaku || tab == tabs.DrawerTabRelated || tab == tabs.DrawerTabAuthor {
+			if tab == tabs.DrawerTabComments || tab == tabs.DrawerTabMarks || tab == tabs.DrawerTabDanmaku || tab == tabs.DrawerTabRelated || tab == tabs.DrawerTabAuthor {
 				// Lists own their scrolling and need a bounded viewport.
 				ui.Column().Style(theme.PaneMotion(), s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(6)).Children(func() {
 					ui.Show(open, func() { a.drawerBody(id, tab, p) })
@@ -210,13 +210,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 			if tab == tabs.DrawerTabOverview {
 				gap = 10
 			}
-			view := ui.ScrollView()
-			if tab == tabs.DrawerTabComments {
-				if b := a.live.Peek(); b.isVOD() && b.id == id {
-					view.TrackScroll(b.vod.commentState.scroll)
-				}
-			}
-			view.Style(theme.PaneMotion(), s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() {
+			ui.ScrollView().Style(theme.PaneMotion(), s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() {
 				a.drawerBody(id, tab, p)
 			})
 		})

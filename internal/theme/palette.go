@@ -7,13 +7,13 @@ import (
 )
 
 type Palette struct {
-	Dark                                                                                        bool
-	Bg, Surface, SurfaceElevated, SurfaceHover, SurfaceActive                                   s.Color
-	RailBg, TitleBarBg, TabActiveBg, TabHoverBg, Hairline, HairlineStrong                       s.Color
-	Text, TextSecondary, TextMuted, TextFaint                                                   s.Color
-	Accent, AccentHover, AccentPressed, AccentSoft, AccentText, OnAccent, Danger, DangerHover   s.Color
-	CinemaBg, OverlaySurface, OverlayBorder, OverlayText, OverlayMuted, OverlayHover            s.Color
-	DrawerSurface, DrawerBorder, DrawerOverlaySurface, DrawerOverlayBorder, HUDSurface, BadgeBg s.Color
+	Dark                                                                                                  bool
+	Bg, Surface, SurfaceElevated, SurfaceHover, SurfaceActive                                             s.Color
+	RailBg, TitleBarBg, TabActiveBg, TabHoverBg, Hairline, HairlineStrong                                 s.Color
+	Text, TextSecondary, TextMuted, TextFaint                                                             s.Color
+	Accent, AccentHover, AccentPressed, AccentSoft, AccentText, OnAccent, Danger, DangerHover, DangerFill s.Color
+	CinemaBg, OverlaySurface, OverlayBorder, OverlayText, OverlayMuted, OverlayHover                      s.Color
+	DrawerSurface, DrawerBorder, DrawerOverlaySurface, DrawerOverlayBorder, HUDSurface, BadgeBg           s.Color
 }
 
 // Treat the base palettes as read-only. Resolve returns a customized copy.
@@ -76,7 +76,7 @@ func base(dark bool) Palette {
 		Hairline: line.Alpha(.08), HairlineStrong: line.Alpha(.18),
 		Text: pick("#14171F", "#F3F5F9"), TextSecondary: pick("#414856", "#C4CAD5"),
 		TextMuted: pick("#596271", "#A1AABA"), TextFaint: pick("#858C99", "#707988"),
-		Danger: pick("#C93440", "#FF737A"), DangerHover: s.Hex("#E5484D"),
+		Danger: pick("#C93440", "#FF737A"), DangerHover: s.Hex("#AD2034"), DangerFill: s.Hex("#C22C40"),
 		CinemaBg: s.Hex("#08090C"), OverlaySurface: s.RGBA(18, 20, 26, .78),
 		OverlayBorder: white.Alpha(.12), OverlayText: white, OverlayMuted: white.Alpha(.72),
 		OverlayHover: white.Alpha(.11), DrawerSurface: s.RGBA(20, 22, 29, .94),

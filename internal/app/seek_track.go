@@ -16,17 +16,19 @@ import (
 )
 
 type seekTrack struct {
-	preview       func() bool
-	marks         func() []store.Bookmark
-	timeline      *timelineView
-	ctrl          *player.Controller
-	chapters      func() []bili.VideoChapter
-	timelineDrops func() []danmaku.AirdropPoint
-	seek          func(time.Duration)
-	undoAdvance   func()
+	preview        func() bool
+	marks          func() []store.Bookmark
+	timeline       *timelineView
+	ctrl           *player.Controller
+	chapters       func() []bili.VideoChapter
+	timelineDrops  func() []danmaku.AirdropPoint
+	seek           func(time.Duration)
+	undoAdvance    func()
+	canUndoAdvance func() bool
+	interval       *ui.Signal[loopRange]
 }
 
-const seekHeight = 20
+const seekHeight = 26
 
 func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 	c := a.ctrl
@@ -62,11 +64,13 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 	hoverText, hoverFrac, hovering := ui.NewSignal(""), ui.NewSignal(float32(0)), ui.NewSignal(false)
 	withHeat := ui.NewMemo(func() bool { return hasHeat(a.timeline.heat.Get(), c.Duration.Get()) })
 	height := s.Of(s.Height(seekHeight), s.When(withHeat.Get, s.Height(seekHeight+heatExtraHeight)))
-	timestamp := s.Of(theme.Micro, theme.Tabular, s.MinWidth(42), s.When(withHeat.Get, s.MarginTop(heatExtraHeight)))
+	timestamp := s.Of(theme.Micro, theme.Tabular, s.NoShrink(true), s.MinWidth(42), s.When(func() bool { return c.Duration.Get() >= time.Hour }, s.MinWidth(54)), s.When(withHeat.Get, s.MarginTop(heatExtraHeight)))
 	ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 		ui.Text(func() string { return stamp(second.Get()) }).Style(timestamp, s.TextColor(p.Text))
+		var dragging, inside bool
 		ui.Box().OnHover(func(in bool) {
-			if !in {
+			inside = in
+			if !in && !dragging {
 				hoverText.Set("")
 				hovering.Set(false)
 			}
@@ -75,7 +79,16 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 				a.seek(time.Duration(progress.Peek() * float64(c.Duration.Peek())))
 			})
 			bar.OnPointer(func(e ui.PointerEvent) {
-				// Keep the start of the track easy to grab. Require a deliberate overshoot.
+				switch e.Kind {
+				case ui.PointerPress:
+					dragging = e.Button == 0
+				case ui.PointerRelease, ui.PointerCancel:
+					dragging = false
+					if !inside || e.Kind == ui.PointerCancel {
+						hovering.Set(false)
+					}
+				}
+				// Require a deliberate overshoot.
 				if e.Kind == ui.PointerRelease && e.Button == 0 && e.X < -12 {
 					a.undoAdvance()
 				}
@@ -93,6 +106,9 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 						label = stamp(time.Duration(mark.Second)*time.Second) + " · 书签 " + mark.Note
 					}
 				}
+				if dragging && x < -12 && a.canUndoAdvance() {
+					label = "← 松开返回上一个视频"
+				}
 				hoverText.Set(label)
 				hovering.Set(true)
 				a.timeline.requestShots()
@@ -101,7 +117,7 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 			ui.Show(hovering.Get, func() {
 				pill := ui.Column().Label("进度预览")
 				size := pill.Size()
-				pill.Style(theme.FadeMotion(), s.Position(s.Absolute), s.Bottom(func() float32 { return barSize.Get().Height + 6 }), s.MaxWidth(s.Fill), s.Left(func() float32 {
+				pill.Style(theme.FadeMotion(), s.Position(s.Absolute), s.Bottom(func() float32 { return barSize.Get().Height + 6 }), s.MaxWidth(func() float32 { return max(1, min(218, barSize.Get().Width)) }), s.Left(func() float32 {
 					width, w := barSize.Get().Width, size.Get().Width
 					return max(0, min(width-w, width*hoverFrac.Get()-w/2))
 				}), s.Background(s.RGBA(20, 22, 29, .97)), s.Align(s.Center), s.Gap(5), s.Radius(theme.RadiusMD), s.Padding(6, 9), s.BorderWidth(1), s.BorderColor(p.OverlayBorder)).Children(func() {
@@ -174,6 +190,16 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 			if duration := a.ctrl.Duration.Peek(); duration > 0 {
 				d := duration.Seconds()
 				paintHeat(b, &heatPath, r, mid, p, a.timeline.heat.Peek(), duration)
+				if interval := a.interval.Peek(); interval.set {
+					x := r.X + r.W*float32(interval.from.Seconds()/d)
+					color := s.Hex("#FFD574")
+					b.Fill(ui.Rect{X: x - 1, Y: mid + 4, W: 2, H: 7}, color, 1)
+					if interval.to > interval.from {
+						end := r.X + r.W*float32(interval.to.Seconds()/d)
+						b.Fill(ui.Rect{X: x, Y: mid + 9, W: end - x, H: 2}, color, 1)
+						b.Fill(ui.Rect{X: end - 1, Y: mid + 4, W: 2, H: 7}, color, 1)
+					}
+				}
 				for _, pt := range a.timelineDrops() {
 					if pt.TriggerSec >= 0 && pt.TriggerSec < d {
 						if pt.Category != "" {
@@ -213,6 +239,7 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 		if a != nil {
 			a.chapters()
 			a.timeline.heat.Get()
+			a.interval.Get()
 			a.timelineDrops()
 			a.ctrl.Duration.Get()
 			a.ctrl.Buffered.Get()

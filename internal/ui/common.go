@@ -98,7 +98,7 @@ func ConfirmDialog(p theme.Palette, title, body string, run func()) func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			ui.Spacer()
 			ui.Button("取消").OnClick(func() { open.Set(false) })
-			ui.PrimaryButton("确认" + title).OnClick(func() { open.Set(false); run() })
+			ui.PrimaryButton(title).Style(s.Background(p.DangerFill), s.TextColor(p.OverlayText), s.Hover(s.Background(p.DangerHover))).OnClick(func() { open.Set(false); run() })
 		})
 	})
 	return func() { open.Set(true) }
@@ -121,6 +121,7 @@ func SettingsAction(label string, click func()) ui.Element {
 func PageFooter(p theme.Palette, loading, failed bool, load func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Height(60), s.Align(s.Center), s.Gap(8)).Children(func() {
 		if loading {
+			ui.Spinner().Style(s.Size(16), s.TextColor(p.AccentText))
 			ui.Text("加载中…").Style(theme.Caption, s.TextColor(p.TextMuted))
 			return
 		}

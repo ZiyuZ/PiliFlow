@@ -164,7 +164,7 @@ func (a *App) clearLibrary(sec tabs.BrowseSection, work func(context.Context) er
 	})
 }
 func (a *App) laterActions(p theme.Palette) {
-	ui.Button("清理已看").OnClick(func() { a.clearLibrary(tabs.SectionWatchLater, a.bili.ClearWatchedWatchLater) })
+	ui.Button("清理已看").OnClick(w.ConfirmDialog(p, "清理已看", "将从稍后再看中移出所有已看完的视频。", func() { a.clearLibrary(tabs.SectionWatchLater, a.bili.ClearWatchedWatchLater) }))
 	ui.Button("清空").OnClick(w.ConfirmDialog(p, "清空稍后再看", "将移出清单中的全部视频，此操作无法撤销。", func() { a.clearLibrary(tabs.SectionWatchLater, a.bili.ClearAllWatchLater) }))
 }
 func (a *App) fetchPause() {
@@ -211,11 +211,11 @@ func (a *App) historySearch(scroll *ui.ScrollState) {
 	}
 	ui.TextInput(input).Placeholder("搜索观看历史").OnSubmit(submit).Label("搜索观看历史").Style(s.Width(0), s.Grow(1), s.MaxWidth(300))
 	w.IconButton(w.Search, "搜索历史视频", submit)
-	ui.Checkbox(a.unfinished, "仅显示未看完").OnChange(func() { scroll.ScrollTo(0, 0) })
 	ui.Show(func() bool {
 		d := a.feeds[tabs.SectionHistory].state.Get()
 		return input.Get() != "" || d != nil && d.query != ""
 	}, func() { w.IconButton(w.X, "清除历史搜索", func() { input.Set(""); submit() }) })
+	ui.Checkbox(a.unfinished, "仅显示未看完").OnChange(func() { scroll.ScrollTo(0, 0) })
 }
 
 func (a *App) historyActions(p theme.Palette, scroll *ui.ScrollState) {
@@ -225,7 +225,7 @@ func (a *App) historyActions(p theme.Palette, scroll *ui.ScrollState) {
 	ui.DynamicOn(a.paused.Get, func(paused bool) {
 		label := "暂停记录"
 		if paused {
-			ui.Text("已暂停记录历史").Style(theme.Caption, s.Padding(5, 10), s.Radius(theme.RadiusPill), s.Background(s.Hex("#FEF3C7")), s.TextColor(s.Hex("#92400E")))
+			ui.Text("已暂停记录历史").Style(theme.Caption, s.Padding(5, 10), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
 			label = "恢复记录"
 		}
 		ui.Button(label).OnClick(a.togglePause)

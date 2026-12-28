@@ -79,18 +79,6 @@ func (c *cardAction) menu(sec tabs.BrowseSection) func(*w.Menu) {
 	a, v := c.app, c.video
 	return func(m *w.Menu) {
 		label := map[tabs.BrowseSection]string{tabs.SectionWatchLater: "移出稍后再看", tabs.SectionHistory: "删除此条历史", tabs.SectionFavorites: "移出此收藏夹"}[sec]
-		if label != "" {
-			m.Danger(label).OnClick(func() { a.removeLibraryItem(sec, v) })
-			m.Separator()
-		}
-		if v.AuthorMID > 0 {
-			m.Item("屏蔽该 UP 主").OnClick(func() { a.blockAuthor(v.AuthorMID, v.Author) })
-			m.Item("查看 UP 主空间").OnClick(func() { a.openUser(v.AuthorMID, v.Author, "") })
-		}
-		if v.BVID != "" {
-			m.Item("屏蔽该视频（BV）").OnClick(func() { a.blockVideo(v.BVID) })
-		}
-		m.Item("不感兴趣").OnClick(func() { a.dismissVideo(v) })
 		m.Item("立即观看").OnClick(func() { c.open(true) })
 		m.Item("后台新开标签页").OnClick(func() { c.open(false) })
 		a.nextMenuItem(m, v)
@@ -99,7 +87,25 @@ func (c *cardAction) menu(sec tabs.BrowseSection) func(*w.Menu) {
 			m.Checked("加入稍后再看", saved).Disabled(saved || v.BVID == "").OnClick(func() { a.addWatchLater(v) })
 		}
 		m.Separator()
+		if v.AuthorMID > 0 {
+			m.Item("查看 UP 主空间").OnClick(func() { a.openUser(v.AuthorMID, v.Author, "") })
+		}
 		a.videoMediaItems(m, v)
+		m.Separator()
+		m.Item("不感兴趣").OnClick(func() { a.dismissVideo(v) })
+		if v.BVID != "" || v.AuthorMID > 0 {
+			m.Submenu("内容屏蔽", func(m *w.Menu) {
+				if v.BVID != "" {
+					m.Danger("屏蔽该视频").OnClick(func() { a.blockVideo(v.BVID) })
+				}
+				if v.AuthorMID > 0 {
+					m.Danger("屏蔽该 UP 主").OnClick(func() { a.blockAuthor(v.AuthorMID, v.Author) })
+				}
+			})
+		}
+		if label != "" {
+			m.Danger(label).OnClick(func() { a.removeLibraryItem(sec, v) })
+		}
 	}
 }
 

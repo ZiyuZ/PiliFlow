@@ -150,17 +150,24 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 			a.topButton(p, scroll)
 			w.IconButton(w.RefreshCw, "刷新列表", refresh)
 		})
+		cols := func() int {
+			width := size.Get().Width - 2*theme.PagePadX
+			if kind == librarySubscriptions {
+				return a.cardColumns(width)
+			}
+			return a.posterColumns(width)
+		}
 		a.gridViewport(func() {
 			ui.DynamicOn(func() bool { return f.state.Get().hasItems() }, func(ready bool) {
 				if !ready {
 					ui.DynamicOn(f.state.Get, func(d *feedData) {
 						switch {
 						case d == nil || d.loading:
-							ui.Column().Style(a.feedContent()).Children(func() {
-								for range 3 {
-									w.CompactRowSkeleton(p)
-								}
-							})
+							if kind == librarySubscriptions {
+								skeletonGrid(a.feedContent(), cols, 12, func() { w.VideoCardSkeleton(p) })
+							} else {
+								skeletonGrid(a.feedContent(), cols, 16, func() { w.PosterCardSkeleton(p) })
+							}
 						case d.errText != "":
 							w.StateCard(p, w.Bookmark, "列表加载失败", d.errText, "重试", refresh)
 						case kind == librarySubscriptions:
@@ -172,7 +179,7 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 					return
 				}
 				layout := a.feedLayout(p, scroll, f, more)
-				cols := func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }
+				layout.Estimate = 320
 				if kind == librarySubscriptions {
 					a.subscriptionGrid(p, f, layout, cols)
 					return
@@ -191,9 +198,8 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 					if desc == "" {
 						desc = it.NewEP.Desc
 					}
-					c := w.Card{Title: it.Title, Author: desc, CoverURL: it.Cover, Duration: it.Badge}
-					action := a.bindCard(&c, v)
-					w.VideoCard(p, c, func(bg bool) { action.open(!bg) }).OnHover(action.hover)
+					c := w.Card{Title: it.Title, Author: desc, CoverURL: it.Cover, Duration: it.Badge, Poster: true, PosterScores: a.posterScores(it)}
+					a.renderSectionCard(p, v, c, "")
 				})
 			})
 		})

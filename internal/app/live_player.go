@@ -15,6 +15,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -231,7 +232,7 @@ func (a *App) liveBar(id tabs.TabID, p theme.Palette) {
 			}).Style(theme.Caption)
 			ui.Text(func() string { return countLabel(b.live.online.Get()) + " 人气" }).Style(theme.Caption, s.TextColor(p.TextMuted))
 			ui.Spacer()
-			w.IconButton(w.RefreshCw, "刷新流", func() { a.startLivePlayback(id, a.video(id)) }, s.Size(24))
+			w.IconButton(w.RefreshCw, "刷新流", func() { a.startLivePlayback(id, a.video(id)) }, s.Size(28))
 		})
 	})
 }
@@ -272,14 +273,20 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 				}
 				return rows
 			}, func(m row) int64 { return m.seq }, func(m row) {
-				ui.Row().Label(m.author+"  "+m.text).Style(theme.HoverMotion(), s.Padding(4, 8), s.Gap(6), s.Align(s.Start), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover))).Children(func() {
+				w.ContextMenu(ui.Row(), func(menu *w.Menu) {
+					menu.Item("复制弹幕").OnClick(func() { mygo.Clipboard.WriteText(m.text) })
+				}).Label(m.author+"  "+m.text).Style(theme.HoverMotion(), s.Padding(4, 8), s.Gap(6), s.Align(s.Start), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover))).Children(func() {
 					ui.Text(m.author).Style(theme.Caption, s.MaxWidth(90), s.MaxLines(1), s.TextColor(p.AccentText))
 					ui.Text(m.text).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill))
 				})
 			})
 		})
+		const followGap = 40
+		ui.Show(func() bool { return scroll.MaxY()-scroll.Y() > followGap }, func() {
+			w.ActionButton(ui.Button(""), w.ChevronDown, "回到最新").OnClick(func() { scroll.ScrollTo(0, scroll.MaxY()) }).Style(s.AlignSelf(s.Center))
+		})
 		ui.Watch(scroll.MaxY, func(y, old float32) {
-			if scroll.Y() >= old-40 {
+			if scroll.Y() >= old-followGap {
 				scroll.ScrollTo(0, y)
 			}
 		})

@@ -71,7 +71,7 @@ func (a *App) bangumiSettings(p theme.Palette) {
 					name = account.Username
 				}
 				a.settingRow("已连接 · "+name, "断开连接将删除本机保存的令牌。", func() {
-					ui.Button("断开连接").Disabled(g.busy.Get).OnClick(func() { a.updateBangumiAccount(disconnectBangumi) })
+					ui.Button("断开连接").Disabled(g.busy.Get).OnClick(w.ConfirmDialog(p, "断开连接", "将删除本机保存的 Bangumi 访问令牌。", func() { a.updateBangumiAccount(disconnectBangumi) }))
 				})
 				a.settingsToggle("看完后自动标记", "仅同步 Bangumi「在看」条目中能确定集数的正片，保留整部番剧的收藏状态。", func(c *store.Config) *bool { return &c.Bangumi.AutoMark })
 				return

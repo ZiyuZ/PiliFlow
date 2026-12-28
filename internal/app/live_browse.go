@@ -144,8 +144,9 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 					w.StateCard(p, w.Radio, title, d.errText, "重试", func() { reload(d.area) })
 					return
 				}
-				ui.Show(func() bool { d := f.state.Get(); return d == nil || d.loading }, func() { ui.Column().Style(a.feedContent()).Children(func() { w.VideoCardSkeleton(p) }) })
-				w.VirtualGrid(a.feedLayout(p, scroll, f, more), func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }, func() []bili.LiveRoom {
+				cols := func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }
+				ui.Show(func() bool { d := f.state.Get(); return d == nil || d.loading }, func() { skeletonGrid(a.feedContent(), cols, 12, func() { w.VideoCardSkeleton(p) }) })
+				w.VirtualGrid(a.feedLayout(p, scroll, f, more), cols, func() []bili.LiveRoom {
 					d := f.state.Get()
 					if d == nil || d.loading {
 						return nil

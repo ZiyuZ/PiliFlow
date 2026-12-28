@@ -10,6 +10,9 @@ import (
 
 func stamp(t time.Duration) string {
 	sec := int(t.Seconds())
+	if sec >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", sec/3600, sec/60%60, sec%60)
+	}
 	return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
 }
 

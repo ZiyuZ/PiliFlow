@@ -199,11 +199,7 @@ func (v *imageViewer) read() {
 }
 
 func (v *imageViewer) canvas() {
-	bottom := float32(76)
-	if len(v.Images) > 1 {
-		bottom = 128
-	}
-	v.stage = ui.Box().Label("完整图片").Style(s.Position(s.Absolute), s.Top(48), s.Bottom(s.Length(bottom)), s.Left(16), s.Right(16), s.Overflow(s.Clip), center)
+	v.stage = ui.Box().Label("完整图片").Style(s.Position(s.Absolute), s.Insets(0), s.Overflow(s.Clip), center)
 	if !theme.ReduceMotion.Peek() && v.Origin != (ui.Point{}) {
 		win := v.host.Size().Peek()
 		origin := s.Pose(s.Transform{X: v.Origin.X - win.Width/2, Y: v.Origin.Y - win.Height/2, ScaleX: .22, ScaleY: .22})
@@ -234,12 +230,12 @@ func (v *imageViewer) canvas() {
 		})
 	})
 	v.stage.OnScroll(func(e ui.ScrollEvent) bool {
-		v.wake()
 		if v.image.Peek() == nil || e.DY == 0 {
 			return true
 		}
 		f, t := v.frame(), v.transform.Peek()
 		if t.reading && e.Mods&ui.Ctrl == 0 {
+			v.visible.Set(false)
 			t.y -= e.DY
 			v.transform.Set(f.bounded(t))
 		} else {
@@ -250,6 +246,14 @@ func (v *imageViewer) canvas() {
 	var start ui.Point
 	var from imageTransform
 	var pressed, inside bool
+	var pending func()
+	cancelRead := func() {
+		if pending != nil {
+			pending()
+			pending = nil
+		}
+	}
+	ui.OnCleanup(cancelRead)
 	v.stage.OnPointer(func(e ui.PointerEvent) {
 		if e.Button != 0 && e.Kind != ui.PointerCancel {
 			return
@@ -257,6 +261,7 @@ func (v *imageViewer) canvas() {
 		f := v.frame()
 		switch e.Kind {
 		case ui.PointerPress:
+			cancelRead()
 			v.wake()
 			pressed = true
 			start = ui.Point{X: e.X, Y: e.Y}
@@ -287,7 +292,13 @@ func (v *imageViewer) canvas() {
 				if !inside {
 					v.close()
 				} else if f.long() {
-					v.read()
+					image, current := v.image.Peek(), v.transform.Peek()
+					pending = v.host.After(260*time.Millisecond, func() {
+						pending = nil
+						if image == v.image.Peek() && current == v.transform.Peek() {
+							v.read()
+						}
+					})
 				}
 			}
 			pressed, v.dragging = false, false

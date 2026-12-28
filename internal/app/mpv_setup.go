@@ -29,6 +29,7 @@ type mpvSetup struct {
 	progress               *ui.Signal[installer.Progress]
 	installed              *ui.Signal[updater.MPVBuild]
 	versionRequest         uint64
+	cancelDownload         context.CancelFunc
 	update                 *ui.Signal[engineUpdate]
 }
 
@@ -124,8 +125,11 @@ func (a *App) installMPV(local string) {
 	m.restartNeeded.Set(false)
 	m.failure.Set("")
 	m.progress.Set(installer.Progress{})
-	m.busy.Set(true)
 	ctx, dir, source := a.lifetime, m.dir, m.source
+	if local == "" {
+		ctx, m.cancelDownload = context.WithCancel(ctx)
+	}
+	m.busy.Set(true)
 	if build := m.downloadBuild(); build.Revision > 0 {
 		source = build.Source()
 	}
@@ -143,11 +147,16 @@ func (a *App) installMPV(local string) {
 			})
 		}
 		a.post(func() {
-			if ctx.Err() != nil || a.mpvSetup != m {
+			if a.lifetime.Err() != nil || a.mpvSetup != m {
 				return
 			}
+			cancelled := ctx.Err() != nil
+			if m.cancelDownload != nil {
+				m.cancelDownload()
+				m.cancelDownload = nil
+			}
 			m.busy.Set(false)
-			if errors.Is(err, context.Canceled) {
+			if err != nil && (cancelled || errors.Is(err, context.Canceled)) {
 				return
 			}
 			if err != nil {
@@ -206,6 +215,9 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 					}
 					return float64(v.Done) / float64(v.Total)
 				}).Style(s.Width(s.Fill), s.TextColor(p.Accent))
+				if cancel := m.cancelDownload; cancel != nil {
+					ui.Button("取消下载").OnClick(cancel)
+				}
 				return
 			}
 			ui.Show(m.restartNeeded.Get, func() { ui.Text(mpvLocked).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.Danger)) })
@@ -228,6 +240,14 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 				}
 			})
 		})
-		ui.Button("稍后再说").Style(s.AlignSelf(s.Center)).OnClick(func() { m.open.Set(false) })
+		ui.Button(func() string {
+			if m.busy.Get() {
+				return "后台继续"
+			}
+			if m.restartNeeded.Get() {
+				return "知道了"
+			}
+			return "稍后再说"
+		}).Style(s.AlignSelf(s.Center)).OnClick(func() { m.open.Set(false) })
 	})
 }

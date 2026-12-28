@@ -101,7 +101,7 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 			})
 		})
 		if a.auth.Peek().IsSignedIn() {
-			a.followFilters(p)
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, theme.PagePadX)).Children(func() { a.followFilters(p, centered) })
 		}
 		viewport := w.TrackFeed(ui.ScrollView(), scroll).Style(s.Size(s.Fill), s.Padding(10, theme.PagePadX, 24))
 		reading.viewport = viewport

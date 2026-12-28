@@ -27,4 +27,7 @@ func (thumb *SliderThumb) Paint(p *ui.Painter, x, y, w, h float32, face s.Color)
 		face = face.Alpha(1 - held)
 	}
 	p.Fill(box, face, radius)
+	if held == 0 {
+		p.Border(box, s.RGBA(0, 0, 0, .15), 1, radius)
+	}
 }

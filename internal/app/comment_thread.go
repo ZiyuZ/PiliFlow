@@ -73,7 +73,6 @@ func (a *App) thread(b *commentState) commentThread {
 }
 
 func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
-	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(8)).Children(func() { a.compose(p) })
 	divider := s.Of(s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline))
 	b := a.state
 	modes := []string{"全部"}
@@ -102,30 +101,30 @@ func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 			}
 		})
 	})
-	if scroll != nil {
-		ui.ScrollView().TrackScroll(scroll).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(p) })
-		return
-	}
-	ui.Column().Style(divider, s.Width(s.Fill), s.MarginTop(8), s.PaddingTop(12)).Children(func() {
-		ui.DynamicOn(b.comments.Get, func(list *commentList) {
-			if list == nil {
-				w.CommentSkeleton(p)
-				return
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-				ui.Text("评论").Style(theme.SectionTitle, s.TextColor(p.Text))
-				ui.Text(fmt.Sprint(list.total)).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
-				ui.Spacer()
-				w.SegmentedChoice(p, []string{"最热", "最新"}, ui.NewSignal(list.order), func(i int) {
-					if i != list.order {
-						b.scroll.ScrollTo(0, 0)
-						a.load(commentList{order: i, total: list.total})
-					}
-				}, 116).Label("评论排序")
+	if scroll == nil {
+		scroll = b.scroll
+		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
+			ui.DynamicOn(b.comments.Get, func(list *commentList) {
+				if list == nil {
+					w.CommentSkeleton(p)
+					return
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Text("评论").Style(theme.SectionTitle, s.TextColor(p.Text))
+					ui.Text(fmt.Sprint(list.total)).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
+					ui.Spacer()
+					w.SegmentedChoice(p, []string{"最热", "最新"}, ui.NewSignal(list.order), func(i int) {
+						if i != list.order {
+							b.scroll.ScrollTo(0, 0)
+							a.load(commentList{order: i, total: list.total})
+						}
+					}, 116).Label("评论排序")
+				})
 			})
 		})
-	})
-	a.commentRows(p)
+	}
+	ui.ScrollView().TrackScroll(scroll).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(p) })
+	ui.Column().Style(divider, s.Width(s.Fill), s.NoShrink(true), s.PaddingTop(8), s.Gap(6)).Children(func() { a.compose(p) })
 }
 
 func (a commentThread) commentContent(c bili.Comment, p theme.Palette) {
@@ -192,7 +191,7 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 	if root != 0 {
 		row = s.Of(s.Padding(4, 0))
 		if depth > 0 {
-			row = s.Of(row, s.MarginLeft(min(depth, 3)*12), s.PaddingLeft(8), s.BorderWidth(0, 0, 0, 1), s.BorderColor(p.HairlineStrong))
+			row = s.Of(row, s.MarginLeft(min(depth, 2)*10), s.PaddingLeft(8), s.BorderWidth(0, 0, 0, 1), s.BorderColor(p.HairlineStrong))
 		}
 	}
 	author := func() { a.openAuthor(c) }
@@ -229,12 +228,21 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 			m.Item("屏蔽该评论用户").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
 		}
 	}).Style(s.Align(s.Start), s.Gap(10), row).Children(func() {
-		ui.ButtonBase().Label("打开"+c.Author+"的主页").Style(s.Cursor(s.CursorPointer), s.Radius(theme.RadiusPill)).OnClick(author).Children(func() { w.Avatar(p, c.AuthorFace, c.Author, 34) })
+		ui.ButtonBase().Label("打开"+c.Author+"的主页").Style(s.Cursor(s.CursorPointer), s.Radius(theme.RadiusPill)).OnClick(author).Children(func() {
+			size := s.Length(34)
+			if root != 0 {
+				size = 24
+			}
+			w.Avatar(p, c.AuthorFace, c.Author, size)
+		})
 		ui.Column().Style(s.Width(0), s.MinWidth(0), s.Grow(1), s.Gap(5)).Children(func() {
 			ui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
 				ui.Text(c.Author).Style(theme.HoverMotion(), theme.Body, s.FontWeight(600), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText))).OnClick(author)
 				badge := func(label string) {
 					ui.Text(label).Style(theme.Micro, s.TextColor(p.AccentText), s.Background(p.AccentSoft), s.Padding(2, 5), s.Radius(8))
+				}
+				if c.AuthorMID > 0 && c.AuthorMID == b.upMID {
+					badge("UP 主")
 				}
 				if c.Pinned {
 					badge("置顶")
@@ -271,7 +279,7 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 					}
 				})
 				ui.Show(func() bool { return a.owns(c) }, func() {
-					action(nil, "删除").Style(s.TextColor(p.Danger)).OnClick(func() { a.change(c, root, true) })
+					action(nil, "删除").Style(s.TextColor(p.Danger)).OnClick(w.ConfirmDialog(p, "删除评论", "删除后无法恢复这条评论。", func() { a.change(c, root, true) }))
 				})
 			})
 			if root != 0 {

@@ -171,7 +171,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 						m.Item("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })
 						m.Item("屏蔽关键词（此文本）").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
 					}).OnClick(func() { a.seek(at) }).Children(func() {
-						ui.Text(stamp(at)).Style(theme.Mono, theme.Micro, theme.Tabular, s.Width(46), s.Shrink(0), s.TextColor(p.TextMuted), s.MaxLines(1))
+						ui.Text(stamp(at)).Style(theme.Mono, theme.Micro, theme.Tabular, s.Width(60), s.Shrink(0), s.TextColor(p.TextMuted), s.MaxLines(1))
 						ui.Text(item.DisplayText).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill), s.MaxLines(1))
 					})
 				}).RowHeight(28).Style(s.Size(s.Fill))
