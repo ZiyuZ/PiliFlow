@@ -52,8 +52,8 @@ type Client struct {
 }
 
 // riskCooldownDuration controls how long a path stays skipped after a
-// Bilibili risk-control response. Tests may shorten it.
-var riskCooldownDuration = 10 * time.Second
+// Bilibili risk-control response.
+const riskCooldownDuration = 10 * time.Second
 
 // ErrRateLimited is returned while an endpoint is in risk-control cooldown.
 var ErrRateLimited = &APIError{Code: -352, Message: "请求过于频繁，请稍后重试"}
@@ -95,7 +95,7 @@ func (c *Client) inCooldown(path string) bool {
 }
 
 func (c *Client) markCooldown(path string) {
-	if path == "" || riskCooldownDuration <= 0 {
+	if path == "" {
 		return
 	}
 	c.cdMu.Lock()

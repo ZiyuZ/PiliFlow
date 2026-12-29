@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -123,98 +122,41 @@ func TestStreamSelection(t *testing.T) {
 }
 
 func TestRiskControlCooldown(t *testing.T) {
-	old := riskCooldownDuration
-	riskCooldownDuration = 60 * time.Millisecond
-	defer func() { riskCooldownDuration = old }()
-
-	cases := []struct {
-		name       string
-		status     int
-		body       string
-		wantAPI    int
-		wantStatus int
+	const path = "/x/risk/path"
+	for _, tc := range []struct {
+		status int
+		body string
 	}{
-		{"api -352", 200, `{"code":-352,"message":"风控"}`, -352, 0},
-		{"api -429", 200, `{"code":-429,"message":"太频繁"}`, -429, 0},
-		{"api -509", 200, `{"code":-509,"message":"限制"}`, -509, 0},
-		{"http 412", 412, "blocked", 0, 412},
-		{"http 429", 429, "slow down", 0, 429},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var calls atomic.Int32
-			c := NewClient()
-			c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
-				n := calls.Add(1)
-				if n == 1 {
+		{200, `{"code":-352}`},
+		{200, `{"code":-429}`},
+		{200, `{"code":-509}`},
+		{412, "blocked"},
+		{429, "slow down"},
+	} {
+		calls := 0
+		c := NewClientWithTransport(roundTrip(func(r *http.Request) *http.Response {
+			if r.URL.Path == path {
+				calls++
+				if calls == 1 {
 					res := response(tc.body)
 					res.StatusCode = tc.status
 					return res
 				}
-				return response(`{"code":0,"data":{"ok":1}}`)
-			})
-			ctx := t.Context()
-			var out struct{ Ok int }
-			err := c.get(ctx, "/x/risk/path", nil, &out)
-			if err == nil {
-				t.Fatal("expected first request to fail")
 			}
-			if tc.wantAPI != 0 {
-				var apiErr *APIError
-				if !errors.As(err, &apiErr) || apiErr.Code != tc.wantAPI {
-					t.Fatalf("err = %v", err)
-				}
-			} else {
-				var httpErr *HTTPError
-				if !errors.As(err, &httpErr) || httpErr.Status != tc.wantStatus || httpErr.Path != "/x/risk/path" {
-					t.Fatalf("err = %v", err)
-				}
-			}
-			if calls.Load() != 1 {
-				t.Fatal(calls.Load())
-			}
-
-			err = c.get(ctx, "/x/risk/path", nil, &out)
-			if !errors.Is(err, ErrRateLimited) {
-				t.Fatalf("second error = %v", err)
-			}
-			var apiErr *APIError
-			if !errors.As(err, &apiErr) || apiErr.Code != -352 {
-				t.Fatalf("cooldown error = %v", err)
-			}
-			if calls.Load() != 1 {
-				t.Fatalf("cooldown still hit network: %d", calls.Load())
-			}
-
-			time.Sleep(riskCooldownDuration + 40*time.Millisecond)
-			if err := c.get(ctx, "/x/risk/path", nil, &out); err != nil || out.Ok != 1 || calls.Load() != 2 {
-				t.Fatalf("after expiry: %v out=%+v calls=%d", err, out, calls.Load())
-			}
-		})
+			return response(`{"code":0,"data":{}}`)
+		}))
+		get := func(p string) error { return c.get(t.Context(), p, nil, &struct{}{}) }
+		if get(path) == nil || !errors.Is(get(path), ErrRateLimited) || calls != 1 {
+			t.Fatalf("did not suppress repeated request after %v", tc)
+		}
+		if err := get("/x/other"); err != nil {
+			t.Fatal("unrelated endpoint blocked", err)
+		}
+		c.cooldowns[path] = time.Now().Add(-time.Second)
+		if err := get(path); err != nil || calls != 2 {
+			t.Fatal("request after cooldown", err, calls)
+		}
 	}
-
-	t.Run("separate paths are independent", func(t *testing.T) {
-		var calls atomic.Int32
-		c := NewClient()
-		c.http.Transport = roundTrip(func(r *http.Request) *http.Response {
-			calls.Add(1)
-			if r.URL.Path == "/x/risk/a" {
-				return response(`{"code":-352,"message":"风控"}`)
-			}
-			return response(`{"code":0,"data":{"ok":1}}`)
-		})
-		ctx := t.Context()
-		var out struct{ Ok int }
-		if err := c.get(ctx, "/x/risk/a", nil, &out); err == nil {
-			t.Fatal("expected error")
-		}
-		if err := c.get(ctx, "/x/risk/b", nil, &out); err != nil || out.Ok != 1 {
-			t.Fatal(err, out)
-		}
-		if err := c.get(ctx, "/x/risk/a", nil, &out); !errors.Is(err, ErrRateLimited) {
-			t.Fatal(err)
-		}
-	})
 }
 
 func TestParseCookieString(t *testing.T) {

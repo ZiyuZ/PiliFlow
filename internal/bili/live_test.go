@@ -113,62 +113,39 @@ func TestReconnectRefreshesLiveCredentials(t *testing.T) {
 	}
 }
 
-func TestWSConnCloseUnblocksBlockedWrite(t *testing.T) {
+func TestWSConnCloseUnblocksIO(t *testing.T) {
 	client, server := net.Pipe()
 	defer server.Close()
 	ws := &wsConn{conn: client, br: bufio.NewReader(client)}
-
-	started := make(chan struct{})
-	writeErr := make(chan error, 1)
-	go func() {
-		close(started)
-		writeErr <- ws.writeFrame(wsOpBinary, bytes.Repeat([]byte("x"), 128))
-	}()
-	<-started
-	time.Sleep(50 * time.Millisecond) // let the write block on the stalled peer
-
-	closed := make(chan error, 1)
-	go func() { closed <- ws.Close() }()
-	select {
-	case <-closed:
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("wsConn.Close blocked while a write was stalled")
-	}
-	select {
-	case err := <-writeErr:
-		if err == nil {
-			t.Fatal("blocked write unexpectedly succeeded after Close")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("blocked write did not unblock after Close")
-	}
-}
-
-func TestWSConnCloseUnblocksBlockedRead(t *testing.T) {
-	client, server := net.Pipe()
-	defer server.Close()
-	ws := &wsConn{conn: client, br: bufio.NewReader(client)}
-	readErr := make(chan error, 1)
+	done := make(chan error, 2)
+	go func() { done <- ws.writeFrame(wsOpBinary, []byte("x")) }()
 	go func() {
 		_, _, _, err := ws.readFrame()
-		readErr <- err
+		done <- err
 	}()
-	time.Sleep(30 * time.Millisecond)
 
-	closed := make(chan error, 1)
-	go func() { closed <- ws.Close() }()
-	select {
-	case <-closed:
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("wsConn.Close blocked while a read was stalled")
+	// net.Pipe is synchronous. Transfer just one byte of each header
+	// so both operations have started but neither frame can finish.
+	if err := server.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
 	}
-	select {
-	case err := <-readErr:
-		if err == nil {
-			t.Fatal("blocked read unexpectedly succeeded after Close")
+	if _, err := server.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.Write([]byte{0x82}); err != nil {
+		t.Fatal(err)
+	}
+	go ws.Close()
+	timeout := time.After(time.Second)
+	for range 2 {
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("incomplete frame succeeded")
+			}
+		case <-timeout:
+			t.Fatal("Close left a blocked read or write")
 		}
-	case <-time.After(time.Second):
-		t.Fatal("blocked read did not unblock after Close")
 	}
 }
 

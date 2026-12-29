@@ -360,9 +360,6 @@ func (p *PoolBackend) SetMaxSlots(n int) {
 	}
 }
 
-// SlotCount returns the number of live slots in the pool.
-func (p *PoolBackend) SlotCount() int { return len(p.slots) }
-
 func (p *PoolBackend) SetAudioOnly(on bool) {
 	p.audioOnly = on
 	if p.active != nil && p.active.backend != nil {
