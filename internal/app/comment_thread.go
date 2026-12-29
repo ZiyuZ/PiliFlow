@@ -130,7 +130,10 @@ func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 			})
 		})
 	}
-	ui.ScrollView().TrackScroll(scroll).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0)).Children(func() { a.commentRows(p) })
+	viewport := ui.ScrollView().TrackScroll(scroll).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0))
+	viewport.Children(func() {
+		ui.Column().Style(s.Width(s.Fill), w.ViewportMinHeight(viewport)).Children(func() { a.commentRows(p) })
+	})
 	ui.Column().Style(divider, s.Width(s.Fill), s.NoShrink(true), s.PaddingTop(8), s.Gap(6)).Children(func() { a.compose(p) })
 }
 
@@ -179,16 +182,13 @@ func (a commentThread) commentContent(c bili.Comment, p theme.Palette, menu func
 	w.PhotoGrid(len(c.Pictures), true, func(i int) { a.openLightbox(c.Pictures, i) }, func(i, side int) { w.RemoteImageContain(fullImageURL(c.Pictures[i]), side) })
 }
 
-func (a commentThread) commentRow(c bili.Comment, root int64, p theme.Palette) {
-	ui.Show(func() bool {
-		if a.blockedComment(c) {
-			return a.fold() && a.matches(c)
-		}
-		if a.matches(c) {
-			return true
-		}
-		return slices.ContainsFunc(c.Replies, func(r bili.Comment) bool { return (a.fold() || !a.blockedComment(r)) && a.matches(r) })
-	}, func() { a.visibleComment(c, root, 0, p) })
+func (a commentThread) matchesThread(c bili.Comment) bool {
+	if a.blockedComment(c) {
+		return a.fold() && a.matches(c)
+	}
+	return a.matches(c) || slices.ContainsFunc(c.Replies, func(r bili.Comment) bool {
+		return (a.fold() || !a.blockedComment(r)) && a.matches(r)
+	})
 }
 
 func (a commentThread) visibleComment(c bili.Comment, root int64, depth int, p theme.Palette) {
@@ -421,23 +421,27 @@ func (a commentThread) commentRows(p theme.Palette) {
 		thread  replyThread
 	}
 	var previous map[int64]*bili.Comment
-	ui.For(func() []row {
+	visible := ui.NewMemoFunc(func() []row {
 		list := b.comments.Get()
 		if list == nil {
 			return nil
 		}
 		next := make(map[int64]*bili.Comment, len(list.items))
-		rows := make([]row, len(list.items))
-		for i, c := range list.items {
+		rows := make([]row, 0, len(list.items))
+		for _, c := range list.items {
+			if !a.matchesThread(c) {
+				continue
+			}
 			ptr := previous[c.RPID]
 			if ptr == nil || !sameComment(*ptr, c) {
 				ptr = &c
 			}
-			rows[i].comment = ptr
+			r := row{comment: ptr}
 			next[c.RPID] = ptr
 			if thread := b.threads[c.RPID]; thread != nil {
-				rows[i].thread = *thread
+				r.thread = *thread
 			}
+			rows = append(rows, r)
 		}
 		previous = next
 		if order := b.localOrder.Get(); order != "默认顺序" {
@@ -459,22 +463,35 @@ func (a commentThread) commentRows(p theme.Palette) {
 			})
 		}
 		return rows
-	}, func(r row) int64 { return r.comment.RPID }, func(r row) { a.commentRow(*r.comment, 0, p) })
-	ui.DynamicOn(b.comments.Get, func(list *commentList) {
+	}, slices.Equal[[]row])
+	ui.For(visible.Get, func(r row) int64 { return r.comment.RPID }, func(r row) {
+		a.visibleComment(*r.comment, 0, 0, p)
+	})
+	ui.Dynamic(func() {
+		list := b.comments.Get()
 		if list == nil {
 			return
 		}
-		switch {
-		case list.loading:
+		if list.loading {
 			w.CommentSkeleton(p)
-		case list.err != nil || !list.next.Empty():
+			return
+		}
+		if list.err == nil && len(visible.Get()) == 0 {
+			switch {
+			case len(list.items) == 0:
+				w.EmptyState(p, w.Comments, "暂无评论")
+			case strings.TrimSpace(b.search.Get()) != "" || b.filter.Get() != "全部":
+				w.EmptyState(p, w.Search, "没有匹配的评论")
+			default:
+				w.EmptyState(p, w.EyeOff, "评论已全部过滤")
+			}
+		}
+		if list.err != nil || !list.next.Empty() {
 			icon, label := w.ChevronDown, "加载更多"
 			if list.err != nil {
 				icon, label = w.RefreshCw, "评论加载失败，点击重试"
 			}
-			w.ActionButton(ui.ButtonBase(), icon, label).Style(s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText)).OnClick(func() { a.load(*list) })
-		case len(list.items) == 0:
-			ui.Text("暂无评论").Style(theme.Caption, s.TextColor(p.TextMuted))
+			w.ActionButton(ui.ButtonBase(), icon, label).Style(s.AlignSelf(s.Center), s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText)).OnClick(func() { a.load(*list) })
 		}
 	})
 }

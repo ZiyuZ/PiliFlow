@@ -88,6 +88,24 @@ func CommentSkeleton(p theme.Palette) ui.Element {
 	})
 }
 
+// Scroll views measure children with unbounded height. Give their content
+// at least one viewport so a short list can center its empty state.
+func ViewportMinHeight(viewport ui.Element) s.Attr {
+	size := viewport.Size()
+	return s.MinHeight(func() float32 { return size.Get().Height })
+}
+
+// EmptyState fills the space left by a panel's toolbar and composer.
+// Unlike a page-level StateCard it needs no second surface inside a drawer.
+func EmptyState(p theme.Palette, icon *ui.SVG, label string) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0),
+		s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Padding(12),
+		s.TextColor(p.TextMuted), theme.FadeMotion()).Children(func() {
+		ui.Icon(icon).Style(s.Size(34), s.Opacity(.8))
+		ui.Text(label).Style(theme.Body, s.TextAlign(s.Center), s.MaxWidth(s.Percent(100)))
+	})
+}
+
 // StateCard is a centered empty, auth-gate or error-retry card with a soft
 // icon badge, title, muted subtitle and an optional primary action.
 func StateCard(p theme.Palette, icon *ui.SVG, title, subtitle, actionLabel string, onAction func(), actionIcon ...*ui.SVG) ui.Element {

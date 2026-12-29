@@ -122,7 +122,7 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 	ui.DynamicOn(mode, func(i int) {
 		if i == 1 {
 			if ui.Untrack(func() bool { return a.readingTab(id) }) {
-				ui.Text("播放后可查看字幕").Style(theme.Body, s.TextColor(p.TextMuted))
+				w.EmptyState(p, w.Captions, "播放后可查看字幕")
 				return
 			}
 			ui.DynamicOn(a.live.Get, func(b *playback) {
@@ -134,7 +134,7 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 		}
 		ui.DynamicOn(func() string { return a.bookmarkKey(id) }, func(key string) {
 			if key == "" {
-				ui.Text(func() string { return a.bookmarkUnavailable(id) }).Style(theme.Caption, s.TextColor(p.TextMuted))
+				ui.Dynamic(func() { w.EmptyState(p, w.Bookmark, a.bookmarkUnavailable(id)) })
 				return
 			}
 			input := ui.NewSignal("")
@@ -147,13 +147,13 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 				ui.TextInput(input).Placeholder("当前位置的备注（可选）").OnSubmit(add).Label("时间书签备注").Style(s.Width(0), s.Grow(1))
 				ui.Button("添加书签").OnClick(add)
 			})
-			ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.Gap(6)).Children(func() {
-				ui.Dynamic(func() {
-					rows := a.bookmarks.Get()[key]
-					if len(rows) == 0 {
-						ui.Text("播放时按 "+a.binding("bookmark")+" 即可标记当前时间").Style(theme.Caption, s.TextColor(p.TextMuted))
-						return
-					}
+			ui.Dynamic(func() {
+				rows := a.bookmarks.Get()[key]
+				if len(rows) == 0 {
+					w.EmptyState(p, w.Bookmark, "播放时按 "+a.binding("bookmark")+" 即可标记当前时间")
+					return
+				}
+				ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.Gap(6)).Children(func() {
 					for _, m := range rows {
 						at := time.Duration(m.Second) * time.Second
 						note := ui.NewSignal(m.Note)
@@ -217,30 +217,34 @@ func (a *App) transcript(b *playback, p theme.Palette) {
 	})
 	ui.Watch(query.Get, func(_, _ string) { scroll.ScrollTo(0, 0) })
 	ui.Watch(func() int64 { return track().activeSub.Get() }, func(_, _ int64) { scroll.ScrollTo(0, 0) })
-	ui.Text(func() string {
-		if b.vod.activeSub.Get() == 0 {
-			return "点「字幕」选择在线字幕或加载本地文件"
+	ui.DynamicOn(func() bool { return len(rows.Get()) == 0 }, func(empty bool) {
+		if empty {
+			ui.Dynamic(func() {
+				switch {
+				case b.vod.activeSub.Get() == 0:
+					w.EmptyState(p, w.Captions, "点「字幕」选择在线字幕或加载本地文件")
+				case track().subCues.Get() == nil:
+					ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Spinner().Label("正在加载字幕") })
+				case len(track().subCues.Get()) == 0:
+					w.EmptyState(p, w.Captions, "当前字幕为空")
+				default:
+					w.EmptyState(p, w.Search, "没有匹配的字幕")
+				}
+			})
+			return
 		}
-		cues := track().subCues.Get()
-		if cues == nil {
-			return "正在加载字幕…"
-		}
-		if len(cues) == 0 {
-			return "当前字幕为空"
-		}
-		count := len(rows.Get())
-		if count == 0 {
-			return "没有匹配的字幕，试试其他关键词"
-		}
-		if strings.TrimSpace(query.Get()) != "" {
-			return fmt.Sprintf("找到 %d 条 · 按回车跳到第一条", count)
-		}
-		return fmt.Sprintf("%d 条字幕 · 点击跳转", count)
-	}).Style(theme.Caption, s.TextColor(p.TextMuted))
-	ui.List(rows, func(l line) line { return l }, func(l line, _ ui.ListRow) {
-		ui.ButtonBase().Label("跳转到 "+l.Content).OnClick(func() { a.seek(seconds(l.From)) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Padding(8, 6), s.Gap(8), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)), s.Cursor(s.CursorPointer), s.When(func() bool { pos := a.ctrl.Progress.Get().Seconds(); return pos >= l.From && pos < l.To }, s.Background(p.AccentSoft))).Children(func() {
-			ui.Text(stamp(seconds(l.From))).Style(theme.Caption, theme.Tabular, s.TextColor(p.AccentText))
-			ui.Text(l.Content).Style(theme.Body, s.Width(0), s.Grow(1), s.TextColor(p.Text))
-		})
-	}).EstimatedRowHeight(44).TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1))
+		ui.Text(func() string {
+			count := len(rows.Get())
+			if strings.TrimSpace(query.Get()) != "" {
+				return fmt.Sprintf("找到 %d 条 · 按回车跳到第一条", count)
+			}
+			return fmt.Sprintf("%d 条字幕 · 点击跳转", count)
+		}).Style(theme.Caption, s.TextColor(p.TextMuted))
+		ui.List(rows, func(l line) line { return l }, func(l line, _ ui.ListRow) {
+			ui.ButtonBase().Label("跳转到 "+l.Content).OnClick(func() { a.seek(seconds(l.From)) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Padding(8, 6), s.Gap(8), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)), s.Cursor(s.CursorPointer), s.When(func() bool { pos := a.ctrl.Progress.Get().Seconds(); return pos >= l.From && pos < l.To }, s.Background(p.AccentSoft))).Children(func() {
+				ui.Text(stamp(seconds(l.From))).Style(theme.Caption, theme.Tabular, s.TextColor(p.AccentText))
+				ui.Text(l.Content).Style(theme.Body, s.Width(0), s.Grow(1), s.TextColor(p.Text))
+			})
+		}).EstimatedRowHeight(44).TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1))
+	})
 }

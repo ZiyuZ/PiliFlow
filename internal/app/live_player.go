@@ -261,26 +261,37 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 	scroll := ui.NewScrollState()
 	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(12, 14, 18), s.Gap(8)).Children(func() {
 		ui.Show(b.live.chatError.Get, func() { ui.Button("重新连接弹幕").OnClick(func() { a.connectLiveChat(b) }) })
-		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Gap(1)).Children(func() {
-			ui.Show(func() bool { return len(b.live.chat.Get()) == 0 }, func() { ui.Text("暂无直播弹幕").Style(theme.Caption, s.TextColor(p.TextMuted)) })
-			// A sequence keeps identical messages distinct as the 200-row window slides.
-			type row struct {
-				seq          int64
-				author, text string
+		ui.DynamicOn(func() bool { return len(b.live.chat.Get()) == 0 }, func(empty bool) {
+			if empty {
+				ui.DynamicOn(b.live.chatError.Get, func(failed bool) {
+					if failed {
+						ui.Spacer()
+						return
+					}
+					w.EmptyState(p, w.Danmaku, "暂无直播弹幕")
+				})
+				return
 			}
-			ui.For(func() []row {
-				messages := b.live.chat.Get()
-				rows := make([]row, len(messages))
-				for i, m := range messages {
-					rows[i] = row{b.live.chatSequence - int64(len(messages)-i), m.Author, m.Text}
+			ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Gap(1)).Children(func() {
+				// A sequence keeps identical messages distinct as the 200-row window slides.
+				type row struct {
+					seq          int64
+					author, text string
 				}
-				return rows
-			}, func(m row) int64 { return m.seq }, func(m row) {
-				w.ContextMenu(ui.Row(), func(menu *w.Menu) {
-					menu.Item("复制弹幕").OnClick(func() { mygo.Clipboard.WriteText(m.text) })
-				}).Label(m.author+"  "+m.text).Style(theme.HoverMotion(), s.Padding(4, 8), s.Gap(6), s.Align(s.Start), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover))).Children(func() {
-					ui.Text(m.author).Style(theme.Caption, s.MaxWidth(90), s.MaxLines(1), s.TextColor(p.AccentText))
-					ui.Text(m.text).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill))
+				ui.For(func() []row {
+					messages := b.live.chat.Get()
+					rows := make([]row, len(messages))
+					for i, m := range messages {
+						rows[i] = row{b.live.chatSequence - int64(len(messages)-i), m.Author, m.Text}
+					}
+					return rows
+				}, func(m row) int64 { return m.seq }, func(m row) {
+					w.ContextMenu(ui.Row(), func(menu *w.Menu) {
+						menu.Item("复制弹幕").OnClick(func() { mygo.Clipboard.WriteText(m.text) })
+					}).Label(m.author+"  "+m.text).Style(theme.HoverMotion(), s.Padding(4, 8), s.Gap(6), s.Align(s.Start), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover))).Children(func() {
+						ui.Text(m.author).Style(theme.Caption, s.MaxWidth(90), s.MaxLines(1), s.TextColor(p.AccentText))
+						ui.Text(m.text).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill))
+					})
 				})
 			})
 		})

@@ -127,7 +127,8 @@ func (a *App) settingsSearch(p theme.Palette, pages func()) {
 	})
 	ui.OnCleanup(func() { a.settingTarget.Set(settingHit{}) })
 	scroll := ui.NewScrollState()
-	ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.Gap(4)).Children(func() {
+	viewport := ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.Gap(4))
+	viewport.Children(func() {
 		ui.DynamicOn(func() string { return searchKey(query.Get()) }, func(q string) {
 			scroll.ScrollTo(0, 0)
 			first = settingHit{}
@@ -179,7 +180,7 @@ func (a *App) settingsSearch(p theme.Palette, pages func()) {
 				}
 			}
 			if first.query == "" {
-				ui.Text("没有匹配的设置").Style(theme.Caption, s.TextColor(p.TextMuted))
+				w.EmptyState(p, w.Search, "没有匹配的设置").Style(w.ViewportMinHeight(viewport))
 			}
 		})
 	})

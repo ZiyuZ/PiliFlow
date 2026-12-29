@@ -103,10 +103,10 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 		if a.auth.Peek().IsSignedIn() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, theme.PagePadX)).Children(func() { a.followFilters(p, centered) })
 		}
-		viewport := w.TrackFeed(ui.ScrollView(), scroll).Style(s.Size(s.Fill), s.Padding(10, theme.PagePadX, 24))
+		viewport := w.TrackFeed(ui.ScrollView(), scroll).Style(s.Size(s.Fill), s.Padding(0, theme.PagePadX))
 		reading.viewport = viewport
 		viewport.Children(func() {
-			ui.Column().Style(centered, s.Gap(theme.CardGap)).Children(func() {
+			ui.Column().Style(centered, w.ViewportMinHeight(viewport), s.Padding(10, 0, 24), s.Gap(theme.CardGap)).Children(func() {
 				// Wait for a real width before deciding whether the mark is in the first row.
 				ui.DynamicOn(func() int {
 					if size.Get().Width <= 0 {
@@ -369,8 +369,8 @@ func (a *App) dynamicPostGrid(p theme.Palette, get func() *feedData, filter, col
 		case d.errText != "" && !d.more:
 			w.StateCard(p, w.Dynamic, "动态加载失败", d.errText, "重试", func() { a.reload(tabs.SectionDynamic) })
 		default:
-			if g := grid.Get(); g.above == nil && g.below == nil {
-				ui.Text("暂无此类动态").Style(theme.Body, s.TextColor(p.TextMuted))
+			if g := grid.Get(); g.above == nil && g.below == nil && !d.loadingMore {
+				w.EmptyState(p, w.Dynamic, "暂无此类动态")
 			}
 			pageFooter(p, d, load)
 		}

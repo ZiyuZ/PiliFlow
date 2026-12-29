@@ -192,7 +192,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 		ui.DynamicOn(index, func(i int) {
 			if video.IsLive {
 				if ui.Untrack(func() bool { return a.readingTab(id) }) {
-					ui.Text("播放后可查看直播间信息和聊天").Style(theme.Body, s.TextColor(p.TextMuted), s.Padding(16))
+					w.EmptyState(p, w.Radio, "播放后可查看直播间信息和聊天")
 					return
 				}
 				ui.DynamicOn(a.live.Get, func(b *playback) {
@@ -214,8 +214,11 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 			if tab == tabs.DrawerTabOverview {
 				gap = 10
 			}
-			ui.ScrollView().Style(theme.PaneMotion(), s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() {
-				a.drawerBody(id, tab, p)
+			viewport := ui.ScrollView().Style(theme.PaneMotion(), s.Size(s.Fill))
+			viewport.Children(func() {
+				ui.Column().Style(s.Width(s.Fill), w.ViewportMinHeight(viewport), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() {
+					a.drawerBody(id, tab, p)
+				})
 			})
 		})
 	})
@@ -236,7 +239,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 			if b.isVOD() {
 				if b == a.reading.Peek() {
 					if tab == tabs.DrawerTabDanmaku {
-						ui.Text("播放后可查看和发送弹幕").Style(theme.Body, s.TextColor(p.TextMuted))
+						w.EmptyState(p, w.Danmaku, "播放后可查看和发送弹幕")
 						return
 					}
 					ui.OnCleanup(ui.Current().After(0, func() {
@@ -297,12 +300,15 @@ func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *
 		}
 		return out
 	}, slices.Equal[[]bili.VideoItem])
-	ui.Show(func() bool { return len(items()) > 0 && len(visible.Get()) == 0 }, func() {
-		ui.Text("视频已全部过滤").Style(theme.Caption, s.TextColor(p.TextMuted))
+	ui.DynamicOn(func() bool { return len(visible.Get()) == 0 }, func(empty bool) {
+		if empty {
+			w.EmptyState(p, w.EyeOff, "视频已全部过滤")
+			return
+		}
+		ui.List(visible, func(item bili.VideoItem) string { return item.BVID }, func(item bili.VideoItem, _ ui.ListRow) {
+			a.drawerVideoCard(snapshot(item), liveCard(item), item.Danmaku, label, p)
+		}).EstimatedRowHeight(88).Style(s.Width(s.Fill), s.Height(0), s.MinHeight(0), s.Grow(1)).TrackScroll(scroll)
 	})
-	ui.List(visible, func(item bili.VideoItem) string { return item.BVID }, func(item bili.VideoItem, _ ui.ListRow) {
-		a.drawerVideoCard(snapshot(item), liveCard(item), item.Danmaku, label, p)
-	}).EstimatedRowHeight(88).Style(s.Width(s.Fill), s.Height(0), s.MinHeight(0), s.Grow(1)).TrackScroll(scroll)
 }
 
 func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku int64, label string, p theme.Palette) {

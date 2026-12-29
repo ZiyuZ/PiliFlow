@@ -299,7 +299,7 @@ func (a *App) favDialog(b *playback, item bili.VideoItem, p theme.Palette) {
 				return
 			}
 			if len(r.items) == 0 {
-				ui.Text("暂无收藏夹")
+				w.EmptyState(p, w.FolderOpen, "暂无收藏夹").Style(s.MinHeight(136))
 				return
 			}
 			var matched map[int64]bool

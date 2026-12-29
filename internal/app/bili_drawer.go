@@ -35,7 +35,8 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				return
 			}
 			if len(r.items) == 0 {
-				ui.Text("暂无推荐").Style(muted)
+				w.EmptyState(p, w.Compass, "暂无推荐")
+				return
 			}
 			a.drawerVideos(func() []bili.VideoItem { return r.items }, "推荐", b.vod.relatedScroll, p)
 		})
@@ -103,7 +104,9 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				return
 			}
 			if len(d.Pages) == 0 {
-				ui.Text("暂无其他选集").Style(muted)
+				ui.Show(func() bool { return len(b.vod.chapters.Get()) == 0 }, func() {
+					w.EmptyState(p, w.ListVideo, "暂无其他选集")
+				})
 			}
 			if len(d.Pages) == 1 {
 				ui.Text("共 1 集").Style(muted)
@@ -153,7 +156,13 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					return
 				}
 				if len(r.items) == 0 {
-					ui.Show(func() bool { return !b.vod.dmFailed.Get() }, func() { ui.Text("暂无弹幕").Style(muted) })
+					ui.Show(func() bool { return !b.vod.dmFailed.Get() }, func() {
+						if len(r.raw.items) > 0 {
+							w.EmptyState(p, w.EyeOff, "弹幕已全部过滤")
+							return
+						}
+						w.EmptyState(p, w.Danmaku, "暂无弹幕")
+					})
 					return
 				}
 				header := s.Of(theme.Micro, s.TextColor(p.TextMuted))
@@ -178,7 +187,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			})
 		case tabs.DrawerTabComments:
 			if d.AID == 0 {
-				ui.Text("暂无评论").Style(muted)
+				w.EmptyState(p, w.Comments, "暂无评论")
 				return
 			}
 			if b == a.reading.Peek() {
@@ -196,7 +205,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 func (a *App) authorDrawer(b *playback, detail *bili.VideoDetail, p theme.Palette) {
 	muted := s.Of(theme.Caption, s.TextColor(p.TextMuted))
 	if detail.AuthorMID <= 0 {
-		ui.Text("暂无 UP 主信息").Style(muted)
+		w.EmptyState(p, w.User, "暂无 UP 主信息")
 		return
 	}
 	videos := b.vod.authorVideos
@@ -229,7 +238,7 @@ func (a *App) authorDrawer(b *playback, detail *bili.VideoDetail, p theme.Palett
 			return
 		}
 		if len(d.items) == 0 && !d.more {
-			ui.Text("暂无其他投稿").Style(muted)
+			w.EmptyState(p, w.Monitor, "暂无其他投稿")
 		}
 		pageFooter(p, d, load)
 	})

@@ -164,7 +164,7 @@ type followPage struct {
 }
 
 func (a *App) followList(p theme.Palette, closePanel func()) {
-	state := ui.NewSignal(&followPage{})
+	state := ui.NewSignal(&followPage{loading: true})
 	filter := ui.NewSignal(dynamicSource{})
 	input := ui.NewSignal("")
 	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
@@ -219,19 +219,21 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 	})
 	ui.OnCleanup(ui.Current().After(0, func() { load(false) }))
 	rows := ui.NewMemoFunc(func() []bili.Following { return state.Get().rows }, nil)
-	ui.List(rows, func(u bili.Following) int64 { return u.MID }, func(u bili.Following, _ ui.ListRow) {
-		sig := a.social.followed[u.MID]
-		if sig == nil {
-			sig = ui.NewSignal(true)
-			a.social.followed[u.MID] = sig
-		}
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(6)).Children(func() {
-			w.Avatar(p, u.Face, u.Name, 38)
-			ui.ButtonBase().Label(u.Name).Style(s.Grow(1), s.Width(0), s.Cursor(s.CursorPointer)).OnClick(func() { closePanel(); a.openUser(u.MID, u.Name, u.Face) }).Children(func() { ui.Text(u.Name).Style(theme.Body, s.MaxLines(1)) })
-			ui.Button("查看动态").Label("查看 " + u.Name + " 的动态").OnClick(func() { closePanel(); a.selectSource(dynamicSource{id: u.MID, name: u.Name}) })
-			a.followButton(u.MID, sig)
-		})
-	}).EstimatedRowHeight(60).Style(s.Width(s.Fill), s.Height(0), s.Grow(1)).TrackScroll(scroll)
+	ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
+		ui.List(rows, func(u bili.Following) int64 { return u.MID }, func(u bili.Following, _ ui.ListRow) {
+			sig := a.social.followed[u.MID]
+			if sig == nil {
+				sig = ui.NewSignal(true)
+				a.social.followed[u.MID] = sig
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(6)).Children(func() {
+				w.Avatar(p, u.Face, u.Name, 38)
+				ui.ButtonBase().Label(u.Name).Style(s.Grow(1), s.Width(0), s.Cursor(s.CursorPointer)).OnClick(func() { closePanel(); a.openUser(u.MID, u.Name, u.Face) }).Children(func() { ui.Text(u.Name).Style(theme.Body, s.MaxLines(1)) })
+				ui.Button("查看动态").Label("查看 " + u.Name + " 的动态").OnClick(func() { closePanel(); a.selectSource(dynamicSource{id: u.MID, name: u.Name}) })
+				a.followButton(u.MID, sig)
+			})
+		}).EstimatedRowHeight(60).Style(s.Width(s.Fill), s.Height(0), s.Grow(1)).TrackScroll(scroll)
+	})
 	ui.DynamicOn(state.Get, func(d *followPage) {
 		switch {
 		case d.err != nil:
@@ -239,7 +241,7 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 		case d.more || d.loading:
 			w.PageFooter(p, d.loading, false, func() { load(true) })
 		case len(d.rows) == 0:
-			ui.Text("没有找到关注的 UP 主").Style(theme.Caption, s.TextColor(p.TextMuted))
+			w.EmptyState(p, w.User, "没有找到关注的 UP 主")
 		}
 	})
 }
