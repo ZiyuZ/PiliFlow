@@ -761,7 +761,7 @@ func (a *App) loadRoute(b *playback, pos time.Duration) error {
 
 func (a *App) switchRoute(b *playback, st *streamInfo, video, audio int) {
 	if a.live.Peek() != b || b.ctx.Err() != nil || b.stream.Peek() != st || b.recovering ||
-		a.tabs.PlayingID.Peek() != b.id || video == b.videoIdx && audio == b.audioIdx {
+		a.tabs.PlayingID.Peek() != b.id || video == b.videoIdx && audio == b.audioIdx && !a.ctrl.Diag.Peek().Seeking {
 		return
 	}
 	a.rememberEnd(b.id)

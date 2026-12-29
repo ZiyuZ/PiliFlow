@@ -74,16 +74,53 @@ func (a *App) waitText() string {
 	case a.ctrl.Status.Get() == player.Buffering:
 		text = "正在缓冲"
 	case d.Seeking:
-		text = "正在跳转至 " + stamp(a.ctrl.Position.Get())
+		target := a.ctrl.Position.Get()
+		text = "正在跳转至 " + stamp(target)
+		// A DASH video stream can keep filling its cache while the
+		// separate audio request or the decoder is still catching up.
+		if d.CacheDurationSec > 0 && d.CacheEndSec > target.Seconds() {
+			if d.AudioOnly {
+				return text + " · 等待音频就绪…"
+			}
+			return text + " · 等待音视频就绪…"
+		}
 	case a.ctrl.Status.Get() == player.Loading:
 		text = "正在加载"
 	default:
 		return "正在等待播放恢复…"
 	}
 	if speed := cacheSpeed(d); speed != "" && (!d.Seeking || d.PausedForCache || d.CacheSpeedBps > 0) {
-		return text + " · " + speed
+		return text + " · 下载 " + speed
 	}
 	return text + "…"
+}
+
+// Scope the retry to one uninterrupted seek. A new target, a route change
+// or playback resuming removes the old action along with its timer.
+func (a *App) seekRetry(b *playback) {
+	type seek struct {
+		stream *streamInfo
+		target time.Duration
+	}
+	ui.DynamicOn(func() seek {
+		if !a.ctrl.Diag.Get().Seeking {
+			return seek{}
+		}
+		return seek{b.stream.Get(), a.ctrl.Position.Get()}
+	}, func(s seek) {
+		if s.stream == nil || s.stream.err != nil {
+			return
+		}
+		ready := ui.NewSignal(false)
+		ui.OnCleanup(ui.Current().After(5*time.Second, func() { ready.Set(true) }))
+		ui.Show(ready.Get, func() {
+			ui.Button("从这里重试").OnClick(func() {
+				if a.ctrl.Diag.Peek().Seeking && a.ctrl.Position.Peek() == s.target {
+					a.switchRoute(b, s.stream, b.videoIdx, b.audioIdx)
+				}
+			})
+		})
+	})
 }
 
 func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32, showWait func() bool) {
@@ -189,6 +226,9 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32,
 							}
 							return -1
 						}).Style(s.Width(168), s.TextColor(p.Accent))
+						if msg == "正在加载…" && b.isVOD() {
+							a.seekRetry(b)
+						}
 					})
 				}
 			})

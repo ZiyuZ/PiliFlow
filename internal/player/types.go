@@ -130,6 +130,9 @@ func (d Diagnostics) StutterDiagnosis(live bool) (StutterKind, string) {
 		}
 		return StutterNetwork, "网络缓冲不足"
 	}
+	if d.Seeking {
+		return StutterNone, "正在跳转，等待播放就绪"
+	}
 	if d.BufferingPct > 0 && d.BufferingPct < 100 {
 		return StutterNetwork, fmt.Sprintf("网络缓冲中（%d%%）", d.BufferingPct)
 	}
