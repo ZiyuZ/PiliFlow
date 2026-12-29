@@ -120,6 +120,7 @@ func (b *Backend) applyEvent(e *event) bool {
 			return false
 		}
 		b.started = false
+		b.diag.Seeking = false
 		if end.reason == 4 {
 			b.failure = b.lib.check("playback", end.code)
 		} else if end.reason == 0 {
@@ -127,6 +128,13 @@ func (b *Backend) applyEvent(e *event) bool {
 		}
 	case 8: // FILE_LOADED
 		b.loaded = true
+	case 20: // SEEK: decoding the target frame need not trigger paused-for-cache.
+		if b.loaded && !b.live {
+			b.diag.Seeking = true
+			b.resetCadence()
+		}
+	case 21: // PLAYBACK_RESTART, including a seek while paused
+		b.diag.Seeking = false
 	case 22: // PROPERTY_CHANGE
 		shouldWake = false
 		if e.user > 0 && e.user <= uint64(len(properties)) {
@@ -152,7 +160,7 @@ func (b *Backend) applyEvent(e *event) bool {
 				if b.diag.CacheSpeedKnown {
 					b.diag.CacheSpeedBps = *(*int64)(p.data)
 				}
-				return b.buffering || !b.loaded || !b.hasFrame && !b.diag.AudioOnly
+				return b.buffering || b.diag.Seeking || !b.loaded || !b.hasFrame && !b.diag.AudioOnly
 			}
 			if p.format == prop.format && p.data != nil {
 				b.changed(prop.name, p.data)
@@ -211,6 +219,9 @@ func (b *Backend) changed(k string, p unsafe.Pointer) {
 		b.diag.PausedForCache = v
 	case "eof-reached":
 		b.ended = *(*int32)(p) != 0
+		if b.ended {
+			b.diag.Seeking = false
+		}
 	case "width":
 		b.diag.Width = int(*(*int64)(p))
 	case "height":

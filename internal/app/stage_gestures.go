@@ -26,7 +26,7 @@ const (
 	ignored
 )
 
-func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() bool, right func() float32, singleClick func() (action func(), immediate bool)) {
+func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() bool, right func() float32, showWait func() bool, singleClick func() (action func(), immediate bool)) {
 	ctx, c := ui.Current(), a.ctrl
 	hud := ui.NewSignal("")
 	fast := ui.NewSignal(false)
@@ -228,7 +228,7 @@ func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() b
 		}
 	})
 	surface.Children(func() {
-		ui.Show(func() bool { return hud.Get() != "" }, func() {
+		ui.Show(func() bool { return hud.Get() != "" && (fast.Get() || !showWait()) }, func() {
 			ui.Row().IgnoreInput(true).Style(s.Position(s.Absolute), s.Insets(0), s.Justify(s.Center), s.Align(s.Center),
 				s.When(fast.Get, s.Top(28), s.Align(s.Start))).Children(func() {
 				// Offset the mixed digit and CJK baseline by one DIP for optical centering.

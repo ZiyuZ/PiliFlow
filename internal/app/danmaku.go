@@ -311,23 +311,39 @@ type laneSettings struct {
 }
 
 type danmakuClock struct {
-	clockPos, sample float64
-	lastTick         time.Time
-	playing          bool
+	clockPos, sample   float64
+	lastTick, sampleAt time.Time
+	playing, stalled   bool
 }
 
-func (c *danmakuClock) tick(now time.Time, actual, rate float64, playing bool) float64 {
-	dt := now.Sub(c.lastTick).Seconds()
+func (c *danmakuClock) tick(now time.Time, actual, rate float64, playing, waiting bool) float64 {
+	// A seek can publish its destination before the first frame is ready.
+	if waiting && !c.lastTick.IsZero() {
+		c.playing = false
+		return c.clockPos
+	}
+	wasStalled := c.stalled
+	if actual != c.sample || !c.playing {
+		c.sampleAt = now
+	}
+	// Interpolate between frames, but never run indefinitely on a stale sample.
+	c.stalled = playing && now.Sub(c.sampleAt) >= 100*time.Millisecond
 	switch {
 	case c.lastTick.IsZero():
 		c.clockPos = actual
-	case playing && c.playing:
-		c.clockPos += dt * rate
-		delta := actual - c.clockPos
-		if math.Abs(delta) > .45 {
+	case wasStalled && playing && c.playing && !c.stalled:
+		// Resume from the new frame without adding wall time spent waiting.
+		if actual < c.sample || actual > c.clockPos {
+			c.clockPos = actual
+		}
+	case playing && c.playing && !c.stalled:
+		dt := now.Sub(c.lastTick).Seconds()
+		predicted := c.clockPos + dt*rate
+		delta := actual - predicted
+		if actual < c.sample-.45 || delta > .45 {
 			c.clockPos = actual
 		} else {
-			c.clockPos += delta * min(1, dt*3)
+			c.clockPos = max(c.clockPos, predicted+delta*min(1, dt*3))
 		}
 	case actual != c.sample && (!c.playing || math.Abs(actual-c.clockPos) > .45):
 		c.clockPos = actual
@@ -372,16 +388,20 @@ func (a *App) danmaku(id tabs.TabID, right func() float32) {
 			// next admission, fixed-line expiry, transport change or seek.
 			var sample float64
 			var previousStatus player.BackendStatus
+			waiting := ui.NewMemo(func() bool { return b.isVOD() && c.Waiting() })
+			var wasWaiting bool
 			ui.Effect(func() {
 				status := c.Status.Get()
+				wait := waiting.Get()
 				pos := c.Position.Get().Seconds()
 				if b.isLive() {
 					pos = time.Since(b.live.startedAt).Seconds()
 				}
-				if status != previousStatus || incoming != nil && len(incoming.items) > 0 && !animating && (status != player.Playing || pos < sample || pos >= wakeAt) {
+				wake := status != player.Playing || clock.stalled && pos != sample || pos < sample || pos >= wakeAt
+				if status != previousStatus || wait != wasWaiting || incoming != nil && len(incoming.items) > 0 && !animating && wake {
 					el.Repaint()
 				}
-				sample, previousStatus = pos, status
+				sample, previousStatus, wasWaiting = pos, status, wait
 			})
 			var inset float32
 			ui.Effect(func() {
@@ -399,10 +419,14 @@ func (a *App) danmaku(id tabs.TabID, right func() float32) {
 				if r.W <= 0 || r.H <= 0 || incoming == nil || len(incoming.items) == 0 || !cfg.DanmakuEnabled || c.AudioOnly.Peek() {
 					return
 				}
-				playing := c.Status.Peek() == player.Playing
-				pos := clock.tick(time.Now(), c.Position.Peek().Seconds(), c.Rate.Peek(), playing)
+				wait := waiting.Peek()
+				playing := c.Status.Peek() == player.Playing && !wait
+				pos := c.Position.Peek().Seconds()
 				if b.isLive() {
 					pos = time.Since(b.live.startedAt).Seconds()
+				} else {
+					pos = clock.tick(time.Now(), pos, c.Rate.Peek(), playing, wait)
+					playing = playing && !clock.stalled
 				}
 				items := incoming.items
 				speed := danmakuSpeed(cfg.DanmakuSpeedScale)

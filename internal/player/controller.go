@@ -92,6 +92,17 @@ func NewController(backend Backend) *Controller {
 // VideoPlayer returns the MyGo player to pass to ui.Video.
 func (c *Controller) VideoPlayer() *ui.VideoPlayer { return c.player }
 
+// Waiting preserves the user's play/pause intent during a seek.
+func (c *Controller) Waiting() bool {
+	switch c.Status.Get() {
+	case Loading, Buffering:
+		return true
+	case Playing, Paused:
+		return c.Diag.Get().Seeking
+	}
+	return false
+}
+
 // Load replaces the active media, preserving volume, mute, rate and
 // audio-only settings, and starts playback.
 func (c *Controller) Load(src MediaSource) error {
@@ -562,10 +573,11 @@ func (c *Controller) syncDiagnostics(force bool) {
 	}
 	d.RecentDrops = c.recentDrops
 	old := c.Diag.Peek()
+	waiting := d.Seeking || c.Status.Peek() == Loading || c.Status.Peek() == Buffering
 	if force || resized || old.BackendName != d.BackendName || old.RenderPath != d.RenderPath ||
 		old.HWDec != d.HWDec || old.VideoCodec != d.VideoCodec || old.AudioOnly != d.AudioOnly ||
-		old.PausedForCache != d.PausedForCache || old.CacheEOF != d.CacheEOF ||
-		(c.Status.Peek() == Loading || c.Status.Peek() == Buffering) && (old.CacheSpeedBps != d.CacheSpeedBps || old.CacheSpeedKnown != d.CacheSpeedKnown) ||
+		old.Seeking != d.Seeking || old.PausedForCache != d.PausedForCache || old.CacheEOF != d.CacheEOF ||
+		waiting && (old.BufferingPct != d.BufferingPct || old.CacheSpeedBps != d.CacheSpeedBps || old.CacheSpeedKnown != d.CacheSpeedKnown) ||
 		!c.playing && (old.CacheDurationSec != d.CacheDurationSec || old.CacheEndSec != d.CacheEndSec) || old.RenderWidth != d.RenderWidth ||
 		old.RenderHeight != d.RenderHeight || old.VideoHidden != d.VideoHidden ||
 		now.Sub(c.lastDiagAt) >= 250*time.Millisecond {

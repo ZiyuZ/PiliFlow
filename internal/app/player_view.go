@@ -322,6 +322,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		}
 	})
 	stage.Children(func() {
+		showWait := a.streamWait(id)
 		ui.DynamicOn(func() int {
 			if a.pipOpen.Get() {
 				return 1
@@ -402,7 +403,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				}
 				return frame
 			}, footer.Get)
-			a.stageGestures(p, wake, cancelAdvance, drawerSpace.Get, func() (func(), bool) {
+			a.stageGestures(p, wake, cancelAdvance, drawerSpace.Get, showWait, func() (func(), bool) {
 				if _, overlay := layout(); open() && overlay {
 					return dismiss, true
 				}
@@ -412,7 +413,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				return nil, false
 			})
 		})
-		a.streamStatus(id, p, drawerSpace.Get)
+		a.streamStatus(id, p, drawerSpace.Get, showWait)
 		ui.Show(func() bool { return a.tabs.ActiveID.Get() == id && a.tabs.PlayingID.Get() != id && a.live.Get() == nil }, func() {
 			v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
 			coverBackdrop(p, func() string { return v.CoverURL })

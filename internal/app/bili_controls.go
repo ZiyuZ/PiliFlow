@@ -16,18 +16,79 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32) {
+// Delay the HUD for cache hits. If the engine still says "playing", check
+// for a stopped clock without scheduling a new timer on every frame.
+func (a *App) streamWait(id tabs.TabID) func() bool {
+	ctx, c := ui.Current(), a.ctrl
+	visible := ui.NewSignal(false)
+	stalledAt := ui.NewSignal(time.Duration(-1))
+	ui.Watch(a.live.Get, func(b, _ *playback) {
+		visible.Set(false)
+		stalledAt.Set(-1)
+		if b == nil || b.id != id {
+			return
+		}
+		ui.Watch(func() player.BackendStatus {
+			if c.Waiting() {
+				return player.Buffering
+			}
+			return c.Status.Get()
+		}, func(status, _ player.BackendStatus) {
+			visible.Set(false)
+			stalledAt.Set(-1)
+			if status == player.Buffering {
+				ui.OnCleanup(ctx.After(180*time.Millisecond, func() { visible.Set(true) }))
+				return
+			}
+			if !b.isVOD() || status != player.Playing {
+				return
+			}
+			last := time.Duration(-1)
+			var check, cancel func()
+			check = func() {
+				pos := c.Position.Peek()
+				if pos == last {
+					stalledAt.Set(pos)
+				} else {
+					stalledAt.Set(-1)
+				}
+				last = pos
+				cancel = ctx.After(750*time.Millisecond, check)
+			}
+			check()
+			ui.OnCleanup(func() { cancel() })
+		})
+	})
+	return func() bool {
+		pos := stalledAt.Get()
+		return visible.Get() || pos >= 0 && pos == c.Position.Get()
+	}
+}
+
+func (a *App) waitText() string {
+	d := a.ctrl.Diag.Get()
+	var text string
+	switch {
+	case a.ctrl.Status.Get() == player.Buffering:
+		text = "正在缓冲"
+	case d.Seeking:
+		text = "正在跳转至 " + stamp(a.ctrl.Position.Get())
+	case a.ctrl.Status.Get() == player.Loading:
+		text = "正在加载"
+	default:
+		return "正在等待播放恢复…"
+	}
+	if speed := cacheSpeed(d); speed != "" && (!d.Seeking || d.PausedForCache || d.CacheSpeedBps > 0) {
+		return text + " · " + speed
+	}
+	return text + "…"
+}
+
+func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32, showWait func() bool) {
 	ui.DynamicOn(a.live.Get, func(b *playback) {
 		if b == nil || b.id != id {
 			return
 		}
-		buffering := ui.NewSignal(false)
-		ui.Watch(func() bool { st := a.ctrl.Status.Get(); return st == player.Loading || st == player.Buffering }, func(on, _ bool) {
-			buffering.Set(false)
-			if on {
-				ui.OnCleanup(ui.Current().After(180*time.Millisecond, func() { buffering.Set(true) }))
-			}
-		})
 		ui.DynamicOn(func() string {
 			st := b.stream.Get()
 			if st == nil {
@@ -63,8 +124,8 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32)
 			if st.err != nil || a.ctrl.Status.Get() == player.Error {
 				return "无法播放视频"
 			}
-			if buffering.Get() {
-				return "正在缓冲…"
+			if showWait() {
+				return "正在加载…"
 			}
 			return ""
 		}, func(msg string) {
@@ -110,14 +171,18 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32)
 				} else {
 					ui.Column().Style(s.Align(s.Center), s.Gap(10), s.Background(p.OverlaySurface), s.Padding(14, 20), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
 						ui.Text(func() string {
-							if msg == "正在缓冲…" {
-								if speed := cacheSpeed(a.ctrl.Diag.Get()); speed != "" {
-									return "正在缓冲 · " + speed
-								}
+							if msg == "正在加载…" {
+								return a.waitText()
 							}
 							return msg
 						}).Style(theme.Body, theme.Tabular, s.TextColor(p.Text))
-						ui.ProgressBar(func() float64 { return -1 }).Style(s.Width(168), s.TextColor(p.Accent))
+						ui.ProgressBar(func() float64 {
+							d := a.ctrl.Diag.Get()
+							if d.PausedForCache && d.BufferingPct > 0 && d.BufferingPct < 100 {
+								return float64(d.BufferingPct) / 100
+							}
+							return -1
+						}).Style(s.Width(168), s.TextColor(p.Accent))
 					})
 				}
 			})

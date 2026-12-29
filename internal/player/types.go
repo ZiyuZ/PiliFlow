@@ -116,6 +116,7 @@ type Diagnostics struct {
 	CacheSpeedKnown      bool
 	BufferingPct         int
 	PausedForCache       bool
+	Seeking              bool
 	VideoBitrateBps      float64
 	AudioOnly            bool
 	VideoHidden          bool
