@@ -356,20 +356,19 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					a.danmakuPreview()
 					floatSlider(a, p, "滚动速度", "窗口和全屏保持相同速度，长短弹幕同速滚动", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
 					floatSlider(a, p, "显示区域", "占视频画面高度的比例", w.SliderInputOptions{Min: 10, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuArea })
-					a.settingRow("同屏密度上限", "设为 0 时不限数量。设置上限时最少为 10 条。", func() {
-						w.SliderInput(p, w.SliderInputOptions{Label: "同屏密度上限", Min: 0, Max: 100, Step: 5, Unit: "条", ZeroLabel: "不限", Value: func() float64 { return float64(a.cfg.Get().Player.DanmakuDensity) }, OnChange: func(v float64) {
-							a.change(func(c *store.Config) {
-								if v > 0 && v < 10 {
-									if c.Player.DanmakuDensity == 0 {
-										v = 10
-									} else {
-										v = 0
-									}
+					const density = "同屏密度上限"
+					a.markSetting(w.SliderSetting(p, "设为 0 时不限数量。设置上限时最少为 10 条。", w.SliderInputOptions{Label: density, Min: 0, Max: 100, Step: 5, Unit: "条", ZeroLabel: "不限", Value: func() float64 { return float64(a.cfg.Get().Player.DanmakuDensity) }, OnChange: func(v float64) {
+						a.change(func(c *store.Config) {
+							if v > 0 && v < 10 {
+								if c.Player.DanmakuDensity == 0 {
+									v = 10
+								} else {
+									v = 0
 								}
-								c.Player.DanmakuDensity = int(v)
-							})
-						}})
-					})
+							}
+							c.Player.DanmakuDensity = int(v)
+						})
+					}}), density, false)
 				})
 				group("弹幕合并与空降", func() {
 					toggle("合并重复弹幕", "将短时间内的相似弹幕合为一条，并显示重复次数", func(c *store.Config) *bool { return &c.Player.DanmakuMerge })
@@ -506,14 +505,14 @@ func intSlider(a *App, p theme.Palette, title, desc string, opts w.SliderInputOp
 	opts.Label = title
 	opts.Value = func() float64 { c := a.cfg.Get(); return float64(*field(&c)) }
 	opts.OnChange = func(v float64) { a.change(func(c *store.Config) { *field(c) = int(math.Round(v)) }) }
-	a.settingRow(title, desc, func() { w.SliderInput(p, opts) })
+	a.markSetting(w.SliderSetting(p, desc, opts), title, false)
 }
 
 func floatSlider(a *App, p theme.Palette, title, desc string, opts w.SliderInputOptions, factor float64, field func(*store.Config) *float64) {
 	opts.Label = title
 	opts.Value = func() float64 { c := a.cfg.Get(); return *field(&c) * factor }
 	opts.OnChange = func(v float64) { a.change(func(c *store.Config) { *field(c) = v / factor }) }
-	a.settingRow(title, desc, func() { w.SliderInput(p, opts) })
+	a.markSetting(w.SliderSetting(p, desc, opts), title, false)
 }
 
 func (a *App) accentSettings(p theme.Palette) {

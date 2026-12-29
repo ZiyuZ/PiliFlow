@@ -122,26 +122,26 @@ func settingSlider(p theme.Palette, value *ui.Signal[float64], opts SliderInputO
 			ticks = n
 		}
 	}
-	return el.Draw(func(b *ui.Painter, r ui.Rect) {
+	return el.Style(s.Height(30)).Draw(func(b *ui.Painter, r ui.Rect) {
 		// StepSlider maps the value range between the centers of its 20 DIP knob.
 		const width = 20
 		span := r.W - width
 		fraction := float32((value.Peek() - opts.Min) / (opts.Max - opts.Min))
-		x, y := r.X+width/2+span*max(0, min(1, fraction)), r.Y+10
+		x, y := r.X+width/2+span*max(0, min(1, fraction)), r.Y+r.H/2
 		track := ui.Rect{X: r.X, Y: y - 3, W: r.W, H: 6}
 		b.Fill(track, p.Hairline, 3)
 		track.W = x - r.X
 		b.Fill(track, p.Accent, 3)
 		for i := range ticks {
 			dx := span * float32(i) / float32(max(1, ticks-1))
-			b.Fill(ui.Rect{X: r.X + width/2 + dx - .5, Y: y + 12, W: 1, H: 6}, p.TextMuted.Alpha(.6), 0)
+			b.Fill(ui.Rect{X: r.X + width/2 + dx - .5, Y: y + 10, W: 1, H: 5}, p.TextMuted.Alpha(.6), 0)
 		}
 		thumb.Paint(b, x, y, width, 16, s.RGB(255, 255, 255))
 	})
 }
 
-// SliderInput snaps dragging to Step, but accepts typed values to Decimals.
-func SliderInput(p theme.Palette, opts SliderInputOptions) {
+// SliderSetting snaps dragging to Step, but accepts typed values to Decimals.
+func SliderSetting(p theme.Palette, desc string, opts SliderInputOptions) ui.Element {
 	if opts.Width <= 0 {
 		opts.Width = 160
 	}
@@ -184,35 +184,45 @@ func SliderInput(p theme.Palette, opts SliderInputOptions) {
 		}
 		change(v)
 	}
-	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-		settingSlider(p, value, opts).Label(opts.Label).Style(s.Width(s.Length(opts.Width))).OnChange(func() { invalid.Set(false); change(value.Peek()) })
-		field := ui.TextInput(input).OnSubmit(commit).Label(opts.Label+"数值").OnFocusLeave(commit).Style(theme.HoverMotion(), theme.Body, theme.Tabular, s.Width(58), s.Height(30), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.Text), s.Hover(s.BorderColor(p.TextMuted)), s.Focused(s.BorderColor(p.Accent)))
-		hint := fmt.Sprintf("可输入 %s 至 %s%s", format(opts.Min), format(opts.Max), opts.Unit)
-		if opts.ZeroLabel != "" {
-			hint += "，0 表示" + opts.ZeroLabel
-			field.Placeholder(opts.ZeroLabel)
-			if len([]rune(opts.ZeroLabel)) > 3 {
-				field.Style(s.Width(88))
+	const fieldWidth = 84
+	return settingsRow(opts.Label, desc, opts.Width+8+fieldWidth, func() {
+		settingSlider(p, value, opts).Label(opts.Label).Style(s.Width(0), s.Grow(1)).OnChange(func() { invalid.Set(false); change(value.Peek()) })
+		ui.Row().Style(s.Width(fieldWidth), s.Height(30), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+			field := ui.TextInput(input).OnSubmit(commit).Label(opts.Label+"数值").OnFocusLeave(commit).Style(theme.HoverMotion(), theme.Body, theme.Tabular, s.Size(s.Fill), s.MinWidth(0), s.Padding(0, 4), s.TextAlign(s.Center), s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(p.Hairline), s.TextColor(p.Text), s.Hover(s.BorderColor(p.TextMuted)), s.Focused(s.BorderColor(p.Accent)))
+			hint := fmt.Sprintf("可输入 %s 至 %s%s", format(opts.Min), format(opts.Max), opts.Unit)
+			if opts.ZeroLabel != "" {
+				hint += "，0 表示" + opts.ZeroLabel
+				field.Placeholder(opts.ZeroLabel)
 			}
-		}
-		field.Tooltip(hint).Style(s.When(invalid.Get, s.BorderColor(p.Danger)))
-		ui.Text(func() string {
-			if opts.ZeroLabel != "" && value.Get() == 0 {
-				return ""
+			field.Tooltip(hint).Style(s.When(invalid.Get, s.BorderColor(p.Danger)))
+			if unit := strings.TrimSpace(opts.Unit); unit != "" {
+				showUnit := func() bool { return opts.ZeroLabel == "" || value.Get() != 0 }
+				field.Style(s.When(showUnit, s.Padding(0, 26, 0, 6)))
+				ui.Show(showUnit, func() {
+					ui.Row().IgnoreInput(true).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(8), s.Align(s.Center)).Children(func() {
+						ui.Text(unit).Style(theme.Caption, s.TextColor(p.TextMuted))
+					})
+				})
 			}
-			return opts.Unit
-		}).Style(theme.Caption, s.TextColor(p.TextMuted), s.MinWidth(20), s.NoShrink(true))
+		})
 	})
 }
 
 func SettingsRow(title, desc string, control func()) ui.Element {
+	return settingsRow(title, desc, 0, control)
+}
+
+func settingsRow(title, desc string, preferredWidth float32, control func()) ui.Element {
 	row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(48), s.Align(s.Center), s.Padding(8, 16), s.Gap(12))
 	room := row.Size()
 	var actions func() ui.Size
 	stacked := func() bool {
 		const labelWidth, insets, gap = 158, 32, 12
-		width := room.Get().Width
-		return actions != nil && width < actions().Width+labelWidth+insets+gap
+		width := preferredWidth
+		if width == 0 && actions != nil {
+			width = actions().Width
+		}
+		return room.Get().Width < width+labelWidth+insets+gap
 	}
 	row.Style(s.When(stacked, s.Direction(s.Vertical), s.Align(s.Start), s.Gap(8)))
 	return row.Children(func() {
@@ -223,7 +233,11 @@ func SettingsRow(title, desc string, control func()) ui.Element {
 			}
 		})
 		buttons := ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MaxWidth(s.Fill), s.NoShrink(true), s.Wrap(true))
-		actions = buttons.Size().Get
+		if preferredWidth > 0 {
+			buttons.Style(s.Width(s.Length(preferredWidth)), s.Wrap(false), s.When(stacked, s.Width(s.Fill)))
+		} else {
+			actions = buttons.Size().Get
+		}
 		buttons.Children(control)
 	})
 }
