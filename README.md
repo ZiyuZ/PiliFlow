@@ -1,69 +1,58 @@
 <div align="center">
 
-  <img src="resources/icon.png" width="112" alt="PiliFlow Logo">
+  <img src="resources/icon.png" width="100" alt="PiliFlow">
 
 # PiliFlow
 
-**原生多标签页哔哩哔哩桌面客户端**
+**Windows 上的多标签页哔哩哔哩客户端**
 
-[![Platform](https://img.shields.io/badge/platform-Windows-181b22?style=flat-square)](#)
-[![Go](https://img.shields.io/badge/Go-1.27%2B-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
-[![MyGo](https://img.shields.io/badge/UI-MyGo%20Native-fb7299?style=flat-square)](https://github.com/egoist/mygo)
-[![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
+[下载 Windows x64 版](https://github.com/ZiyuZ/PiliFlow/releases/latest/download/PiliFlow.exe) · [发行说明](https://github.com/ZiyuZ/PiliFlow/releases/latest) · [使用指南](docs/usage.md) · [问题与建议](https://github.com/ZiyuZ/PiliFlow/issues/new/choose)
 
 </div>
 
----
-
-PiliFlow 是一个基于 [MyGo](https://github.com/egoist/mygo) 构建的第三方哔哩哔哩桌面客户端，面向 Windows。
-
-> [!WARNING]
-> PiliFlow 目前处于 **Beta 测试阶段**，部分功能尚不稳定，可能出现播放异常、闪退或设置丢失。欢迎通过 [Issues](https://github.com/ZiyuZ/PiliFlow/issues) 反馈问题。
+PiliFlow 是一款开源的第三方桌面客户端，使用 [MyGo](https://github.com/egoist/mygo) 构建原生界面，由 libmpv 负责播放。你可以一边浏览动态，一边把感兴趣的视频在后台打开，拖动标签页排好顺序，再连续播放。下次启动时，还能恢复标签页和观看进度。
 
 ## 界面预览
 
-> 以下预览图使用示例数据渲染。
-
-![首页多标签浏览](docs/screenshots/home.jpg)
+![在首页浏览推荐，同时保留已打开的视频标签页](docs/screenshots/home.jpg)
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/player.jpg" alt="播放页与自适应抽屉"></td>
-    <td width="50%"><img src="docs/screenshots/dynamic.jpg" alt="动态瀑布流"></td>
+    <td width="50%"><img src="docs/screenshots/player.jpg" alt="播放视频时在右侧抽屉浏览内容"></td>
+    <td width="50%"><img src="docs/screenshots/dynamic.jpg" alt="以瀑布流浏览关注动态"></td>
   </tr>
 </table>
 
-## 主要特性
+<sub>界面预览使用示例数据。</sub>
 
-- **多标签浏览与连播队列**：支持快捷搜索与跳转、后台打开、拖拽排序、会话恢复与观看进度记录。支持番剧与影视连播，也可将动态、稍后再看、收藏夹或合集加入队列，切回浏览页时可继续听音。
-- **自适应播放抽屉**：右侧抽屉整合简介、评论、选集、推荐、UP 主投稿、弹幕与队列，支持自适应、挤压与覆盖模式，同时提供桌面画中画、界面缩放、画面比例、循环模式、定时关闭与快捷键自定义。
-- **仅音频与章节模式**：支持仅音频播放，自动读取视频分段章节作为曲目列表并按段跳转或循环，集成 Windows 系统媒体控制（SMTC）与托盘常驻。
-- **弹幕合并与本地空降**：内置相似弹幕合并、同屏密度限制及关键词/正则/发送者屏蔽；纯本地提取弹幕与评论中的时间点提示，在进度条标记并支持一键跳转。
-- **直播、动态与内容管理**：支持关注及分区直播、实时弹幕与清晰度切换。提供动态瀑布流、图片查看器、关注管理、消息中心、收藏夹、追番追剧、稍后再看、观看历史与全站搜索，支持内容屏蔽与无痕模式。
-- **纯 Go 原生与硬件解码**：无内置浏览器主界面，配合裁剪版 `libmpv` 进行硬件解码渲染；提供一键「性能模式」降低图形开销，登录凭据保存在系统凭据管理器中。
+## 主要功能
 
-更详细的操作技巧、快捷键与进阶设置请查看 [使用指南](docs/usage.md)。
+- **浏览与收藏**　在首页、动态和 UP 主空间发现视频，查看直播、番剧和影视，管理收藏夹与稍后再看。
+- **多标签连播**　用快捷搜索找到视频或切到已打开的标签页，按标签顺序连播，也可以从合集、动态或收藏夹开始播放。
+- **边看边查**　在右侧抽屉查看简介、评论和选集。搜索字幕全文，点击结果跳到对应画面，给重要片段加上书签。
+- **弹幕与字幕**　合并重复弹幕，按关键词、正则或发送者过滤。支持双语字幕和本地字幕，弹幕可自动避让字幕。
+- **桌面播放**　支持硬件解码、画中画、仅音频模式和 Windows 媒体控制。可自定义侧边栏、快捷键与倍速规则。
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/ZiyuZ/PiliFlow/releases) 下载 `PiliFlow.exe`，首次打开时选择运行方式。
+下载 [PiliFlow.exe](https://github.com/ZiyuZ/PiliFlow/releases/latest/download/PiliFlow.exe)，首次打开时选择运行方式。安装版和便携版使用同一个文件。
 
-- **安装到系统**　默认安装至 `%LOCALAPPDATA%\PiliFlow`，自动准备播放引擎并添加开始菜单入口。
-- **便携运行**　将文件放进独立文件夹再打开，程序会在原地展开。首次播放时可按提示下载或指定本地播放引擎。
+- **安装到系统**　默认安装到 `%LOCALAPPDATA%\PiliFlow`，自动准备播放引擎并创建开始菜单快捷方式。
+- **便携运行**　先把文件放到独立文件夹，再双击运行。程序会在原地展开，首次播放时可下载引擎或选择本地 DLL。
 
-两种方式都可在「设置 → 关于」中更新。
+两种方式都可在「设置 → 关于」中更新。登录凭据保存在 Windows 凭据管理器中，换电脑后需重新登录。迁移配置、使用快捷键或从旧版升级，请参阅[使用指南](docs/usage.md)。
 
 ## 本地开发
 
-需要 Go 1.27+，拉取 `libmpv` 后启动开发模式：
+在 Windows 上安装 Go 1.27.5 或更高版本，在仓库根目录运行以下命令。
 
 ```sh
 go run ./scripts/fetch-libmpv
 go tool mygo dev
 ```
 
-构建发布包、测试命令与目录说明请查看 [开发文档](docs/development.md)。
+项目结构和构建方法见[开发文档](docs/development.md)。
 
 ## 许可证
 
-本项目基于 [MIT License](LICENSE) 开源，播放引擎 `libmpv` 遵循其自身的 LGPL-2.1+ 许可证。
+PiliFlow 采用 [MIT 许可证](LICENSE)。播放引擎 libmpv 遵循 LGPL-2.1+ 许可证。
