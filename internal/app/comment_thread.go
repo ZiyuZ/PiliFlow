@@ -150,7 +150,9 @@ func (a commentThread) commentText(c bili.Comment, p theme.Palette, inline map[i
 			}
 			inline[pos] = key
 			pos++
-			ui.Box().Label(key).Style(s.Size(20)).Children(func() { w.RemoteImage(c.Emotes[key], 64) })
+			// MyGo aligns the bottom of an inline image to the baseline.
+			// Center the 20 DIP emote on the surrounding 13.5 DIP CJK text.
+			ui.Box().Label(key).Style(s.Size(20), s.BaselineShift(-5.5)).Children(func() { w.RemoteImage(c.Emotes[key], 64) })
 			rest = rest[start+len(key):]
 		}
 	})
