@@ -96,7 +96,10 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 	a.scheduleSessionSave = schedule
 	a.prepareSessionWrite = func() func() error { return saver.PrepareFlush(snapshot()) }
 	private := ui.NewMemo(func() bool { return a.cfg.Get().Player.Incognito })
-	ui.Effect(func() {
+	// Capturing a session also publishes the latest playback position.
+	// Keep that write in the watch callback, outside dependency tracking.
+	checkpoint := ui.NewMemo(func() int64 { return int64(a.ctrl.Progress.Get() / (15 * time.Second)) })
+	ui.WatchFunc(func() int64 {
 		_ = private.Get()
 		_ = a.searchHistory.Get()
 		_ = a.historyVersion.Get()
@@ -113,10 +116,8 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 		}
 		_ = mgr.ActiveID.Get()
 		_ = mgr.BrowseSec.Get()
-		schedule()
-	})
-	// A hot rebuild can terminate the process without running OnClosed.
-	ui.Watch(func() int64 { return int64(a.ctrl.Progress.Get() / (15 * time.Second)) }, func(_, _ int64) { schedule() })
+		return checkpoint.Get()
+	}, func(_, _ int64) { schedule() }, nil)
 	return func() {
 		if closed {
 			return

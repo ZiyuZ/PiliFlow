@@ -97,6 +97,6 @@ func layoutFooter(width, drawer float32, barX float32, bar, left, right ui.Size)
 // Only sizes feed back into placement. Moving a panel never changes its measurement.
 func measurePanel(el ui.Element, size *ui.Signal[ui.Size]) {
 	measured := el.Size()
-	ui.Effect(func() { size.Set(measured.Get()) })
+	ui.Watch(measured.Get, func(current, _ ui.Size) { size.Set(current) })
 	ui.OnCleanup(func() { size.Set(ui.Size{}) })
 }

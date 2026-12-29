@@ -71,8 +71,8 @@ func (a *App) pipView() {
 			a.ctrl.SetRenderViewport(int(math.Ceil(float64(sz.Width*sc))), int(math.Ceil(float64(sz.Height*sc))))
 		}
 	})
-	ui.Shortcut(0, a.key("mute"), a.ctrl.ToggleMute)
-	ui.Shortcut(0, a.key("play_pause"), a.togglePlaying)
+	a.bindShortcut("mute", a.ctrl.ToggleMute)
+	a.bindShortcut("play_pause", a.togglePlaying)
 	ui.Shortcut(0, ui.KeyEscape, a.restorePip)
 	root.Children(func() {
 		ui.Video(a.ctrl.VideoPlayer()).Fit(ui.Contain).Style(s.Size(s.Fill))

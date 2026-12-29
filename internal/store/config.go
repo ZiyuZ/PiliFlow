@@ -99,23 +99,24 @@ const (
 )
 
 type AppearanceConfig struct {
-	ShowTabProgress  bool    `toml:"show_tab_progress"`
-	TabLayout        string  `toml:"tab_layout"`
-	TabRailWidth     int     `toml:"tab_rail_width"`
-	TabRailCollapsed bool    `toml:"tab_rail_collapsed"`
-	AmbientLight     bool    `toml:"ambient_light"`
-	UIScale          float64 `toml:"ui_scale"`
-	Theme            string  `toml:"theme"`
-	ReduceMotion     bool    `toml:"reduce_motion"`
-	AccentColor      string  `toml:"accent_color"`
-	LiteMode         bool    `toml:"lite_mode"`
-	CardSize         string  `toml:"card_size"`
-	CardWidthPx      int     `toml:"card_width_px"`
-	ContentWidth     string  `toml:"content_width"`
-	ContentWidthPx   int     `toml:"content_width_px"`
-	ArticleFontSize  int     `toml:"article_font_size"`
-	DynamicLayout    string  `toml:"dynamic_layout"`
-	DynamicCardStyle string  `toml:"dynamic_card_style"`
+	ShowTabThumbnails bool    `toml:"show_tab_thumbnails"`
+	ShowTabProgress   bool    `toml:"show_tab_progress"`
+	TabLayout         string  `toml:"tab_layout"`
+	TabRailWidth      int     `toml:"tab_rail_width"`
+	TabRailCollapsed  bool    `toml:"tab_rail_collapsed"`
+	AmbientLight      bool    `toml:"ambient_light"`
+	UIScale           float64 `toml:"ui_scale"`
+	Theme             string  `toml:"theme"`
+	ReduceMotion      bool    `toml:"reduce_motion"`
+	AccentColor       string  `toml:"accent_color"`
+	LiteMode          bool    `toml:"lite_mode"`
+	CardSize          string  `toml:"card_size"`
+	CardWidthPx       int     `toml:"card_width_px"`
+	ContentWidth      string  `toml:"content_width"`
+	ContentWidthPx    int     `toml:"content_width_px"`
+	ArticleFontSize   int     `toml:"article_font_size"`
+	DynamicLayout     string  `toml:"dynamic_layout"`
+	DynamicCardStyle  string  `toml:"dynamic_card_style"`
 }
 type NavigationConfig struct {
 	OmitMessages            [4]bool  `toml:"omit_messages"`
@@ -398,7 +399,7 @@ var ImageCacheLimitsMB = []int{128, 256, 512, 1024, 2048, 4096, 0}
 func DefaultConfig() Config {
 	return Config{
 		ImageCacheMB: 512,
-		Appearance:   AppearanceConfig{TabLayout: "horizontal", ShowTabProgress: true, TabRailWidth: 248, UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
+		Appearance:   AppearanceConfig{TabLayout: "horizontal", ShowTabProgress: true, ShowTabThumbnails: true, TabRailWidth: 248, UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
 		Navigation: NavigationConfig{
 			ClickOpensInBackground: true, BackgroundFeedback: "auto",
 			StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit",

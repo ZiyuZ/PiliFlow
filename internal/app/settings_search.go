@@ -24,7 +24,7 @@ var settingIndex = []struct {
 	{0, "", "主题|深色|浅色,主题强调色|主题色,性能模式,减少动效"},
 	{0, "界面材质", "材质|玻璃|磨砂|纯净,效果强度|玻璃强度"},
 	{0, "播放器外观", "播放器抽屉页面,控制栏按钮|播放信息|播放模式|自定义|缩放|旋转|" + strings.Join(controlLabels, "|") + ",视频环境光,抽屉默认模式,黑边空间不足时,抽屉主题,抽屉背景不透明度|抽屉不透明度|抽屉透明度,鼠标移至右边缘自动呼出抽屉,控制栏自动隐藏"},
-	{0, "页面与排版", "标签页布局|纵向标签页|横向标签页|垂直标签页|折叠标签栏,显示标签页播放进度|标签页进度条|标签栏进度|观看进度|横向滚动条,首页分区,首页视频卡片,导航栏|侧边栏|自定义排序|消息角标|数字气泡|未读消息|数字角标,再次点击导航刷新|再次点击侧边栏刷新|重复点击|回到顶部|换一换,界面缩放,内容宽度,内容最大宽度,视频封面大小,封面目标宽度,动态布局|瀑布流,动态卡片样式"},
+	{0, "页面与排版", "标签页布局|纵向标签页|横向标签页|垂直标签页|折叠标签栏,显示纵向标签页缩略图|标签页封面|标签页缩略图|纯文字,显示标签页播放进度|标签页进度条|标签栏进度|观看进度|横向滚动条,首页分区,首页视频卡片,导航栏|侧边栏|自定义排序|消息角标|数字气泡|未读消息|数字角标,再次点击导航刷新|再次点击侧边栏刷新|重复点击|回到顶部|换一换,界面缩放,内容宽度,内容最大宽度,视频封面大小,封面目标宽度,动态布局|瀑布流,动态卡片样式"},
 	{1, "", "启动时恢复上次会话,启动默认页,折叠连续动态,隐藏已看完的视频,首页封面悬停预览,动态视频悬停预览,直播悬停预览,首页连续观看入口,评论树状显示|楼中楼"},
 	{1, "标签页打开方式", "在浏览页点击视频,点击 UP 主空间,点击推荐或合集中的视频,后台打开反馈|后台新开"},
 	{1, "标签页与窗口", "新标签页位置|插入位置,关闭标签页后切换到,播放时自动隐藏顶栏,播放时自动隐藏侧边栏,关闭窗口时|托盘"},
@@ -70,6 +70,8 @@ func searchKey(s string) string { return strings.ToLower(strings.Join(strings.Fi
 func (a *App) settingHint(title string) string {
 	c := a.cfg.Get()
 	switch {
+	case title == "显示纵向标签页缩略图" && c.Appearance.TabLayout != "vertical":
+		return "将标签页布局设为纵向后可调"
 	case (title == "抽屉背景不透明度" || title == "抽屉主题") && theme.Liquid():
 		return "切换为磨砂或纯净材质后可调"
 	case title == "效果强度" && !theme.Liquid():
@@ -210,5 +212,5 @@ func (a *App) markSetting(el ui.Element, title string, group bool) {
 			return hit.group == title && (hit.target == "" || a.settingHint(hit.target) != "")
 		}
 		return title == hit.target
-	}, s.Background(theme.Resolve(ctx.Theme().Dark).AccentSoft)))
+	}, s.Background(ui.Untrack(func() s.Color { return theme.Resolve(ctx.Theme().Dark).AccentSoft }))))
 }

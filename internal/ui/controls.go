@@ -268,7 +268,11 @@ func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
 		theme.CardMotion()).Children(func() {
 		Cover(c)
 		ui.Column().Style(s.Gap(4), s.Padding(0, 3, 6)).Children(func() {
-			ui.Text(c.Title).TooltipTruncated().Style(theme.CardTitle, s.TextColor(p.Text))
+			// Keep the metadata on the same baseline across the grid.
+			const titleLine = 19
+			ui.Column().Style(s.Width(s.Fill), s.MinHeight(2*titleLine)).Children(func() {
+				ui.Text(c.Title).TooltipTruncated().Style(theme.CardTitle, s.FixedLineHeight(titleLine), s.TextColor(p.Text))
+			})
 			var parts []string
 			if c.Author != "" {
 				parts = append(parts, c.Author)

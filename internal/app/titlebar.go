@@ -193,11 +193,12 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 	strip := ui.TabsBase(selectedIdx)
 
 	vertical := compact != nil
+	thumbnails := ui.NewMemo(func() bool { return vertical && a.cfg.Get().Appearance.ShowTabThumbnails })
 	var itemSize s.Attr
 	lines := 1
 	if vertical {
 		strip.List.TrackScroll(a.verticalStrip).Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.NoShrink(false), s.Overflow(s.Scroll))
-		itemSize = s.Of(s.Width(s.Fill), s.Height(46), s.Padding(0, 4))
+		itemSize = s.Of(s.Width(s.Fill), s.Height(46), s.Padding(0, 4), s.When(func() bool { return !thumbnails.Get() && !compact() }, s.PaddingLeft(11)))
 		lines = 2
 	} else {
 		itemSize = a.horizontalStrip(strip, activeIndex, hidden, available)
@@ -278,13 +279,17 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 					}
 				})
 			}
+			titleStyle := s.Of(s.TextColor(p.TextSecondary), s.When(active, s.TextColor(p.Text), s.FontWeight(600)), s.When(highlight, s.TextColor(p.AccentText)), s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(lines))
 			el.Children(func() {
 				if l.kind == tabs.KindVideo {
 					ui.Show(showProgress.Get, func() { a.tabProgress(p, l.id, closing) })
 					a.tabCloseFeedback(p, l.id, compact)
 				}
 				if vertical {
-					a.tabThumbnail(p, l.id, l.kind, l.cover, compact)
+					ui.Show(thumbnails.Get, func() { a.tabThumbnail(p, l.id, l.kind, l.cover, compact) })
+					ui.Show(func() bool { return compact() && !thumbnails.Get() }, func() {
+						ui.Text(l.title).Style(theme.Micro, titleStyle)
+					})
 				}
 				content := func() {
 					ui.Show(func() bool { return m.PlayingID.Get() == l.id }, func() {
@@ -301,7 +306,7 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 					if !vertical && l.kind == tabs.KindUser {
 						ui.Icon(w.User).Style(s.Size(14), s.TextColor(p.TextMuted))
 					}
-					ui.Text(l.title).Style(theme.Caption, s.TextColor(p.TextSecondary), s.When(active, s.TextColor(p.Text), s.FontWeight(600)), s.When(highlight, s.TextColor(p.AccentText)), s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(lines))
+					ui.Text(l.title).Style(theme.Caption, titleStyle)
 					strip.CloseButton().Label("关闭"+l.title).Tooltip(func() string {
 						if closing() {
 							return "点击立即关闭，切回此页可取消自动关闭"

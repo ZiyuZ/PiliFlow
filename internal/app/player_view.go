@@ -194,9 +194,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
 	}
 	bind := func(action string, fn func()) {
-		ui.DynamicOn(func() ui.Key { return a.key(action) }, func(key ui.Key) {
-			ui.Shortcut(0, key, func() { wake(); fn() })
-		})
+		a.bindShortcut(action, func() { wake(); fn() })
 	}
 	bind("toggle_rate", a.toggleOriginalRate)
 	bind("audio_mode", a.toggleAudio)
@@ -470,8 +468,8 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 						s.Opacity(0), s.Y(12)), chromeMotion())
 				bar.MaterialFunc(theme.ControlMaterial).OnHover(hover.Set)
 				measurePanel(bar, controlsSize)
-				ui.Effect(func() {
-					if bar.FocusWithin() {
+				ui.Watch(bar.FocusWithin, func(focused, _ bool) {
+					if focused {
 						wake()
 					}
 				})
@@ -614,13 +612,13 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 					})
 				}
 				if visible("仅音频") {
-					w.IconButton(w.Headphones, "仅音频", a.toggleAudio, s.Size(28), s.When(a.audioMode.Get, s.TextColor(p.Accent))).Tooltip(a.shortcutHint("仅音频", "audio_mode"))
+					w.IconButton(w.Headphones, "仅音频", a.toggleAudio, s.Size(28), s.When(a.audioMode.Get, s.TextColor(p.Accent))).Tooltip(func() string { return a.shortcutHint("仅音频", "audio_mode") })
 				}
 				if visible("画中画") {
-					w.IconButton(w.PictureInPicture2, "画中画", a.togglePip, s.Size(28)).Tooltip(a.shortcutHint("画中画", "pip"))
+					w.IconButton(w.PictureInPicture2, "画中画", a.togglePip, s.Size(28)).Tooltip(func() string { return a.shortcutHint("画中画", "pip") })
 				}
 				if visible("截图") {
-					w.IconButton(w.Camera, "截图", a.screenshot, s.Size(28)).Tooltip(a.shortcutHint("截图", "screenshot"))
+					w.IconButton(w.Camera, "截图", a.screenshot, s.Size(28)).Tooltip(func() string { return a.shortcutHint("截图", "screenshot") })
 				}
 				if visible("画面变换") {
 					w.MenuButton(ui.ButtonBase().Label("画面变换").Tooltip("缩放、旋转与画面速览"), pictureMenu).Style(toolStyle).Children(func() { ui.Icon(w.PictureTools).Style(s.Size(17)) })
@@ -705,9 +703,9 @@ func (a *App) volumeControls(p theme.Palette, hidden func() bool, button, volume
 	c := a.ctrl
 	ui.DynamicOn(c.Muted.Get, func(muted bool) {
 		if muted {
-			w.IconButton(w.VolumeX, "取消静音", c.ToggleMute, theme.HintMotion(), s.Size(button)).Tooltip(a.shortcutHint("取消静音", "mute"))
+			w.IconButton(w.VolumeX, "取消静音", c.ToggleMute, theme.HintMotion(), s.Size(button)).Tooltip(func() string { return a.shortcutHint("取消静音", "mute") })
 		} else {
-			w.IconButton(w.Volume2, "静音", c.ToggleMute, theme.HintMotion(), s.Size(button)).Tooltip(a.shortcutHint("静音", "mute"))
+			w.IconButton(w.Volume2, "静音", c.ToggleMute, theme.HintMotion(), s.Size(button)).Tooltip(func() string { return a.shortcutHint("静音", "mute") })
 		}
 	})
 	volume := ui.NewSignal(c.Volume.Peek())
@@ -727,9 +725,9 @@ func (a *App) speedButton(p theme.Palette) {
 func (a *App) fullscreenButton(button float32) {
 	ui.DynamicOn(a.full.Get, func(full bool) {
 		if full {
-			w.IconButton(w.Minimize2, "退出全屏", a.fullscreen, theme.HintMotion(), s.Size(button)).Tooltip(a.shortcutHint("退出全屏", "fullscreen"))
+			w.IconButton(w.Minimize2, "退出全屏", a.fullscreen, theme.HintMotion(), s.Size(button)).Tooltip(func() string { return a.shortcutHint("退出全屏", "fullscreen") })
 		} else {
-			w.IconButton(w.Maximize2, "全屏", a.fullscreen, theme.HintMotion(), s.Size(button)).Tooltip(a.shortcutHint("全屏", "fullscreen"))
+			w.IconButton(w.Maximize2, "全屏", a.fullscreen, theme.HintMotion(), s.Size(button)).Tooltip(func() string { return a.shortcutHint("全屏", "fullscreen") })
 		}
 	})
 }

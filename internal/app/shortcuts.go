@@ -49,7 +49,17 @@ func (a *App) binding(action string) string {
 	return store.DefaultShortcuts()[action]
 }
 
-func (a *App) key(action string) ui.Key { return shortcutKeys[a.binding(action)] }
+func (a *App) bindShortcut(action string, run func()) {
+	ui.DynamicOn(func() ui.Key { return shortcutKeys[a.binding(action)] }, func(key ui.Key) {
+		ui.Shortcut(0, key, run)
+	})
+}
+
+// A menu is rebuilt on each open, so its hints use that moment's bindings.
+func (a *App) menuShortcut(action string) string {
+	key := ui.Untrack(func() ui.Key { return shortcutKeys[a.binding(action)] })
+	return ui.ShortcutText(0, key)
+}
 
 func (a *App) bind(action, name string) {
 	if _, ok := shortcutKeys[name]; !ok {

@@ -201,7 +201,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 			full = "退出全屏"
 		}
 		if !a.playbackEnded(id) {
-			m.Item(play, ui.ShortcutText(0, a.key("play_pause"))).OnClick(func() { a.toggleVideo(id) })
+			m.Item(play, a.menuShortcut("play_pause")).OnClick(func() { a.toggleVideo(id) })
 		}
 		if v.IsLive {
 			m.Item("重新连接直播", ui.ShortcutText(ui.Ctrl, ui.KeyR)).OnClick(a.reloadActive)
@@ -216,8 +216,8 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 		}
 		m.Submenu("睡眠定时器", a.sleepMenu)
 		m.Separator()
-		m.Item("仅音频", ui.ShortcutText(0, a.key("audio_mode"))).OnClick(a.toggleAudio)
-		m.Item("画中画", ui.ShortcutText(0, a.key("pip"))).OnClick(a.togglePip)
+		m.Item("仅音频", a.menuShortcut("audio_mode")).OnClick(a.toggleAudio)
+		m.Item("画中画", a.menuShortcut("pip")).OnClick(a.togglePip)
 		m.Submenu("画面比例", func(m *w.Menu) {
 			for i, v := range aspectModes {
 				m.Radio(aspectNames[i], a.cfg.Get().Player.AspectMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.AspectMode = v }) })
@@ -232,9 +232,9 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 				}
 			})
 		}
-		m.Item(full, ui.ShortcutText(0, a.key("fullscreen"))).OnClick(a.fullscreen)
+		m.Item(full, a.menuShortcut("fullscreen")).OnClick(a.fullscreen)
 		m.Separator()
-		m.Item(drawer, ui.ShortcutText(0, a.key("drawer"))).OnClick(toggle)
+		m.Item(drawer, a.menuShortcut("drawer")).OnClick(toggle)
 		m.Submenu("抽屉显示方式", func(m *w.Menu) {
 			cur := a.cfg.Get().Player.DrawerMode
 			for i, mode := range modes {
@@ -246,9 +246,9 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 		m.Item(info).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
 		m.Separator()
 		if !v.IsLive && !a.cfg.Get().Player.Incognito {
-			m.Item("添加时间书签", ui.ShortcutText(0, a.key("bookmark"))).OnClick(func() { a.addBookmark(id, "") })
+			m.Item("添加时间书签", a.menuShortcut("bookmark")).OnClick(func() { a.addBookmark(id, "") })
 		}
-		m.Item("截图", ui.ShortcutText(0, a.key("screenshot"))).OnClick(a.screenshot)
+		m.Item("截图", a.menuShortcut("screenshot")).OnClick(a.screenshot)
 		a.videoMediaItems(m, v)
 		if !v.IsLive && (v.IsPGC || v.BVID != "") {
 			m.Item("复制当前时间链接").OnClick(func() {
