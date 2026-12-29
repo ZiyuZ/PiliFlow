@@ -70,6 +70,68 @@ func (a *App) cardColumns(width float32) int {
 	return max(2, int(available/a.cardBaseWidth()))
 }
 
+// Sidebar re-selection and keyboard refresh use the current list and filters.
+func (a *App) refreshBrowse(sec tabs.BrowseSection) {
+	scroll := a.scroll[sec]
+	if sec == tabs.SectionHistory && a.historyKind.Peek() != 0 {
+		// Local history tabs already reflect the current session.
+		if scroll != nil {
+			a.scrollTop(scroll)
+		}
+		return
+	}
+	if !a.auth.Peek().canBrowse(sec) {
+		return
+	}
+	if sec == tabs.SectionMessages {
+		if !a.inbox.loading.Peek() || a.inbox.page.Peek() != nil {
+			if scroll != nil {
+				scroll.ScrollTo(0, 0)
+			}
+			a.loadMessages(false)
+		}
+		return
+	}
+	f := a.feeds[sec]
+	if sec == tabs.SectionFavorites && a.libraryKind.Peek() > 0 {
+		f = a.libraryFeed
+	}
+	if f == nil {
+		return
+	}
+	d := f.state.Peek()
+	if d != nil && d.loading {
+		return
+	}
+	// Home and Hot retain the old list and scroll position until success.
+	if scroll != nil && sec != tabs.SectionHome && sec != tabs.SectionHot && sec != tabs.SectionDynamic {
+		scroll.ScrollTo(0, 0)
+	}
+	switch sec {
+	case tabs.SectionDynamic:
+		a.refreshDynamic()
+	case tabs.SectionLive:
+		area := 0
+		if d != nil {
+			area = d.area
+		}
+		a.loadRooms(f, area, false, false)
+		if a.auth.Peek().IsSignedIn() {
+			a.loadRooms(a.followedLive, 0, false, true)
+		}
+	case tabs.SectionFavorites:
+		if kind := a.libraryKind.Peek(); kind > 0 {
+			a.loadLibrary(kind, false)
+		} else if d != nil {
+			a.reloadFolder(d.folderID)
+		} else {
+			a.reload(sec)
+		}
+	default:
+		a.reload(sec)
+	}
+}
+
 func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
 	if sec == tabs.SectionDevPreview && dev.Enabled() {
 		dev.PreviewView(func() theme.Palette { return p })

@@ -158,6 +158,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				group("页面与排版", func() {
 					a.homeLayoutSettings(p)
 					a.railSettings(p)
+					toggle("再次点击侧边栏刷新", "再次点击当前页面的侧边栏图标时刷新内容，关闭后仅回到顶部", func(c *store.Config) *bool { return &c.Navigation.RefreshOnRailReselect })
 					a.settingRow("界面缩放", "调整整个应用的显示比例", func() {
 						w.SegmentedControl(p, []string{"85%", "90%", "100%", "110%", "125%", "150%"}, func() int { return scaleIndex(a.cfg.Get().Appearance.UIScale) }, func(i int) { a.setScale(scales[i]) }, 330)
 					})

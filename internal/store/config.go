@@ -122,6 +122,7 @@ type NavigationConfig struct {
 	ThreadedReplies         bool     `toml:"threaded_replies"`
 	RailOrder               []string `toml:"rail_order,omitempty"`
 	HiddenRailItems         []string `toml:"hidden_rail_items,omitempty"`
+	RefreshOnRailReselect   bool     `toml:"refresh_on_rail_reselect"`
 	FoldPosts               bool     `toml:"fold_posts"`
 	HideCompleted           bool     `toml:"hide_completed"`
 	HomeCoverPreview        bool     `toml:"home_cover_preview"`
@@ -391,7 +392,7 @@ func DefaultConfig() Config {
 		Navigation: NavigationConfig{
 			ClickOpensInBackground: true, BackgroundFeedback: "auto",
 			StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit",
-			ShowMessageBadge: true, ShowDynamicBadge: true,
+			ShowMessageBadge: true, ShowDynamicBadge: true, RefreshOnRailReselect: true,
 			ThreadedReplies: true, FoldPosts: true,
 		},
 		Player: PlayerConfig{DanmakuEnabled: true, DanmakuOpacity: .95, DanmakuMerge: true, DanmakuMergeWindowSec: 30, DanmakuEnlargeMerged: true, DanmakuAirdrop: true,

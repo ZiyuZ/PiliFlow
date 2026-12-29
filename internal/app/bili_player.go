@@ -75,49 +75,7 @@ func (a *App) reloadActive() {
 	}
 	id := a.tabs.ActiveID.Peek()
 	if id == tabs.BrowseTabID {
-		sec := a.tabs.BrowseSec.Peek()
-		if sec == tabs.SectionMessages {
-			a.loadMessages(false)
-			return
-		}
-		if sec == tabs.SectionDynamic {
-			a.refreshDynamic()
-			return
-		}
-		f := a.feeds[sec]
-		if f == nil {
-			return
-		}
-		if scroll := a.scroll[sec]; scroll != nil && sec != tabs.SectionHome && sec != tabs.SectionHot {
-			scroll.ScrollTo(0, 0)
-		}
-		d := f.state.Peek()
-		switch sec {
-		case tabs.SectionHistory:
-			if a.historyKind.Peek() != 0 {
-				return
-			}
-		case tabs.SectionLive:
-			area := 0
-			if d != nil {
-				area = d.area
-			}
-			a.loadRooms(f, area, false, false)
-			if a.auth.Peek().IsSignedIn() {
-				a.loadRooms(a.followedLive, 0, false, true)
-			}
-			return
-		case tabs.SectionFavorites:
-			if k := a.libraryKind.Peek(); k > 0 {
-				a.loadLibrary(k, false)
-				return
-			}
-			if d != nil {
-				a.loadFeed(sec, d.folderID, false)
-				return
-			}
-		}
-		a.reload(sec)
+		a.refreshBrowse(a.tabs.BrowseSec.Peek())
 		return
 	}
 	v := a.video(id)

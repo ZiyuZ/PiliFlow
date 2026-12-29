@@ -123,8 +123,12 @@ func (a *App) railItems(p theme.Palette, available func() float32) {
 				ui.Animate(ui.Untrack(theme.TransitionTab)))
 			ui.Box().Style(s.Width(38), s.Height(height)).Children(func() {
 				w.IconButton(info.icon, info.title, func() {
-					if scroll := a.scroll[sec]; active() && scroll != nil && sec != tabs.SectionSettings && sec != tabs.SectionDevPreview {
-						a.scrollTop(scroll)
+					if active() && sec != tabs.SectionSettings && sec != tabs.SectionDevPreview {
+						if a.cfg.Peek().Navigation.RefreshOnRailReselect && a.bili != nil {
+							a.refreshBrowse(sec)
+						} else if scroll := a.scroll[sec]; scroll != nil {
+							a.scrollTop(scroll)
+						}
 						return
 					}
 					a.jump(sec)
