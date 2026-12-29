@@ -357,11 +357,12 @@ func (v *imageViewer) controls() {
 	p := theme.OnDark
 	bg := s.RGBA(29, 31, 38, .94)
 	border := s.RGBA(255, 255, 255, .15)
-	button := s.Of(theme.HoverMotion(), s.TextColor(p.Text), s.Radius(theme.RadiusPill), s.Hover(s.Background(s.RGBA(255, 255, 255, .16))))
+	highlight := s.Background(p.SurfaceActive)
+	button := s.Of(theme.HoverMotion(), s.TextColor(p.Text), s.Radius(theme.RadiusPill), s.Hover(highlight), s.Focused(highlight))
 	floating := s.Of(button, s.Position(s.Absolute), s.Size(40), s.Background(bg), s.BorderWidth(1), s.BorderColor(border))
 	n := len(v.Images)
 	ui.Row().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(48), s.PaddingLeft(12), s.Align(s.Center), s.Gap(12)).OnHover(v.hover).Children(func() {
-		IconButton(ChevronLeft, "关闭图片", v.close, button, s.Size(34))
+		IconButton(ChevronLeft, "关闭图片", v.close, button, s.Size(34), s.Background(p.BadgeBg))
 		if n > 1 {
 			ui.Text(func() string { return fmt.Sprintf("%d / %d", v.index.Get()+1, n) }).Style(theme.Body, theme.Tabular, s.TextColor(p.Text))
 		}

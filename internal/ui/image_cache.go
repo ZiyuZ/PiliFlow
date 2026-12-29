@@ -37,8 +37,7 @@ func (c *ImageViewerCache) retain(r *imageRequest) {
 		return
 	}
 	c.recent = append(c.recent, r)
-	// Keep the last picture even if it alone exceeds the normal budget.
-	const budget = 64 << 20
+	const budget = 256 << 20
 	total := 0
 	for i := len(c.recent) - 1; i >= 0; i-- {
 		item := c.recent[i]
@@ -47,7 +46,7 @@ func (c *ImageViewerCache) retain(r *imageRequest) {
 			w, h := item.preview.bitmap.Size()
 			total += 4 * w * h
 		}
-		if (total > budget && i < len(c.recent)-1) || len(c.recent)-i > 16 {
+		if total > budget || len(c.recent)-i > 16 {
 			c.recent = slices.Delete(c.recent, 0, i+1)
 			break
 		}
