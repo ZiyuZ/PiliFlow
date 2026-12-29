@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,6 +96,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 		}()
 	}
 	scan(false)
+	group("配置迁移", func() { a.configTransfer(p) })
 	group("缓存与数据", func() {
 		settingSelect(a, "图片查看器缓存上限", "优先保留最近查看的图片，关闭查看器 30 分钟后自动释放内存",
 			[]string{"128 MB", "256 MB", "512 MB", "1 GB", "2 GB", "4 GB", "不限"}, store.ImageCacheLimitsMB,
@@ -276,11 +278,18 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 				ui.Button("GitHub 仓库").OnClick(open(version.RepoURL))
 				ui.Button("发行说明").OnClick(open(version.ReleasesURL))
-				ui.Button("复制版本信息").OnClick(func() {
-					mygo.Clipboard.WriteText(a.versionDetails(info))
-					a.toast("已复制版本与环境信息")
-				})
 			})
+		})
+		a.settingRow("问题与建议", "在 GitHub 上公开提交。反馈问题时会预填版本和播放环境，可在提交前编辑。", func() {
+			const issue = version.RepoURL + "/issues/new?template="
+			ui.Button("复制版本信息").OnClick(func() {
+				mygo.Clipboard.WriteText(a.versionDetails(info))
+				a.toast("已复制版本与环境信息")
+			})
+			ui.Button("反馈问题").OnClick(func() {
+				openLink(issue + "bug.yml&environment=" + url.QueryEscape(a.versionDetails(info)))
+			})
+			ui.Button("功能建议").OnClick(open(issue + "feature.yml"))
 		})
 	})
 	group("软件更新", func() {
@@ -426,17 +435,19 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 
 func (a *App) versionDetails(info version.Info) string {
 	name := "PiliFlow v" + info.Version
-	if info.Commit != "" {
-		name += " (" + info.Commit + ")"
-	}
 	platform := info.OS
 	if platform == "windows" {
 		platform = "Windows"
 	}
 	d := a.ctrl.Diag.Peek()
-	engine, path := a.engineVersion(), d.RenderPath
-	if path == "" || d.BackendName == "mock" {
-		path = "D3D11 共享纹理"
+	details := fmt.Sprintf("%s / %s %s / Go %s / libmpv %s", name, platform, info.Arch, strings.TrimPrefix(info.GoVersion, "go"), a.engineVersion())
+	if d.BackendName == "libmpv" {
+		if d.RenderPath != "" {
+			details += " / " + d.RenderPath
+		}
+		if d.HWDec != "" {
+			details += " / 硬件解码 " + d.HWDec
+		}
 	}
-	return fmt.Sprintf("%s / %s %s / Go %s / libmpv %s / %s", name, platform, info.Arch, strings.TrimPrefix(info.GoVersion, "go"), engine, path)
+	return details
 }

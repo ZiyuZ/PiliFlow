@@ -1,0 +1,15 @@
+name: 功能建议
+description: 分享希望改进的使用体验或新功能
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 在什么场景下遇到了不便？
+      placeholder: 你想完成什么？目前需要怎样操作？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望怎样改进？
+      description: 可以描述理想的操作方式，或附上已遮住个人信息的示意图。

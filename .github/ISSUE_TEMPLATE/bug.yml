@@ -1,0 +1,23 @@
+name: 问题反馈
+description: 报告播放、界面、安装或其他使用问题
+body:
+  - type: markdown
+    attributes:
+      value: 反馈将公开显示。请勿粘贴 Cookie、令牌、完整播放地址或配置文件，截图请遮住账号信息。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 遇到了什么问题？
+      placeholder: 请说明实际发生的情况、希望看到的结果，以及界面上的报错提示。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现？
+      description: 记不清步骤也可以描述当时的操作。若只在特定视频出现，可附 BV 号和时间点。
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与播放环境
+      description: 可从「设置 → 关于 → 复制版本信息」粘贴。无法启动时，填写下载的版本和 Windows 版本即可。

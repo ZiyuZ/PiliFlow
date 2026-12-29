@@ -15,7 +15,7 @@ import (
 
 func (a *App) accountSwitcher(p theme.Palette, auth AuthSnapshot) {
 	if auth.IsSignedIn() {
-		a.settingRow("添加账号", "切换前将当前登录保存在Windows 凭据管理器。退出登录会移除当前账号。", func() {
+		a.settingRow("添加账号", "切换前将当前登录保存在 Windows 凭据管理器。退出登录会移除当前账号。", func() {
 			ui.Button("添加账号").Disabled(a.profileBusy.Get).OnClick(func() { a.switchProfile("") })
 		})
 	}
@@ -61,9 +61,10 @@ func (a *App) switchProfile(uid string) {
 			var ok bool
 			next, ok, err = bili.LoadProfile(uid)
 			if err == nil && !ok {
-				err = errors.New("缺少本机凭据")
+				// Imported profiles carry a display name and UID only.
+				uid = ""
 			}
-			if err == nil {
+			if err == nil && ok {
 				client := bili.NewClient()
 				client.SetCookies(next)
 				info, err = client.FetchAccount(ctx)
@@ -86,12 +87,7 @@ func (a *App) switchProfile(uid string) {
 			}
 			if current.IsSignedIn() {
 				a.change(func(c *store.Config) {
-					entry := store.Profile{UID: current.Account.UID, Name: current.Account.Name}
-					if i := slices.IndexFunc(c.Profiles, func(p store.Profile) bool { return p.UID == entry.UID }); i >= 0 {
-						c.Profiles[i] = entry
-					} else {
-						c.Profiles = append(c.Profiles, entry)
-					}
+					saveAccountInfo(c, current.Account)
 				})
 			}
 			if uid == "" {
@@ -104,4 +100,13 @@ func (a *App) switchProfile(uid string) {
 			a.toast("已切换至 " + info.Name)
 		})
 	}()
+}
+
+func saveAccountInfo(c *store.Config, account accountInfo) {
+	entry := store.Profile{UID: account.UID, Name: account.Name}
+	if i := slices.IndexFunc(c.Profiles, func(p store.Profile) bool { return p.UID == entry.UID }); i >= 0 {
+		c.Profiles[i] = entry
+	} else {
+		c.Profiles = append(c.Profiles, entry)
+	}
 }

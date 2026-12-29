@@ -55,15 +55,17 @@ func (a *App) matchingFolders(v bili.VideoItem, triple bool) map[int64]bool {
 }
 
 func (a *App) setFolderRule(rule store.FavoriteRule) {
-	a.change(func(c *store.Config) {
-		c.FavoriteRules = slices.DeleteFunc(c.FavoriteRules, func(r store.FavoriteRule) bool {
-			return r.UID == rule.UID && r.FolderID == rule.FolderID
-		})
-		m := parseFolderRule(rule)
-		if len(m.authors)+len(m.keywords) > 0 {
-			c.FavoriteRules = append(c.FavoriteRules, rule)
-		}
+	a.change(func(c *store.Config) { replaceFolderRule(c, rule) })
+}
+
+func replaceFolderRule(c *store.Config, rule store.FavoriteRule) {
+	c.FavoriteRules = slices.DeleteFunc(c.FavoriteRules, func(r store.FavoriteRule) bool {
+		return r.UID == rule.UID && r.FolderID == rule.FolderID
 	})
+	m := parseFolderRule(rule)
+	if len(m.authors)+len(m.keywords) > 0 {
+		c.FavoriteRules = append(c.FavoriteRules, rule)
+	}
 }
 
 func (a *App) clearFolderRule(id int64) {

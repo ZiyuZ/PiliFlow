@@ -226,7 +226,6 @@ type PlayerConfig struct {
 	KeepAliveTabs         int       `toml:"keep_alive_tabs"`
 }
 
-// DefaultShortcuts returns the clean default keyboard shortcut bindings.
 func (c Config) Clone() Config {
 	c.Profiles = slices.Clone(c.Profiles)
 	c.FavoriteRules = slices.Clone(c.FavoriteRules)
@@ -416,13 +415,26 @@ func DefaultConfig() Config {
 }
 
 func Load(path string) (Config, error) {
-	cfg := DefaultConfig()
-	_, err := toml.DecodeFile(path, &cfg)
+	cfg, err := readConfig(path, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return DefaultConfig(), nil
 	}
+	return cfg, err
+}
+
+func LoadImport(path string) (Config, error) {
+	return readConfig(path, true)
+}
+
+func readConfig(path string, importing bool) (Config, error) {
+	cfg := DefaultConfig()
+	meta, err := toml.DecodeFile(path, &cfg)
 	if err != nil {
 		return DefaultConfig(), err
+	}
+	// An unrelated TOML file would otherwise silently reset every preference.
+	if importing && !meta.IsDefined("appearance", "theme") && !meta.IsDefined("player", "playback_rates") && !meta.IsDefined("shortcuts", "play_pause") {
+		return Config{}, errors.New("未找到 PiliFlow 的配置项")
 	}
 	defaults := DefaultConfig()
 	if !slices.Contains(ImageCacheLimitsMB, cfg.ImageCacheMB) {
