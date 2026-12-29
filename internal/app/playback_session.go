@@ -36,6 +36,8 @@ type playback struct {
 }
 
 type vodState struct {
+	detailRequested        bool
+	relatedLoading         bool
 	resolved               resolvedStream
 	routeChosen            bool
 	entryProgress          store.PartProgress

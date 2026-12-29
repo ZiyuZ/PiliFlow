@@ -231,6 +231,9 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 		}
 	}
 	a.persistAuth(cookies)
+	if page := a.reading.Peek(); page != nil {
+		a.readVideo(page.id, a.video(page.id))
+	}
 	for _, u := range a.users {
 		u.followed.Set(false)
 		a.loadUserCard(u)

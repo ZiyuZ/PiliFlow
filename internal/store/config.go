@@ -211,6 +211,7 @@ type PlayerConfig struct {
 	PlaybackRate          float64   `toml:"playback_rate"`
 	HardwareDecode        string    `toml:"hardware_decode"`
 	BackgroundAudioOnly   bool      `toml:"background_audio_only"`
+	KeepAudioOnTabSwitch  bool      `toml:"keep_audio_on_tab_switch"`
 	PreferredQuality      int       `toml:"preferred_quality"`
 	PreferredAudio        string    `toml:"preferred_audio"`
 	DanmakuAvoidSubs      bool      `toml:"danmaku_avoid_subtitles"`

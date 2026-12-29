@@ -11,6 +11,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
@@ -40,9 +41,15 @@ type commentThread struct {
 func (a *App) thread(b *commentState) commentThread {
 	var base string
 	var seek func(time.Duration)
-	if v := a.live.Peek(); v.isVOD() && v.vod.commentState == b {
-		seek = a.seek
-		item := a.video(v.id)
+	var duration float64
+	v := a.live.Peek()
+	if reading := a.reading.Peek(); reading.isVOD() && reading.vod.commentState == b {
+		v = reading
+	}
+	if v.isVOD() && v.vod.commentState == b {
+		seek = func(at time.Duration) { a.seekTab(v.id, at) }
+		duration = a.tabDuration(v)
+		item := ui.Untrack(func() tabs.VideoSnapshot { return a.video(v.id) })
 		if item.BVID != "" && !item.IsPGC {
 			base = videoLink(item, -1)
 		}
@@ -52,7 +59,7 @@ func (a *App) thread(b *commentState) commentThread {
 			a.closeDynamicComments()
 		}
 		a.openContentLink(raw)
-	}, threaded: func() bool { return a.cfg.Get().Navigation.ThreadedReplies }, seek: seek, duration: a.ctrl.Duration.Peek().Seconds(),
+	}, threaded: func() bool { return a.cfg.Get().Navigation.ThreadedReplies }, seek: seek, duration: duration,
 		state:          b,
 		compose:        func(p theme.Palette) { a.commentComposer(b, p) },
 		openLightbox:   a.openLightbox,

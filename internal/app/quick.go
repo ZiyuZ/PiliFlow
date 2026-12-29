@@ -114,7 +114,7 @@ func (a *App) activateLinkedVideo(id tabs.TabID, t bili.LinkTarget) {
 		a.playIntent[id] = stayPaused
 	}
 	a.linkJump[id] = t
-	a.activate(id)
+	a.focusTab(id, true)
 	// A warm session already has its metadata. Cold sessions consume the link when the detail arrives.
 	if b := a.live.Peek(); b.isVOD() && b.id == id && b.vod.detail.Peek() != nil {
 		if _, ok := a.linkJump[id]; !ok {

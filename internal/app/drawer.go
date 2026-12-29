@@ -191,6 +191,10 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 		}, dismiss).Style(s.Padding(12, 14), s.BorderWidth(0, 0, 1, 0), s.BorderColor(border))
 		ui.DynamicOn(index, func(i int) {
 			if video.IsLive {
+				if ui.Untrack(func() bool { return a.readingTab(id) }) {
+					ui.Text("播放后可查看直播间信息和聊天").Style(theme.Body, s.TextColor(p.TextMuted), s.Padding(16))
+					return
+				}
 				ui.DynamicOn(a.live.Get, func(b *playback) {
 					if b != nil && b.id == id && b.isLive() {
 						ui.Show(open, func() { a.liveRoomDrawer(b, i == 0, p) })
@@ -228,8 +232,23 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		return
 	}
 	if isOnlineVideo(v) {
-		ui.DynamicOn(a.live.Get, func(b *playback) {
-			if b.isVOD() && b.id == id {
+		ui.DynamicOn(func() *playback { return a.drawerPlayback(id) }, func(b *playback) {
+			if b.isVOD() {
+				if b == a.reading.Peek() {
+					if tab == tabs.DrawerTabDanmaku {
+						ui.Text("播放后可查看和发送弹幕").Style(theme.Body, s.TextColor(p.TextMuted))
+						return
+					}
+					ui.OnCleanup(ui.Current().After(0, func() {
+						if tab == tabs.DrawerTabRelated {
+							if b == a.reading.Peek() && b.vod.related.Peek() == nil {
+								a.loadRelated(b, onlineID(v))
+							}
+							return
+						}
+						a.loadDrawerDetails(b, v)
+					}))
+				}
 				a.liveDrawer(b, tab, p)
 			}
 		})
@@ -240,6 +259,9 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	if v.LocalPath != "" {
 		w.Pill("本地视频", p)
 		ui.Text(v.LocalPath).Style(muted)
+		if ui.Untrack(func() bool { return a.readingTab(id) }) {
+			return
+		}
 		ui.Text(func() string {
 			duration := a.ctrl.Duration.Get()
 			if duration <= 0 {

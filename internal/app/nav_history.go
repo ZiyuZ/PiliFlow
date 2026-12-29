@@ -61,9 +61,9 @@ func (a *App) canGoBack() bool { return a.navTarget(-1) >= 0 }
 
 func (a *App) canGoForward() bool { return a.navTarget(1) >= 0 }
 
-func (a *App) goBack() { a.stepNav(-1) }
+func (a *App) goBack() { a.stepNav(-1, false) }
 
-func (a *App) goForward() { a.stepNav(1) }
+func (a *App) goForward() { a.stepNav(1, false) }
 
 // Only cross the start of a video after an automatic transition. The
 // previous tab may have been closed, or the queue reordered since EOF.
@@ -78,11 +78,11 @@ func (a *App) undoAdvance() bool {
 	if !a.canUndoAdvance() {
 		return false
 	}
-	a.goBack()
+	a.stepNav(-1, true)
 	return true
 }
 
-func (a *App) stepNav(delta int) {
+func (a *App) stepNav(delta int, play bool) {
 	i := a.navTarget(delta)
 	if i < 0 {
 		return
@@ -95,6 +95,6 @@ func (a *App) stepNav(delta int) {
 	if e.tabID == tabs.BrowseTabID {
 		a.jump(e.browseSec)
 	} else {
-		a.activate(e.tabID)
+		a.focusTab(e.tabID, play)
 	}
 }

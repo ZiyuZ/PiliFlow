@@ -161,7 +161,7 @@ func (a *App) bookmarkItem(p theme.Palette, e bookmarkRow) {
 				a.playIntent[id] = stayPaused
 			}
 			a.tabs.UpdateVideo(id, func(x *tabs.VideoSnapshot) { x.PositionSec = float64(m.Second) })
-			a.activate(id)
+			a.focusTab(id, true)
 			if a.tabs.PlayingID.Peek() == id && a.coldID != id {
 				a.seek(time.Duration(m.Second) * time.Second)
 			}

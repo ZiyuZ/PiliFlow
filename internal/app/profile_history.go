@@ -145,5 +145,5 @@ func (a *App) openQueue(q []tabs.VideoSnapshot) {
 		a.activateLinkedVideo(id, jump)
 		return
 	}
-	a.activate(id)
+	a.focusTab(id, true)
 }

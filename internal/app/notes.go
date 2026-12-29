@@ -121,6 +121,10 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 	}
 	ui.DynamicOn(mode, func(i int) {
 		if i == 1 {
+			if ui.Untrack(func() bool { return a.readingTab(id) }) {
+				ui.Text("播放后可查看字幕").Style(theme.Body, s.TextColor(p.TextMuted))
+				return
+			}
 			ui.DynamicOn(a.live.Get, func(b *playback) {
 				if b.isVOD() && b.id == id {
 					a.transcript(b, p)
@@ -159,7 +163,7 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 							}
 						}
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
-							ui.Button(stamp(at)).OnClick(func() { a.seek(at) }).Style(theme.Tabular)
+							ui.Button(stamp(at)).OnClick(func() { a.seekTab(id, at) }).Style(theme.Tabular)
 							ui.TextInput(note).Placeholder("添加备注").OnSubmit(save).OnFocusLeave(save).Label("编辑书签备注").Style(s.Width(0), s.Grow(1))
 							ui.Show(func() bool { return m.Note != note.Get() }, func() { ui.Button("保存").OnClick(save) })
 							if v := a.video(id); v.IsPGC || v.BVID != "" {

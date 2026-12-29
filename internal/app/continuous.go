@@ -19,7 +19,7 @@ func (a *App) startContinuous() {
 	v.DrawerTab = tabs.DrawerTabQueue
 	if a.continuousTab == "" {
 		a.continuousTab = a.tabs.OpenSequence(v)
-		a.activate(a.continuousTab)
+		a.focusTab(a.continuousTab, true)
 		return
 	}
 	a.replaceContinuous(v)
@@ -64,5 +64,5 @@ func (a *App) replaceContinuous(v tabs.VideoSnapshot) {
 	delete(a.linkJump, id)
 	a.tabs.UpdateVideo(id, func(out *tabs.VideoSnapshot) { *out = v })
 	a.playIntent[id] = resumeOnReturn
-	a.activate(id)
+	a.focusTab(id, true)
 }

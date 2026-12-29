@@ -113,14 +113,18 @@ func (a *App) startSeason(b *playback, v tabs.VideoSnapshot) {
 	})
 }
 
+func (data *seasonData) detail() *bili.VideoDetail {
+	x := data.current
+	return &bili.VideoDetail{VideoItem: bili.VideoItem{BVID: x.BVID, AID: x.AID, CID: x.CID, Title: x.Title, Author: x.Author, CoverURL: x.CoverURL, DurationSec: int(x.DurationSec), Desc: data.info.Evaluate}}
+}
+
 func (a *App) applySeason(b *playback, v tabs.VideoSnapshot, data seasonData, pre *streamPrefetch) {
 	x := data.current
 	x.PositionSec = v.PositionSec
 	state := &seasonPlayback{seasonData: data, following: ui.NewSignal(data.info.Status.Follow > 0)}
 	b.vod.season = state
 	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { x.DrawerTab, x.DrawerOpen = t.DrawerTab, t.DrawerOpen; *t = x })
-	d := &bili.VideoDetail{VideoItem: bili.VideoItem{BVID: x.BVID, AID: x.AID, CID: x.CID, Title: x.Title, Author: x.Author, CoverURL: x.CoverURL, DurationSec: int(x.DurationSec), Desc: data.info.Evaluate}}
-	b.vod.detail.Set(d)
+	b.vod.detail.Set(data.detail())
 	if x.CID <= 0 || x.AID <= 0 || x.BVID == "" {
 		b.stream.Set(&streamInfo{err: bili.PlaybackRestriction("本集尚未上线，请在「选集」中选择其他集数")})
 		return
@@ -132,7 +136,7 @@ func (a *App) applySeason(b *playback, v tabs.VideoSnapshot, data seasonData, pr
 }
 
 func (a *App) seasonQueue(id tabs.TabID) []tabs.VideoSnapshot {
-	if b := a.live.Get(); b.isVOD() && b.id == id && b.vod.detail.Get() != nil && b.vod.season != nil {
+	if b := a.drawerPlayback(id); b.isVOD() && b.vod.detail.Get() != nil && b.vod.season != nil {
 		return b.vod.season.queue
 	}
 	return nil

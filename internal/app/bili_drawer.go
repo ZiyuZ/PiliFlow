@@ -28,7 +28,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			}
 			if r.err != nil {
 				w.StateCard(p, w.Play, "推荐加载失败", friendlyError(r.err), "重试", func() {
-					if a.live.Peek() == b && b.vod.related.Peek() == r {
+					if b.ctx.Err() == nil && b.vod.related.Peek() == r {
 						a.loadRelated(b, onlineID(a.video(b.id)))
 					}
 				})
@@ -79,7 +79,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				w.CopyableText(desc, func() ui.Element {
 					return linkedText(desc, p, a.openContentLink)
 				}).Style(theme.Body, s.Width(s.Fill), s.LineHeight(1.55), s.TextColor(p.TextSecondary))
-				timeLinks(desc, a.ctrl.Duration.Peek().Seconds(), a.seek, p)
+				timeLinks(desc, a.tabDuration(b), func(at time.Duration) { a.seekTab(b.id, at) }, p)
 			}
 			ui.Dynamic(func() {
 				tags := b.vod.tags.Get()
@@ -118,8 +118,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				}, func(cid int64, pos float64) {
 					for i, v := range d.Pages {
 						if v.CID == cid {
-							a.playIntent[b.id] = resumeOnReturn
-							a.loadPart(b, i, pos, b.qn)
+							a.playPartAt(b.id, i, pos)
 							break
 						}
 					}
@@ -131,8 +130,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					title = d.Title
 				}
 				ui.ButtonBase().Label(fmt.Sprintf("播放 P%d %s", page.Page, title)).Selected(func() bool { return a.video(b.id).CID == page.CID }).Style(s.Direction(s.Horizontal), s.Align(s.Center), row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() {
-					a.playIntent[b.id] = resumeOnReturn
-					a.loadPart(b, i, a.partResume(page.CID), b.qn)
+					a.playPartAt(b.id, i, a.partResume(page.CID))
 				}).Children(func() {
 					ui.Text(fmt.Sprintf("P%d", page.Page)).Style(theme.Mono)
 					ui.Text(title).TooltipTruncated().Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
@@ -179,6 +177,17 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				}).RowHeight(28).Style(s.Size(s.Fill))
 			})
 		case tabs.DrawerTabComments:
+			if d.AID == 0 {
+				ui.Text("暂无评论").Style(muted)
+				return
+			}
+			if b == a.reading.Peek() {
+				ui.OnCleanup(ui.Current().After(0, func() {
+					if b == a.reading.Peek() {
+						a.openVideoComments(b)
+					}
+				}))
+			}
 			a.thread(b.vod.commentState).render(p, nil)
 		}
 	})

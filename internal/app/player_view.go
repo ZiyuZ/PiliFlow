@@ -51,15 +51,15 @@ func (a *App) next(id tabs.TabID) {
 		return
 	}
 	if v, ok := a.relatedNext(id, 0, false); ok {
-		a.open(v, true)
+		a.playTab(a.openVideoTab(v), false)
 	}
 }
 
-func (a *App) playerView(id tabs.TabID, appDark bool) {
+func (a *App) playerView(id tabs.TabID, appDark, reading bool) {
 	if m := a.mpvSetup; m != nil {
 		ui.DynamicOn(m.missing.Get, func(missing bool) {
 			if !missing {
-				a.readyPlayerView(id, appDark)
+				a.readyPlayerView(id, appDark, reading)
 				return
 			}
 			p := ui.Untrack(func() theme.Palette { return theme.Resolve(appDark) })
@@ -69,7 +69,7 @@ func (a *App) playerView(id tabs.TabID, appDark bool) {
 		})
 		return
 	}
-	a.readyPlayerView(id, appDark)
+	a.readyPlayerView(id, appDark, reading)
 }
 
 // Blur a fifth-size view of the same decoded frame before scaling it up.
@@ -125,7 +125,7 @@ func (a *App) loadingBackdrop(id tabs.TabID, p theme.Palette) {
 	})
 }
 
-func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
+func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 	c := a.ctrl
 	p := ui.Untrack(theme.ResolveCinema)
 	ctx := ui.Current()
@@ -194,7 +194,9 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
 	}
 	bind := func(action string, fn func()) {
-		a.bindShortcut(action, func() { wake(); fn() })
+		if !reading || action == "play_pause" || action == "drawer" {
+			a.bindShortcut(action, func() { wake(); fn() })
+		}
 	}
 	bind("toggle_rate", a.toggleOriginalRate)
 	bind("audio_mode", a.toggleAudio)
@@ -245,7 +247,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	size := stage.Size()
 	scale := ctx.Scale()
 	ui.Effect(func() {
-		if a.pipOpen.Get() {
+		if reading || a.pipOpen.Get() {
 			return
 		}
 		sz := size.Get()
@@ -264,7 +266,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		}
 	})
 	layout := func() (s.Transform, bool) {
-		if preview.Get() && !a.video(id).DrawerOpen {
+		if reading || preview.Get() && !a.video(id).DrawerOpen {
 			return s.Transform{Scale: 1}, true
 		}
 		cfg := a.cfg.Get().Player
@@ -285,7 +287,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		return controlsLayout(size.Get().Width, drawerSpace.Get())
 	})
 	hidden := func() bool {
-		return !layoutBar.Get().stacked && !a.audioMode.Get() && c.Status.Get() == player.Playing && !recent.Get() && !hover.Get() && !w.MenuOpen(ctx) && !ctx.PopoverMenuOpen()
+		return !reading && !layoutBar.Get().stacked && !a.audioMode.Get() && c.Status.Get() == player.Playing && !recent.Get() && !hover.Get() && !w.MenuOpen(ctx) && !ctx.PopoverMenuOpen()
 	}
 	controlsSize := ui.NewSignal(ui.Size{})
 	leftSize, rightSize := ui.NewSignal(ui.Size{}), ui.NewSignal(ui.Size{})
@@ -330,7 +332,47 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			preview.Set(false)
 		}
 	})
+	drawerTrigger := func() {
+		trigger := ui.Box().IgnoreInput(func() bool { return open() || hidden() }).AccessHidden(open)
+		trigger.Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
+			s.When(func() bool { return open() || hidden() && !trigger.FocusWithin() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
+			w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(theme.ControlMaterial).OnHover(hover.Set).OnPointer(cancelOnPress)
+		})
+	}
+	resumeCover := func() {
+		play := func() {
+			if a.tabs.PlayingID.Peek() != id {
+				a.playTab(id, false)
+			}
+		}
+		coverBackdrop(p, func() string { return a.video(id).CoverURL })
+		area := ui.Column().Style(s.Position(s.Absolute), s.Insets(0), s.Right(drawerSpace.Get), s.Align(s.Center), s.Justify(s.Center), s.Padding(16))
+		if reading && a.cfg.Peek().Player.ClickTogglePlay {
+			area.OnClick(play).Style(s.Cursor(s.CursorPointer))
+		}
+		area.Children(func() {
+			ui.Column().Style(theme.FadeMotion(), s.MaxWidth(func() float32 { return max(100, min(420, size.Get().Width-drawerSpace.Get()-32)) }), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
+				v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
+				label := "播放"
+				if !reading || v.PositionSec >= 1 {
+					label = "继续播放"
+					ui.Text("继续观看").Style(theme.Caption, s.TextColor(p.TextSecondary))
+				}
+				ui.Text(func() string { return a.video(id).Title }).Style(theme.HUDTitle, s.MaxWidth(s.Percent(100)), s.MaxLines(2)).TooltipTruncated()
+				if v.PositionSec >= 1 {
+					ui.Text("上次看到 "+stamp(seconds(v.PositionSec))).Style(theme.Body, theme.Tabular, s.TextColor(p.TextSecondary))
+				}
+				ui.PrimaryButton(label).OnClick(play)
+			})
+		})
+	}
 	stage.Children(func() {
+		if reading {
+			resumeCover()
+			drawerTrigger()
+			a.drawer(id, open, dismiss, appDark, func() bool { return true }, func() float32 { return 0 })
+			return
+		}
 		showWait := a.streamWait(id)
 		ui.DynamicOn(func() int {
 			if a.pipOpen.Get() {
@@ -423,20 +465,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			})
 		})
 		a.streamStatus(id, p, drawerSpace.Get, showWait)
-		ui.Show(func() bool { return a.tabs.ActiveID.Get() == id && a.tabs.PlayingID.Get() != id && a.live.Get() == nil }, func() {
-			v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
-			coverBackdrop(p, func() string { return v.CoverURL })
-			ui.Column().Style(s.Position(s.Absolute), s.Insets(0), s.Right(drawerSpace.Get), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Column().Style(theme.FadeMotion(), s.MaxWidth(420), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
-					ui.Text("继续观看").Style(theme.Caption, s.TextColor(p.TextSecondary))
-					ui.Text(v.Title).Style(theme.HUDTitle, s.MaxLines(2), s.TextColor(p.Text))
-					if v.PositionSec >= 1 {
-						ui.Text("上次看到 "+stamp(seconds(v.PositionSec))).Style(theme.Body, theme.Tabular, s.TextColor(p.TextSecondary))
-					}
-					ui.PrimaryButton("继续播放").OnClick(func() { a.playTab(id, false) })
-				})
-			})
-		})
+		ui.Show(func() bool { return a.tabs.ActiveID.Get() == id && a.tabs.PlayingID.Get() != id && a.live.Get() == nil }, resumeCover)
 		ui.Show(func() bool { return !a.audioMode.Get() && a.sleepTimer.Get() != 0 }, func() {
 			ui.Text(a.timerLabel).MaterialFunc(theme.ControlMaterial).Style(theme.FadeMotion(), s.Position(s.Absolute), s.Right(func() float32 { return drawerSpace.Get() + stageEdge }), s.Top(16), s.Background(p.OverlaySurface), s.Padding(6, 10), s.Radius(8), theme.Caption)
 		})
@@ -447,11 +476,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			diagnosticsPanel(p, a.ctrl, theme.ControlMaterial, func() { a.diag.Set(false) })
 		})
 		ui.Show(func() bool { return !a.audioMode.Get() }, func() {
-			trigger := ui.Box().IgnoreInput(func() bool { return open() || hidden() }).AccessHidden(open)
-			trigger.Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
-				s.When(func() bool { return open() || hidden() && !trigger.FocusWithin() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
-				w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(theme.ControlMaterial).OnHover(hover.Set).OnPointer(cancelOnPress)
-			})
+			drawerTrigger()
 			ui.Row().Style(s.Position(s.Absolute), s.Bottom(stageEdge), s.Left(barMargin), s.Right(barMargin),
 				s.Justify(s.Center), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
 				s.Pose(func() s.Transform {

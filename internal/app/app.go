@@ -35,6 +35,7 @@ type App struct {
 	pendingComment  map[tabs.TabID]commentTarget
 	linkJump        map[tabs.TabID]bili.LinkTarget
 	coldID          tabs.TabID
+	reading         *ui.Signal[*playback]
 	coldGeneration  uint64
 	startupNotices  []string
 	lifetime        context.Context
@@ -105,6 +106,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	_, pooled := backend.(*player.PoolBackend)
 	a := &App{
 		pooled:            pooled,
+		reading:           ui.NewSignal((*playback)(nil)),
 		linkJump:          make(map[tabs.TabID]bili.LinkTarget),
 		warmPlaybacks:     make(map[tabs.TabID]*playback),
 		savedVOD:          make(map[tabs.TabID]vodSnapshot),
@@ -386,6 +388,7 @@ func (a *App) jump(sec tabs.BrowseSection) {
 	}
 	a.remember()
 	a.tabs.JumpToBrowse(sec)
+	a.closeReading()
 	a.recordNav(navEntry{tabs.BrowseTabID, sec})
 	if sec == tabs.SectionDynamic && a.auth.Peek().IsSignedIn() && a.dynamicUnread.Peek() > 0 && a.feeds[sec] != nil && a.social.source.Peek() == (dynamicSource{}) {
 		if d := a.feeds[sec].state.Peek(); d == nil || !d.loading {
@@ -412,31 +415,48 @@ func (a *App) openFrom(v tabs.VideoSnapshot, front bool, cover string) {
 }
 
 func (a *App) activate(id tabs.TabID) {
+	a.focusTab(id, false)
+}
+
+// Navigation can leave audio with the previous tab. Explicit playback
+// commands (including queue advances and timed links) always take over.
+func (a *App) focusTab(id tabs.TabID, play bool) {
 	a.cancelTabClose(id)
 	if id == tabs.BrowseTabID {
 		a.jump(a.tabs.BrowseSec.Peek())
 		return
 	}
 	t, ok := a.tabs.TabByID(id)
-	a.saveBrowseScroll(ok && t.Kind == tabs.KindVideo)
-	if ok {
-		a.recordNav(navEntry{tabID: id})
+	if !ok {
+		return
 	}
-	if ok && (t.Kind == tabs.KindNewTab || t.Kind == tabs.KindUser) {
+	a.saveBrowseScroll(t.Kind == tabs.KindVideo)
+	a.recordNav(navEntry{tabID: id})
+	read := t.Video != nil && !play && a.keepPlayingWhileReading(id)
+	if read || t.Kind == tabs.KindNewTab || t.Kind == tabs.KindUser {
 		if a.full.Peek() {
 			a.fullscreen()
 		}
-		a.remember()
+		if a.tabs.ActiveID.Peek() == a.tabs.PlayingID.Peek() {
+			a.remember()
+		}
 		a.tabs.Activate(id)
+		if read {
+			a.readVideo(id, *t.Video)
+		} else {
+			a.closeReading()
+		}
 		if a.tabs.PlayingID.Peek() != "" {
 			a.background()
 		}
 		return
 	}
-	if !ok || t.Video == nil {
+	if t.Video == nil {
 		return
 	}
 	a.tabs.Activate(id)
+	// Let playback take ownership of the drawer data before cleanup.
+	defer a.closeReading()
 	if t.AudioOnly && a.pipOpen.Peek() {
 		a.closePip()
 	}
@@ -632,7 +652,10 @@ func (a *App) View() {
 		ui.Themed(ui.Untrack(p.Theme)).OnPointerMove(func(x, y float32) {
 			a.pointer = ui.Point{X: x, Y: y}
 		}).Style(s.Size(s.Fill), s.Overflow(s.Clip)).Children(func() {
-			video := func() bool { t, ok := a.tabs.ActiveTab(); return ok && t.Kind == tabs.KindVideo }
+			video := func() bool {
+				t, ok := a.tabs.ActiveTab()
+				return ok && t.Kind == tabs.KindVideo && !a.readingTab(t.ID)
+			}
 			windowHidden := ctx.WindowHidden()
 			ui.Watch(func() bool {
 				id := a.tabs.PlayingID.Get()
@@ -696,7 +719,9 @@ func (a *App) View() {
 					} else if ui.Untrack(func() bool { t, _ := a.tabs.TabByID(id); return t.Kind == tabs.KindUser }) {
 						a.userSpace(id, p)
 					} else {
-						a.playerView(id, p.Dark)
+						ui.DynamicOn(func() bool { return a.readingTab(id) }, func(reading bool) {
+							a.playerView(id, p.Dark, reading)
+						})
 					}
 				})
 			})

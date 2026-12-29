@@ -79,6 +79,10 @@ func (a *App) reloadActive() {
 		return
 	}
 	v := a.video(id)
+	if page := a.reading.Peek(); page != nil && page.id == id {
+		a.readVideo(id, v)
+		return
+	}
 	if a.coldID == id {
 		return
 	}
@@ -145,12 +149,23 @@ func (a *App) beginVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan struct{
 func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan struct{}, next *nextLoad) {
 	a.endPlayback()
 	a.ctrl.Stop()
-	ctx, cancel := context.WithCancel(a.session)
-	b := newPlayback(ctx, cancel, id)
+	b := a.reading.Peek()
+	if b.isVOD() && b.id == id && b.vod.detail.Peek() != nil {
+		a.reading.Set(nil)
+	} else {
+		ctx, cancel := context.WithCancel(a.session)
+		b = newPlayback(ctx, cancel, id)
+	}
+	ctx := b.ctx
 	b.vod.ready = ready
 	if next == nil {
 		if saved, ok := a.savedPlayback(id, v); ok {
 			next = &nextLoad{vodSnapshot: saved}
+		} else if d := b.vod.detail.Peek(); d != nil {
+			next = &nextLoad{vodSnapshot: vodSnapshot{detail: *d, related: b.vod.related.Peek()}}
+			if b.vod.season != nil {
+				next.season = b.vod.season.seasonData
+			}
 		}
 	}
 	delete(a.savedVOD, id)
@@ -185,8 +200,11 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 			b.stream.Set(&streamInfo{err: err})
 			return
 		}
+		loaded := b.vod.detail.Peek() != nil
 		b.vod.detail.Set(&d)
-		a.fetchRelations(b)
+		if !loaded {
+			a.fetchRelations(b)
+		}
 		part := initialPart(v, &d)
 		a.loadPartWithPrefetch(b, part, v.PositionSec, 0, pre)
 		if next != nil && next.tags != nil {
@@ -215,9 +233,16 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 }
 
 func (a *App) loadRelated(b *playback, bvid string) {
+	if b.vod.relatedLoading {
+		return
+	}
+	b.vod.relatedLoading = true
 	client := a.bili
 	b.vod.related.Set(nil)
-	fetchPlayback(a, b.ctx, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) }, func(items []bili.VideoItem, err error) { b.vod.related.Set(&result[bili.VideoItem]{items, err}) })
+	fetchPlayback(a, b.ctx, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) }, func(items []bili.VideoItem, err error) {
+		b.vod.relatedLoading = false
+		b.vod.related.Set(&result[bili.VideoItem]{items, err})
+	})
 }
 
 func seconds(n float64) time.Duration { return time.Duration(n * float64(time.Second)) }

@@ -119,7 +119,7 @@ func (a *App) playTab(id tabs.TabID, restart bool) {
 		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.PositionSec = 0 })
 	}
 	a.playIntent[id] = resumeOnReturn
-	a.activate(id)
+	a.focusTab(id, true)
 	if id != a.tabs.PlayingID.Peek() {
 		return
 	}
@@ -144,7 +144,11 @@ func (a *App) defaultEpisodes(id tabs.TabID) []tabs.VideoSnapshot {
 }
 
 func (a *App) queueVideos() []tabs.VideoSnapshot {
-	if q := a.defaultEpisodes(a.tabs.PlayingID.Get()); len(q) > 0 {
+	return a.queueForTab(a.tabs.PlayingID.Get())
+}
+
+func (a *App) queueForTab(id tabs.TabID) []tabs.VideoSnapshot {
+	if q := a.defaultEpisodes(id); len(q) > 0 {
 		return q
 	}
 	if q := a.queue.Get(); len(q) > 0 {

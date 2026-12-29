@@ -244,6 +244,9 @@ func commentKey(c bili.Comment) (int64, bool) { return c.RPID, true }
 type commentTarget struct{ root, id int64 }
 
 func (a *App) openVideoComments(p *playback) {
+	if p.vod.comments.Peek() != nil && a.pendingComment[p.id].id == 0 {
+		return
+	}
 	b := p.vod.commentState
 	target := a.pendingComment[p.id]
 	delete(a.pendingComment, p.id)

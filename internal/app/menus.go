@@ -188,7 +188,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 	return func(m *w.Menu) {
 		play, drawer, info, full := "播放", "打开右侧抽屉", "显示播放信息", "进入全屏"
 		v := a.video(id)
-		if a.ctrl.Status.Get() == player.Playing {
+		if a.tabs.PlayingID.Get() == id && a.ctrl.Status.Get() == player.Playing {
 			play = "暂停"
 		}
 		if v.DrawerOpen {
@@ -202,6 +202,13 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 		}
 		if !a.playbackEnded(id) {
 			m.Item(play, a.menuShortcut("play_pause")).OnClick(func() { a.toggleVideo(id) })
+		}
+		if a.readingTab(id) {
+			m.Item(drawer, a.menuShortcut("drawer")).OnClick(toggle)
+			m.Separator()
+			a.videoMediaItems(m, v)
+			m.Danger("关闭当前标签页", ui.ShortcutText(ui.Ctrl, ui.KeyW)).OnClick(func() { a.closeTab(id) })
+			return
 		}
 		if v.IsLive {
 			m.Item("重新连接直播", ui.ShortcutText(ui.Ctrl, ui.KeyR)).OnClick(a.reloadActive)

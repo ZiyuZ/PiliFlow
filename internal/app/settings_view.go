@@ -312,7 +312,12 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					settingSelect(a, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
 
 					toggle("自动续播上次观看进度", "从云端或本机记录的上次观看位置继续播放", func(c *store.Config) *bool { return &c.Player.AutoResume })
-					toggle("后台标签页继续播放音频", "返回浏览页时继续播放声音，暂停视频解码", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
+				})
+				group("后台播放", func() {
+					toggle("后台继续播放音频", "返回首页、查看动态或打开设置时继续听声音，暂停视频解码", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
+					conditionalSettings(func() bool { return a.cfg.Get().Player.BackgroundAudioOnly }, func() {
+						toggle("切换视频标签页时保持原视频播放", "先浏览新视频的简介和评论，点击播放后再切换声音", func(c *store.Config) *bool { return &c.Player.KeepAudioOnTabSwitch })
+					})
 					intSlider(a, p, "后台音量", "切到其他页面或最小化时，按此比例保留音量。画中画不受影响。", w.SliderInputOptions{Min: 0, Max: 100, Step: 5, Unit: "%"}, func(c *store.Config) *int { return &c.Player.BackgroundVolume })
 				})
 				group("字幕", func() {

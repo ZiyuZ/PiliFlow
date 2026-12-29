@@ -49,7 +49,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 	rows := func() []entry {
 		q := a.continuousVideos
 		if !continuous {
-			q = a.queueVideos()
+			q = a.queueForTab(id)
 		}
 		current := queueIndex(q, a.video(id).ID)
 		items := make([]entry, len(q))
@@ -68,7 +68,9 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 			ui.DynamicOn(item.Get, func(e entry) {
 				v, i, current := e.video, e.index, e.current
 				ui.ButtonBase().Label("播放队列中的"+v.Title).OnClick(func() {
-					if i == current {
+					if i == current && a.tabs.PlayingID.Peek() != id {
+						a.playTab(id, false)
+					} else if i == current {
 						a.userPlay()
 					} else if continuous {
 						a.replaceContinuous(v)
