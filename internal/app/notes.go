@@ -159,38 +159,62 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 
 func (a *App) transcript(b *playback, p theme.Palette) {
 	query, slot := ui.NewSignal(""), ui.NewSignal("主字幕")
-	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.TextInput(query).Label("搜索字幕内容").Placeholder("搜索字幕内容").Style(s.Width(0), s.Grow(1))
-		ui.Show(func() bool { return b.vod.secondary.activeSub.Get() != 0 }, func() {
-			w.Select(slot, []string{"主字幕", "第二字幕"}).Style(s.Width(102))
-		})
-		a.subtitleButton(b, p)
-	})
 	type line struct {
 		bili.SubtitleCue
 		Index int
 	}
 	scroll := ui.NewScrollState()
-	rows := ui.NewMemoFunc(func() []line {
-		track := &b.vod.subtitleState
+	track := func() *subtitleState {
 		if slot.Get() == "第二字幕" && b.vod.secondary.activeSub.Get() != 0 {
-			track = &b.vod.secondary
+			return &b.vod.secondary
 		}
+		return &b.vod.subtitleState
+	}
+	rows := ui.NewMemoFunc(func() []line {
 		q := strings.ToLower(strings.TrimSpace(query.Get()))
 		var result []line
-		for i, c := range track.subCues.Get() {
+		for i, c := range track().subCues.Get() {
 			if q == "" || strings.Contains(strings.ToLower(c.Content), q) {
 				result = append(result, line{c, i})
 			}
 		}
 		return result
 	}, slices.Equal[[]line])
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+		field := ui.TextInput(query).Placeholder("搜索字幕内容").OnSubmit(func() {
+			if hits := rows.Peek(); len(hits) > 0 && strings.TrimSpace(query.Peek()) != "" {
+				a.seek(seconds(hits[0].From))
+			}
+		}).Label("搜索字幕内容").Style(s.Width(0), s.Grow(1))
+		ui.Show(func() bool { return query.Get() != "" }, func() {
+			w.IconButton(w.X, "清除字幕搜索", func() { query.Set(""); field.Focus() }, s.Size(24))
+		})
+		ui.Show(func() bool { return b.vod.secondary.activeSub.Get() != 0 }, func() {
+			w.Select(slot, []string{"主字幕", "第二字幕"}).Style(s.Width(102))
+		})
+		a.subtitleButton(b, p)
+	})
 	ui.Watch(query.Get, func(_, _ string) { scroll.ScrollTo(0, 0) })
+	ui.Watch(func() int64 { return track().activeSub.Get() }, func(_, _ int64) { scroll.ScrollTo(0, 0) })
 	ui.Text(func() string {
 		if b.vod.activeSub.Get() == 0 {
-			return "请从字幕菜单选择一条字幕或导入本地字幕"
+			return "点击右侧「字幕」选择字幕或导入本地文件"
 		}
-		return fmt.Sprintf("%d 条字幕 · 点击跳转", len(rows.Get()))
+		cues := track().subCues.Get()
+		if cues == nil {
+			return "正在加载字幕…"
+		}
+		if len(cues) == 0 {
+			return "这条字幕没有可显示的内容"
+		}
+		count := len(rows.Get())
+		if count == 0 {
+			return "没有匹配的字幕，试试其他关键词"
+		}
+		if strings.TrimSpace(query.Get()) != "" {
+			return fmt.Sprintf("找到 %d 条 · 回车跳转到首条", count)
+		}
+		return fmt.Sprintf("%d 条字幕 · 点击跳转", count)
 	}).Style(theme.Caption, s.TextColor(p.TextMuted))
 	ui.List(rows, func(l line) line { return l }, func(l line, _ ui.ListRow) {
 		ui.ButtonBase().Label("跳转到 "+l.Content).OnClick(func() { a.seek(seconds(l.From)) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Padding(8, 6), s.Gap(8), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)), s.Cursor(s.CursorPointer), s.When(func() bool { pos := a.ctrl.Progress.Get().Seconds(); return pos >= l.From && pos < l.To }, s.Background(p.AccentSoft))).Children(func() {

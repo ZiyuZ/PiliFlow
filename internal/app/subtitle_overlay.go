@@ -124,6 +124,9 @@ func (a *App) setTrack(b *playback, slot *subtitleState, t bili.SubtitleTrack) {
 			}
 			return
 		}
+		if rows == nil {
+			rows = []bili.SubtitleCue{}
+		}
 		slot.subCues.Set(rows)
 	})
 }
