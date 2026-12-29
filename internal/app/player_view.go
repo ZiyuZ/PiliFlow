@@ -494,12 +494,13 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 				a.resumePrompt(id, p)
 				a.airdropPrompt(id, p)
 			})
-			right := ui.Column().Style(s.Position(s.Absolute),
+			// Reserve the footprint before the countdown mounts. Animating this
+			// empty container would slide the whole card in from off screen.
+			right := ui.Column().Style(s.Position(s.Absolute), s.Width(upNextWidth),
 				s.Right(func() float32 {
 					box := footer.Get().right
 					return size.Get().Width - box.X - box.W
-				}), s.Bottom(func() float32 { return footer.Get().right.Y }),
-				ui.Animate(ui.Untrack(theme.TransitionDrawer)))
+				}), s.Bottom(func() float32 { return footer.Get().right.Y }))
 			measurePanel(right, rightSize)
 			right.Children(func() { a.upNext(id, p, nextSkip) })
 		} else {

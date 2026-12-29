@@ -76,14 +76,14 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 		}
 		previous = status
 	})
-	candidate := func() nextVideo {
+	candidate := ui.NewMemo(func() nextVideo {
 		if skip.Get() < 0 || a.tabs.ActiveID.Get() != id || a.ctrl.Status.Get() != player.Ended || !canAdvance() {
 			return nextVideo{}
 		}
 		return a.nextAt(id, skip.Get(), true)
-	}
+	})
 	play := func() {
-		if n := candidate(); n != (nextVideo{}) {
+		if n := candidate.Peek(); n != (nextVideo{}) {
 			select {
 			case result := <-preload:
 				if result.candidate == n {
@@ -109,7 +109,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 		}
 	}
 	ui.OnCleanup(stopCountdown)
-	ui.Watch(candidate, func(n, _ nextVideo) {
+	ui.Watch(candidate.Get, func(n, _ nextVideo) {
 		stopCountdown()
 		preload = nil
 		if n == (nextVideo{}) {
@@ -124,7 +124,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 		preload = a.preloadNext(id, n)
 		var tick func()
 		tick = func() {
-			if candidate() != n {
+			if candidate.Peek() != n {
 				return
 			}
 			if seconds.Peek() == 1 {
@@ -136,11 +136,11 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 		}
 		stopTimer = ctx.After(time.Second, tick)
 	})
-	ui.DynamicOn(candidate, func(n nextVideo) {
+	ui.DynamicOn(candidate.Get, func(n nextVideo) {
 		if n == (nextVideo{}) {
 			return
 		}
-		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Width(upNextWidth), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Enter(s.Opacity(0), s.Scale(.98)), ui.Animate(ui.Untrack(theme.TransitionDrawer))).MaterialFunc(theme.ControlMaterial).Children(func() {
+		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, theme.PopupMotion()).MaterialFunc(theme.ControlMaterial).Children(func() {
 			ui.Text(func() string {
 				if n.leftCount > 0 {
 					return fmt.Sprintf("左侧还有 %d 个未播放视频 · %d 秒后继续", n.leftCount, seconds.Get())
