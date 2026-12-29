@@ -268,6 +268,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	}
 	b.recovering = false
 	b.videoIdx, b.audioIdx = 0, 0
+	b.vod.routeChosen = false
 	b.qn = qn
 	b.stream.Set(nil)
 	b.vod.preview = false
@@ -431,6 +432,17 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 			}
 		}
 		src := streamSource(a.sourceID(b.id, bvid), d.Title, d.Author, duration, seconds(pos), s)
+		if next != nil && next.media != nil {
+			// Keep the exact mirrors already opened by the countdown worker.
+			if i := slices.Index(s.VideoURLs, next.source.PathOrURL); i > 0 {
+				b.videoIdx, src.PathOrURL = i, next.source.PathOrURL
+			}
+			if i := slices.Index(s.AudioURLs, next.source.AudioURL); i > 0 {
+				b.audioIdx, src.AudioURL = i, next.source.AudioURL
+			}
+		} else if !b.refreshed {
+			b.videoIdx, b.audioIdx = a.slowHosts.selectRoutes(&src, s)
+		}
 		if next != nil && next.media != nil {
 			src.StartAt = next.source.StartAt
 			err = a.playPreloaded(b.id, src, next)
@@ -765,6 +777,9 @@ func (a *App) switchRoute(b *playback, st *streamInfo, video, audio int) {
 		return
 	}
 	a.rememberEnd(b.id)
+	if b.isVOD() && (video != b.videoIdx || audio != b.audioIdx) {
+		b.vod.routeChosen = true
+	}
 	b.videoIdx, b.audioIdx = video, audio
 	b.recovering = true
 	err := a.loadRoute(b, a.ctrl.Position.Peek())
@@ -794,8 +809,12 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	audioStream := missingAudio || a.backgroundAudio() && src.AudioURL != ""
 	for !expired && (!audioStream && b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs)) {
 		if !audioStream && b.videoIdx+1 < len(b.videoURLs) {
+			if b.isVOD() {
+				a.avoidHost(src.PathOrURL)
+			}
 			b.videoIdx++
 		} else if b.audioIdx+1 < len(b.audioURLs) {
+			a.avoidHost(src.AudioURL)
 			b.audioIdx++
 		}
 		if err := a.loadRoute(b, pos); err == nil {

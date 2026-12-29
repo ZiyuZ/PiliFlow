@@ -36,6 +36,7 @@ type playback struct {
 
 type vodState struct {
 	resolved               resolvedStream
+	routeChosen            bool
 	entryProgress          store.PartProgress
 	timeline               *ui.Signal[*videoTimeline]
 	audioChoice, audioKind string

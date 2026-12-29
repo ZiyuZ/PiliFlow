@@ -62,6 +62,7 @@ type App struct {
 	pooled        bool
 	warmPlaybacks map[tabs.TabID]*playback
 	savedVOD      map[tabs.TabID]vodSnapshot
+	slowHosts     slowHosts
 	warmTimers    map[tabs.TabID]*time.Timer
 	warmOrder     []tabs.TabID // inactive sessions, oldest first
 	playIntent    map[tabs.TabID]playIntent
@@ -555,6 +556,7 @@ func (a *App) View() {
 		}
 	})
 	if a.bili != nil {
+		a.watchSlowRoutes()
 		a.watchCommunitySkips()
 		a.watchBangumi()
 		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {

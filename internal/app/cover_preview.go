@@ -133,7 +133,7 @@ func (a *App) loadCoverClip(ctx context.Context, v tabs.VideoSnapshot, show func
 	if create == nil {
 		return
 	}
-	client, post := a.bili, a.post
+	client, post, slow := a.bili, a.post, a.slowHosts
 	a.finish(func() {
 		var src player.MediaSource
 		if v.IsLive {
@@ -155,6 +155,7 @@ func (a *App) loadCoverClip(ctx context.Context, v tabs.VideoSnapshot, show func
 				return
 			}
 			src = player.MediaSource{PathOrURL: stream.VideoURL, Headers: stream.Headers}
+			slow.pick(&src.PathOrURL, stream.VideoURLs)
 		}
 		if ctx.Err() != nil {
 			return
