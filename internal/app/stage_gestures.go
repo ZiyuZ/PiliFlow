@@ -103,7 +103,7 @@ func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() b
 					a.fullscreen()
 				case px < width/3:
 					a.seekStep(-1)
-					show(fmt.Sprintf("-%d 秒", cfg.SeekStepSec), true)
+					show(fmt.Sprintf("−%d 秒", cfg.SeekStepSec), true)
 				case px > 2*width/3:
 					a.seekStep(1)
 					show(fmt.Sprintf("+%d 秒", cfg.SeekStepSec), true)
@@ -229,8 +229,14 @@ func (a *App) stageGestures(p theme.Palette, wake func(), cancelAdvance func() b
 	})
 	surface.Children(func() {
 		ui.Show(func() bool { return hud.Get() != "" }, func() {
-			ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(s.Percent(50)), s.Y(-20), s.When(fast.Get, s.Top(28), s.Y(0)), s.Justify(s.Center)).Children(func() {
-				ui.Text(hud.Get).MaterialFunc(theme.ControlMaterial).Style(theme.HUDTitle, theme.Tabular, s.TextColor(p.Text), s.Background(p.OverlaySurface), s.Padding(10, 18), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), s.Enter(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay)))
+			ui.Row().IgnoreInput(true).Style(s.Position(s.Absolute), s.Insets(0), s.Justify(s.Center), s.Align(s.Center),
+				s.When(fast.Get, s.Top(28), s.Align(s.Start))).Children(func() {
+				// Offset the mixed digit and CJK baseline by one DIP for optical centering.
+				ui.Row().MaterialFunc(theme.ControlMaterial).Style(s.Align(s.Center), s.Justify(s.Center), s.Padding(9, 18, 11, 18),
+					s.Background(p.OverlaySurface), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(p.OverlayBorder),
+					s.Enter(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay))).Children(func() {
+					ui.Text(hud.Get).Style(theme.HUDTitle, theme.Tabular, s.TextColor(p.Text), s.TextAlign(s.Center), s.SingleLine(true))
+				})
 			})
 		})
 	})
