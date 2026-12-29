@@ -12,26 +12,27 @@ import (
 )
 
 type playback struct {
-	processed            *bulletCache
-	processingBullets    bool
-	videoURLs, audioURLs []string
-	videoIdx, audioIdx   int
-	qualities            []bili.QualityOption
-	id                   tabs.TabID
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	cancelStream         context.CancelFunc
-	stream               *ui.Signal[*streamInfo]
-	dm                   *ui.Signal[*result[bili.DanmakuItem]]
-	qn                   int
-	recovering           bool
-	refreshed            bool
-	loadedAt             time.Time
-	stepDowns            int
-	vod                  *vodState
-	live                 *liveState
-	followed, sending    *ui.Signal[bool]
-	bullet               *ui.Signal[string]
+	processed                    *bulletCache
+	processingBullets            bool
+	videoURLs, audioURLs         []string
+	videoIdx, audioIdx           int
+	videoAttempts, audioAttempts routeAttempts
+	qualities                    []bili.QualityOption
+	id                           tabs.TabID
+	ctx                          context.Context
+	cancel                       context.CancelFunc
+	cancelStream                 context.CancelFunc
+	stream                       *ui.Signal[*streamInfo]
+	dm                           *ui.Signal[*result[bili.DanmakuItem]]
+	qn                           int
+	recovering                   bool
+	refreshed                    bool
+	loadedAt                     time.Time
+	stepDowns                    int
+	vod                          *vodState
+	live                         *liveState
+	followed, sending            *ui.Signal[bool]
+	bullet                       *ui.Signal[string]
 }
 
 type vodState struct {

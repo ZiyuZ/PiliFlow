@@ -334,13 +334,23 @@ func (a *App) routeMenu(m *w.Menu, id tabs.TabID) {
 			if audio {
 				prefix = "视频"
 			}
-			group(prefix, b.videoURLs, b.videoIdx, func(i int) { a.switchRoute(b, st, i, b.audioIdx) })
+			group(prefix, b.videoURLs, b.videoIdx, func(i int) {
+				if i != b.videoIdx && b.stream.Peek() == st {
+					b.videoAttempts = routeAttempts{}
+					a.switchRoute(b, st, i, b.audioIdx)
+				}
+			})
 		}
 		if audio {
 			if video {
 				m.Separator()
 			}
-			group("音频", b.audioURLs, b.audioIdx, func(i int) { a.switchRoute(b, st, b.videoIdx, i) })
+			group("音频", b.audioURLs, b.audioIdx, func(i int) {
+				if i != b.audioIdx && b.stream.Peek() == st {
+					b.audioAttempts = routeAttempts{}
+					a.switchRoute(b, st, b.videoIdx, i)
+				}
+			})
 		}
 	})
 }

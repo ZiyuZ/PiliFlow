@@ -63,6 +63,7 @@ type App struct {
 	warmPlaybacks map[tabs.TabID]*playback
 	savedVOD      map[tabs.TabID]vodSnapshot
 	slowHosts     slowHosts
+	workingRoutes routePreference
 	warmTimers    map[tabs.TabID]*time.Timer
 	warmOrder     []tabs.TabID // inactive sessions, oldest first
 	playIntent    map[tabs.TabID]playIntent
@@ -226,6 +227,9 @@ func (a *App) change(fn func(*store.Config)) {
 		a.saveHistory()
 	}
 	cloudChanged := a.cfg.Peek().Player.DanmakuCloud != c.Player.DanmakuCloud
+	if a.cfg.Peek().Player.PreferredRoute != c.Player.PreferredRoute {
+		a.workingRoutes, a.slowHosts = routePreference{}, nil
+	}
 	a.cfg.Set(c)
 	if privateChanged {
 		a.restoreHistory(a.savedHistory)
@@ -566,6 +570,9 @@ func (a *App) View() {
 		a.watchCommunitySkips()
 		a.watchBangumi()
 		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
+			if status == player.Playing {
+				a.rememberRoutes(a.live.Peek())
+			}
 			if status == player.Error {
 				a.recoverStream(a.live.Peek(), a.loadPart)
 			}

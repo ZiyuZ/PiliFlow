@@ -268,6 +268,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	}
 	b.recovering = false
 	b.videoIdx, b.audioIdx = 0, 0
+	b.videoAttempts, b.audioAttempts = routeAttempts{}, routeAttempts{}
 	b.vod.routeChosen = false
 	b.qn = qn
 	b.stream.Set(nil)
@@ -440,8 +441,8 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 			if i := slices.Index(s.AudioURLs, next.source.AudioURL); i > 0 {
 				b.audioIdx, src.AudioURL = i, next.source.AudioURL
 			}
-		} else if !b.refreshed {
-			b.videoIdx, b.audioIdx = a.slowHosts.selectRoutes(&src, s)
+		} else {
+			b.videoIdx, b.audioIdx = a.routes().selectRoutes(&src, s)
 		}
 		if next != nil && next.media != nil {
 			src.StartAt = next.source.StartAt
@@ -807,22 +808,28 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	expired := b.isVOD() && !b.refreshed && (b.vod.resolved.reused || !b.loadedAt.IsZero() && time.Since(b.loadedAt) > 20*time.Minute)
 	missingAudio := errors.Is(a.ctrl.PlaybackError(), player.ErrAudioUnavailable)
 	audioStream := missingAudio || a.backgroundAudio() && src.AudioURL != ""
-	for !expired && (!audioStream && b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs)) {
-		if !audioStream && b.videoIdx+1 < len(b.videoURLs) {
+	for !expired {
+		video := b.videoIdx
+		if !audioStream {
+			video = b.videoAttempts.next(b.videoURLs, b.videoIdx)
+		}
+		if video != b.videoIdx {
 			if b.isVOD() {
-				a.avoidHost(src.PathOrURL)
+				a.avoidHost(b.videoURLs[b.videoIdx])
 			}
-			b.videoIdx++
-		} else if b.audioIdx+1 < len(b.audioURLs) {
-			a.avoidHost(src.AudioURL)
-			b.audioIdx++
+			b.videoIdx = video
+		} else if audio := b.audioAttempts.next(b.audioURLs, b.audioIdx); audio != b.audioIdx {
+			a.avoidHost(b.audioURLs[b.audioIdx])
+			b.audioIdx = audio
+		} else {
+			break
 		}
 		if err := a.loadRoute(b, pos); err == nil {
 			b.recovering = false
 			if missingAudio {
-				a.toast("音轨加载失败，已切换到备用音频线路")
+				a.toast("音轨加载失败，已切换音频线路")
 			} else {
-				a.toast("当前线路异常，已切换到备用线路")
+				a.toast("当前线路异常，已切换播放线路")
 			}
 			return
 		}

@@ -50,6 +50,7 @@ func (a *App) loadLiveStream(b *playback, qn int) {
 	b.recovering = false
 	b.stream.Set(nil)
 	b.videoIdx, b.videoURLs = 0, nil
+	b.videoAttempts = routeAttempts{}
 	a.ctrl.Stop()
 	client, r := a.bili, b.live.room.Peek()
 	roomID := r.RoomID

@@ -86,7 +86,7 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 	ui.OnCleanup(cancel)
 	prefs, client, signed := a.cfg.Peek().Player, a.bili, a.auth.Peek().IsSignedIn()
 	saved, _ := a.savedPlayback(tab, v)
-	slow := a.slowHosts
+	routes := a.routes()
 	ready := make(chan *nextLoad)
 	a.finish(func() {
 		load := &nextLoad{candidate: n, video: v, restart: restart, session: parent, vodSnapshot: saved}
@@ -102,7 +102,7 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 			return
 		}
 		if v.LocalPath == "" {
-			slow.selectRoutes(&load.source, load.stream)
+			routes.selectRoutes(&load.source, load.stream)
 		}
 		load.media = build(load.source)
 		if load.media == nil {
