@@ -237,7 +237,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 				group("视频源与解码", func() {
 					settingSelect(a, "默认清晰度", "播放时优先使用所选清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码率", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
-					settingSelect(a, "默认播放线路", "仅影响新加载的点播视频。选「自动」时，换线成功后优先沿用该线路，直到退出应用。", []string{"自动", "主线路优先", "备用线路 1 优先", "备用线路 2 优先"}, []string{"auto", "main", "backup", "backup2"}, func(c *store.Config) *string { return &c.Player.PreferredRoute })
+					settingSelect(a, "默认播放线路", "新加载的点播视频优先使用所选线路。「自动」会记住换线后成功播放的线路，重启后继续使用。", []string{"自动", "主线路优先", "备用线路 1 优先", "备用线路 2 优先"}, []string{"auto", "main", "backup", "backup2"}, func(c *store.Config) *string { return &c.Player.PreferredRoute })
 					choice("偏好视频编码", "视频支持多种编码时优先使用所选编码", []string{"自动", "HEVC", "AVC", "AV1"}, []string{"auto", "hevc", "avc", "av1"}, func(c *store.Config) *string { return &c.Player.PreferredCodec })
 					choice("硬件解码", "自动模式优先使用显卡解码", []string{"自动", "关闭（软解）"}, []string{"auto", "no"}, func(c *store.Config) *string { return &c.Player.HardwareDecode })
 					managed("保持活跃的视频标签页数", "含当前视频。最近切走的视频最多保留 10 分钟，其他视频闲置 3 分钟后释放播放资源。", func(disabled bool) {

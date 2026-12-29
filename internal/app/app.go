@@ -228,7 +228,7 @@ func (a *App) change(fn func(*store.Config)) {
 	}
 	cloudChanged := a.cfg.Peek().Player.DanmakuCloud != c.Player.DanmakuCloud
 	if a.cfg.Peek().Player.PreferredRoute != c.Player.PreferredRoute {
-		a.workingRoutes, a.slowHosts = routePreference{}, nil
+		a.slowHosts = nil
 	}
 	a.cfg.Set(c)
 	if privateChanged {

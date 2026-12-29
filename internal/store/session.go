@@ -40,6 +40,8 @@ type QueueCursor struct {
 }
 
 type SessionSnapshot struct {
+	VideoRoute     int                              `json:"video_route,omitempty"`
+	AudioRoute     int                              `json:"audio_route,omitempty"`
 	OtherHistories map[string]SessionHistory        `json:"other_histories,omitempty"`
 	BookmarkVideos map[string]SavedVideo            `json:"bookmark_videos,omitempty"`
 	Viewing        map[string]map[string]ViewingDay `json:"viewing,omitempty"`

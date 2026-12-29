@@ -40,6 +40,7 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 	if initial.BrowseSection == string(tabs.SectionDevPreview) && !dev.Enabled() {
 		initial.BrowseSection = string(tabs.SectionHome)
 	}
+	a.workingRoutes = routePreference{video: max(0, initial.VideoRoute), audio: max(0, initial.AudioRoute)}
 	applyStartupPage(mgr, initial, startupPage)
 	a.initHistory()
 	if sessionPath == "" {
@@ -73,6 +74,7 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 	snapshot := func() store.SessionSnapshot {
 		private := a.cfg.Peek().Player.Incognito
 		snap := mgr.ExportSessionOptions(private)
+		snap.VideoRoute, snap.AudioRoute = a.workingRoutes.video, a.workingRoutes.audio
 		snap.OpenedVideos = a.opened.Peek()
 		snap.Bookmarks = a.bookmarks.Peek()
 		snap.Viewing = a.viewing.Peek()

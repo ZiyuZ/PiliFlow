@@ -93,6 +93,7 @@ func (a *App) rememberRoutes(b *playback) {
 	if !b.isVOD() || a.tabs.PlayingID.Peek() != b.id || a.cfg.Peek().Player.PreferredRoute != "auto" {
 		return
 	}
+	before := a.workingRoutes
 	if b.videoAttempts.pending && !(a.backgroundAudio() && len(b.audioURLs) > 0) {
 		a.workingRoutes.video = b.videoIdx
 		b.videoAttempts.pending = false
@@ -100,6 +101,9 @@ func (a *App) rememberRoutes(b *playback) {
 	if b.audioAttempts.pending {
 		a.workingRoutes.audio = b.audioIdx
 		b.audioAttempts.pending = false
+	}
+	if before != a.workingRoutes && a.scheduleSessionSave != nil {
+		a.scheduleSessionSave()
 	}
 }
 
