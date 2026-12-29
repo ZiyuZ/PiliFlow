@@ -53,6 +53,19 @@ func (a *App) openLightbox(pics []string, index int) {
 	}
 }
 
+func (a *App) watchImageCache() {
+	ctx := ui.Current()
+	ui.Watch(func() int { return a.cfg.Get().ImageCacheMB }, func(mb, _ int) {
+		a.imageCache.SetLimitMB(mb)
+	})
+	// One idle timer for the whole viewer, cancelled on the next open.
+	ui.Watch(func() bool { return len(a.imageLightbox.Get().pics) > 0 }, func(open, wasOpen bool) {
+		if !open && wasOpen {
+			ui.OnCleanup(ctx.After(30*time.Minute, a.imageCache.Clear))
+		}
+	})
+}
+
 func (a *App) lightboxDialog(_ theme.Palette) {
 	open := ui.NewSignal(len(a.imageLightbox.Peek().pics) > 0)
 	ui.Watch(func() bool { return len(a.imageLightbox.Get().pics) > 0 }, func(v, _ bool) { open.Set(v) })

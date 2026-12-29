@@ -26,6 +26,7 @@ type FavoriteRule struct {
 }
 
 type Config struct {
+	ImageCacheMB  int               `toml:"image_cache_mb"`
 	FavoriteRules []FavoriteRule    `toml:"favorite_rules,omitempty"`
 	Profiles      []Profile         `toml:"profiles,omitempty"`
 	Bangumi       BangumiConfig     `toml:"bangumi"`
@@ -386,9 +387,12 @@ func normalizeFilter(f FilterConfig) FilterConfig {
 	}
 }
 
+var ImageCacheLimitsMB = []int{128, 256, 512, 1024, 2048, 4096, 0}
+
 func DefaultConfig() Config {
 	return Config{
-		Appearance: AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
+		ImageCacheMB: 512,
+		Appearance:   AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
 		Navigation: NavigationConfig{
 			ClickOpensInBackground: true, BackgroundFeedback: "auto",
 			StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit",
@@ -421,6 +425,9 @@ func Load(path string) (Config, error) {
 		return DefaultConfig(), err
 	}
 	defaults := DefaultConfig()
+	if !slices.Contains(ImageCacheLimitsMB, cfg.ImageCacheMB) {
+		cfg.ImageCacheMB = defaults.ImageCacheMB
+	}
 	if !slices.Contains([]string{"system", "dark", "light"}, cfg.Appearance.Theme) {
 		cfg.Appearance.Theme = defaults.Appearance.Theme
 	}

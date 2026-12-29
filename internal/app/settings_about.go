@@ -47,6 +47,10 @@ func imageCacheSize() string {
 	if err != nil {
 		return "不可用"
 	}
+	return cacheSizeLabel(total)
+}
+
+func cacheSizeLabel(total int64) string {
 	if total < 1024 {
 		return fmt.Sprintf("%d B", total)
 	}
@@ -92,8 +96,13 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 	}
 	scan(false)
 	group("缓存与数据", func() {
-		a.settingRow("图片缓存", "显示磁盘占用，清理时同时释放查看器缓存", func() {
-			ui.Text(size.Get).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextSecondary))
+		settingSelect(a, "图片查看器缓存上限", "优先保留最近查看的图片，关闭查看器 30 分钟后自动释放内存",
+			[]string{"128 MB", "256 MB", "512 MB", "1 GB", "2 GB", "4 GB", "不限"}, store.ImageCacheLimitsMB,
+			func(c *store.Config) *int { return &c.ImageCacheMB })
+		a.settingRow("图片缓存", "清理已缓存的原图和缩略图", func() {
+			ui.Text(func() string {
+				return "内存 " + cacheSizeLabel(a.imageCache.Bytes()) + " · 磁盘 " + size.Get()
+			}).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextSecondary))
 			ui.Button("清理缓存").Disabled(busy.Get).OnClick(func() { scan(true) })
 		})
 		dir := "未设置"

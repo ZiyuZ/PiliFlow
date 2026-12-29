@@ -73,8 +73,6 @@ func ImageViewer(open *ui.Signal[bool], cache *ImageViewerCache, options func() 
 			if v.hide != nil {
 				v.hide()
 			}
-			// Return the displayed picture last so it has eviction priority.
-			v.session.keep(v.Images[v.index.Peek()])
 			v.session.keep()
 		})
 	})
@@ -92,6 +90,7 @@ func (v *imageViewer) load() {
 	r := v.session.request(raw)
 	v.session.keep(raw, prev, next)
 	show := func(img *viewerImage) {
+		v.session.cache.retain(r)
 		v.original.Set(r.data)
 		v.image.Set(img)
 		v.wake()
@@ -128,6 +127,7 @@ func (v *imageViewer) load() {
 					v.message.Set("图片加载失败")
 				}
 				r.cancel()
+				v.session.cache.discard(r)
 				delete(v.session.requests, raw)
 				return
 			}

@@ -537,6 +537,7 @@ func (a *App) View() {
 	}
 	a.startupNotices = nil
 	a.watchModes()
+	a.watchImageCache()
 	a.watchViewingTime()
 	tuning := ui.NewMemo(func() player.Tuning {
 		cfg := a.cfg.Get().Player

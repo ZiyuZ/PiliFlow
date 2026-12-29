@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"errors"
 	"image"
@@ -13,44 +14,98 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// ImageViewerCache belongs to one window. Only completed requests move
-// between it and the open gallery, always on the UI thread.
+// ImageViewerCache is owned by the window's UI thread. Only actually
+// displaying a picture promotes it to the most recently viewed end.
 type ImageViewerCache struct {
-	recent []*imageRequest
+	byURL       map[string]*list.Element
+	recent      list.List
+	limit, used int64
+	usage       *ui.Signal[int64]
 }
 
-func (c *ImageViewerCache) Clear() { c.recent = nil }
+type cachedImage struct {
+	request *imageRequest
+	bytes   int64
+}
 
-func (c *ImageViewerCache) take(raw string) *imageRequest {
-	for i, r := range c.recent {
-		if r.url == raw {
-			c.recent = slices.Delete(c.recent, i, i+1)
-			return r
-		}
+func (c *ImageViewerCache) Bytes() int64 {
+	if c.usage == nil {
+		c.usage = ui.NewSignal(c.used)
+	}
+	return c.usage.Get()
+}
+
+func (c *ImageViewerCache) Clear() {
+	c.byURL = nil
+	c.recent.Init()
+	c.used = 0
+	c.trim()
+}
+
+// A zero limit allows unrestricted growth until the cache is cleared.
+func (c *ImageViewerCache) SetLimitMB(mb int) {
+	c.limit = int64(mb) << 20
+	c.trim()
+}
+
+func (c *ImageViewerCache) remove(e *list.Element) {
+	item := c.recent.Remove(e).(cachedImage)
+	delete(c.byURL, item.request.url)
+	c.used -= item.bytes
+}
+
+// A completed prefetch may still fail to decode. Retry from the source.
+func (c *ImageViewerCache) discard(r *imageRequest) {
+	if e := c.byURL[r.url]; e != nil && e.Value.(cachedImage).request == r {
+		c.remove(e)
+		c.trim()
+	}
+}
+
+func (c *ImageViewerCache) trim() {
+	for c.limit > 0 && c.used > c.limit {
+		c.remove(c.recent.Front())
+	}
+	if c.usage != nil {
+		c.usage.Set(c.used)
+	}
+}
+
+func (c *ImageViewerCache) lookup(raw string) *imageRequest {
+	if e := c.byURL[raw]; e != nil {
+		return e.Value.(cachedImage).request
 	}
 	return nil
 }
 
 func (c *ImageViewerCache) retain(r *imageRequest) {
-	r.cancel()
-	if !r.ready() {
-		return
+	size := int64(cap(r.data))
+	if r.preview != nil {
+		w, h := r.preview.bitmap.Size()
+		size += 4 * int64(w) * int64(h)
 	}
-	c.recent = append(c.recent, r)
-	const budget = 256 << 20
-	total := 0
-	for i := len(c.recent) - 1; i >= 0; i-- {
-		item := c.recent[i]
-		total += cap(item.data)
-		if item.preview != nil {
-			w, h := item.preview.bitmap.Size()
-			total += 4 * w * h
+	if e := c.byURL[r.url]; e != nil {
+		if r.preview == nil {
+			return
 		}
-		if total > budget || len(c.recent)-i > 16 {
-			c.recent = slices.Delete(c.recent, 0, i+1)
-			break
+		if item := e.Value.(cachedImage); item.request == r && item.bytes == size {
+			c.recent.MoveToBack(e)
+			return
 		}
+		c.remove(e)
 	}
+	if c.byURL == nil {
+		c.byURL = make(map[string]*list.Element)
+	}
+	item := cachedImage{r, size}
+	if r.preview == nil {
+		// Prefetch may use spare space, but never displace a viewed image.
+		c.byURL[r.url] = c.recent.PushFront(item)
+	} else {
+		c.byURL[r.url] = c.recent.PushBack(item)
+	}
+	c.used += size
+	c.trim()
 }
 
 // Neighbors only fetch the original. Decode on demand and reuse the result.
@@ -84,7 +139,7 @@ func (c *viewerSession) request(raw string) *imageRequest {
 	if r := c.requests[raw]; r != nil {
 		return r
 	}
-	if r := c.cache.take(raw); r != nil {
+	if r := c.cache.lookup(raw); r != nil {
 		c.requests[raw] = r
 		return r
 	}
@@ -106,7 +161,10 @@ func (c *viewerSession) request(raw string) *imageRequest {
 func (c *viewerSession) keep(urls ...string) {
 	for key, r := range c.requests {
 		if !slices.Contains(urls, key) {
-			c.cache.retain(r)
+			r.cancel()
+			if r.preview == nil && r.ready() {
+				c.cache.retain(r)
+			}
 			delete(c.requests, key)
 		}
 	}
@@ -114,9 +172,9 @@ func (c *viewerSession) keep(urls ...string) {
 
 func (c *viewerSession) originals(urls []string) map[string][]byte {
 	data := make(map[string][]byte)
-	for _, r := range c.cache.recent {
-		if slices.Contains(urls, r.url) {
-			data[r.url] = r.data
+	for _, url := range urls {
+		if r := c.cache.lookup(url); r != nil {
+			data[url] = r.data
 		}
 	}
 	for url, r := range c.requests {
