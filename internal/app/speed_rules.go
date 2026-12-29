@@ -75,7 +75,8 @@ func (a *App) rateRules(p theme.Palette) {
 	a.settingRow("倍速规则", "按 UP 主或标题自动选择倍速，优先使用首条匹配规则", func() {
 		ui.Button("管理规则").OnClick(func() { open.Set(true) })
 	})
-	w.DialogFrame(p, open, "倍速规则", 480, 14, func(_ ui.Element, p theme.Palette) {
+	w.DialogFrame(p, open, "倍速规则", 480, 14, func(panel ui.Element, p theme.Palette) {
+		panel.Style(s.MaxHeight(s.Percent(92)))
 		w.DialogTitle("倍速规则", "关闭倍速规则", func() { open.Set(false) }, nil)
 		ui.Text("多条规则同时匹配时，使用最靠上的一条。此时手动调整倍速只影响本次播放。").Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill))
 		kind, key := ui.NewSignal(0), ui.NewSignal("")
@@ -113,14 +114,14 @@ func (a *App) rateRules(p theme.Palette) {
 				ui.Text("例如，标题包含「访谈」时自动用 1.5 倍速播放。").Style(theme.Caption, s.TextColor(p.TextMuted))
 				return
 			}
-			ui.ScrollView().Style(s.Width(s.Fill), s.Height(min(240, len(rules)*40))).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Padding(0, 12, 0, 0), s.Height(min(240, len(rules)*40))).Children(func() {
 				for i, r := range rules {
 					label := "标题包含"
 					if r.Author {
 						label = "UP 主"
 					}
 					ui.Row().Style(s.Width(s.Fill), s.Height(40), s.Align(s.Center), s.Gap(8)).Children(func() {
-						ui.Text(fmt.Sprintf("%s · %s", label, r.Key)).Style(theme.Body, s.Width(0), s.Grow(1), s.MaxLines(1))
+						ui.Text(fmt.Sprintf("%s · %s", label, r.Key)).TooltipTruncated().Style(theme.Body, s.Width(0), s.Grow(1), s.MaxLines(1))
 						ui.Text(rateLabel(r.Rate)).Style(theme.Body, s.TextColor(p.AccentText))
 						move := func(j int) { a.change(func(c *store.Config) { v := c.Player.RateRules; v[i], v[j] = v[j], v[i] }) }
 						w.IconButton(w.ChevronUp, "提高优先级", func() { move(i - 1) }, s.Size(26)).Disabled(i == 0)

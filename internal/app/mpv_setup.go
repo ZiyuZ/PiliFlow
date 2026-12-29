@@ -192,51 +192,53 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 		return
 	}
 	w.DialogFrame(p, m.open, "播放引擎", 462, 16, func(panel ui.Element, p theme.Palette) {
-		panel.Style(s.Padding(24))
-		if m.missing.Peek() {
-			ui.Text("需要播放引擎（libmpv）").Style(theme.SectionTitle)
-			ui.Text("首次播放需要安装 libmpv。可以自动下载（约 10 MB），也可以选择本机已有的 libmpv-2.dll 文件。").Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
-		} else {
-			ui.Text("管理播放引擎（libmpv）").Style(theme.SectionTitle)
-			ui.Text(m.installedPath.Get).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
-		}
-		ui.Dynamic(func() {
-			if m.restartNeeded.Get() {
-				ui.Text(engineReady).Style(theme.Body, s.Width(s.Fill))
-				a.restartButton()
-				return
+		panel.Style(s.Padding(24), s.MaxHeight(s.Percent(92)))
+		ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Padding(0, 12, 0, 0), s.Gap(16)).Children(func() {
+			if m.missing.Peek() {
+				ui.Text("需要播放引擎（libmpv）").Style(theme.SectionTitle)
+				ui.Text("首次播放需要安装 libmpv。可以自动下载（约 10 MB），也可以选择本机已有的 libmpv-2.dll 文件。").Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
+			} else {
+				ui.Text("管理播放引擎（libmpv）").Style(theme.SectionTitle)
+				ui.Text(m.installedPath.Get).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
 			}
-			if m.busy.Get() {
-				ui.Text(m.progressText).Style(theme.Body, theme.Tabular)
-				ui.ProgressBar(func() float64 {
-					v := m.progress.Get()
-					if v.Total <= 0 {
-						return -1
+			ui.Dynamic(func() {
+				if m.restartNeeded.Get() {
+					ui.Text(engineReady).Style(theme.Body, s.Width(s.Fill))
+					a.restartButton()
+					return
+				}
+				if m.busy.Get() {
+					ui.Text(m.progressText).Style(theme.Body, theme.Tabular)
+					ui.ProgressBar(func() float64 {
+						v := m.progress.Get()
+						if v.Total <= 0 {
+							return -1
+						}
+						return float64(v.Done) / float64(v.Total)
+					}).Style(s.Width(s.Fill), s.TextColor(p.Accent))
+					if cancel := m.cancelDownload; cancel != nil {
+						ui.Button("取消下载").OnClick(cancel)
 					}
-					return float64(v.Done) / float64(v.Total)
-				}).Style(s.Width(s.Fill), s.TextColor(p.Accent))
-				if cancel := m.cancelDownload; cancel != nil {
-					ui.Button("取消下载").OnClick(cancel)
+					return
 				}
-				return
-			}
-			ui.Show(func() bool { return m.failure.Get() != "" }, func() { ui.Text(m.failure.Get).Style(s.Width(s.Fill), s.MaxLines(4), s.TextColor(p.Danger)) })
-			ui.PrimaryButton(func() string {
-				if m.hasUpdate() {
-					return "更新至 " + m.update.Get().latest.String()
-				}
-				if m.missing.Get() {
-					return "自动下载（推荐）"
-				}
-				return "重新下载"
-			}).Style(s.Width(s.Fill), s.Height(38)).OnClick(func() { a.installMPV("") })
-			ui.Button("选择本地 libmpv-2.dll").Style(s.Width(s.Fill)).OnClick(func() {
-				paths, err := mygo.Dialog.Open(mpvPicker(a.win))
-				if err != nil {
-					m.failure.Set(err.Error())
-				} else if len(paths) > 0 {
-					a.installMPV(paths[0])
-				}
+				ui.Show(func() bool { return m.failure.Get() != "" }, func() { ui.Text(m.failure.Get).Style(s.Width(s.Fill), s.TextColor(p.Danger)) })
+				ui.PrimaryButton(func() string {
+					if m.hasUpdate() {
+						return "更新至 " + m.update.Get().latest.String()
+					}
+					if m.missing.Get() {
+						return "自动下载（推荐）"
+					}
+					return "重新下载"
+				}).Style(s.Width(s.Fill), s.Height(38)).OnClick(func() { a.installMPV("") })
+				ui.Button("选择本地 libmpv-2.dll").Style(s.Width(s.Fill)).OnClick(func() {
+					paths, err := mygo.Dialog.Open(mpvPicker(a.win))
+					if err != nil {
+						m.failure.Set(err.Error())
+					} else if len(paths) > 0 {
+						a.installMPV(paths[0])
+					}
+				})
 			})
 		})
 		ui.Button(func() string {
@@ -247,6 +249,6 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 				return "稍后重启"
 			}
 			return "关闭"
-		}).Style(s.AlignSelf(s.Center)).OnClick(func() { m.open.Set(false) })
+		}).Style(s.NoShrink(true), s.AlignSelf(s.Center)).OnClick(func() { m.open.Set(false) })
 	})
 }

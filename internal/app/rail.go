@@ -165,7 +165,7 @@ func (a *App) railItems(p theme.Palette, available func() float32) {
 		tip := info.displayName()
 		ui.ButtonBase().Label(tip).Tooltip(tip).OnClick(func() { a.loginOpen.Set(true) }).Style(
 			s.Width(38), s.Height(height), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer),
-			s.Hover(s.Background(p.TabHoverBg)),
+			s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.AccentSoft)),
 			ui.Animate(ui.Untrack(theme.TransitionHover)),
 		).Children(func() {
 			w.Avatar(p, info.AvatarURL, info.Name, 26, s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
