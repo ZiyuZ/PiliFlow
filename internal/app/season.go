@@ -207,7 +207,7 @@ func (a *App) seasonOverview(b *playback, p theme.Palette) {
 		w.ActionButton(ui.Button(""), w.Bookmark, label).OnClick(func() { a.toggleSeason(b) })
 	})
 	ui.Text(state.current.Title).Style(theme.CardTitle)
-	ui.Text(season.Evaluate).Style(theme.Body, s.LineHeight(1.55), s.TextColor(p.TextSecondary))
+	w.CopyableText(season.Evaluate, nil).Style(theme.Body, s.LineHeight(1.55), s.TextColor(p.TextSecondary))
 }
 
 func (a *App) seasonEpisodes(b *playback, p theme.Palette) {

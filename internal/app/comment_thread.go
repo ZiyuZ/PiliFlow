@@ -7,12 +7,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -127,36 +127,43 @@ func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 	ui.Column().Style(divider, s.Width(s.Fill), s.NoShrink(true), s.PaddingTop(8), s.Gap(6)).Children(func() { a.compose(p) })
 }
 
-func (a commentThread) commentContent(c bili.Comment, p theme.Palette) {
-	type piece struct{ text, url string }
-	var parts []piece
-	rest := c.Content
-	for len(c.Emotes) > 0 {
-		start, url, key := len(rest), "", ""
-		for emote, image := range c.Emotes {
-			if i := strings.Index(rest, emote); emote != "" && i >= 0 && i < start {
-				start, url, key = i, image, emote
-			}
-		}
-		if key == "" {
-			break
-		}
-		parts = append(parts, piece{rest[:start], url})
-		rest = rest[start+len(key):]
+// Render emotes inline so a single selection can span text, links and images.
+func (a commentThread) commentText(c bili.Comment, p theme.Palette, inline map[int]string) ui.Element {
+	if inline == nil {
+		return linkedText(c.Content, p, a.openLink)
 	}
-	if len(parts) == 0 {
-		linkedText(c.Content, p, a.openLink).Style(theme.Body, s.Width(s.Fill), s.LineHeight(1.5))
-	} else {
-		ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(2)).Children(func() {
-			for _, part := range parts {
-				if part.text != "" {
-					linkedText(part.text, p, a.openLink).Style(theme.Body, s.MaxWidth(s.Percent(100)))
+	return ui.RichText(func() {
+		rest, pos := c.Content, 0
+		for rest != "" {
+			start, key := len(rest), ""
+			for emote := range c.Emotes {
+				if i := strings.Index(rest, emote); emote != "" && i >= 0 && i < start {
+					start, key = i, emote
 				}
-				ui.Box().Style(s.Size(20)).Children(func() { w.RemoteImage(part.url, 64) })
 			}
-			if rest != "" {
-				linkedText(rest, p, a.openLink).Style(theme.Body, s.MaxWidth(s.Percent(100)))
+			if start > 0 {
+				linkedText(rest[:start], p, a.openLink)
+				pos += utf8.RuneCountInString(rest[:start])
 			}
+			if key == "" {
+				break
+			}
+			inline[pos] = key
+			pos++
+			ui.Box().Label(key).Style(s.Size(20)).Children(func() { w.RemoteImage(c.Emotes[key], 64) })
+			rest = rest[start+len(key):]
+		}
+	})
+}
+
+func (a commentThread) commentContent(c bili.Comment, p theme.Palette, menu func(*w.Menu)) {
+	if c.Content != "" {
+		var inline map[int]string
+		if len(c.Emotes) > 0 {
+			inline = make(map[int]string)
+		}
+		w.SelectionMenu(inline, menu).Children(func() {
+			a.commentText(c, p, inline).Style(theme.Body, s.Width(s.Fill), s.LineHeight(1.5))
 		})
 	}
 	timeLinks(c.Content, a.duration, a.seek, p)
@@ -208,26 +215,30 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 			}
 		}))
 	})
-	w.ContextMenu(el, func(m *w.Menu) {
-		m.Item("复制评论内容").OnClick(func() { mygo.Clipboard.WriteText(c.Content) })
+	menu := func(m *w.Menu) {
+		if c.Content != "" {
+			m.CopyText("复制评论内容", c.Content)
+		}
 		if a.videoURL != "" && c.RPID > 0 {
-			m.Item("复制评论链接").OnClick(func() {
-				u := a.videoURL
-				if root > 0 {
-					sep := "?"
-					if strings.Contains(u, "?") {
-						sep = "&"
-					}
-					u += fmt.Sprintf("%sroot=%d", sep, root)
+			u := a.videoURL
+			if root > 0 {
+				sep := "?"
+				if strings.Contains(u, "?") {
+					sep = "&"
 				}
-				mygo.Clipboard.WriteText(fmt.Sprintf("%s#reply%d", u, c.RPID))
-			})
+				u += fmt.Sprintf("%sroot=%d", sep, root)
+			}
+			m.CopyText("复制评论链接", fmt.Sprintf("%s#reply%d", u, c.RPID))
 		}
 		if c.AuthorMID > 0 {
+			if c.Content != "" || a.videoURL != "" && c.RPID > 0 {
+				m.Separator()
+			}
 			m.Item("查看主页").OnClick(author)
 			m.Item("屏蔽该评论用户").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
 		}
-	}).Style(s.Align(s.Start), s.Gap(10), row).Children(func() {
+	}
+	w.ContextMenu(el, menu).Style(s.Align(s.Start), s.Gap(10), row).Children(func() {
 		ui.ButtonBase().Label("打开"+c.Author+"的主页").Style(s.Cursor(s.CursorPointer), s.Radius(theme.RadiusPill)).OnClick(author).Children(func() {
 			size := s.Length(34)
 			if root != 0 {
@@ -252,7 +263,7 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 				}
 			})
 			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")).Style(theme.Micro, s.TextColor(p.TextMuted))
-			a.commentContent(c, p)
+			a.commentContent(c, p, menu)
 			ui.Row().Style(s.Align(s.Center), s.Gap(14), s.Wrap(true)).Children(func() {
 				action := func(icon *ui.SVG, label string) ui.Element {
 					return ui.ButtonBase().Label(label).Style(theme.HoverMotion(), theme.Caption,

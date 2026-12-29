@@ -76,7 +76,9 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			a.interactionBar(b, d, p)
 			if desc := strings.TrimSpace(d.Desc); desc != "" && desc != "-" {
 				ui.Box().Style(s.Height(1), s.Background(p.Hairline))
-				linkedText(desc, p, a.openContentLink).Selectable().Style(theme.Body, s.Width(s.Fill), s.LineHeight(1.55), s.TextColor(p.TextSecondary))
+				w.CopyableText(desc, func() ui.Element {
+					return linkedText(desc, p, a.openContentLink)
+				}).Style(theme.Body, s.Width(s.Fill), s.LineHeight(1.55), s.TextColor(p.TextSecondary))
 				timeLinks(desc, a.ctrl.Duration.Peek().Seconds(), a.seek, p)
 			}
 			ui.Dynamic(func() {

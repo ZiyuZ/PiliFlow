@@ -19,7 +19,7 @@ func dynamicParagraph(text string, p theme.Palette, quoted bool) {
 		return
 	}
 	expanded := ui.NewSignal(false)
-	body := ui.Text(text).Selectable().Style(theme.Body, s.Width(s.Fill), s.MinWidth(0), s.LineHeight(1.6), s.When(func() bool { return !expanded.Get() }, s.MaxLines(dynamicPreviewLines)))
+	body := w.CopyableText(text, nil).Style(theme.Body, s.Width(s.Fill), s.MinWidth(0), s.LineHeight(1.6), s.When(func() bool { return !expanded.Get() }, s.MaxLines(dynamicPreviewLines)))
 	if quoted {
 		body.Style(s.TextColor(p.TextSecondary))
 	}

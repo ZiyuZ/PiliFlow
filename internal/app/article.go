@@ -113,7 +113,7 @@ func (a *App) reader(p theme.Palette, t bili.LinkTarget, closeReader func()) {
 		}
 		ui.ScrollView().TrackScroll(scroll).Label("文章正文").Style(s.Size(s.Fill), s.Padding(22, 14, 46)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(810), s.AlignSelf(s.Center), s.Gap(18), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.Padding(36, 34, 44)).Children(func() {
-				ui.Text(doc.Title).Selectable().Style(s.Width(s.Fill), s.FontWeight(700), s.FontSize(27), s.LineHeight(1.35))
+				w.CopyableText(doc.Title, nil).Style(s.Width(s.Fill), s.FontWeight(700), s.FontSize(27), s.LineHeight(1.35))
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
 					ui.Text(doc.Author).Style(theme.Body, s.FontWeight(600), s.TextColor(p.TextSecondary), s.MaxLines(1), s.MinWidth(0))
 					ui.Text(doc.Date).Style(theme.Caption, s.TextColor(p.TextMuted))
@@ -127,7 +127,7 @@ func (a *App) reader(p theme.Palette, t bili.LinkTarget, closeReader func()) {
 					case "image":
 						a.readerImage(p, doc, b)
 					default:
-						el := ui.Text(b.Text).Selectable().Style(s.Width(s.Fill), s.FontSize(font), s.LineHeight(1.78))
+						el := w.CopyableText(b.Text, nil).Style(s.Width(s.Fill), s.FontSize(font), s.LineHeight(1.78))
 						switch b.Kind {
 						case "heading":
 							el.Style(s.MarginTop(12), s.FontSize(func() float32 { return font() + 4 }), s.FontWeight(650), s.LineHeight(1.4))
