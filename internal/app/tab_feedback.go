@@ -236,7 +236,7 @@ func (a *App) tabCloseFeedback(p theme.Palette, id tabs.TabID, compact func() bo
 		// Share the close button's space without changing title wrapping.
 		top := float32(7)
 		if compact != nil {
-			top = 15
+			top = (verticalTabHeight - 16) / 2
 		}
 		icon := ui.Icon(w.Hourglass).IgnoreInput(true).Style(theme.HintMotion(), s.Position(s.Absolute),
 			s.Top(top), s.Right(7), s.Size(16), s.TextColor(ink), s.GroupHover(s.Opacity(0)))

@@ -399,7 +399,7 @@ var ImageCacheLimitsMB = []int{128, 256, 512, 1024, 2048, 4096, 0}
 func DefaultConfig() Config {
 	return Config{
 		ImageCacheMB: 512,
-		Appearance:   AppearanceConfig{TabLayout: "horizontal", ShowTabProgress: true, ShowTabThumbnails: true, TabRailWidth: 248, UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
+		Appearance:   AppearanceConfig{TabLayout: "horizontal", ShowTabProgress: true, TabRailWidth: 248, UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
 		Navigation: NavigationConfig{
 			ClickOpensInBackground: true, BackgroundFeedback: "auto",
 			StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit",

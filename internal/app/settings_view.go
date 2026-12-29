@@ -158,7 +158,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				group("页面与排版", func() {
 					choice("标签页布局", "纵向布局将标签页放在左侧，页面导航移到顶部", []string{"横向", "纵向"}, []string{"horizontal", "vertical"}, func(c *store.Config) *string { return &c.Appearance.TabLayout })
 					conditionalSettings(a.verticalTabs, func() {
-						toggle("显示纵向标签页缩略图", "关闭后只显示标题，折叠时显示简短标题", func(c *store.Config) *bool { return &c.Appearance.ShowTabThumbnails })
+						toggle("显示纵向标签页缩略图", "在标题左侧显示视频封面或头像", func(c *store.Config) *bool { return &c.Appearance.ShowTabThumbnails })
 					})
 					toggle("显示标签页播放进度", "在每个视频标签底部显示观看进度，同时隐藏横向标签栏的滚动条", func(c *store.Config) *bool { return &c.Appearance.ShowTabProgress })
 					a.homeLayoutSettings(p)

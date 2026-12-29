@@ -25,9 +25,10 @@ func (a *App) openFile() {
 }
 
 const (
-	tabGap     = 4
-	newTabSize = 28
-	dragSpace  = 56
+	tabGap            = 4
+	verticalTabHeight = 38
+	newTabSize        = 28
+	dragSpace         = 56
 )
 
 // Size against the available lane, never the content-sized scroll view.
@@ -195,11 +196,9 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 	vertical := compact != nil
 	thumbnails := ui.NewMemo(func() bool { return vertical && a.cfg.Get().Appearance.ShowTabThumbnails })
 	var itemSize s.Attr
-	lines := 1
 	if vertical {
 		strip.List.TrackScroll(a.verticalStrip).Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.NoShrink(false), s.Overflow(s.Scroll))
-		itemSize = s.Of(s.Width(s.Fill), s.Height(46), s.Padding(0, 4), s.When(func() bool { return !thumbnails.Get() && !compact() }, s.PaddingLeft(11)))
-		lines = 2
+		itemSize = s.Of(s.Width(s.Fill), s.Height(verticalTabHeight), s.Padding(0, 4), s.When(func() bool { return !thumbnails.Get() && !compact() }, s.PaddingLeft(11)))
 	} else {
 		itemSize = a.horizontalStrip(strip, activeIndex, hidden, available)
 	}
@@ -263,7 +262,7 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 				return cue != nil && cue.id == l.id && m.ActiveID.Get() == cue.origin
 			}
 			closing := func() bool { _, ok := a.pendingTabClose.Get()[l.id]; return ok }
-			el := w.ContextMenu(strip.Tab().Group().Label("切换到"+l.title).TooltipTruncated(), a.tabMenu(l.id)).Style(pill,
+			el := w.ContextMenu(strip.Tab().Group().Label("切换到"+l.title), a.tabMenu(l.id)).Style(pill,
 				itemSize, s.Shrink(0),
 				s.When(highlight, s.Background(p.Accent.Alpha(.21))),
 				s.Checked(selected),
@@ -279,7 +278,7 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 					}
 				})
 			}
-			titleStyle := s.Of(s.TextColor(p.TextSecondary), s.When(active, s.TextColor(p.Text), s.FontWeight(600)), s.When(highlight, s.TextColor(p.AccentText)), s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(lines))
+			titleStyle := s.Of(s.TextColor(p.TextSecondary), s.When(active, s.TextColor(p.Text), s.FontWeight(600)), s.When(highlight, s.TextColor(p.AccentText)), s.Width(0), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
 			el.Children(func() {
 				if l.kind == tabs.KindVideo {
 					ui.Show(showProgress.Get, func() { a.tabProgress(p, l.id, closing) })
@@ -288,7 +287,7 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 				if vertical {
 					ui.Show(thumbnails.Get, func() { a.tabThumbnail(p, l.id, l.kind, l.cover, compact) })
 					ui.Show(func() bool { return compact() && !thumbnails.Get() }, func() {
-						ui.Text(l.title).Style(theme.Micro, titleStyle)
+						ui.Text(l.title).Style(theme.Micro, titleStyle).TooltipTruncated()
 					})
 				}
 				content := func() {
@@ -306,7 +305,7 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 					if !vertical && l.kind == tabs.KindUser {
 						ui.Icon(w.User).Style(s.Size(14), s.TextColor(p.TextMuted))
 					}
-					ui.Text(l.title).Style(theme.Caption, titleStyle)
+					ui.Text(l.title).Style(theme.Caption, titleStyle).TooltipTruncated()
 					strip.CloseButton().Label("关闭"+l.title).Tooltip(func() string {
 						if closing() {
 							return "点击立即关闭，切回此页可取消自动关闭"
