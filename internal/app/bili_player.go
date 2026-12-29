@@ -790,7 +790,8 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 		pos = src.StartAt
 	}
 	expired := b.isVOD() && !b.refreshed && (b.vod.resolved.reused || !b.loadedAt.IsZero() && time.Since(b.loadedAt) > 20*time.Minute)
-	audioStream := a.backgroundAudio() && src.AudioURL != ""
+	missingAudio := errors.Is(a.ctrl.PlaybackError(), player.ErrAudioUnavailable)
+	audioStream := missingAudio || a.backgroundAudio() && src.AudioURL != ""
 	for !expired && (!audioStream && b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs)) {
 		if !audioStream && b.videoIdx+1 < len(b.videoURLs) {
 			b.videoIdx++
@@ -799,7 +800,11 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 		}
 		if err := a.loadRoute(b, pos); err == nil {
 			b.recovering = false
-			a.toast("当前线路异常，已自动切换备用线路")
+			if missingAudio {
+				a.toast("音轨加载失败，已切换备用音频线路")
+			} else {
+				a.toast("当前线路异常，已自动切换备用线路")
+			}
 			return
 		}
 	}
@@ -815,7 +820,11 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	}
 	if !b.refreshed {
 		b.refreshed = true
-		a.toast("播放链接已失效，正在自动刷新…")
+		if missingAudio {
+			a.toast("音轨加载失败，正在重新获取播放地址…")
+		} else {
+			a.toast("播放链接已失效，正在自动刷新…")
+		}
 		if b.isLive() {
 			a.loadLiveStream(b, b.qn)
 		} else {
@@ -825,6 +834,12 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	}
 	// Mark an exhausted stream as failed so reactivating its tab retries it.
 	failed := *b.stream.Peek()
+	if missingAudio {
+		failed.err = player.ErrAudioUnavailable
+		b.stream.Set(&failed)
+		b.recovering = false
+		return
+	}
 	if failed.err == nil {
 		failed.err = errors.New("播放线路不可用")
 		b.stream.Set(&failed)

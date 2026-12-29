@@ -1,6 +1,12 @@
 package player
 
-import "github.com/egoist/mygo/ui"
+import (
+	"errors"
+
+	"github.com/egoist/mygo/ui"
+)
+
+var ErrAudioUnavailable = errors.New("音轨加载失败，请重试")
 
 // Backend is one playback engine implementation.
 //

@@ -46,6 +46,7 @@ type Backend struct {
 	frameMu            sync.Mutex // serializes rendering and GPU-dependent settings
 	eventMu            sync.Mutex // binds loadfile to its playlist ID before consuming START_FILE
 	entryID            int64
+	expectAudio        bool // separate DASH track requested for this entry
 	hiddenGen          uint64
 	deferredVideo      *player.MediaSource
 	started            bool
@@ -727,6 +728,7 @@ func (b *Backend) load(src player.MediaSource) error {
 	b.mu.Lock()
 	b.deferredVideo = deferred
 	b.entryID = id
+	b.expectAudio = src.AudioURL != "" && !b.preview
 	b.active = err == nil
 	b.paused = true
 	b.live = src.Kind == player.KindLive

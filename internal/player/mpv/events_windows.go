@@ -6,6 +6,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"golang.org/x/sys/windows"
 )
 
@@ -42,6 +43,8 @@ var properties = []struct {
 	{"current-ao", formatString, false},
 }
 
+const audioRetryDelay = 400 * time.Millisecond
+
 type audioRoute struct {
 	initialized bool // first device list is a baseline, shared across loads
 	changed     bool // reconnect once on resume, including a warm background tab
@@ -65,10 +68,25 @@ func (b *Backend) events() {
 			return
 		}
 		b.eventMu.Lock()
+		// mpv can report FILE_LOADED even when opening audio-files failed.
+		// Track selection is complete here, including for paused preloads.
+		// Keep the native query outside mu so it cannot block frame readers.
+		missingAudio := false
+		if e.id == 8 && b.expectAudio {
+			var id int64
+			missingAudio = b.lib.get(b.handle, "current-tracks/audio/id", formatInt, unsafe.Pointer(&id)) < 0 || id <= 0
+		}
 		b.mu.Lock()
 		wake := b.applyEvent(e)
+		missingAudio = missingAudio && b.active && b.started && b.failure == nil
+		if missingAudio {
+			b.failure = player.ErrAudioUnavailable
+		}
 		timeout = b.nextAudioRetry()
 		b.mu.Unlock()
+		if missingAudio {
+			_ = b.property("pause", "yes")
+		}
 		b.eventMu.Unlock()
 		if wake {
 			b.notify()
@@ -76,8 +94,7 @@ func (b *Backend) events() {
 	}
 }
 
-// Use the existing event loop for one delayed attempt per burst of hotplug
-// notifications. A healthy WASAPI output already follows the Windows default.
+// Coalesce device changes and a missing output into one delayed attempt.
 func (b *Backend) nextAudioRetry() float64 {
 	if !b.audioRoute.retryAt.IsZero() {
 		if remaining := time.Until(b.audioRoute.retryAt); remaining > 0 {
@@ -97,7 +114,7 @@ func (b *Backend) applyEvent(e *event) bool {
 	if e.id == 22 && e.user == 0 { // audio-device-list
 		if b.audioRoute.initialized && b.active && b.started {
 			b.audioRoute.changed = b.paused
-			b.audioRoute.retryAt = time.Now().Add(400 * time.Millisecond)
+			b.audioRoute.retryAt = time.Now().Add(audioRetryDelay)
 		}
 		b.audioRoute.initialized = true
 		return false
@@ -243,6 +260,12 @@ func (b *Backend) changed(k string, p unsafe.Pointer) {
 	case "hwdec-current":
 		b.diag.HWDec = windows.BytePtrToString(*(**byte)(p))
 	case "current-ao":
-		b.audioRoute.missing = windows.BytePtrToString(*(**byte)(p)) == "null"
+		// Autoplay can resume before mpv opens its output. In that case
+		// Play couldn't see the null device and no hotplug event is needed.
+		missing := windows.BytePtrToString(*(**byte)(p)) == "null"
+		if missing && !b.audioRoute.missing && !b.paused {
+			b.audioRoute.retryAt = time.Now().Add(audioRetryDelay)
+		}
+		b.audioRoute.missing = missing
 	}
 }

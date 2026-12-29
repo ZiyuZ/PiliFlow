@@ -519,6 +519,15 @@ func (c *Controller) Close() error {
 	return err
 }
 
+// PlaybackError preserves the engine's error type for stream recovery.
+func (c *Controller) PlaybackError() error {
+	if c.closed || !c.loaded || c.Status.Peek() != Error {
+		return nil
+	}
+	_, err := c.backend.Engine().State()
+	return err
+}
+
 // sync mirrors the engine's current state into the reactive signals. It
 // must run on the main thread.
 func (c *Controller) sync() { c.syncState(false) }

@@ -159,7 +159,11 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32,
 							w.StateCard(p, w.LogIn, msg, friendlyError(st.err), "去登录", func() { a.loginOpen.Set(true) })
 							return
 						}
-						description = friendlyError(st.err)
+						if errors.Is(st.err, player.ErrAudioUnavailable) {
+							description = st.err.Error()
+						} else {
+							description = friendlyError(st.err)
+						}
 					}
 					w.StateCard(p, w.Play, msg, description, "重试", func() {
 						a.remember()
