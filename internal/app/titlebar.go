@@ -261,7 +261,8 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 }
 
 func (a *App) windowButtons(p theme.Palette) {
-	ui.Row().Style(s.Height(s.Fill)).Children(func() {
+	// A pointer click must not turn the next Space into another window command.
+	ui.Row().KeepFocus().Style(s.Height(s.Fill)).Children(func() {
 		button := func(icon *ui.SVG, title string, fn func(), danger bool) ui.Element {
 			hover := s.Hover(s.Background(p.TabHoverBg))
 			if danger {

@@ -534,7 +534,8 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 		if small {
 			gap, button, volumeWidth = 3, 28, 34
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Gap(gap), s.Align(s.Center)).Children(func() {
+		// Mouse-operated controls leave Space to the player. Tab still focuses them.
+		ui.Row().KeepFocus().Style(s.Width(s.Fill), s.Gap(gap), s.Align(s.Center)).Children(func() {
 			ui.DynamicOn(func() playControl { return a.playControl(id) }, func(control playControl) {
 				w.IconButton(control.icon, control.label, func() { a.pressPlayButton(id) }, theme.HintMotion(), s.Size(button)).Tooltip(func() string {
 					if a.playbackEnded(id) {
