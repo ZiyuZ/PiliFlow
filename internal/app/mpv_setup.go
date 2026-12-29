@@ -195,7 +195,7 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 		panel.Style(s.Padding(24))
 		if m.missing.Peek() {
 			ui.Text("需要播放引擎（libmpv）").Style(theme.SectionTitle)
-			ui.Text("PiliFlow 使用开源播放引擎 libmpv 进行硬件解码。首次播放需下载约 10 MB，也可以选择本地文件。").Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
+			ui.Text("首次播放需要安装 libmpv。可以自动下载（约 10 MB），也可以选择本机已有的 libmpv-2.dll 文件。").Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
 		} else {
 			ui.Text("管理播放引擎（libmpv）").Style(theme.SectionTitle)
 			ui.Text(m.installedPath.Get).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.TextSecondary))
@@ -241,12 +241,12 @@ func (a *App) mpvSetupDialog(p theme.Palette) {
 		})
 		ui.Button(func() string {
 			if m.busy.Get() {
-				return "后台继续"
+				return "在后台继续"
 			}
 			if m.restartNeeded.Get() {
 				return "稍后重启"
 			}
-			return "稍后再说"
+			return "关闭"
 		}).Style(s.AlignSelf(s.Center)).OnClick(func() { m.open.Set(false) })
 	})
 }

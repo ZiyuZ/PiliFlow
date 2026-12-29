@@ -56,7 +56,7 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 			field.AutoFocus().Label("搜索视频或 UP 主").Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Overflow(s.Clip), s.FontSize(16), s.TextColor(p.Text), s.When(compact.Get, s.FontSize(15)))
 
 			ui.Show(func() bool { return quick != nil && input.Get() == "" }, func() {
-				ui.Text("Ctrl K").Style(theme.Micro, s.TextColor(p.TextMuted), s.Padding(3, 7), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
+				ui.Text("Ctrl+K").Style(theme.Micro, s.TextColor(p.TextMuted), s.Padding(3, 7), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.HairlineStrong))
 			})
 			ui.Show(func() bool { return input.Get() != "" }, func() {
 				IconButton(X, "清除搜索", func() { input.Set(""); field.Focus() }, theme.HintMotion(), s.Size(28), s.Radius(theme.RadiusPill), s.TextColor(p.TextMuted))

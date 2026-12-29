@@ -33,7 +33,7 @@ func accountAvatar(p theme.Palette, auth AuthSnapshot, size s.Length) {
 }
 
 func (a *App) logoutButton(p theme.Palette) {
-	w.ActionButton(ui.Button(""), w.LogOut, "退出登录").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OverlayText))).OnClick(w.ConfirmDialog(p, "退出登录", "将移除当前账号在本机保存的登录凭据，再次登录需要重新验证。", a.logout))
+	w.ActionButton(ui.Button(""), w.LogOut, "退出登录").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OverlayText))).OnClick(w.ConfirmDialog(p, "退出登录", "将删除本机保存的当前账号登录凭据。下次登录需要重新验证。", a.logout))
 }
 
 func (a *App) accountSettings(p theme.Palette) {
@@ -117,7 +117,7 @@ func (a *App) accountDialog(p theme.Palette) {
 						a.smsLogin(p)
 					}
 				})
-				ui.Text("登录凭据保存在本机系统凭据库").Style(theme.Micro, s.TextColor(p.TextMuted))
+				ui.Text("登录凭据保存在 Windows 凭据管理器中").Style(theme.Micro, s.TextColor(p.TextMuted))
 			})
 		})
 	})
@@ -162,7 +162,7 @@ func (a *App) smsLogin(p theme.Palette) {
 	busy := ui.NewSignal(false)
 	sms := a.newSMSAttempt()
 	country, phone, code := ui.NewSignal("+86"), ui.NewSignal(""), ui.NewSignal("")
-	msg := ui.NewSignal("请先完成安全验证，再接收短信验证码")
+	msg := ui.NewSignal("完成安全验证后即可接收短信验证码")
 	problem := ui.NewSignal(false)
 	recipient, captchaKey := "", ""
 	cid := func() int { v, _ := strconv.Atoi(strings.TrimPrefix(country.Peek(), "+")); return v }
@@ -215,7 +215,7 @@ func (a *App) smsLogin(p theme.Palette) {
 			target := country.Peek() + number()
 			busy.Set(true)
 			problem.Set(false)
-			msg.Set("请在安全验证窗口中完成验证…")
+			msg.Set("请在弹出的窗口中完成安全验证")
 			sms.send(cid(), number(), func(key string) {
 				busy.Set(false)
 				recipient, captchaKey = target, key

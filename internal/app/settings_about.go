@@ -98,7 +98,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 	scan(false)
 	group("配置迁移", func() { a.configTransfer(p) })
 	group("缓存与数据", func() {
-		settingSelect(a, "图片查看器缓存上限", "优先保留最近查看的图片，关闭查看器 30 分钟后自动释放内存",
+		settingSelect(a, "图片查看器缓存上限", "优先保留最近查看的图片。关闭查看器 30 分钟后自动释放内存缓存。",
 			[]string{"128 MB", "256 MB", "512 MB", "1 GB", "2 GB", "4 GB", "不限"}, store.ImageCacheLimitsMB,
 			func(c *store.Config) *int { return &c.ImageCacheMB })
 		a.settingRow("图片缓存", "清理已缓存的原图和缩略图", func() {
@@ -122,9 +122,9 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 	group("播放引擎诊断", func() {
 		if m := a.mpvSetup; m != nil {
 			ui.DynamicOn(m.installedPath.Get, func(path string) {
-				label := "管理 / 替换"
+				label := "管理引擎"
 				if path == "" {
-					path = "未安装（首次播放时可一键下载）"
+					path = "未安装，可在首次播放时下载"
 					label = "下载引擎"
 				}
 				a.settingRow("播放引擎文件", path, func() {
@@ -210,7 +210,7 @@ func (a *App) engineUpdateRow(m *mpvSetup) {
 			return
 		}
 		state, local := m.update.Get(), m.installed.Get()
-		label := "检查 PiliFlow 发布的 Windows 版 libmpv"
+		label := "检查 PiliFlow 提供的播放引擎是否有更新"
 		if local.Version != "" {
 			label = "当前版本 " + local.String()
 		}
@@ -229,7 +229,7 @@ func (a *App) engineUpdateRow(m *mpvSetup) {
 		case state.latest.Version != "" && local.Version == "":
 			label = "最新版本 " + state.latest.String() + " · 无法识别本地版本"
 		case state.latest.Version != "":
-			label += " · 无可用更新"
+			label += " · 暂无更新"
 		}
 		a.settingRow(title, label, func() {
 			if m.missing.Get() || m.hasUpdate() {
@@ -272,7 +272,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 							pill(info.Commit)
 						}
 					})
-					ui.Text("原生多标签哔哩哔哩桌面客户端").Style(theme.Body, s.TextColor(p.TextSecondary))
+					ui.Text("原生多标签页哔哩哔哩桌面客户端").Style(theme.Body, s.TextColor(p.TextSecondary))
 				})
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
@@ -280,11 +280,11 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 				ui.Button("发行说明").OnClick(open(version.ReleasesURL))
 			})
 		})
-		a.settingRow("问题与建议", "在 GitHub 上公开提交。反馈问题时会预填版本和播放环境，可在提交前编辑。", func() {
+		a.settingRow("问题与建议", "在浏览器中填写 GitHub 表单，提交后才会公开。反馈问题时会自动填入版本和播放环境。", func() {
 			const issue = version.RepoURL + "/issues/new?template="
 			ui.Button("复制版本信息").OnClick(func() {
 				mygo.Clipboard.WriteText(a.versionDetails(info))
-				a.toast("已复制版本与环境信息")
+				a.toast("已复制版本和播放环境信息")
 			})
 			ui.Button("反馈问题").OnClick(func() {
 				openLink(issue + "bug.yml&environment=" + url.QueryEscape(a.versionDetails(info)))
@@ -293,8 +293,8 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 		})
 	})
 	group("软件更新", func() {
-		a.settingsToggle("启动时自动检查更新", "启动后静默检查，发现新版本时在设置旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
-		a.settingsToggle("接收预发布版本", "同时接收 GitHub 上标为预发布的版本", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
+		a.settingsToggle("启动时自动检查更新", "发现新版本时，在侧边栏的「设置」旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
+		a.settingsToggle("接收预发布版本", "也接收在 GitHub 上标为预发布的版本", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
 		if a.mpvSetup != nil {
 			a.settingsToggle("同时检查播放引擎更新", "检查 PiliFlow 更新时一并查询 libmpv 版本", func(c *store.Config) *bool { return &c.Update.CheckEngine })
 		}
@@ -326,13 +326,13 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 						if info.IsDev || r.AssetID <= 0 {
 							ui.PrimaryButton("打开下载页面").OnClick(open(url))
 							if info.IsDev {
-								ui.Text("开发构建不支持原地替换").Style(theme.Caption, s.TextColor(p.TextMuted))
+								ui.Text("开发版不支持自动安装更新").Style(theme.Caption, s.TextColor(p.TextMuted))
 							} else {
-								ui.Text("此版本请从发行页下载安装").Style(theme.Caption, s.TextColor(p.TextMuted))
+								ui.Text("请从下载页面手动安装此版本").Style(theme.Caption, s.TextColor(p.TextMuted))
 							}
 						} else {
-							ui.PrimaryButton("下载并更新").OnClick(a.startUpdateDownload)
-							ui.Button("浏览器查看").OnClick(open(url))
+							ui.PrimaryButton("下载更新").OnClick(a.startUpdateDownload)
+							ui.Button("在浏览器中查看").OnClick(open(url))
 						}
 						ui.Spacer()
 						ui.Button("检查更新").OnClick(func() { a.checkUpdates(true) })
@@ -348,7 +348,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 							return fmt.Sprintf("%.1f / %.1f MB · %.0f%%", mb, float64(state.total)/(1<<20), min(100, 100*float64(state.downloaded)/float64(state.total)))
 						}).Style(theme.Body, theme.Tabular)
 						ui.Spacer()
-						ui.Button("取消").OnClick(a.cancelUpdateDownload)
+						ui.Button("取消下载").OnClick(a.cancelUpdateDownload)
 					})
 					ui.ProgressBar(func() float64 {
 						state := a.update.state.Get()
@@ -358,10 +358,10 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 						return float64(state.downloaded) / float64(state.total)
 					}).Style(s.Width(s.Fill), s.TextColor(p.Accent))
 				case "applying", "relaunching":
-					ui.Text("正在保存会话并更新…").Style(theme.Body, s.TextColor(p.Text))
+					ui.Text("正在保存标签页并更新…").Style(theme.Body, s.TextColor(p.Text))
 				case "ready":
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						ui.Text("v"+r.Version+" 已准备就绪").Style(theme.Body, s.TextColor(p.Text))
+						ui.Text("v"+r.Version+" 已就绪").Style(theme.Body, s.TextColor(p.Text))
 						ui.Spacer()
 						a.restartButton()
 					})
@@ -379,9 +379,9 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 						ui.Text(label).Style(theme.Body, s.TextColor(p.TextSecondary))
 						ui.Spacer()
 						if status == "error" {
-							download := "前往下载页面"
+							download := "打开下载页面"
 							if st.notWritable {
-								download = "打开下载页面"
+								download = "手动下载新版"
 							}
 							ui.Button(download).OnClick(open(url))
 						}

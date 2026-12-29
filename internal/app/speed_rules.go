@@ -77,7 +77,7 @@ func (a *App) rateRules(p theme.Palette) {
 	})
 	w.DialogFrame(p, open, "倍速规则", 480, 14, func(_ ui.Element, p theme.Palette) {
 		w.DialogTitle("倍速规则", "关闭倍速规则", func() { open.Set(false) }, nil)
-		ui.Text("依次匹配，首条生效。命中规则后，手动改速仅影响当前播放。").Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill))
+		ui.Text("多条规则同时匹配时，使用最靠上的一条。此时手动调整倍速只影响本次播放。").Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill))
 		kind, key := ui.NewSignal(0), ui.NewSignal("")
 		w.SegmentedControl(p, []string{"UP 主名称或 UID", "标题包含"}, kind.Get, kind.Set, 280)
 		rates := slices.Clone(a.cfg.Peek().Player.PlaybackRates)
@@ -110,7 +110,7 @@ func (a *App) rateRules(p theme.Palette) {
 		ui.Dynamic(func() {
 			rules := a.cfg.Get().Player.RateRules
 			if len(rules) == 0 {
-				ui.Text("还没有倍速规则，添加后会按列表顺序匹配。").Style(theme.Caption, s.TextColor(p.TextMuted))
+				ui.Text("例如，标题包含「访谈」时自动用 1.5 倍速播放。").Style(theme.Caption, s.TextColor(p.TextMuted))
 				return
 			}
 			ui.ScrollView().Style(s.Width(s.Fill), s.Height(min(240, len(rules)*40))).Children(func() {

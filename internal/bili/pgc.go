@@ -87,9 +87,9 @@ func pgcError(err error) error {
 	case strings.Contains(apiErr.Message, "地区"), strings.Contains(apiErr.Message, "区域"):
 		return PlaybackRestriction("当前地区暂不支持观看此内容")
 	case strings.Contains(apiErr.Message, "会员"), strings.Contains(apiErr.Message, "付费"):
-		return PlaybackRestriction("该剧集需要大会员或购买后观看，请检查账号权益")
+		return PlaybackRestriction("该剧集需要开通大会员或单独购买才能观看")
 	case apiErr.Code == -10403 || apiErr.Code == -403 || apiErr.Code == 10015002:
-		return PlaybackRestriction("暂无播放权限，请检查会员权益和地区限制")
+		return PlaybackRestriction("暂无播放权限，请确认会员状态和所在地区是否支持观看")
 	case apiErr.Code == -404:
 		return PlaybackRestriction("剧集不存在或已下架")
 	}

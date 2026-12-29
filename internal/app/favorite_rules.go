@@ -87,11 +87,11 @@ func (a *App) folderRuleDialog(p theme.Palette) func(bili.FavFolder) {
 		authors, keywords, triple := ui.NewSignal(rule.Authors), ui.NewSignal(rule.Keywords), ui.NewSignal(rule.Triple)
 		close := func() { open.Set(false) }
 		w.DialogTitle("自动整理规则", "关闭规则", close, nil)
-		ui.Text("匹配时预选「"+folder.Title+"」，保存收藏前可取消勾选。").Style(theme.Body, s.Width(s.Fill))
+		ui.Text("符合规则的视频会默认勾选「"+folder.Title+"」，保存前可取消勾选。").Style(theme.Body, s.Width(s.Fill))
 		ui.TextInput(authors).Label("UP 主名称或 UID").Placeholder("UP 主完整名称或 UID").Style(s.Width(s.Fill))
 		ui.TextInput(keywords).Label("标题关键词").Placeholder("标题包含的关键词").Style(s.Width(s.Fill))
-		ui.Text("多个值用逗号分隔，匹配其中一个即可。两项都填写时需同时满足。").Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill))
-		ui.Checkbox(triple, "三连新增收藏时自动加入此夹")
+		ui.Text("同一栏用逗号分隔，符合任意一项即可。两栏都填写时，视频须同时符合两栏条件。").Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill))
+		ui.Checkbox(triple, "三连时将新收藏的视频自动加入此收藏夹")
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.Button("清除规则").OnClick(func() { a.clearFolderRule(folder.ID); close() })
 			ui.Spacer()
@@ -120,7 +120,7 @@ func (a *App) organizeFolderDialog(p theme.Palette) func(*feedData) {
 	w.DialogFrame(p, open, "整理已加载的视频", 420, 16, func(_ ui.Element, p theme.Palette) {
 		close := func() { open.Set(false) }
 		w.DialogTitle("整理已加载的视频", "取消整理", close, nil)
-		ui.Text("将匹配的视频复制到下列收藏夹，原收藏保持不变。").Style(theme.Body, s.Width(s.Fill))
+		ui.Text("将符合规则的视频复制到以下收藏夹，原收藏会保留。").Style(theme.Body, s.Width(s.Fill))
 		ui.ScrollView().Style(s.Width(s.Fill), s.Height(min(220, len(plan)*32))).Children(func() {
 			for _, job := range plan {
 				privacy := "公开"

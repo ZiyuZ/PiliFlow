@@ -122,7 +122,7 @@ func (v *imageViewer) load() {
 				// Saving the source still works if the preview decoder cannot display it.
 				v.original.Set(r.data)
 				if len(r.data) > 0 {
-					v.message.Set("无法预览此图片，可保存原图或在浏览器中打开")
+					v.message.Set("无法预览这张图片，可保存原图或在浏览器中打开")
 				} else {
 					v.message.Set("图片加载失败")
 				}
@@ -230,7 +230,7 @@ func (v *imageViewer) canvas() {
 				})
 				return
 			}
-			ui.Image(img.bitmap).Fit(ui.Contain).Label("预览图像").Style(theme.ContentFade(), s.Position(s.Absolute), s.Dynamic(func() s.Attr {
+			ui.Image(img.bitmap).Fit(ui.Contain).Label("图片预览").Style(theme.ContentFade(), s.Position(s.Absolute), s.Dynamic(func() s.Attr {
 				z := size.Get()
 				f := imageFrame{max(1, z.Width), max(1, z.Height), img.width, img.height}
 				r := f.rect(v.transform.Get())
@@ -362,7 +362,7 @@ func (v *imageViewer) controls() {
 	floating := s.Of(button, s.Position(s.Absolute), s.Size(40), s.Background(bg), s.BorderWidth(1), s.BorderColor(border))
 	n := len(v.Images)
 	ui.Row().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(48), s.PaddingLeft(12), s.Align(s.Center), s.Gap(12)).OnHover(v.hover).Children(func() {
-		IconButton(ChevronLeft, "关闭图片", v.close, button, s.Size(34), s.Background(p.BadgeBg))
+		IconButton(ChevronLeft, "关闭图片预览", v.close, button, s.Size(34), s.Background(p.BadgeBg))
 		if n > 1 {
 			ui.Text(func() string { return fmt.Sprintf("%d / %d", v.index.Get()+1, n) }).Style(theme.Body, theme.Tabular, s.TextColor(p.Text))
 		}
@@ -377,9 +377,9 @@ func (v *imageViewer) controls() {
 		ui.Row().HitTest(passive).Style(s.Position(s.Absolute), s.Top(15), s.Left(146), s.Right(146), center, s.Overflow(s.Clip)).Children(func() {
 			ui.Text(func() string {
 				if v.transform.Get().reading {
-					return "滚轮上下阅读 · 单击还原"
+					return "滚动鼠标浏览长图 · 单击还原"
 				}
-				return "单击长图按窗口宽度阅读"
+				return "单击可按窗口宽度查看长图"
 			}).HitTest(passive).Style(theme.Caption, s.MaxLines(1), s.TextColor(p.TextSecondary))
 		})
 	})
@@ -427,7 +427,7 @@ func (v *imageViewer) controls() {
 				}, button)
 			}
 			if v.External != nil {
-				IconButton(ExternalLink, "浏览器打开原图", func() { v.External(v.Images[v.index.Peek()]) }, button)
+				IconButton(ExternalLink, "在浏览器中打开原图", func() { v.External(v.Images[v.index.Peek()]) }, button)
 			}
 		})
 	})

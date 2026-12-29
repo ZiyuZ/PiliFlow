@@ -63,17 +63,17 @@ func diagnosticsPanel(p theme.Palette, c *player.Controller, material func() ui.
 				}).Style(theme.Mono, s.TextColor(p.Text), s.MaxLines(1))
 			})
 		}
-		metric("播放后端", func(d player.Diagnostics) string { return d.BackendName })
+		metric("播放引擎", func(d player.Diagnostics) string { return d.BackendName })
 		metric("渲染路径", func(d player.Diagnostics) string { return d.RenderPath })
 		metric("硬件解码", func(d player.Diagnostics) string { return d.HWDec })
 		metric("视频编码", func(d player.Diagnostics) string { return d.VideoCodec })
-		metric("视频源", func(d player.Diagnostics) string {
+		metric("片源分辨率", func(d player.Diagnostics) string {
 			if d.Width <= 0 || d.Height <= 0 {
 				return ""
 			}
 			return fmt.Sprintf("%d × %d", d.Width, d.Height)
 		})
-		metric("渲染目标", func(d player.Diagnostics) string {
+		metric("渲染分辨率", func(d player.Diagnostics) string {
 			if d.VideoHidden {
 				return "已暂停渲染"
 			}
@@ -82,7 +82,7 @@ func diagnosticsPanel(p theme.Palette, c *player.Controller, material func() ui.
 			}
 			return fmt.Sprintf("%d × %d", d.RenderWidth, d.RenderHeight)
 		})
-		metric("滤镜输出 / 片源", func(d player.Diagnostics) string {
+		metric("帧率（输出 / 片源）", func(d player.Diagnostics) string {
 			if d.ActualFPS > 0 && d.FPS > 0 {
 				return fmt.Sprintf("%.1f / %.1f fps", d.ActualFPS, d.FPS)
 			}
@@ -98,9 +98,9 @@ func diagnosticsPanel(p theme.Palette, c *player.Controller, material func() ui.
 			return fmt.Sprintf("%.1f fps / %d ms", d.RenderFPS, d.MaxFrameGap.Milliseconds())
 		})
 		metric("网络缓冲", func(d player.Diagnostics) string {
-			value := fmt.Sprintf("%.1fs", d.CacheDurationSec)
+			value := fmt.Sprintf("%.1f 秒", d.CacheDurationSec)
 			if d.PausedForCache && d.BufferingPct > 0 && d.BufferingPct < 100 {
-				value += fmt.Sprintf(" (%d%%)", d.BufferingPct)
+				value += fmt.Sprintf("（%d%%）", d.BufferingPct)
 			} else if d.CacheDurationSec <= 0 && d.CacheSpeedBps <= 0 && !d.PausedForCache {
 				return ""
 			}
@@ -112,7 +112,7 @@ func diagnosticsPanel(p theme.Palette, c *player.Controller, material func() ui.
 		metric("累计掉帧", func(d player.Diagnostics) string {
 			return fmt.Sprintf("渲染 %d / 解码 %d", d.DroppedFrames, d.DecoderDroppedFrames)
 		})
-		metric("音频模式", func(d player.Diagnostics) string {
+		metric("播放内容", func(d player.Diagnostics) string {
 			if d.AudioOnly {
 				return "仅音频"
 			}

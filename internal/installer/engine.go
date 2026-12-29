@@ -157,7 +157,7 @@ func ApplyPendingLibMPV(dir string) (pending bool, err error) {
 	return false, moveMPVLicenses(stage, dir)
 }
 
-const errFileLockedMessage = "请先关闭正在运行的 PiliFlow 后重试"
+const errFileLockedMessage = "请退出 PiliFlow 后重试"
 
 func samePath(a, b string) bool {
 	if a == "" || b == "" {
@@ -214,7 +214,7 @@ func installFiles(ctx context.Context, opts InstallOptions, report func(Progress
 			return 0, err
 		}
 		defer src.Close()
-		r := &copyProgress{ctx, src, Progress{Stage: StageCopy, Detail: "正在复制 PiliFlow.exe", Total: info.Size()}, report}
+		r := &copyProgress{ctx, src, Progress{Stage: StageCopy, Detail: "正在复制程序文件", Total: info.Size()}, report}
 		if err := writeFileAtomic(dest, r, 0o755); err != nil {
 			var link *os.LinkError
 			if errors.As(err, &link) && link.Op == "rename" && (errors.Is(err, os.ErrPermission) || runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(32))) {
@@ -295,7 +295,7 @@ func Install(ctx context.Context, opts InstallOptions, onProgress func(Progress)
 
 	emitProgress(onProgress, Progress{
 		Stage:  StageRegister,
-		Detail: "正在注册卸载信息",
+		Detail: "正在添加系统卸载项",
 	})
 	meta := InstallMeta{
 		Dir:         opts.InstallDir,
@@ -315,20 +315,20 @@ func Install(ctx context.Context, opts InstallOptions, onProgress func(Progress)
 
 func installLibMPVStep(ctx context.Context, opts InstallOptions, onProgress func(Progress)) error {
 	if opts.LocalLibMPVPath != "" {
-		emitProgress(onProgress, Progress{Stage: StageLibMPV, Detail: "正在安装本地 libmpv 组件"})
+		emitProgress(onProgress, Progress{Stage: StageLibMPV, Detail: "正在安装本地播放引擎"})
 		if err := InstallLocalLibMPV(opts.LocalLibMPVPath, opts.InstallDir); err != nil {
 			return fmt.Errorf("installer: install local libmpv: %w", err)
 		}
 		emitProgress(onProgress, Progress{
 			Stage:  StageLibMPV,
-			Detail: "libmpv 组件安装完成",
+			Detail: "播放引擎安装完成",
 		})
 		return nil
 	}
 	if HasLibMPV(opts.InstallDir) {
 		return nil
 	}
-	emitProgress(onProgress, Progress{Stage: StageLibMPV, Detail: "正在下载 libmpv 组件"})
+	emitProgress(onProgress, Progress{Stage: StageLibMPV, Detail: "正在下载播放引擎"})
 	src := opts.MPVSource
 	if src.ArchiveURL == "" && src.ChecksumURL == "" && src.ExpectedSHA256 == "" && src.HTTP == nil {
 		src = DefaultMPVSource()
@@ -336,7 +336,7 @@ func installLibMPVStep(ctx context.Context, opts InstallOptions, onProgress func
 	if err := EnsureLibMPV(ctx, opts.InstallDir, src, func(done, total int64) {
 		emitProgress(onProgress, Progress{
 			Stage:  StageLibMPV,
-			Detail: "正在下载 libmpv 组件",
+			Detail: "正在下载播放引擎",
 			Done:   done,
 			Total:  total,
 		})
@@ -345,7 +345,7 @@ func installLibMPVStep(ctx context.Context, opts InstallOptions, onProgress func
 	}
 	emitProgress(onProgress, Progress{
 		Stage:  StageLibMPV,
-		Detail: "libmpv 组件安装完成",
+		Detail: "播放引擎安装完成",
 	})
 	return nil
 }
@@ -441,7 +441,7 @@ func Uninstall(ctx context.Context, opts UninstallOptions, onProgress func(Progr
 		return err
 	}
 
-	emitProgress(onProgress, Progress{Stage: StageUnregister, Detail: "正在移除卸载信息"})
+	emitProgress(onProgress, Progress{Stage: StageUnregister, Detail: "正在移除系统卸载项"})
 	if err := UnregisterUninstall(); err != nil {
 		recordErr(fmt.Errorf("installer: unregister uninstall information: %w", err))
 	}

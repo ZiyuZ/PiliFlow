@@ -74,8 +74,12 @@ func (a *App) writeBookmark(key string, v tabs.VideoSnapshot, sec int, note stri
 func (a *App) addBookmark(id tabs.TabID, note string) bool {
 	key := a.bookmarkKey(id)
 	st := a.ctrl.Status.Peek()
-	if key == "" || a.tabs.PlayingID.Peek() != id || st != player.Playing && st != player.Paused {
-		a.toast("请先播放视频，直播和无痕模式下无法添加书签")
+	if key == "" {
+		a.toast(a.bookmarkUnavailable(id))
+		return false
+	}
+	if a.tabs.PlayingID.Peek() != id || st != player.Playing && st != player.Paused {
+		a.toast("请先播放视频，再添加时间书签")
 		return false
 	}
 	sec := int(a.ctrl.Position.Peek() / time.Second)
@@ -86,6 +90,19 @@ func (a *App) addBookmark(id tabs.TabID, note string) bool {
 	a.changeBookmark(id, key, sec, strings.TrimSpace(note), false)
 	a.toast("已添加书签 · " + stamp(time.Duration(sec)*time.Second))
 	return true
+}
+
+func (a *App) bookmarkUnavailable(id tabs.TabID) string {
+	switch {
+	case a.cfg.Get().Player.Incognito:
+		return "无痕模式下无法查看或添加书签"
+	case a.video(id).IsLive:
+		return "直播不支持时间书签"
+	case a.auth.Get().IsBooting():
+		return "正在读取账号，请稍后再试"
+	default:
+		return "当前视频不支持时间书签"
+	}
 }
 
 func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
@@ -113,7 +130,7 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 		}
 		ui.DynamicOn(func() string { return a.bookmarkKey(id) }, func(key string) {
 			if key == "" {
-				ui.Text("无痕模式或账号加载期间不显示书签").Style(theme.Caption, s.TextColor(p.TextMuted))
+				ui.Text(func() string { return a.bookmarkUnavailable(id) }).Style(theme.Caption, s.TextColor(p.TextMuted))
 				return
 			}
 			input := ui.NewSignal("")
@@ -198,21 +215,21 @@ func (a *App) transcript(b *playback, p theme.Palette) {
 	ui.Watch(func() int64 { return track().activeSub.Get() }, func(_, _ int64) { scroll.ScrollTo(0, 0) })
 	ui.Text(func() string {
 		if b.vod.activeSub.Get() == 0 {
-			return "点击右侧「字幕」选择字幕或导入本地文件"
+			return "点「字幕」选择在线字幕或加载本地文件"
 		}
 		cues := track().subCues.Get()
 		if cues == nil {
 			return "正在加载字幕…"
 		}
 		if len(cues) == 0 {
-			return "这条字幕没有可显示的内容"
+			return "当前字幕为空"
 		}
 		count := len(rows.Get())
 		if count == 0 {
 			return "没有匹配的字幕，试试其他关键词"
 		}
 		if strings.TrimSpace(query.Get()) != "" {
-			return fmt.Sprintf("找到 %d 条 · 回车跳转到首条", count)
+			return fmt.Sprintf("找到 %d 条 · 按回车跳到第一条", count)
 		}
 		return fmt.Sprintf("%d 条字幕 · 点击跳转", count)
 	}).Style(theme.Caption, s.TextColor(p.TextMuted))

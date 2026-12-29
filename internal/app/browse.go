@@ -290,7 +290,7 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 					a.topButton(p, scroll)
 					a.homeBatchButtons(p, scroll)
 					a.feedRefreshButton(p, sec, "换一换", compactHome)
-					toolbarAction(w.ListVideo, "批量打开", "后台打开前 15 个视频", compactHome).Label("批量后台打开 15 个视频").Disabled(empty.Get).OnClick(func() {
+					toolbarAction(w.ListVideo, "批量打开", "在后台打开前 15 个视频", compactHome).Label("在后台打开前 15 个视频").Disabled(empty.Get).OnClick(func() {
 						before := len(a.tabs.Tabs.Peek())
 						var last tabs.TabID
 						for _, v := range a.visibleHomeVideos(15) {
@@ -455,16 +455,16 @@ func (a *App) categoryStrip(p theme.Palette, scroll *ui.ScrollState) {
 }
 
 func (a *App) authGate(p theme.Palette, sec tabs.BrowseSection) {
-	icon, title, subtitle := w.Dynamic, "登录后查看关注动态", "同步你关注的 UP 主最新投稿、图文与专栏动态"
+	icon, title, subtitle := w.Dynamic, "登录后查看关注动态", "查看关注的 UP 主发布的视频、图文和专栏"
 	switch sec {
 	case tabs.SectionMessages:
 		icon, title, subtitle = w.Bell, "登录后查看消息", "查看回复、提及、收到的赞与系统通知"
 	case tabs.SectionWatchLater:
 		icon, title, subtitle = w.WatchLater, "登录后使用稍后再看", "跨设备同步待看视频清单，支持一键连播"
 	case tabs.SectionHistory:
-		icon, title, subtitle = w.Clock, "登录后查看观看历史", "同步你的哔哩哔哩观看记录"
+		icon, title, subtitle = w.Clock, "登录后同步观看历史", "在这里继续观看其他设备上看过的视频"
 	case tabs.SectionFavorites:
-		icon, title, subtitle = w.Bookmark, "登录后查看我的收藏", "浏览你的全部收藏夹与珍藏视频"
+		icon, title, subtitle = w.Bookmark, "登录后查看我的收藏", "查看收藏夹、追番、追剧和订阅内容"
 	}
 	ui.Box().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
 		if auth := a.auth.Peek(); auth.Reason != "" {
@@ -499,7 +499,7 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.Vi
 		if sec == tabs.SectionHot {
 			o.Rank = i + 1
 			if c.Views != "" {
-				meta = c.Views + "播放"
+				meta = c.Views + " 播放"
 			}
 		}
 		o.Meta = v.Author + "  ·  " + meta

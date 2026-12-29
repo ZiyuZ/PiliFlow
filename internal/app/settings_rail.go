@@ -15,7 +15,7 @@ var messageKinds = [4]string{"回复我的", "@我的", "收到的赞", "系统�
 
 func (a *App) railSettings(p theme.Palette) {
 	open := ui.NewSignal(false)
-	a.settingRow("侧边栏", "调整页面顺序、可见性和数字角标", func() {
+	a.settingRow("侧边栏", "调整页面顺序，选择要显示的页面和数字角标", func() {
 		ui.Button("自定义").Label("自定义侧边栏").OnClick(func() { open.Set(true) })
 	})
 	w.DialogFrame(p, open, "侧边栏设置", 510, 10, func(panel ui.Element, p theme.Palette) {
@@ -32,7 +32,7 @@ func (a *App) railSettings(p theme.Palette) {
 				})
 			})
 		})
-		ui.Text("拖动页面或点击箭头排序。隐藏后仍可按 Ctrl+K 打开。").Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill))
+		ui.Text("拖动页面或点击箭头排序。隐藏的页面仍可按 Ctrl+K 搜索并打开。").Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill))
 		a.railEditor(p)
 		conditionalSettings(func() bool { return a.cfg.Get().Navigation.ShowMessageBadge }, func() {
 			ui.Text("计入消息角标").Style(theme.Caption, s.TextColor(p.TextMuted))

@@ -260,7 +260,7 @@ func VideoCard(p theme.Palette, c Card, open func(background bool)) ui.Element {
 				parts = append(parts, c.Author)
 			}
 			if c.Views != "" {
-				parts = append(parts, c.Views+"播放")
+				parts = append(parts, c.Views+" 播放")
 			}
 			if c.Date != "" {
 				parts = append(parts, c.Date)

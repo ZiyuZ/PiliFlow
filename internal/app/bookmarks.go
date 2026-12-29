@@ -114,9 +114,9 @@ func (a *App) bookmarksPage(p theme.Palette, scroll *ui.ScrollState) {
 						ui.Dynamic(func() {
 							switch {
 							case private():
-								w.StateCard(p, w.Bookmark, "已开启无痕模式", "无痕模式下不会显示或新增书签。", "", nil)
+								w.StateCard(p, w.Bookmark, "已开启无痕模式", "无痕模式下无法查看或添加书签。", "", nil)
 							case len(entries.Get()) == 0:
-								w.StateCard(p, w.Bookmark, "还没有时间书签", "播放时按 "+a.binding("bookmark")+" 标记当前时间，也可以在播放器书签面板添加备注。", "", nil)
+								w.StateCard(p, w.Bookmark, "还没有时间书签", "播放时按 "+a.binding("bookmark")+" 标记当前时间，也可以在右侧抽屉的「书签」中添加备注。", "", nil)
 							default:
 								w.StateCard(p, w.Search, "没有匹配的书签", "试试其他关键词。", "清除搜索", func() { query.Set("") })
 							}

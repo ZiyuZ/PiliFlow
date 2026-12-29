@@ -144,7 +144,7 @@ func (a *App) trackDynamicReading(scroll *ui.ScrollState, filter *ui.Signal[int]
 				return
 			}
 			r.seeking.Set(false)
-			a.toast("暂未找到上次阅读的动态，可继续向下加载")
+			a.toast("暂未找到上次看到的动态，可继续向下滚动")
 		}))
 	})
 	return r
@@ -173,7 +173,7 @@ func (r *dynamicReading) visibleCard() string {
 func (r *dynamicReading) button(p theme.Palette, wide func() bool) {
 	ui.Show(func() bool { return r.anchor.Get() != "" && !r.atTop.Get() }, func() {
 		ui.DynamicOn(r.seeking.Get, func(on bool) {
-			label, icon := "回到上次阅读", w.Bookmark
+			label, icon := "回到上次阅读位置", w.Bookmark
 			if on {
 				label, icon = "取消定位", w.X
 			}

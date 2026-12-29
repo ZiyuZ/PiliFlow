@@ -196,7 +196,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		}
 		bar := w.SearchBar(p, input, compact, func() int { return len(suggestions.Peek()) }, selected, submit, dismiss, openFile, keyword, func() {
 			guest := ui.NewSignal(results.guestSearch)
-			ui.Checkbox(guest, "游客搜索").Tooltip("当前标签的搜索与联想不使用登录账号").OnChange(func() {
+			ui.Checkbox(guest, "游客搜索").Tooltip("此标签页的搜索和联想词将使用游客身份").OnChange(func() {
 				results.guestSearch = guest.Peek()
 				dismiss()
 				if d := results.state.Peek(); d != nil && keyword(d.query) {
@@ -286,8 +286,8 @@ func (a *App) recentSearchVideos() []tabs.VideoSnapshot {
 }
 
 var (
-	errUnsupportedLink = errors.New("暂不支持该网站链接，请输入 B 站视频链接、BV/av 号或搜索关键词")
-	errResolveLink     = errors.New("无法解析视频链接，请检查地址或网络连接")
+	errUnsupportedLink = errors.New("暂不支持此链接，请输入 B 站链接、视频编号或搜索关键词")
+	errResolveLink     = errors.New("无法打开此链接，请检查地址和网络连接")
 )
 
 func isWebLink(q string) bool {

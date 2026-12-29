@@ -194,7 +194,7 @@ func (a *App) audioTransport(id tabs.TabID, p theme.Palette, live bool, compact 
 			w.IconButton(w.SkipForward, "下一个", func() { a.next(id) }, s.Size(40), s.Radius(theme.RadiusPill), s.Hover(s.Background(p.OverlayHover)))
 		}
 		wing(s.End, func() {
-			menu(w.Clock, "定时关闭", a.timerLabel, func() bool { return a.sleepTimer.Get() != 0 }, a.sleepMenu)
+			menu(w.Clock, "睡眠定时器", a.timerLabel, func() bool { return a.sleepTimer.Get() != 0 }, a.sleepMenu)
 		})
 	})
 }

@@ -147,7 +147,7 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 	}
 }
 
-func (a *App) clearLibrary(sec tabs.BrowseSection, work func(context.Context) error) {
+func (a *App) clearLibrary(sec tabs.BrowseSection, success string, work func(context.Context) error) {
 	a.libraryWrite(work, func(ok bool) {
 		if !ok {
 			return
@@ -160,12 +160,12 @@ func (a *App) clearLibrary(sec tabs.BrowseSection, work func(context.Context) er
 			a.setWatchLater(nil)
 		}
 		a.reload(sec)
-		a.toast("已清理")
+		a.toast(success)
 	})
 }
 func (a *App) laterActions(p theme.Palette) {
-	ui.Button("清理已看").OnClick(w.ConfirmDialog(p, "清理已看", "将从稍后再看中移出所有已看完的视频。", func() { a.clearLibrary(tabs.SectionWatchLater, a.bili.ClearWatchedWatchLater) }))
-	ui.Button("清空").OnClick(w.ConfirmDialog(p, "清空稍后再看", "将移出清单中的全部视频，此操作无法撤销。", func() { a.clearLibrary(tabs.SectionWatchLater, a.bili.ClearAllWatchLater) }))
+	ui.Button("移出已看").OnClick(w.ConfirmDialog(p, "移出已看", "将从 B 站「稍后再看」中移出所有已看过的视频。", func() { a.clearLibrary(tabs.SectionWatchLater, "已移出看过的视频", a.bili.ClearWatchedWatchLater) }))
+	ui.Button("清空").OnClick(w.ConfirmDialog(p, "清空稍后再看", "将从 B 站「稍后再看」中移出全部视频。此操作无法撤销。", func() { a.clearLibrary(tabs.SectionWatchLater, "已清空稍后再看", a.bili.ClearAllWatchLater) }))
 }
 func (a *App) fetchPause() {
 	if a.bili == nil || !a.auth.Peek().IsSignedIn() {
@@ -210,11 +210,11 @@ func (a *App) historySearch(scroll *ui.ScrollState) {
 		a.loadPage(tabs.SectionHistory, 0, false, &folderFilter{keyword: strings.TrimSpace(input.Peek())})
 	}
 	ui.TextInput(input).Placeholder("搜索观看历史").OnSubmit(submit).Label("搜索观看历史").Style(s.Width(0), s.Grow(1), s.MaxWidth(300))
-	w.IconButton(w.Search, "搜索历史视频", submit)
+	w.IconButton(w.Search, "搜索观看历史", submit)
 	ui.Show(func() bool {
 		d := a.feeds[tabs.SectionHistory].state.Get()
 		return input.Get() != "" || d != nil && d.query != ""
-	}, func() { w.IconButton(w.X, "清除历史搜索", func() { input.Set(""); submit() }) })
+	}, func() { w.IconButton(w.X, "清除搜索内容", func() { input.Set(""); submit() }) })
 	ui.Checkbox(a.unfinished, "仅显示未看完").OnChange(func() { scroll.ScrollTo(0, 0) })
 }
 
@@ -225,12 +225,12 @@ func (a *App) historyActions(p theme.Palette, scroll *ui.ScrollState) {
 	ui.DynamicOn(a.paused.Get, func(paused bool) {
 		label := "暂停记录"
 		if paused {
-			ui.Text("已暂停记录历史").Style(theme.Caption, s.Padding(5, 10), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
+			ui.Text("已暂停记录观看历史").Style(theme.Caption, s.Padding(5, 10), s.Radius(theme.RadiusPill), s.Background(p.AccentSoft), s.TextColor(p.AccentText))
 			label = "恢复记录"
 		}
 		ui.Button(label).OnClick(a.togglePause)
 	})
-	ui.Button("清空历史").OnClick(w.ConfirmDialog(p, "清空历史", "将删除账号中的全部观看历史，此操作无法撤销。", func() { a.clearLibrary(tabs.SectionHistory, a.bili.ClearHistory) }))
+	ui.Button("清空历史").OnClick(w.ConfirmDialog(p, "清空历史", "将清空此 B 站账号的全部观看历史，其他设备也会同步清空。此操作无法撤销。", func() { a.clearLibrary(tabs.SectionHistory, "已清空观看历史", a.bili.ClearHistory) }))
 }
 
 type folderFilter struct {
@@ -339,7 +339,7 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 			})
 		})
 	})
-	confirm := w.ConfirmDialog(p, "删除收藏夹", "将删除此收藏夹及其全部收藏记录，此操作无法撤销。", func() { a.deleteFolder(removing.ID) })
+	confirm := w.ConfirmDialog(p, "删除收藏夹", "将删除此收藏夹及其中的全部收藏记录。此操作无法撤销。", func() { a.deleteFolder(removing.ID) })
 	configureRule, organize := a.folderRuleDialog(p), a.organizeFolderDialog(p)
 	menu := func(folder bili.FavFolder, first bool) func(*w.Menu) {
 		return func(m *w.Menu) {
@@ -405,10 +405,10 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 				ui.TextInput(query).Placeholder("搜索当前收藏夹…").OnSubmit(submit).Label("搜索当前收藏夹").Style(s.Width(0), s.Grow(1))
 				ui.DynamicOn(func() bool { return d.query != "" && query.Get() == d.query }, func(applied bool) {
 					if applied {
-						w.IconButton(w.X, "清除收藏夹搜索", func() { query.Set(""); apply(d.order, "") }, s.Size(28))
+						w.IconButton(w.X, "清除搜索内容", func() { query.Set(""); apply(d.order, "") }, s.Size(28))
 						return
 					}
-					w.IconButton(w.Search, "搜索收藏夹视频", submit, s.Size(28)).Disabled(func() bool { return d.loading || strings.TrimSpace(query.Get()) == d.query })
+					w.IconButton(w.Search, "搜索当前收藏夹", submit, s.Size(28)).Disabled(func() bool { return d.loading || strings.TrimSpace(query.Get()) == d.query })
 				})
 			})
 		})

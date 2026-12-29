@@ -88,7 +88,7 @@ func (a *App) posterScores(it bili.SeasonBrief) func() string {
 	sid := strconv.FormatInt(it.ID, 10)
 	local := ""
 	if it.Score > 0 {
-		local = fmt.Sprintf("B站 %.1f", it.Score)
+		local = fmt.Sprintf("B 站 %.1f", it.Score)
 	}
 	return func() string {
 		c := a.cfg.Get()
@@ -173,7 +173,7 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 						case kind == librarySubscriptions:
 							w.StateCard(p, w.Bookmark, "暂无订阅", "已订阅的收藏夹和合集会显示在这里", "刷新", refresh)
 						default:
-							w.StateCard(p, w.Bookmark, "还没有追看的作品", "打开剧集后，可在简介中添加追番或追剧", "刷新", refresh)
+							w.StateCard(p, w.Bookmark, "还没有追看的作品", "打开剧集后，可在「简介」中点击「追番」或「追剧」", "刷新", refresh)
 						}
 					})
 					return

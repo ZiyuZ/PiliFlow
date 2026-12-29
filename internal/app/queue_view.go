@@ -90,7 +90,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 							if i+1 < e.total {
 								w.IconButton(w.ChevronDown, "下移", func() { a.moveQueueItem(i, 1) }, s.Size(28))
 							}
-							w.IconButton(w.X, "从队列移除", func() { a.removeQueueItem(i) }, s.Size(28), s.Hover(s.TextColor(p.Danger)))
+							w.IconButton(w.X, "移出队列", func() { a.removeQueueItem(i) }, s.Size(28), s.Hover(s.TextColor(p.Danger)))
 						})
 					})
 				}

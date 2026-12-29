@@ -82,7 +82,7 @@ func (a *App) searchHistoryView(p theme.Palette, choose func(string)) {
 						ui.Text(label).Style(s.FontSize(13))
 					})
 				}
-				w.IconButton(w.Trash2, "清空搜索历史", w.ConfirmDialog(p, "清空搜索历史", "将删除此设备保存的全部搜索词。", a.clearQueries), s.Size(28), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Danger)))
+				w.IconButton(w.Trash2, "清空搜索历史", w.ConfirmDialog(p, "清空搜索历史", "将清空本机保存的搜索词，观看历史不受影响。", a.clearQueries), s.Size(28), s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Danger)))
 			})
 			if !showAll {
 				history = history[:min(6, len(history))]

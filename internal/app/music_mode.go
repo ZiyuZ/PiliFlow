@@ -127,7 +127,7 @@ func (a *App) rangeMenu(m *w.Menu) {
 	m.Item(title).OnClick(func() {
 		a.chapterLoop.Set(-1)
 		a.loopRange.Set(loopRange{from: a.ctrl.Position.Peek(), set: true})
-		a.toast("起点已设置，请在终点设置 B")
+		a.toast("已设置起点 A，请选择终点 B")
 	})
 	title = "设置终点 B"
 	if r.to > r.from {
@@ -136,7 +136,7 @@ func (a *App) rangeMenu(m *w.Menu) {
 	m.Item(title).Disabled(!r.set).OnClick(func() {
 		r.to = a.ctrl.Position.Peek()
 		if r.to-r.from < time.Second {
-			a.toast("终点应比起点至少晚一秒")
+			a.toast("终点 B 至少要比起点 A 晚 1 秒")
 			return
 		}
 		a.loopRange.Set(r)
@@ -249,15 +249,19 @@ func (a *App) expireSleep() {
 	a.userPause()
 	a.syncLoop()
 	if a.toast != nil {
-		a.toast("定时关闭已触发，已暂停播放")
+		a.toast("定时结束，已暂停播放")
 	}
 }
 
 func (a *App) sleepMenu(m *w.Menu) {
 	for i, n := range []int{0, -1, -2, 900, 1800, 3600} {
-		m.Radio([]string{"关闭", "播完当前视频", "连播结束后退出应用", "15 分钟", "30 分钟", "60 分钟"}[i], a.sleepTimer.Get() == n).OnClick(func() {
+		m.Radio([]string{"关闭", "播完当前视频后停止", "连播结束后退出应用", "15 分钟后暂停", "30 分钟后暂停", "60 分钟后暂停"}[i], a.sleepTimer.Get() == n).OnClick(func() {
 			if n == -2 && (a.cfg.Peek().Player.AutoPlayNext == "off" || a.cfg.Peek().Player.LoopMode != "off" || a.cfg.Peek().Player.AutoPlayNext == "related" || a.video(a.tabs.PlayingID.Peek()).IsLive) {
-				a.toast("请先开启顺序连播并关闭循环")
+				if a.video(a.tabs.PlayingID.Peek()).IsLive {
+					a.toast("直播不支持连播结束后退出")
+				} else {
+					a.toast("请先开启「顺序连播」，并将播放模式设为「顺序播放」")
+				}
 				return
 			}
 			if n < 0 {
@@ -279,9 +283,9 @@ func (a *App) timerLabel() string {
 		return "播完停止"
 	}
 	if n == 0 {
-		return "定时关闭"
+		return "睡眠定时器"
 	}
-	return fmt.Sprintf("定时 %02d:%02d", n/60, n%60)
+	return fmt.Sprintf("%02d:%02d 后暂停", n/60, n%60)
 }
 
 func (a *App) audioQueue(sec tabs.BrowseSection) {

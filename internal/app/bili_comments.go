@@ -232,7 +232,7 @@ func (a *App) loadComments(b *commentState, list commentList) {
 				}
 			}
 			if live := a.live.Peek(); live.isVOD() && live.vod.commentState == b {
-				a.toast("未找到该条评论，已打开评论区")
+				a.toast("未找到这条评论，已打开评论区")
 			}
 		}
 	})

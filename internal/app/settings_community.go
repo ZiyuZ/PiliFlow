@@ -36,7 +36,7 @@ func (a *App) communitySettings(p theme.Palette) {
 
 func (a *App) communityOptions(p theme.Palette) {
 	open := ui.NewSignal(false)
-	a.settingRow("自动跳过", "进度条按分类标色，悬停可查看详情", func() {
+	a.settingRow("自动跳过", "进度条用不同颜色区分类别，鼠标悬停可查看详情", func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
 			ui.Text(func() string {
 				return fmt.Sprintf("已选 %d 类", len(a.cfg.Get().Player.CommunityAuto))
@@ -54,7 +54,7 @@ func (a *App) communityOptions(p theme.Palette) {
 				})
 			})
 		})
-		ui.Text("选中的分类会自动跳过，其余分类仍在进度条上标色。").Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
+		ui.Text("自动跳过勾选的片段。其他片段仍会标在进度条上。").Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
 		ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1), s.PaddingRight(8)).Children(func() {
 			row := func(id, label string, read func() bool, write func(*store.PlayerConfig, bool)) {
 				ui.Row().Style(s.Height(36), s.Width(s.Fill), s.Padding(0, 8), s.Gap(10), s.Align(s.Center), theme.HoverMotion(), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.TabHoverBg))).Children(func() {
@@ -78,7 +78,7 @@ func (a *App) communityOptions(p theme.Palette) {
 			}
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.Hairline), s.Margin(6, 0))
 			row(sponsorblock.Highlight, "标记精彩时刻", func() bool { return a.cfg.Get().Player.CommunityHighlights }, func(c *store.PlayerConfig, on bool) { c.CommunityHighlights = on })
-			row("", "为未选中的片段显示跳过按钮", func() bool { return a.cfg.Get().Player.CommunityPrompt }, func(c *store.PlayerConfig, on bool) { c.CommunityPrompt = on })
+			row("", "为未自动跳过的片段显示跳过按钮", func() bool { return a.cfg.Get().Player.CommunityPrompt }, func(c *store.PlayerConfig, on bool) { c.CommunityPrompt = on })
 		})
 	})
 }

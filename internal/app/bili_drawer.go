@@ -103,7 +103,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				return
 			}
 			if len(d.Pages) == 0 {
-				ui.Text("暂无分集").Style(muted)
+				ui.Text("暂无其他选集").Style(muted)
 			}
 			if len(d.Pages) == 1 {
 				ui.Text("共 1 集").Style(muted)
@@ -168,10 +168,10 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				ui.List(r.items, func(item danmaku.Bullet) int64 { return item.ID }, func(item danmaku.Bullet, _ ui.ListRow) {
 					at := seconds(item.TimeSec)
 					w.ContextMenu(ui.Row().Style(row, s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(10), s.Align(s.Center)), func(m *w.Menu) {
-						m.Item("跳转到此时间").OnClick(func() { a.seek(at) })
-						m.Item("复制弹幕文本").OnClick(func() { mygo.Clipboard.WriteText(item.RawText) })
+						m.Item("跳转到此处").OnClick(func() { a.seek(at) })
+						m.Item("复制弹幕").OnClick(func() { mygo.Clipboard.WriteText(item.RawText) })
 						m.Item("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })
-						m.Item("屏蔽关键词（此文本）").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
+						m.Item("将整条弹幕设为屏蔽关键词").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
 					}).OnClick(func() { a.seek(at) }).Children(func() {
 						ui.Text(stamp(at)).Style(theme.Mono, theme.Micro, theme.Tabular, s.Width(60), s.Shrink(0), s.TextColor(p.TextMuted), s.MaxLines(1))
 						ui.Text(item.DisplayText).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill), s.MaxLines(1))
@@ -232,7 +232,7 @@ func (a *App) chaptersBlock(b *playback, p theme.Palette) {
 		if len(chapters) == 0 {
 			return
 		}
-		ui.Text("视频看点 / 章节").Style(theme.SectionTitle)
+		ui.Text("看点与章节").Style(theme.SectionTitle)
 		for _, ch := range chapters {
 			at := seconds(ch.From)
 			ui.Row().Style(theme.HoverMotion(), s.Gap(8), s.Padding(7, 10), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))).OnClick(func() { a.seek(at) }).Children(func() {

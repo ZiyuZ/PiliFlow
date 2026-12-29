@@ -90,7 +90,7 @@ func (a *App) reader(p theme.Palette, t bili.LinkTarget, closeReader func()) {
 		w.IconButton(w.Minus, "减小字号", adjust(-1), s.Size(28))
 		ui.Text(func() string { return fmt.Sprintf("%.0f", font()) }).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextSecondary))
 		w.IconButton(w.Plus, "增大字号", adjust(1), s.Size(28))
-		w.IconButton(w.ExternalLink, "在浏览器中阅读原文", web, s.Margin(0, 12, 0, 4))
+		w.IconButton(w.ExternalLink, "在浏览器中查看原文", web, s.Margin(0, 12, 0, 4))
 		a.windowButtons(p)
 	})
 	ui.Box().Style(s.Width(s.Fill), s.Height(2), s.NoShrink(true), s.Background(p.Hairline)).Children(func() {
@@ -102,7 +102,7 @@ func (a *App) reader(p theme.Palette, t bili.LinkTarget, closeReader func()) {
 				ui.DynamicOn(problem.Get, func(msg string) {
 					if msg != "" {
 						w.StateCard(p, w.Dynamic, "正文加载失败", msg, "重试", load)
-						ui.Button("浏览器打开").OnClick(web)
+						ui.Button("在浏览器中查看原文").OnClick(web)
 						return
 					}
 					ui.Text("正在加载正文…").Style(theme.Body, s.TextColor(p.TextSecondary))
@@ -142,9 +142,9 @@ func (a *App) reader(p theme.Palette, t bili.LinkTarget, closeReader func()) {
 				}
 				divider()
 				if doc.Partial {
-					ui.Text("部分嵌入内容暂不支持，可在浏览器中查看完整原文。").Style(theme.Caption, s.TextColor(p.TextMuted))
+					ui.Text("部分内容无法在此显示，请在浏览器中查看原文。").Style(theme.Caption, s.TextColor(p.TextMuted))
 				}
-				w.ActionButton(ui.Button(""), w.ExternalLink, "查看网页原文").OnClick(web).Style(s.AlignSelf(s.Center))
+				w.ActionButton(ui.Button(""), w.ExternalLink, "在浏览器中查看原文").OnClick(web).Style(s.AlignSelf(s.Center))
 			})
 		})
 	})

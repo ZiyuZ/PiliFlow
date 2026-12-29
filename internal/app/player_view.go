@@ -64,7 +64,7 @@ func (a *App) playerView(id tabs.TabID, appDark bool) {
 			}
 			p := ui.Untrack(func() theme.Palette { return theme.Resolve(appDark) })
 			ui.Column().Style(s.Size(s.Fill), s.Justify(s.Center), s.Background(p.Surface)).Children(func() {
-				w.StateCard(p, w.Play, "需要播放引擎（libmpv）", "安装后即可播放当前视频。", "下载播放引擎 libmpv", func() { m.open.Set(true) })
+				w.StateCard(p, w.Play, "需要播放引擎（libmpv）", "安装后即可播放当前视频。", "下载播放引擎", func() { m.open.Set(true) })
 			})
 		})
 		return
@@ -241,7 +241,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			a.fullscreen()
 		}
 	})
-	stage := ui.Themed(ui.Untrack(p.Theme)).Label("放映区").Style(s.Size(s.Fill), s.Overflow(s.Clip),
+	stage := ui.Themed(ui.Untrack(p.Theme)).Label("播放区域").Style(s.Size(s.Fill), s.Overflow(s.Clip),
 		s.Background(p.CinemaBg))
 	w.ContextMenu(stage, a.stageMenu(id, toggle))
 	size := stage.Size()
@@ -345,7 +345,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		}, func(mode int) {
 			if mode == 1 {
 				ui.Column().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
-					ui.Text("正在画中画小窗播放").Style(theme.HUDTitle)
+					ui.Text("正在画中画窗口播放").Style(theme.HUDTitle)
 					ui.Button("回到主窗口").OnClick(a.restorePip)
 				})
 				return
@@ -587,7 +587,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 							}
 						}
 						if !live && visible("循环模式") {
-							m.Submenu("循环模式", a.loopMenu)
+							m.Submenu("播放模式", a.loopMenu)
 						}
 						if visible("仅音频") {
 							m.Checked("仅音频", a.audioMode.Get()).OnClick(a.toggleAudio)
@@ -602,7 +602,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 							m.Submenu("画面变换", pictureMenu)
 						}
 						if visible("播放诊断") {
-							m.Checked("播放诊断", a.diag.Get()).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
+							m.Checked("播放信息", a.diag.Get()).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
 						}
 					}).Style(toolStyle).Children(func() { ui.Icon(w.Settings).Style(s.Size(18)) })
 				})
@@ -632,7 +632,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 				a.speedButton(p)
 			}
 			if !compact && visible("播放诊断") {
-				w.IconButton(w.Info, "播放诊断", func() { a.diag.Set(!a.diag.Peek()) }, s.Size(28), s.When(a.diag.Get, s.TextColor(p.Accent)))
+				w.IconButton(w.Info, "播放信息", func() { a.diag.Set(!a.diag.Peek()) }, s.Size(28), s.When(a.diag.Get, s.TextColor(p.Accent)))
 			}
 			a.fullscreenButton(button)
 		})
@@ -717,7 +717,7 @@ func (a *App) volumeControls(p theme.Palette, hidden func() bool, button, volume
 
 func (a *App) speedButton(p theme.Palette) {
 	c := a.ctrl
-	w.MenuButton(ui.ButtonBase().Label("播放速度").Tooltip("选择播放倍速"), a.speedMenu, s.MinWidth(96)).Style(s.Padding(8, 6),
+	w.MenuButton(ui.ButtonBase().Label("播放倍速").Tooltip("选择播放倍速"), a.speedMenu, s.MinWidth(96)).Style(s.Padding(8, 6),
 		s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
 		theme.TapMotion(), s.Hover(s.Background(p.OverlayHover))).Children(func() {
 		ui.Text(func() string { return fmt.Sprintf("%g×", c.Rate.Get()) }).Style(theme.Body, s.FontWeight(600))

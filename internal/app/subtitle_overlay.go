@@ -292,10 +292,10 @@ func (a *App) subtitleButton(b *playback, p theme.Palette) {
 		tracks := b.vod.subtitles.Get()
 
 		w.MenuButton(ui.ButtonBase().Label("字幕").Style(theme.TapMotion(), s.Padding(6), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover))), func(m *w.Menu) {
-			m.Item("检索字幕全文").OnClick(func() {
+			m.Item("搜索字幕全文").OnClick(func() {
 				a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabTranscript })
 			})
-			m.Radio("加载本地字幕 (SRT/VTT/JSON)…", b.vod.activeSub.Get() == -1).OnClick(func() { a.importSubtitle(b) })
+			m.Radio("加载本地字幕（SRT、VTT、JSON）…", b.vod.activeSub.Get() == -1).OnClick(func() { a.importSubtitle(b) })
 			m.Radio("关闭字幕", b.vod.activeSub.Get() == 0).OnClick(func() { a.selectSubtitle(b, bili.SubtitleTrack{}) })
 			if b.vod.activeSub.Get() != 0 && len(tracks) > 0 {
 				m.Submenu("第二字幕", func(m *w.Menu) {

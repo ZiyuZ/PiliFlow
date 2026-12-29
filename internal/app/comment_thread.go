@@ -88,14 +88,14 @@ func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 	toolbar.Style(s.When(compact, s.Direction(s.Vertical))).Children(func() {
 		ui.Row().Style(s.Width(0), s.Grow(1), s.Align(s.Center), s.Gap(4),
 			s.When(compact, s.Width(s.Fill), s.Grow(0))).Children(func() {
-			ui.TextInput(b.search).Label("搜索已加载评论").Placeholder("搜索已加载评论").Style(s.Width(0), s.Grow(1))
+			ui.TextInput(b.search).Label("搜索已加载的评论").Placeholder("搜索已加载的评论").Style(s.Width(0), s.Grow(1))
 			ui.Show(func() bool { return b.search.Get() != "" }, func() {
 				w.IconButton(w.X, "清除评论搜索", func() { b.search.Set("") }, s.Size(28))
 			})
 		})
 		ui.Row().Style(s.Gap(6), s.NoShrink(true), s.When(compact, s.Width(s.Fill))).Children(func() {
 			flex := s.When(compact, s.Width(0), s.Grow(1))
-			w.Select(b.localOrder, []string{"默认顺序", "点赞最多", "回复最多", "最早发布"}).Label("已加载评论排序").Style(s.Width(106), flex)
+			w.Select(b.localOrder, []string{"默认顺序", "点赞最多", "回复最多", "最早发布"}).Label("对已加载的评论排序").Style(s.Width(106), flex)
 			if len(modes) > 1 {
 				w.Select(b.filter, modes).Label("评论筛选").Style(s.Width(114), flex)
 			}
@@ -236,12 +236,12 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 			if c.Content != "" || a.videoURL != "" && c.RPID > 0 {
 				m.Separator()
 			}
-			m.Item("查看主页").OnClick(author)
-			m.Item("屏蔽该评论用户").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
+			m.Item("查看个人空间").OnClick(author)
+			m.Item("屏蔽该用户的评论").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
 		}
 	}
 	w.ContextMenu(el, menu).Style(s.Align(s.Start), s.Gap(10), row).Children(func() {
-		ui.ButtonBase().Label("打开"+c.Author+"的主页").Style(s.Cursor(s.CursorPointer), s.Radius(theme.RadiusPill)).OnClick(author).Children(func() {
+		ui.ButtonBase().Label("打开"+c.Author+"的个人空间").Style(s.Cursor(s.CursorPointer), s.Radius(theme.RadiusPill)).OnClick(author).Children(func() {
 			size := s.Length(34)
 			if root != 0 {
 				size = 24
@@ -261,7 +261,7 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 					badge("置顶")
 				}
 				if c.UpLiked {
-					badge("UP 觉得很赞")
+					badge("UP 主觉得很赞")
 				}
 			})
 			ui.Text(time.Unix(c.TimeUnix, 0).Format("2006-01-02 15:04")).Style(theme.Micro, s.TextColor(p.TextMuted))
@@ -463,7 +463,7 @@ func (a commentThread) commentRows(p theme.Palette) {
 		case list.err != nil || !list.next.Empty():
 			icon, label := w.ChevronDown, "加载更多"
 			if list.err != nil {
-				icon, label = w.RefreshCw, "评论加载失败，重试"
+				icon, label = w.RefreshCw, "评论加载失败，点击重试"
 			}
 			w.ActionButton(ui.ButtonBase(), icon, label).Style(s.Padding(7, 10), s.Cursor(s.CursorPointer), s.TextColor(p.AccentText)).OnClick(func() { a.load(*list) })
 		case len(list.items) == 0:

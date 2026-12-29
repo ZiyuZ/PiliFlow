@@ -27,17 +27,17 @@ func (a *App) filterSettings(p theme.Palette, group func(string, func())) {
 		a.settingsToggle("评论区", "", func(c *store.Config) *bool { return &c.Filter.Scopes.Comments })
 	})
 	group("视频过滤", func() {
-		intSlider(a, p, "首页最低点赞率", "隐藏点赞数占播放量比例低于此值的推荐，缺少数据时保留", w.SliderInputOptions{Max: 20, Step: 1, Unit: "%", ZeroLabel: "不限"}, func(c *store.Config) *int { return &c.Filter.HomeMinLikePct })
+		intSlider(a, p, "首页最低点赞率", "隐藏点赞率低于此值的推荐视频。缺少点赞数或播放量时保留。", w.SliderInputOptions{Max: 20, Step: 1, Unit: "%", ZeroLabel: "不限"}, func(c *store.Config) *int { return &c.Filter.HomeMinLikePct })
 		intSlider(a, p, "隐藏过短视频（秒）", "", w.SliderInputOptions{Max: 600, Step: 10, ZeroLabel: "不限"}, func(c *store.Config) *int { return &c.Filter.MinDurationSec })
 		intSlider(a, p, "隐藏过长视频（分钟）", "", w.SliderInputOptions{Max: 240, Step: 5, ZeroLabel: "不限"}, func(c *store.Config) *int { return &c.Filter.MaxDurationMin })
 		a.filterRules(p, "标题关键词黑名单", "", func(f *store.FilterConfig) *[]string { return &f.BlockedKeywords }, nil)
-		a.filterRules(p, "标题关键词白名单", "命中后跳过关键词、UP 主名称、时长和点赞率规则", func(f *store.FilterConfig) *[]string { return &f.WhitelistKeywords }, nil)
+		a.filterRules(p, "标题关键词白名单", "标题符合白名单时，忽略关键词、UP 主名称、时长和点赞率限制", func(f *store.FilterConfig) *[]string { return &f.WhitelistKeywords }, nil)
 		a.filterRules(p, "UP 主名称规则", "", func(f *store.FilterConfig) *[]string { return &f.BlockedAuthorRules }, nil)
 		a.authorRules(p, "已屏蔽 UP 主", videoAuthors)
 		a.videoRules(p)
 	})
 	group("评论过滤", func() {
-		a.settingsToggle("折叠已屏蔽评论", "保留一行提示，点击可临时展开，关闭时直接隐藏", func(c *store.Config) *bool { return &c.Navigation.FoldFiltered })
+		a.settingsToggle("折叠已屏蔽评论", "开启后可点击提示临时展开评论。关闭后直接隐藏已屏蔽的评论。", func(c *store.Config) *bool { return &c.Navigation.FoldFiltered })
 		intSlider(a, p, "最低用户等级", "", w.SliderInputOptions{Max: 6, Step: 1, Unit: "级", ZeroLabel: "不限"}, func(c *store.Config) *int { return &c.Filter.CommentMinLevel })
 		a.settingsToggle("隐藏带图评论", "", func(c *store.Config) *bool { return &c.Filter.CommentHidePictures })
 		a.filterRules(p, "评论关键词黑名单", "", func(f *store.FilterConfig) *[]string { return &f.CommentBlockKeywords }, a.previewComment)
@@ -72,10 +72,10 @@ func ruleProblem(err error) string {
 
 func (a *App) previewComment(sample string) string {
 	if !a.cfg.Get().Filter.Scopes.Comments {
-		return "评论区过滤未开启，评论会正常显示"
+		return "评论过滤已关闭，这条评论会正常显示"
 	}
 	if sample == "" {
-		return "模拟 6 级用户发布纯文字评论，仅在本地试用"
+		return "按 6 级用户的纯文字评论预览，仅在本机处理，不会发布"
 	}
 	if a.filterEngine().MatchComment(filter.CommentInput{AuthorLevel: 6, Content: sample}) {
 		return "这条评论会被屏蔽"
@@ -211,7 +211,7 @@ func (a *App) danmakuRuleSettings(p theme.Palette) {
 		},
 	}
 	a.settingRow(title, "按关键词或正则表达式屏蔽弹幕", func() { e.Manage(p, title) })
-	clearSenders := w.ConfirmDialog(p, "清空名单", "解除对所有本地已屏蔽弹幕发送者的屏蔽？云端规则不受影响。", func() {
+	clearSenders := w.ConfirmDialog(p, "清空名单", "将清空本机的弹幕发送者屏蔽名单。云端规则不受影响。", func() {
 		a.change(func(c *store.Config) { c.Player.DanmakuBlockUsers = nil })
 	})
 	a.settingRow("已屏蔽发送者", "在弹幕列表中右键屏蔽发送者", func() {
@@ -227,7 +227,7 @@ func (a *App) cloudRuleSettings(p theme.Palette) {
 		ui.DynamicOn(func() bool { return a.auth.Get().IsSignedIn() }, func(signed bool) {
 			if !signed {
 				a.settingRow("云端规则", "登录后自动加载", func() {
-					ui.Button("登录").OnClick(func() { a.loginOpen.Set(true) })
+					ui.Button("立即登录").OnClick(func() { a.loginOpen.Set(true) })
 				})
 				return
 			}
@@ -240,12 +240,12 @@ func (a *App) cloudRuleSettings(p theme.Palette) {
 				status, action := "尚未加载", "刷新"
 				switch {
 				case state.loading:
-					status = "正在从哔哩哔哩读取规则…"
+					status = "正在加载云端规则…"
 				case state.failed:
 					action = "重试"
 					status = "刷新失败，当前仅使用本地规则"
 					if rules != nil {
-						status = fmt.Sprintf("刷新失败 · 沿用上次的 %d 条规则", count)
+						status = fmt.Sprintf("刷新失败，继续使用上次的 %d 条规则", count)
 					}
 				case !state.updated.IsZero():
 					status = state.updated.Format("15:04:05") + " 已刷新 · " + fmt.Sprint(count) + " 条规则"

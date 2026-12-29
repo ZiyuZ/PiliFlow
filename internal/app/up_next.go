@@ -143,9 +143,9 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, theme.PopupMotion()).MaterialFunc(theme.ControlMaterial).Children(func() {
 			ui.Text(func() string {
 				if n.leftCount > 0 {
-					return fmt.Sprintf("左侧还有 %d 个未播放视频 · %d 秒后继续", n.leftCount, seconds.Get())
+					return fmt.Sprintf("左侧还有 %d 个视频未播 · %d 秒后继续", n.leftCount, seconds.Get())
 				}
-				return fmt.Sprintf("即将播放 · %ds", seconds.Get())
+				return fmt.Sprintf("%d 秒后播放", seconds.Get())
 			}).Style(theme.Caption, theme.Tabular, s.TextColor(p.Accent))
 			ui.Text(n.video.Title).Style(theme.CardTitle, s.MaxLines(1), s.TextColor(p.Text))
 			ui.Text(n.video.Author+" · "+durationLabel(n.video)).Style(theme.Caption, theme.Tabular, s.MaxLines(1), s.TextColor(p.TextSecondary))

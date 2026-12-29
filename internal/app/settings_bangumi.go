@@ -26,7 +26,7 @@ func loadBangumiAccount(context.Context) (*bangumi.Account, error) {
 	}
 	var account bangumi.Account
 	if err != nil || json.Unmarshal(data, &account) != nil || account.Username == "" || account.Token == "" {
-		return nil, errors.New("无法读取 Bangumi 凭据，请重新连接")
+		return nil, errors.New("无法读取 Bangumi 令牌，请重新连接")
 	}
 	return &account, nil
 }
@@ -34,7 +34,7 @@ func loadBangumiAccount(context.Context) (*bangumi.Account, error) {
 func disconnectBangumi(context.Context) (*bangumi.Account, error) {
 	err := bangumiSecrets().Delete(bangumiSecret)
 	if err != nil && !errors.Is(err, mygo.ErrSecretNotFound) {
-		return nil, errors.New("未能移除 Bangumi 凭据")
+		return nil, errors.New("未能删除本机保存的 Bangumi 令牌")
 	}
 	return nil, nil
 }
@@ -73,17 +73,17 @@ func (a *App) bangumiSettings(p theme.Palette) {
 				a.settingRow("已连接 · "+name, "断开连接将删除本机保存的令牌。", func() {
 					ui.Button("断开连接").Disabled(g.busy.Get).OnClick(w.ConfirmDialog(p, "断开连接", "将删除本机保存的 Bangumi 访问令牌。", func() { a.updateBangumiAccount(disconnectBangumi) }))
 				})
-				a.settingsToggle("看完后自动标记", "仅同步 Bangumi「在看」条目中能确定集数的正片，保留整部番剧的收藏状态。", func(c *store.Config) *bool { return &c.Bangumi.AutoMark })
+				a.settingsToggle("看完后自动标记", "仅为「在看」的番剧标记已看完的正片。集数不明确时跳过，整季状态保持不变。", func(c *store.Config) *bool { return &c.Bangumi.AutoMark })
 				return
 			}
 			open := ui.NewSignal(false)
-			a.settingRow("Bangumi 账号", "查看评分无需登录。连接后可管理想看、在看和看过。", func() {
+			a.settingRow("Bangumi 账号", "无需登录即可查看评分。连接后可标记「想看」「在看」和「看过」。", func() {
 				ui.Button("连接账号").Disabled(g.busy.Get).OnClick(func() { open.Set(true) })
 			})
 			w.DialogFrame(p, open, "连接 Bangumi 账号", 430, 16, func(panel ui.Element, p theme.Palette) {
 				panel.Style(s.TextColor(p.Text))
 				w.DialogTitle("连接 Bangumi", "关闭连接窗口", func() { open.Set(false) }, nil)
-				ui.Text("在 Bangumi 生成个人访问令牌后粘贴到下方。令牌只保存在本机系统凭据库。").Style(theme.Body, s.TextColor(p.TextSecondary))
+				ui.Text("在 Bangumi 生成个人访问令牌，粘贴到下方。令牌仅保存在 Windows 凭据管理器中。").Style(theme.Body, s.TextColor(p.TextSecondary))
 				token := ui.NewSignal("")
 				ui.TextInput(token).Password(true).Label("Bangumi 访问令牌").Placeholder("个人访问令牌").Style(s.Width(s.Fill))
 				ui.Row().Style(s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -104,7 +104,7 @@ func (a *App) bangumiSettings(p theme.Palette) {
 							}
 							data, err := json.Marshal(user)
 							if err != nil || bangumiSecrets().Set(bangumiSecret, data) != nil {
-								return nil, errors.New("无法保存 Bangumi 凭据")
+								return nil, errors.New("无法保存 Bangumi 令牌")
 							}
 							return &user, nil
 						})

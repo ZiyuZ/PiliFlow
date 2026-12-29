@@ -46,7 +46,7 @@ func (a *App) restoreSession() {
 				return
 			}
 			if err != nil {
-				a.toast("无法读取登录凭据，请重新扫码")
+				a.toast("无法读取登录凭据，请重新登录")
 			}
 			if ok {
 				a.bili.SetCookies(cookies)
@@ -65,13 +65,13 @@ func (a *App) restoreSession() {
 func (a *App) cookieLogin(raw string) bool {
 	cookies, err := bili.ParseCookieString(raw)
 	if err != nil || a.bili == nil {
-		a.toast("无法登录，请检查 Cookie 是否包含 SESSDATA 及网络服务是否可用")
+		a.toast("登录失败，请确认 Cookie 包含 SESSDATA，并检查网络连接")
 		return false
 	}
 	a.changeSession(cookies)
 	a.loadAccount(true)
 	if cookies.BiliJCT == "" {
-		a.toast("Cookie 缺少 bili_jct，部分互动操作可能受限")
+		a.toast("Cookie 缺少 bili_jct，可能无法点赞或发表评论")
 	}
 	return true
 }
@@ -389,7 +389,7 @@ func (a *App) liveQR(p theme.Palette) {
 				}
 				status, cookies, err := client.PollQR(ctx, qr.Key)
 				if err != nil {
-					fail("扫码状态查询失败，请检查网络连接")
+					fail("无法确认扫码状态，请检查网络后刷新二维码")
 					return
 				}
 				if status == last {
@@ -400,9 +400,9 @@ func (a *App) liveQR(p theme.Palette) {
 				case bili.QRWaiting:
 					publish(waiting)
 				case bili.QRScanned:
-					publish(qrView{bitmap: bitmap, message: "已扫码，请在手机上确认登录", scanned: true})
+					publish(qrView{bitmap: bitmap, message: "扫码成功，请在手机上确认登录", scanned: true})
 				case bili.QRExpired:
-					publish(qrView{expired: true, message: "二维码已过期，请点击刷新"})
+					publish(qrView{expired: true, message: "二维码已过期，请刷新后重新扫码"})
 					return
 				case bili.QRConfirmed:
 					a.post(func() {

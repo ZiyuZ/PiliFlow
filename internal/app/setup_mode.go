@@ -316,9 +316,9 @@ func (a *setup) status() string {
 			return "正在安装本地播放引擎…"
 		}
 		if p.Total > 0 {
-			return fmt.Sprintf("正在下载播放引擎 libmpv (%.1f / %.1f MB)…", float64(p.Done)/(1<<20), float64(p.Total)/(1<<20))
+			return fmt.Sprintf("正在下载播放引擎（%.1f / %.1f MB）", float64(p.Done)/(1<<20), float64(p.Total)/(1<<20))
 		}
-		return "正在下载播放引擎 libmpv…"
+		return "正在下载播放引擎…"
 	default:
 		if p.Detail != "" {
 			return p.Detail + "…"
@@ -442,7 +442,7 @@ func (a *setup) view() {
 				ui.GradientFill(ui.LinearGradient{From: heroFrom, To: p.Bg, Angle: 180}),
 			).Children(func() {
 				iconSize := float32(58)
-				sub := "原生多标签哔哩哔哩桌面客户端"
+				sub := "原生多标签页哔哩哔哩桌面客户端"
 				if a.opts.Uninstall {
 					iconSize = 50
 					sub = "移除程序文件、快捷方式和系统卸载项"
@@ -529,9 +529,9 @@ func (a *setup) body(p theme.Palette, phase string) {
 	btnMotion := ui.Untrack(theme.TransitionCard)
 	switch phase {
 	case "choose":
-		install, detail := "安装到系统", "选择安装目录，添加开始菜单和卸载项"
+		install, detail := "安装到系统", "可选安装位置，添加开始菜单快捷方式"
 		if a.isUpdate(a.dir.Peek()) {
-			install, detail = "更新已安装的 PiliFlow", "沿用原安装目录，保留配置与观看记录"
+			install, detail = "更新已安装的 PiliFlow", "保留原安装位置、设置和观看历史"
 		}
 		a.modeCard(p, w.Monitor, install, detail, func() { a.phase.Set("idle") })
 		a.modeCard(p, w.FolderOpen, "便携运行", "程序与数据保存在 "+filepath.Dir(a.opts.ExePath), func() {
@@ -556,10 +556,10 @@ func (a *setup) body(p theme.Palette, phase string) {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(11, 14), s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Icon(w.Trash2).Style(s.Size(16), s.Shrink(0), s.TextColor(p.Danger))
 				ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(2)).Children(func() {
-					ui.Text("同时删除本地配置、缓存与浏览记录").Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Text))
-					ui.Text("关闭将保留你的账号登录与偏好设置").Style(theme.Micro, s.TextColor(p.TextMuted))
+					ui.Text("同时删除本机设置、缓存和使用记录").Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Text))
+					ui.Text("关闭此选项可保留登录状态和本机数据").Style(theme.Micro, s.TextColor(p.TextMuted))
 				})
-				ui.Switch(a.purge, "").Label("同时删除本地配置、缓存与浏览记录")
+				ui.Switch(a.purge, "").Label("同时删除本机设置、缓存和使用记录")
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
@@ -579,9 +579,9 @@ func (a *setup) body(p theme.Palette, phase string) {
 		})
 
 	case "busy":
-		steps := []string{"复制程序文件", "准备播放引擎 libmpv", "创建快捷方式与卸载项"}
+		steps := []string{"复制程序文件", "准备播放引擎", "创建快捷方式与卸载项"}
 		if a.opts.Uninstall {
-			steps = []string{"移除快捷方式与卸载项", "清理程序文件", "完成环境清理"}
+			steps = []string{"移除快捷方式与卸载项", "清理程序文件", "完成卸载"}
 		}
 		a.cardBox(p, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10)).Children(func() {
@@ -661,7 +661,7 @@ func (a *setup) body(p theme.Palette, phase string) {
 				return
 			}
 			if !a.opts.Uninstall {
-				ui.Button("返回修改").OnClick(func() { a.phase.Set("idle") }).Style(s.Height(38))
+				ui.Button("修改安装选项").OnClick(func() { a.phase.Set("idle") }).Style(s.Height(38))
 			}
 			if a.progress.Peek().Stage == installer.StageLibMPV {
 				ui.Button("选择本地 DLL").OnClick(func() { a.browse(true) }).Style(s.Height(38), s.Radius(theme.RadiusSM))
@@ -689,9 +689,9 @@ func (a *setup) body(p theme.Palette, phase string) {
 				})
 				if a.opts.Uninstall {
 					ui.Text("PiliFlow 已从本机移除").Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
-					ui.Text("关闭此窗口后会自动完成最终清理").Style(theme.Caption, s.TextColor(p.TextMuted))
+					ui.Text("关闭窗口后将自动清理剩余文件").Style(theme.Caption, s.TextColor(p.TextMuted))
 				} else {
-					ui.Text("PiliFlow 已安装就绪").Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
+					ui.Text("PiliFlow 已安装完成").Style(s.FontSize(15), s.FontWeight(600), s.TextColor(p.Text))
 					ui.Text(a.dir.Get).TooltipTruncated().Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
 				}
 			})
@@ -802,11 +802,11 @@ func (a *setup) installOptions(p theme.Palette) {
 					local := a.local.Get()
 					switch {
 					case installed.Get():
-						return "目标目录已有播放引擎，无需重复下载"
+						return "将使用安装目录中已有的播放引擎"
 					case local != "":
-						return "将使用本地播放引擎：" + filepath.Base(local)
+						return "使用本地文件 · " + filepath.Base(local)
 					default:
-						return "首次安装将自动下载（约 10 MB），后续更新复用"
+						return "首次安装会自动下载播放引擎（约 10 MB）"
 					}
 				}).Style(theme.Micro, s.TextColor(p.TextMuted), s.Width(s.Fill), s.MaxLines(1))
 			})

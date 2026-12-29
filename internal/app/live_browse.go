@@ -112,7 +112,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 					return
 				}
 				ui.Column().Style(a.feedContent()).Children(func() {
-					ui.Text("正在直播的关注主播").Style(theme.SectionTitle, s.TextColor(p.Text))
+					ui.Text("我关注的直播").Style(theme.SectionTitle, s.TextColor(p.Text))
 					w.HorizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
 						for _, r := range d.rooms {
 							ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(theme.HoverMotion(), s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
@@ -124,7 +124,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 							})
 						}
 						if d.more {
-							ui.Button("更多关注").Disabled(func() bool { return d.loadingMore }).OnClick(func() { a.loadRooms(followed, 0, true, true) })
+							ui.Button("加载更多").Disabled(func() bool { return d.loadingMore }).OnClick(func() { a.loadRooms(followed, 0, true, true) })
 						}
 					})
 				})
@@ -137,7 +137,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 				return nil
 			}, func(d *feedData) {
 				if d != nil && !d.loading && len(d.rooms) == 0 {
-					title := "暂时没有直播"
+					title := "暂无直播"
 					if d.errText != "" {
 						title = "直播加载失败"
 					}

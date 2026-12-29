@@ -119,7 +119,7 @@ func (a *App) loadSubmissions(parent context.Context, videos *feed, mid int64, o
 func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 	t := ui.Untrack(func() tabs.Tab { t, _ := a.tabs.TabByID(id); return t })
 	if t.User == nil || a.bili == nil {
-		ui.Text("暂时无法访问空间").Style(theme.Body)
+		ui.Text("暂时无法访问该 UP 主的空间").Style(theme.Body)
 		return
 	}
 	orders := []string{"pubdate", "click", "stow"}

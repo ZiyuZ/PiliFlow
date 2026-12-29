@@ -4,8 +4,8 @@ body:
   - type: textarea
     id: scenario
     attributes:
-      label: 在什么场景下遇到了不便？
-      placeholder: 你想完成什么？目前需要怎样操作？
+      label: 你想用 PiliFlow 做什么？
+      placeholder: 现在是怎么操作的？哪一步最不方便？
     validations:
       required: true
   - type: textarea

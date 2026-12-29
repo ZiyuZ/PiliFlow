@@ -106,7 +106,7 @@ func (e RuleEditor[T]) input(p theme.Palette, title string, scroll *ui.ScrollSta
 	if e.Regex != nil {
 		options := []string{"关键词", "正则表达式"}
 		if e.Preview != nil {
-			options = append(options, "试用评论")
+			options = append(options, "预览过滤效果")
 		}
 		SegmentedAuto(p, mode, options).FillEqually().Style(s.Width(s.Fill))
 	}
@@ -114,13 +114,13 @@ func (e RuleEditor[T]) input(p theme.Palette, title string, scroll *ui.ScrollSta
 	ui.DynamicOn(mode.Get, func(kind int) {
 		problem := ui.NewSignal("")
 		if kind == 2 {
-			ui.TextInput(sample).Label("试用评论关键词").Placeholder("输入一段评论").AutoFocus().Style(s.Width(s.Fill))
+			ui.TextInput(sample).Label("预览评论过滤效果").Placeholder("输入评论，查看是否会被屏蔽").AutoFocus().Style(s.Width(s.Fill))
 			ui.Text(func() string { return e.Preview(sample.Get()) }).Style(theme.Caption, s.TextColor(p.AccentText))
 			return
 		}
 		placeholder := e.Placeholder
 		if kind == 1 {
-			placeholder = "输入正则表达式，无需两侧的 /"
+			placeholder = "输入正则表达式，无需在两端加斜杠"
 		}
 		add := func() {
 			text := strings.TrimSpace(input.Peek())

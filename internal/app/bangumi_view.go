@@ -47,7 +47,7 @@ func (a *App) bangumiOverview(b *playback, p theme.Palette) {
 						ui.Text(bangumiScore(sub)).Style(theme.Body, s.FontWeight(600))
 					})
 				} else {
-					title := "Bangumi · 需确认条目"
+					title := "Bangumi · 请确认匹配结果"
 					if v.err != nil {
 						title = "Bangumi"
 					} else if len(v.candidates) == 0 {
@@ -89,7 +89,7 @@ func (a *App) bangumiOverview(b *playback, p theme.Palette) {
 			ui.Text(sub.Title()).Style(theme.CardTitle)
 			ui.Text(fmt.Sprintf("%s  ·  %d 人评分", bangumiScore(sub), sub.Rating.Total)).Style(theme.Body, s.TextColor(p.TextSecondary))
 			ratingBars(p, sub)
-			ui.Button("在 Bangumi 打开").OnClick(func() {
+			ui.Button("在 Bangumi 中查看").OnClick(func() {
 				if mygo.Shell.OpenExternal(fmt.Sprintf("https://bgm.tv/subject/%d", sub.ID)) != nil {
 					a.toast("无法打开浏览器")
 				}
@@ -125,7 +125,7 @@ func (a *App) bangumiPicker(p theme.Palette, open *ui.Signal[bool], v *bangumiVi
 	w.DialogFrame(p, open, "Bangumi 条目匹配", 460, 16, func(panel ui.Element, p theme.Palette) {
 		panel.Style(s.TextColor(p.Text), s.MaxHeight(s.Percent(90)))
 		w.DialogTitle("匹配 Bangumi 条目", "关闭条目匹配", func() { open.Set(false) }, nil)
-		ui.Text("仅用于当前季度 · "+v.key.title).Style(theme.Body, s.TextColor(p.TextSecondary))
+		ui.Text("仅用于本季 · "+v.key.title).Style(theme.Body, s.TextColor(p.TextSecondary))
 		bind := func(id int64) {
 			open.Set(false)
 			a.bindBangumi(v.key.season, id)

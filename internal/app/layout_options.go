@@ -62,7 +62,7 @@ func (a *App) layoutEditor(p theme.Palette, l layoutList) {
 				for i, name := range rows {
 					ui.Row().Style(theme.ReorderMotion(), s.Height(36), s.Align(s.Center), s.Gap(6), s.Padding(0, 8), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.TabHoverBg))).Children(func() {
 						on := ui.NewSignal(!slices.Contains(*hidden, name))
-						ui.Checkbox(on, name).Disabled(func() bool { return order != nil && name == l.labels[0] }).OnChange(func() {
+						ui.Checkbox(on, layoutLabel(name)).Disabled(func() bool { return order != nil && name == l.labels[0] }).OnChange(func() {
 							a.change(func(c *store.Config) {
 								_, h := l.fields(c)
 								if on.Peek() {
@@ -90,10 +90,22 @@ func (a *App) layoutEditor(p theme.Palette, l layoutList) {
 }
 
 func (a *App) homeLayoutSettings(p theme.Palette) {
-	a.layoutEditor(p, layoutList{"首页分区", "调整分区的顺序和显示，保留推荐入口", categories, func(c *store.Config) (*[]string, *[]string) {
+	a.layoutEditor(p, layoutList{"首页分区", "选择要显示的分区并调整顺序。「推荐」始终显示。", categories, func(c *store.Config) (*[]string, *[]string) {
 		return &c.Navigation.HomeSections, &c.Navigation.HiddenSections
 	}})
 	a.layoutEditor(p, layoutList{"首页视频卡片", "选择封面和标题旁显示的信息", []string{"作者", "播放量", "发布日期", "时长", "观看进度"}, func(c *store.Config) (*[]string, *[]string) { return nil, &c.Navigation.HiddenCardFields }})
+}
+
+// Names in HiddenControls are persisted independently of the displayed text.
+func layoutLabel(name string) string {
+	switch name {
+	case "循环模式":
+		return "播放模式"
+	case "播放诊断":
+		return "播放信息"
+	default:
+		return name
+	}
 }
 
 var controlLabels = []string{"下一个", "循环模式", "仅音频", "画中画", "截图", "画面变换", "弹幕开关", "发送弹幕", "倍速", "播放诊断"}
@@ -104,6 +116,6 @@ func (a *App) controlVisible(name string) bool {
 
 func (a *App) playerLayoutSettings(p theme.Palette) {
 	_, labels := drawerTabs(tabs.VideoSnapshot{})
-	a.layoutEditor(p, layoutList{"播放器抽屉页面", "调整视频详情页的顺序和显示，保留简介", labels, func(c *store.Config) (*[]string, *[]string) { return &c.Player.DrawerPages, &c.Player.HiddenDrawer }})
-	a.layoutEditor(p, layoutList{"控制栏按钮", "选择常用按钮，截图和播放诊断也可从右键菜单打开", controlLabels, func(c *store.Config) (*[]string, *[]string) { return nil, &c.Player.HiddenControls }})
+	a.layoutEditor(p, layoutList{"播放器抽屉页面", "选择右侧抽屉中显示的页面并调整顺序。「简介」始终显示。", labels, func(c *store.Config) (*[]string, *[]string) { return &c.Player.DrawerPages, &c.Player.HiddenDrawer }})
+	a.layoutEditor(p, layoutList{"控制栏按钮", "选择常用按钮。也可右键点击画面，截图或查看播放信息。", controlLabels, func(c *store.Config) (*[]string, *[]string) { return nil, &c.Player.HiddenControls }})
 }

@@ -14,10 +14,10 @@ body:
   - type: textarea
     id: steps
     attributes:
-      label: 如何复现？
-      description: 记不清步骤也可以描述当时的操作。若只在特定视频出现，可附 BV 号和时间点。
+      label: 出现问题前，你做了哪些操作？
+      description: 如果只在某个视频中遇到问题，可以附上 BV 号和时间点。
   - type: input
     id: environment
     attributes:
       label: 版本与播放环境
-      description: 可从「设置 → 关于 → 复制版本信息」粘贴。无法启动时，填写下载的版本和 Windows 版本即可。
+      description: 如果这里是空的，请在「设置 → 关于」点击「复制版本信息」，再粘贴到这里。应用无法启动时，填写 PiliFlow 和 Windows 的版本即可。

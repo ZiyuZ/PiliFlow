@@ -20,8 +20,8 @@ var shortcutActions = [][2]string{
 	{"vol_up", "增大音量"},
 	{"vol_down", "减小音量"},
 	{"fullscreen", "切换全屏"},
-	{"drawer", "切换抽屉"},
-	{"mute", "静音"},
+	{"drawer", "打开或收起右侧抽屉"},
+	{"mute", "静音 / 取消静音"},
 	{"audio_mode", "仅音频"},
 	{"pip", "画中画"},
 	{"bookmark", "添加时间书签"},
@@ -94,21 +94,21 @@ func (a *App) shortcutSettings(p theme.Palette) {
 			ui.Button("").Label(pair[1] + "快捷键").OnClick(func() { capture.Set(action) }).Children(func() {
 				ui.Text(func() string {
 					if capture.Get() == action {
-						return "请按键… Esc 取消"
+						return "按下新快捷键，Esc 取消"
 					}
 					return a.binding(action)
 				})
 			})
 		})
 	}
-	a.markSetting(w.SettingsAction("恢复默认快捷键", w.ConfirmDialog(p, "恢复默认快捷键", "将覆盖所有自定义播放快捷键。", func() {
+	a.markSetting(w.SettingsAction("恢复默认快捷键", w.ConfirmDialog(p, "恢复默认快捷键", "所有播放快捷键都将恢复默认，自定义按键会被覆盖。", func() {
 		capture.Set("")
 		a.change(func(c *store.Config) { c.Shortcuts = store.DefaultShortcuts() })
 	})), "恢复默认快捷键", false)
 }
 
 func globalShortcuts(p theme.Palette) {
-	shortcuts := [][2]string{{"Esc", "退出全屏/关闭抽屉"}, {"Ctrl+T", "新标签页"}, {"Home", "回到顶部"}, {"Ctrl+V", "粘贴链接打开"}, {"Ctrl+W", "关闭标签页"}, {"Ctrl+Shift+T", "恢复已关标签"}, {"Ctrl+K", "快捷搜索与跳转"}, {"Ctrl+Tab / Ctrl+Shift+Tab", "下一个 / 上一个标签页"}, {"Ctrl+1", "返回浏览页"}, {"Ctrl+2–8 / Ctrl+9", "指定位置 / 最后一个标签页"}, {"Ctrl+= / Ctrl+-", "放大 / 缩小界面"}, {"Ctrl+0", "重置界面缩放"}, {"Alt+←", "后退"}, {"Alt+→", "前进"}, {"Ctrl+R / F5", "刷新页面或重新加载视频"}}
+	shortcuts := [][2]string{{"Esc", "退出全屏 / 收起抽屉"}, {"Ctrl+T", "新标签页"}, {"Home", "回到顶部"}, {"Ctrl+V", "打开剪贴板中的链接"}, {"Ctrl+W", "关闭标签页"}, {"Ctrl+Shift+T", "恢复最近关闭的标签页"}, {"Ctrl+K", "快捷搜索与跳转"}, {"Ctrl+Tab / Ctrl+Shift+Tab", "下一个 / 上一个标签页"}, {"Ctrl+1", "返回浏览页"}, {"Ctrl+2–8 / Ctrl+9", "指定位置 / 最后一个标签页"}, {"Ctrl+= / Ctrl+-", "放大 / 缩小界面"}, {"Ctrl+0", "重置界面缩放"}, {"Alt+←", "后退"}, {"Alt+→", "前进"}, {"Ctrl+R / F5", "刷新页面或重新加载视频"}}
 	for i := 0; i < len(shortcuts); i += 2 {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(12)).Children(func() {
 			for _, pair := range shortcuts[i:min(i+2, len(shortcuts))] {

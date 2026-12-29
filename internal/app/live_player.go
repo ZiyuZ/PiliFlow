@@ -234,7 +234,7 @@ func (a *App) liveBar(id tabs.TabID, p theme.Palette) {
 			}).Style(theme.Caption)
 			ui.Text(func() string { return countLabel(b.live.online.Get()) + " 人气" }).Style(theme.Caption, s.TextColor(p.TextMuted))
 			ui.Spacer()
-			w.IconButton(w.RefreshCw, "刷新流", func() { a.startLivePlayback(id, a.video(id)) }, s.Size(28))
+			w.IconButton(w.RefreshCw, "重新连接直播", func() { a.startLivePlayback(id, a.video(id)) }, s.Size(28))
 		})
 	})
 }
@@ -259,9 +259,9 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 	}
 	scroll := ui.NewScrollState()
 	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(12, 14, 18), s.Gap(8)).Children(func() {
-		ui.Show(b.live.chatError.Get, func() { ui.Button("重新连接聊天").OnClick(func() { a.connectLiveChat(b) }) })
+		ui.Show(b.live.chatError.Get, func() { ui.Button("重新连接弹幕").OnClick(func() { a.connectLiveChat(b) }) })
 		ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Gap(1)).Children(func() {
-			ui.Show(func() bool { return len(b.live.chat.Get()) == 0 }, func() { ui.Text("等待直播弹幕…").Style(theme.Caption, s.TextColor(p.TextMuted)) })
+			ui.Show(func() bool { return len(b.live.chat.Get()) == 0 }, func() { ui.Text("暂无直播弹幕").Style(theme.Caption, s.TextColor(p.TextMuted)) })
 			// A sequence keeps identical messages distinct as the 200-row window slides.
 			type row struct {
 				seq          int64

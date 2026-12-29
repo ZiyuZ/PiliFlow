@@ -20,7 +20,7 @@ func (a *App) tabMenu(id tabs.TabID) func(*w.Menu) {
 			return
 		}
 		if id == a.tabs.PlayingID.Get() {
-			label := "静音此标签"
+			label := "将此标签页静音"
 			if a.ctrl.Muted.Get() {
 				label = "取消静音"
 			}
@@ -48,7 +48,7 @@ func (a *App) tabMenu(id tabs.TabID) func(*w.Menu) {
 				})
 			})
 		}
-		m.Item("重新打开关闭的标签页", ui.ShortcutText(ui.Ctrl|ui.Shift, ui.KeyT)).Disabled(a.tabs.ClosedCount.Get() == 0).OnClick(a.reopenClosed)
+		m.Item("恢复最近关闭的标签页", ui.ShortcutText(ui.Ctrl|ui.Shift, ui.KeyT)).Disabled(a.tabs.ClosedCount.Get() == 0).OnClick(a.reopenClosed)
 	}
 }
 
@@ -78,9 +78,9 @@ func (a *App) closeTabs(id tabs.TabID, closeGroup func(tabs.TabID) []tabs.TabID)
 func (c *cardAction) menu(sec tabs.BrowseSection) func(*w.Menu) {
 	a, v := c.app, c.video
 	return func(m *w.Menu) {
-		label := map[tabs.BrowseSection]string{tabs.SectionWatchLater: "移出稍后再看", tabs.SectionHistory: "删除此条历史", tabs.SectionFavorites: "移出此收藏夹"}[sec]
+		label := map[tabs.BrowseSection]string{tabs.SectionWatchLater: "移出稍后再看", tabs.SectionHistory: "删除这条观看记录", tabs.SectionFavorites: "移出此收藏夹"}[sec]
 		m.Item("立即观看").OnClick(func() { c.open(true) })
-		m.Item("后台新开标签页").OnClick(func() { c.open(false) })
+		m.Item("在后台打开").OnClick(func() { c.open(false) })
 		a.nextMenuItem(m, v)
 		if sec != tabs.SectionWatchLater && a.auth.Peek().IsSignedIn() {
 			saved := queueIndex(a.watchLater.Get(), v.ID) >= 0
@@ -111,7 +111,7 @@ func (c *cardAction) menu(sec tabs.BrowseSection) func(*w.Menu) {
 
 func (a *App) nextMenuItem(m *w.Menu, v tabs.VideoSnapshot) {
 	current := a.video(a.tabs.PlayingID.Get())
-	m.Item("加入下一播").Disabled(current.ID == v.ID).OnClick(func() { a.enqueue(v, false) })
+	m.Item("设为下一条播放").Disabled(current.ID == v.ID).OnClick(func() { a.enqueue(v, false) })
 	m.Item("添加到队尾").Disabled(current.ID == v.ID).OnClick(func() { a.enqueue(v, true) })
 }
 
@@ -135,7 +135,7 @@ func (a *App) enqueue(v tabs.VideoSnapshot, tail bool) {
 		a.toast("已添加到队尾")
 	} else {
 		q = slices.Insert(q, at+1, v)
-		a.toast("已加入下一播")
+		a.toast("已设为下一条播放")
 	}
 	a.resetShuffle()
 	for _, item := range []tabs.VideoSnapshot{current, v} {
@@ -210,7 +210,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 			m.Submenu("A-B 区间循环", a.rangeMenu)
 			m.Submenu("播放模式", a.loopMenu)
 		}
-		m.Submenu("定时关闭", a.sleepMenu)
+		m.Submenu("睡眠定时器", a.sleepMenu)
 		m.Separator()
 		m.Item("仅音频", ui.ShortcutText(0, a.key("audio_mode"))).OnClick(a.toggleAudio)
 		m.Item("画中画", ui.ShortcutText(0, a.key("pip"))).OnClick(a.togglePip)

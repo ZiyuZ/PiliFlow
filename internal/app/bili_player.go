@@ -319,7 +319,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 			if next == nil || next.source.StartAt != resume {
 				a.seek(resume)
 			}
-			a.toast("已从上次进度 " + stamp(resume) + " 续播")
+			a.toast("已从 " + stamp(resume) + " 续播")
 		} else {
 			b.vod.resumePromptSec.Set(resume.Seconds())
 			time.AfterFunc(8*time.Second, func() {
@@ -820,9 +820,9 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 		if err := a.loadRoute(b, pos); err == nil {
 			b.recovering = false
 			if missingAudio {
-				a.toast("音轨加载失败，已切换备用音频线路")
+				a.toast("音轨加载失败，已切换到备用音频线路")
 			} else {
-				a.toast("当前线路异常，已自动切换备用线路")
+				a.toast("当前线路异常，已切换到备用线路")
 			}
 			return
 		}
@@ -878,7 +878,7 @@ func (a *App) stepDownStream(b *playback, pos float64, load func(*playback, int,
 		}
 	}
 	if lower.QN > 0 {
-		a.toast("当前清晰度加载失败，已自动降级为 " + lower.Label)
+		a.toast("当前清晰度加载失败，已切换到 " + lower.Label)
 		b.stepDowns++
 		b.recovering = true
 		load(b, a.video(b.id).PartIndex, pos, lower.QN)

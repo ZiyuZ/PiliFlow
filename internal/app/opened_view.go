@@ -68,7 +68,11 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 			ui.Spacer()
 			a.topButton(p, scroll)
 			ui.Show(func() bool { return len(all()) > 0 }, func() {
-				ui.Button("清空最近打开").OnClick(w.ConfirmDialog(p, "清空最近打开", "将清空当前身份在本机的所有打开记录，包括筛选范围外的视频。观看历史不受影响。", func() {
+				owner := "当前账号"
+				if uid == "" {
+					owner = "游客"
+				}
+				ui.Button("清空最近打开").OnClick(w.ConfirmDialog(p, "清空最近打开", "将清空"+owner+"在本机的全部打开记录，包括筛选后未显示的视频。观看历史不受影响。", func() {
 					a.replaceOpened(uid, nil)
 					reset()
 				}))
@@ -78,7 +82,7 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 			ui.Row().Style(a.feedContent(), s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.TextInput(a.openedQuery).Placeholder("搜索标题、UP 主或视频编号").Label("搜索最近打开").Style(s.Width(0), s.Grow(1), s.MinWidth(180), s.MaxWidth(300))
 				ui.Show(func() bool { return a.openedQuery.Get() != "" }, func() {
-					w.IconButton(w.X, "清除最近打开搜索", func() { a.openedQuery.Set("") }, s.Size(28))
+					w.IconButton(w.X, "清除搜索内容", func() { a.openedQuery.Set("") }, s.Size(28))
 				})
 				ui.Checkbox(a.onlyUnwatched, "仅显示未观看")
 				ui.Spacer()
@@ -113,7 +117,7 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 						case hidden:
 							w.StateCard(p, w.Clock, "已开启无痕模式", "无痕模式下不会显示或新增打开记录。", "", nil)
 						case empty:
-							w.StateCard(p, w.Clock, "还没有打开记录", "打开过的视频和番剧会保留在本机，即使还没开始播放。", "去首页", func() { a.jump(tabs.SectionHome) })
+							w.StateCard(p, w.Clock, "还没有打开记录", "即使还没开始播放，打开过的视频和番剧也会显示在这里。", "去首页", func() { a.jump(tabs.SectionHome) })
 						case filtered:
 							w.StateCard(p, w.Search, "没有符合条件的视频", "试试其他关键词，或取消筛选。", "重置筛选", reset)
 						}
@@ -146,7 +150,7 @@ func (a *App) openedCard(p theme.Palette, uid string, e store.OpenedVideo) {
 	}
 	c.Date = time.Unix(e.OpenedAt, 0).Format("01-02 15:04")
 	if !e.Watched {
-		c.Date = "本机未观看 · " + c.Date
+		c.Date = "本机未看过 · " + c.Date
 	}
 	c.Progress = a.historyBar(v, 0, 0)
 	if v.AuthorMID > 0 {

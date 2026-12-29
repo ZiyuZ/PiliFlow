@@ -35,7 +35,7 @@ func (a *App) danmakuFontSettings(p theme.Palette) {
 		}
 		chosen := func() string { return a.cfg.Get().Player.DanmakuFontFamily }
 		ui.DynamicOn(func() bool { return chosen() != "" && !slices.Contains(names, chosen()) }, func(missing bool) {
-			desc := "输入名称搜索本机的中日韩字体"
+			desc := "按名称搜索本机支持中日韩文字的字体"
 			name := ui.Untrack(chosen)
 			if missing {
 				desc = "本机未找到「" + name + "」，已使用默认字体"
@@ -55,7 +55,7 @@ func (a *App) danmakuFontSettings(p theme.Palette) {
 			})
 		})
 	})
-	a.settingRow("字重", "部分字体只提供少数字重", func() {
+	a.settingRow("字重", "可用字重取决于所选字体", func() {
 		w.SegmentedControl(p, []string{"常规", "中等", "半粗", "粗体"}, func() int {
 			return (a.cfg.Get().Player.DanmakuFontWeight - 400) / 100
 		}, func(i int) {

@@ -172,12 +172,12 @@ func (a *App) railItems(p theme.Palette, available func() float32) {
 		})
 	})
 	ui.DynamicOn(func() string { return a.cfg.Get().Appearance.Theme }, func(mode string) {
-		icon, tip, next := w.Monitor, "外观：跟随系统（点击切至日间）", "light"
+		icon, tip, next := w.Monitor, "当前跟随系统，点击切换为浅色", "light"
 		switch mode {
 		case "light":
-			icon, tip, next = w.Sun, "外观：日间模式（点击切至夜间）", "dark"
+			icon, tip, next = w.Sun, "当前为浅色，点击切换为深色", "dark"
 		case "dark":
-			icon, tip, next = w.Moon, "外观：夜间模式（点击切至跟随系统）", "system"
+			icon, tip, next = w.Moon, "当前为深色，点击改为跟随系统", "system"
 		}
 		change := func() { a.change(func(c *store.Config) { c.Appearance.Theme = next }) }
 		w.IconButton(icon, tip, change, s.Width(38), s.Height(height), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))

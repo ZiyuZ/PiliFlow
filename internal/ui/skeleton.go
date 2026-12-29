@@ -109,7 +109,7 @@ func StateCard(p theme.Palette, icon *ui.SVG, title, subtitle, actionLabel strin
 			ui.Text(subtitle).Style(theme.Body, s.TextColor(p.TextMuted), s.TextAlign(s.Center), s.LineHeight(1.55), s.MaxWidth(320))
 		}
 		if actionLabel != "" && onAction != nil {
-			if len(actionIcon) == 0 && (actionLabel == "重试" || actionLabel == "刷新" || actionLabel == "刷新直播流") {
+			if len(actionIcon) == 0 && (actionLabel == "重试" || actionLabel == "刷新" || actionLabel == "重新连接直播") {
 				actionIcon = []*ui.SVG{RefreshCw}
 			}
 			if len(actionIcon) > 0 && actionIcon[0] != nil {

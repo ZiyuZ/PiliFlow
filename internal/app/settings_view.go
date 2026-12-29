@@ -105,7 +105,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 		ui.DynamicOn(func() bool { return a.cfg.Get().Appearance.LiteMode }, func(disabled bool) {
 			a.settingRow(title, desc, func() {
 				if disabled {
-					w.Badge(p, "已由性能模式接管")
+					w.Badge(p, "由性能模式控制")
 				}
 				ui.Row().Disabled(disabled).Children(func() { control(disabled) })
 			})
@@ -135,7 +135,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						segments([]string{"玻璃", "磨砂", "纯净"}, []string{"liquid", "frosted", "plain"}, func(c *store.Config) *string { return &c.Player.OverlayMaterial }, disabled, "plain")
 					})
 					conditionalSettings(theme.Liquid, func() {
-						intSlider(a, p, "效果强度", "调整通透感和边缘折射，玻璃配色独立于主题", w.SliderInputOptions{Min: 0, Max: 100, Step: 1, Unit: "%"}, func(c *store.Config) *int { return &c.Player.GlassStrength })
+						intSlider(a, p, "效果强度", "调整玻璃的通透度和边缘折射。玻璃配色不随主题变化。", w.SliderInputOptions{Min: 0, Max: 100, Step: 1, Unit: "%"}, func(c *store.Config) *int { return &c.Player.GlassStrength })
 					})
 					a.glassPreview(p)
 				})
@@ -146,29 +146,29 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					})
 					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.DrawerMode == "adaptive" }, func() {
-						choice("黑边空间不足时", "挤压会保留完整画面，覆盖会保持画面大小", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
+						choice("黑边空间不足时", "「挤压」缩小画面以留出空间，「覆盖」让抽屉遮住部分画面", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })
 					})
 					conditionalSettings(func() bool { return !theme.Liquid() }, func() {
-						choice("抽屉外观主题", "独立调整播放器右侧抽屉的配色", []string{"深色", "浅色", "跟随应用"}, []string{"dark", "light", "system"}, func(c *store.Config) *string { return &c.Player.DrawerTheme })
+						choice("抽屉主题", "独立调整播放器右侧抽屉的配色", []string{"深色", "浅色", "跟随应用"}, []string{"dark", "light", "system"}, func(c *store.Config) *string { return &c.Player.DrawerTheme })
 						floatSlider(a, p, "抽屉背景不透明度", "调到 100% 时使用纯色背景", w.SliderInputOptions{Min: 50, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DrawerOpacity })
 					})
-					toggle("鼠标移至右边缘自动呼出抽屉", "移开后自动收起，按 D 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
-					floatSlider(a, p, "控制栏自动隐藏", "播放时鼠标停止移动后的等待时间，设为 0 表示不自动隐藏", w.SliderInputOptions{Max: 15, Step: .5, Decimals: 1, Unit: "秒", ZeroLabel: "不自动隐藏"}, 1, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
+					toggle("鼠标移至右边缘自动呼出抽屉", "移开鼠标后自动收起，按 "+ui.Untrack(func() string { return a.binding("drawer") })+" 可固定", func(c *store.Config) *bool { return &c.Player.DrawerHoverReveal })
+					floatSlider(a, p, "控制栏自动隐藏", "设置鼠标停止移动后，控制栏保持显示的时间", w.SliderInputOptions{Max: 15, Step: .5, Decimals: 1, Unit: "秒", ZeroLabel: "不自动隐藏"}, 1, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
 				})
 				group("页面与排版", func() {
 					a.homeLayoutSettings(p)
 					a.railSettings(p)
-					toggle("再次点击侧边栏刷新", "再次点击当前页面的侧边栏图标时刷新内容，关闭后仅回到顶部", func(c *store.Config) *bool { return &c.Navigation.RefreshOnRailReselect })
+					toggle("再次点击侧边栏刷新", "再次点击当前页图标即可刷新。关闭后仅回到顶部。", func(c *store.Config) *bool { return &c.Navigation.RefreshOnRailReselect })
 					a.settingRow("界面缩放", "调整整个应用的显示比例", func() {
 						w.SegmentedControl(p, []string{"85%", "90%", "100%", "110%", "125%", "150%"}, func() int { return scaleIndex(a.cfg.Get().Appearance.UIScale) }, func(i int) { a.setScale(scales[i]) }, 330)
 					})
-					choice("内容宽度", "控制信息流左右留白，内容始终居中", []string{"铺满", "标准", "窄版", "自定义"}, []string{"full", "standard", "narrow", "custom"}, func(c *store.Config) *string { return &c.Appearance.ContentWidth })
+					choice("内容宽度", "调整信息流两侧的留白，内容始终居中", []string{"铺满", "标准", "窄版", "自定义"}, []string{"full", "standard", "narrow", "custom"}, func(c *store.Config) *string { return &c.Appearance.ContentWidth })
 					conditionalSettings(func() bool { return a.cfg.Get().Appearance.ContentWidth == "custom" }, func() {
 						intSlider(a, p, "内容最大宽度", "窗口较窄时自动缩小", w.SliderInputOptions{Min: store.MinContentWidth, Max: store.MaxContentWidth, Step: 20, Unit: "px"}, func(c *store.Config) *int { return &c.Appearance.ContentWidthPx })
 					})
 					choice("视频封面大小", "调整首页、分区、搜索与收藏等列表的封面密度", []string{"紧凑", "标准", "大封面", "自定义"}, []string{"compact", "normal", "large", "custom"}, func(c *store.Config) *string { return &c.Appearance.CardSize })
 					conditionalSettings(func() bool { return a.cfg.Get().Appearance.CardSize == "custom" }, func() {
-						intSlider(a, p, "封面目标宽度", "按可用宽度自动排成整列，实际宽度略有浮动", w.SliderInputOptions{Min: store.MinCardWidth, Max: store.MaxCardWidth, Step: 10, Unit: "px"}, func(c *store.Config) *int { return &c.Appearance.CardWidthPx })
+						intSlider(a, p, "封面目标宽度", "根据窗口宽度自动调整列数，封面宽度可能略有变化", w.SliderInputOptions{Min: store.MinCardWidth, Max: store.MaxCardWidth, Step: 10, Unit: "px"}, func(c *store.Config) *int { return &c.Appearance.CardWidthPx })
 					})
 					choice("动态布局", "控制动态页面的分栏方式", []string{"自动瀑布流", "双列", "单列"}, []string{"auto", "two", "single"}, func(c *store.Config) *string { return &c.Appearance.DynamicLayout })
 					choice("动态卡片样式", "选择视频封面是否铺满卡片宽度", []string{"封面铺满", "内嵌卡片"}, []string{"flush", "inset"}, func(c *store.Config) *string { return &c.Appearance.DynamicCardStyle })
@@ -190,16 +190,16 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					conditionalSettings(func() bool { return !restore.Get() }, func() {
 						settingSelect(a, "启动默认页", "", []string{"首页", "热榜", "动态"}, []string{"home", "hot", "dynamic"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
 					})
-					toggle("折叠连续动态", "同一 UP 主在半小时内连续发布的动态只展开第一条，保留阅读分界", func(c *store.Config) *bool { return &c.Navigation.FoldPosts })
-					toggle("隐藏已看完的视频", "在首页、动态、投稿和收藏中隐藏已有完整观看进度的视频", func(c *store.Config) *bool { return &c.Navigation.HideCompleted })
+					toggle("折叠连续动态", "同一 UP 主半小时内连发多条动态时，默认只展开第一条", func(c *store.Config) *bool { return &c.Navigation.FoldPosts })
+					toggle("隐藏已看完的视频", "适用于首页、动态、投稿和收藏。进度未知的视频仍会显示。", func(c *store.Config) *bool { return &c.Navigation.HideCompleted })
 
-					toggle("评论树状显示", "按回复关系排列楼中楼，视频和动态评论均生效", func(c *store.Config) *bool { return &c.Navigation.ThreadedReplies })
-					toggle("首页连续观看入口", "在推荐页显示连续观看，用一个标签顺序播放当前推荐", func(c *store.Config) *bool { return &c.Navigation.ContinuousHome })
-					toggle("动态视频悬停预览", "停留半秒后静音分段预览", func(c *store.Config) *bool { return &c.Navigation.DynamicPreview })
+					toggle("评论树状显示", "按回复关系排列视频和动态下的评论", func(c *store.Config) *bool { return &c.Navigation.ThreadedReplies })
+					toggle("首页连续观看入口", "在首页推荐中显示「连续观看」，用同一标签页依次播放视频", func(c *store.Config) *bool { return &c.Navigation.ContinuousHome })
+					toggle("动态视频悬停预览", "鼠标停留半秒后，静音预览多个片段", func(c *store.Config) *bool { return &c.Navigation.DynamicPreview })
 					toggle("直播悬停预览", "停留半秒后静音预览直播，最多 15 秒", func(c *store.Config) *bool { return &c.Navigation.LivePreview })
 					toggle("首页封面悬停预览", "悬停半秒后静音预览，横移鼠标定位片段，移开即停", func(c *store.Config) *bool { return &c.Navigation.HomeCoverPreview })
 				})
-				group("点击打开新标签行为", func() {
+				group("标签页打开方式", func() {
 					behavior := func(title string, field func(*store.Config) *bool) {
 						names := []string{"后台打开", "前台打开"}
 						a.settingRow(title, "", func() {
@@ -212,42 +212,42 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 							}, func(i int) { a.change(func(c *store.Config) { *field(c) = i == 0 }) }, 206)
 						})
 					}
-					behavior("浏览页点击视频", func(c *store.Config) *bool { return &c.Navigation.ClickOpensInBackground })
+					behavior("在浏览页点击视频", func(c *store.Config) *bool { return &c.Navigation.ClickOpensInBackground })
 					behavior("点击 UP 主空间", func(c *store.Config) *bool { return &c.Navigation.OpenUserInBackground })
-					behavior("点击推荐 / 合集视频", func(c *store.Config) *bool { return &c.Navigation.OpenRelatedInBackground })
-					choice("后台打开反馈", "视频封面上显示打开结果，无封面时在点击处提示", []string{"自动", "带文字", "仅标签栏"}, []string{"auto", "text", "tabs"}, func(c *store.Config) *string { return &c.Navigation.BackgroundFeedback })
+					behavior("点击推荐或合集中的视频", func(c *store.Config) *bool { return &c.Navigation.OpenRelatedInBackground })
+					choice("后台打开反馈", "默认在封面上提示。没有封面时，在点击位置提示。", []string{"自动", "带文字", "仅标签栏"}, []string{"auto", "text", "tabs"}, func(c *store.Config) *string { return &c.Navigation.BackgroundFeedback })
 				})
 				group("标签页与窗口", func() {
-					choice("新标签插入位置", "", []string{"标签栏末尾", "当前标签右侧"}, []string{"end", "right"}, func(c *store.Config) *string { return &c.Navigation.NewTabPosition })
-					choice("关闭标签后焦点落到", "", []string{"右侧标签", "左侧标签", "上次活跃"}, []string{"right", "left", "recent"}, func(c *store.Config) *string { return &c.Navigation.CloseFocus })
+					choice("新标签页位置", "", []string{"标签栏末尾", "当前页右侧"}, []string{"end", "right"}, func(c *store.Config) *string { return &c.Navigation.NewTabPosition })
+					choice("关闭标签页后切换到", "", []string{"右侧标签页", "左侧标签页", "上次使用的标签页"}, []string{"right", "left", "recent"}, func(c *store.Config) *string { return &c.Navigation.CloseFocus })
 					toggle("播放时自动隐藏顶栏", "将鼠标移到窗口顶部即可显示标签页", func(c *store.Config) *bool { return &c.Navigation.AutoHideTitleBarInVideo })
-					toggle("播放时自动隐藏侧栏", "将鼠标移到窗口左侧即可显示导航", func(c *store.Config) *bool { return &c.Navigation.AutoHideRailInVideo })
-					choice("关闭窗口行为", "托盘不可用时直接退出", []string{"直接退出", "最小化到托盘"}, []string{"quit", "tray"}, func(c *store.Config) *string { return &c.Navigation.CloseBehavior })
+					toggle("播放时自动隐藏侧边栏", "将鼠标移到窗口左侧即可显示侧边栏", func(c *store.Config) *bool { return &c.Navigation.AutoHideRailInVideo })
+					choice("关闭窗口时", "托盘不可用时直接退出", []string{"直接退出", "最小化到托盘"}, []string{"quit", "tray"}, func(c *store.Config) *string { return &c.Navigation.CloseBehavior })
 				})
 
 			case 2:
 				group("播放结束后", func() {
-					toggle("播完退出全屏", "没有下一项且未单曲循环时退出全屏", func(c *store.Config) *bool { return &c.Player.ExitFullscreen })
+					toggle("播完退出全屏", "没有下一条可播视频且未开启单曲循环时退出全屏", func(c *store.Config) *bool { return &c.Player.ExitFullscreen })
 
-					choice("自动播放下一个视频", "队列和右侧标签播完后，等待 5 秒再播放左侧未开始的视频。推荐连播还会继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
+					choice("自动播放下一个视频", "队列和右侧标签页播完后，等 5 秒再接着播放左侧未开始的视频。「推荐连播」还会继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.AutoPlayNext != "off" }, func() {
-						choice("连播时的上一标签页", "自动切换后生效。延迟期间切回上一页会取消关闭。", []string{"立即关闭", "3 秒后关闭", "保留"}, []string{"close", "delay", "keep"}, func(c *store.Config) *string { return &c.Player.PreviousTabOnAdvance })
+						choice("连播时如何处理上一标签页", "仅在自动切换标签页时生效。选「3 秒后关闭」时，提前切回可保留该页。", []string{"立即关闭", "3 秒后关闭", "保留"}, []string{"close", "delay", "keep"}, func(c *store.Config) *string { return &c.Player.PreviousTabOnAdvance })
 					})
-					toggle("播完移出稍后再看", "播放结束时，将已加载的稍后再看列表中的当前视频从 B 站移除", func(c *store.Config) *bool { return &c.Player.AutoRemoveLater })
+					toggle("播完移出稍后再看", "播完最后一 P 后，自动将视频移出 B 站「稍后再看」列表", func(c *store.Config) *bool { return &c.Player.AutoRemoveLater })
 				})
 				group("视频源与解码", func() {
-					settingSelect(a, "默认清晰度", "选择 B 站视频源的优先清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
-					choice("偏好视频编码", "视频源可用时优先选择此编码", []string{"自动", "HEVC", "AVC", "AV1"}, []string{"auto", "hevc", "avc", "av1"}, func(c *store.Config) *string { return &c.Player.PreferredCodec })
+					settingSelect(a, "默认清晰度", "播放时优先使用所选清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码率", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
+					choice("偏好视频编码", "视频支持多种编码时优先使用所选编码", []string{"自动", "HEVC", "AVC", "AV1"}, []string{"auto", "hevc", "avc", "av1"}, func(c *store.Config) *string { return &c.Player.PreferredCodec })
 					choice("硬件解码", "自动模式优先使用显卡解码", []string{"自动", "关闭（软解）"}, []string{"auto", "no"}, func(c *store.Config) *string { return &c.Player.HardwareDecode })
-					managed("保持活跃的视频标签数", "含当前视频。刚切走的视频最多保留 10 分钟，其余闲置 3 分钟后释放", func(disabled bool) {
+					managed("保持活跃的视频标签页数", "含当前视频。最近切走的视频最多保留 10 分钟，其他视频闲置 3 分钟后释放播放资源。", func(disabled bool) {
 						w.SegmentedControl(p, []string{"1", "2", "3", "4", "5"}, func() int { return effectiveKeepAlive(a.cfg.Get()) - 1 }, func(i int) {
 							if !disabled {
 								a.change(func(c *store.Config) { c.Player.KeepAliveTabs = i + 1 })
 							}
 						}, 210)
 					})
-					managed("画面渲染质量", "调整本地画面缩放和去色带效果，不改变视频源清晰度", func(disabled bool) {
-						segments([]string{"性能", "均衡", "高质"}, []string{"lite", "standard", "high"}, func(c *store.Config) *string { return &c.Player.RenderQuality }, disabled, "lite")
+					managed("画面渲染质量", "调整画面缩放和去色带效果，不改变片源清晰度", func(disabled bool) {
+						segments([]string{"性能", "均衡", "高质量"}, []string{"lite", "standard", "high"}, func(c *store.Config) *string { return &c.Player.RenderQuality }, disabled, "lite")
 					})
 				})
 				group("播放倍速", func() {
@@ -272,7 +272,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					a.rateRules(p)
 				})
 				group("音轨与进度条", func() {
-					choice("偏好音轨", "下次加载时生效，缺少所选音轨时优先使用标准音轨", []string{"标准", "杜比", "Hi-Res 无损"}, []string{"standard", "dolby", "flac"}, func(c *store.Config) *string { return &c.Player.PreferredAudio })
+					choice("偏好音轨", "下次加载视频时生效。所选音轨不可用时优先使用标准音轨。", []string{"标准", "杜比", "Hi-Res 无损"}, []string{"standard", "dolby", "flac"}, func(c *store.Config) *string { return &c.Player.PreferredAudio })
 					toggle("进度条缩略图", "悬停时预览对应画面", func(c *store.Config) *bool { return &c.Player.TimelineShots })
 					toggle("高能进度条", "在进度条上方显示视频热度曲线", func(c *store.Config) *bool { return &c.Player.TimelineHeat })
 				})
@@ -301,38 +301,38 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 
 					settingSelect(a, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
 
-					toggle("自动续播上次观看进度", "自动跳转到云端或本地上次观看位置", func(c *store.Config) *bool { return &c.Player.AutoResume })
-					toggle("后台标签保持音频播放", "返回浏览页时继续播放声音，暂停视频解码", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
-					intSlider(a, p, "后台音量", "切到其他页面或最小化后，保留原音量的百分比，画中画除外", w.SliderInputOptions{Min: 0, Max: 100, Step: 5, Unit: "%"}, func(c *store.Config) *int { return &c.Player.BackgroundVolume })
+					toggle("自动续播上次观看进度", "从云端或本机记录的上次观看位置继续播放", func(c *store.Config) *bool { return &c.Player.AutoResume })
+					toggle("后台标签页继续播放音频", "返回浏览页时继续播放声音，暂停视频解码", func(c *store.Config) *bool { return &c.Player.BackgroundAudioOnly })
+					intSlider(a, p, "后台音量", "切到其他页面或最小化时，按此比例保留音量。画中画不受影响。", w.SliderInputOptions{Min: 0, Max: 100, Step: 5, Unit: "%"}, func(c *store.Config) *int { return &c.Player.BackgroundVolume })
 				})
 				group("字幕", func() {
-					choice("自动字幕偏好", "", []string{"关闭", "优先人工字幕", "自动含 AI"}, []string{"off", "prefer_human", "auto"}, func(c *store.Config) *string { return &c.Player.SubtitlePref })
-					intSlider(a, p, "字幕字号", "以 480p 播放区域为基准，窗口变大时自动放大", w.SliderInputOptions{Min: 12, Max: 36, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.SubtitleFontSize })
+					choice("自动加载字幕", "选择「包含 AI 字幕」时，仍会优先使用人工字幕", []string{"关闭", "仅人工字幕", "包含 AI 字幕"}, []string{"off", "prefer_human", "auto"}, func(c *store.Config) *string { return &c.Player.SubtitlePref })
+					intSlider(a, p, "字幕字号", "以播放区域高度 480 像素为基准，随画面大小缩放", w.SliderInputOptions{Min: 12, Max: 36, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.SubtitleFontSize })
 					floatSlider(a, p, "字幕背景不透明度", "", w.SliderInputOptions{Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.SubtitleBgOpacity })
 					intSlider(a, p, "字幕底边距", "", w.SliderInputOptions{Min: 12, Max: 160, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.SubtitleBottomPx })
 				})
 			case 3:
 
 				group("画面手势与步进", func() {
-					intSlider(a, p, "快进 / 快退步进", "用于方向键和分区双击", w.SliderInputOptions{Min: 1, Max: 60, Step: 1, Unit: "秒"}, func(c *store.Config) *int { return &c.Player.SeekStepSec })
-					intSlider(a, p, "滚轮音量步进", "用于滚轮和上下方向键", w.SliderInputOptions{Min: 1, Max: 20, Step: 1, Unit: "%"}, func(c *store.Config) *int { return &c.Player.VolumeStepPct })
-					toggle("单击画面切换播放/暂停", "仅在视频画面上生效", func(c *store.Config) *bool { return &c.Player.ClickTogglePlay })
-					toggle("分区双击（左退 / 中全屏 / 右进）", "按画面宽度三等分", func(c *store.Config) *bool { return &c.Player.DoubleClickZones })
-					toggle("画布拖动（左右进退 / 右侧调音量）", "松开后跳转至预览位置", func(c *store.Config) *bool { return &c.Player.DragGestures })
-					toggle("画面滚轮调节音量", "按所选音量步进调节", func(c *store.Config) *bool { return &c.Player.WheelVolume })
+					intSlider(a, p, "每次快进或快退", "适用于快进、快退快捷键和分区双击", w.SliderInputOptions{Min: 1, Max: 60, Step: 1, Unit: "秒"}, func(c *store.Config) *int { return &c.Player.SeekStepSec })
+					intSlider(a, p, "每次调节音量", "适用于鼠标滚轮和音量快捷键", w.SliderInputOptions{Min: 1, Max: 20, Step: 1, Unit: "%"}, func(c *store.Config) *int { return &c.Player.VolumeStepPct })
+					toggle("单击画面播放或暂停", "仅在视频画面上生效", func(c *store.Config) *bool { return &c.Player.ClickTogglePlay })
+					toggle("分区双击", "双击左侧快退，中间切换全屏，右侧快进", func(c *store.Config) *bool { return &c.Player.DoubleClickZones })
+					toggle("拖动画面", "左右拖动调进度，在画面右侧上下拖动调音量", func(c *store.Config) *bool { return &c.Player.DragGestures })
+					toggle("滚轮调节音量", "在播放画面上滚动鼠标滚轮即可调节音量", func(c *store.Config) *bool { return &c.Player.WheelVolume })
 				})
 				group("自定义播放快捷键", func() { a.shortcutSettings(p) })
 				group("全局快捷键速查", func() { globalShortcuts(p) })
 			case 4:
 				group("显示", func() {
 					toggle("开启弹幕", "在视频上显示弹幕", func(c *store.Config) *bool { return &c.Player.DanmakuEnabled })
-					a.settingRow("弹幕预设", "一次调整字号、透明度、区域和密度，可继续微调", func() {
+					ref := store.DefaultConfig().Player
+					a.settingRow("弹幕预设", "调整不透明度、显示区域和密度，同时将字号恢复为 "+strconv.Itoa(ref.DanmakuFontSize), func() {
 						ui.Row().Style(s.Gap(6)).Children(func() {
 							for _, label := range []string{"清爽", "标准", "热闹"} {
 								ui.Button(label).OnClick(func() {
 									a.change(func(c *store.Config) {
 										d := &c.Player
-										ref := store.DefaultConfig().Player
 										d.DanmakuFontSize = ref.DanmakuFontSize
 										switch label {
 										case "清爽":
@@ -351,11 +351,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					floatSlider(a, p, "弹幕不透明度", "调整弹幕文字的可见度", w.SliderInputOptions{Min: 10, Max: 100, Step: 1, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuOpacity })
 					intSlider(a, p, "字号", "弹幕文字大小", w.SliderInputOptions{Min: 12, Max: 48, Step: 1, Unit: "px"}, func(c *store.Config) *int { return &c.Player.DanmakuFontSize })
 					a.danmakuFontSettings(p)
-					choice("文字效果", "增强同时使用细描边和柔影，可右键播放画面切换对比", danmakuEffectNames, danmakuEffects, func(c *store.Config) *string { return &c.Player.DanmakuEffect })
+					choice("文字效果", "「增强」同时使用细描边和柔影。右键点击画面可切换效果。", danmakuEffectNames, danmakuEffects, func(c *store.Config) *string { return &c.Player.DanmakuEffect })
 					a.danmakuPreview()
 					floatSlider(a, p, "滚动速度", "窗口和全屏保持相同速度，长短弹幕同速滚动", w.SliderInputOptions{Min: .5, Max: 2.5, Step: .1, Decimals: 2, Unit: "×"}, 1, func(c *store.Config) *float64 { return &c.Player.DanmakuSpeedScale })
 					floatSlider(a, p, "显示区域", "占视频画面高度的比例", w.SliderInputOptions{Min: 10, Max: 100, Step: 5, Unit: "%"}, 100, func(c *store.Config) *float64 { return &c.Player.DanmakuArea })
-					a.settingRow("同屏密度上限", "0 表示不限，开启后最少 10 条", func() {
+					a.settingRow("同屏密度上限", "设为 0 时不限数量。设置上限时最少为 10 条。", func() {
 						w.SliderInput(p, w.SliderInputOptions{Label: "同屏密度上限", Min: 0, Max: 100, Step: 5, Unit: "条", ZeroLabel: "不限", Value: func() float64 { return float64(a.cfg.Get().Player.DanmakuDensity) }, OnChange: func(v float64) {
 							a.change(func(c *store.Config) {
 								if v > 0 && v < 10 {
@@ -371,12 +371,12 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					})
 				})
 				group("弹幕合并与空降", func() {
-					toggle("合并重复弹幕", "将相近时间内的重复或近似弹幕合并为 ×N", func(c *store.Config) *bool { return &c.Player.DanmakuMerge })
+					toggle("合并重复弹幕", "将短时间内的相似弹幕合为一条，并显示重复次数", func(c *store.Config) *bool { return &c.Player.DanmakuMerge })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.DanmakuMerge }, func() {
 						intSlider(a, p, "合并时间窗口", "在此时间范围内合并相似弹幕", w.SliderInputOptions{Min: 5, Max: 120, Step: 5, Unit: "秒"}, func(c *store.Config) *int { return &c.Player.DanmakuMergeWindowSec })
-						toggle("合并弹幕按热度适度放大", "重复次数越多，字号越大", func(c *store.Config) *bool { return &c.Player.DanmakuEnlargeMerged })
+						toggle("放大合并后的弹幕", "重复次数越多，字号越大", func(c *store.Config) *bool { return &c.Player.DanmakuEnlargeMerged })
 					})
-					toggle("弹幕语义空降提示", "本地分析弹幕与高赞评论中的空降坐标，无需外部服务", func(c *store.Config) *bool { return &c.Player.DanmakuAirdrop })
+					toggle("从弹幕和评论中提取空降提示", "在本机识别弹幕和高赞评论中的跳转时间点，不调用第三方服务", func(c *store.Config) *bool { return &c.Player.DanmakuAirdrop })
 				})
 				group("屏蔽规则", func() {
 					toggle("避让字幕", "为画面底部和已开启的字幕预留空间", func(c *store.Config) *bool { return &c.Player.DanmakuAvoidSubs })

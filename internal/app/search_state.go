@@ -169,9 +169,9 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 	}
 	if !d.loading && len(d.items) == 0 && d.errText == "" {
 		if filtered {
-			w.StateCard(p, w.Search, "没有符合筛选条件的视频", "可以放宽时长或分区限制。", "清除筛选", reset)
+			w.StateCard(p, w.Search, "没有符合筛选条件的视频", "可以放宽时长或分区限制。", "重置筛选", reset)
 		} else {
-			w.StateCard(p, w.Search, "没有找到相关视频", "试试其他关键词，或切换到 UP 主。", "", nil)
+			w.StateCard(p, w.Search, "没有找到相关视频", "试试其他关键词，或切换到「UP 主」。", "", nil)
 		}
 		return
 	}
@@ -221,7 +221,7 @@ func (a *App) userResults(p theme.Palette, f *feed, d *feedData, width func() fl
 	}
 	if len(d.users) == 0 {
 		if d.errText != "" {
-			w.StateCard(p, w.User, "UP 主加载失败", d.errText, "重试", retry)
+			w.StateCard(p, w.User, "UP 主搜索结果加载失败", d.errText, "重试", retry)
 		} else {
 			w.StateCard(p, w.User, "没有匹配的 UP 主", "试试其他关键词", "", nil)
 		}

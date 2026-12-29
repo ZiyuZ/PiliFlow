@@ -54,7 +54,7 @@ func (a *App) configTransfer(p theme.Palette) {
 			})
 		}()
 	}
-	a.settingRow("导入与导出", "迁移外观、播放偏好、快捷键和屏蔽规则等设置。不会迁移标签页、书签或观看历史。", func() {
+	a.settingRow("导入与导出", "包含外观、播放偏好、快捷键和屏蔽规则等设置，不含标签页、书签和观看历史。", func() {
 		ui.Button("导入配置").Disabled(busy.Get).OnClick(load)
 		ui.Button("导出配置").Disabled(busy.Get).OnClick(func() {
 			source = ""
@@ -66,25 +66,34 @@ func (a *App) configTransfer(p theme.Palette) {
 		importing := source != ""
 		title, action := "导出配置", "选择保存位置"
 		if importing {
-			title, action = "导入配置", "应用配置"
+			title, action = "导入配置", "替换当前设置"
 		}
 		w.DialogTitle(title, "关闭", close, nil)
 		accounts := ui.NewSignal(false)
 		if importing {
 			ui.Text(source).TooltipTruncated().Style(theme.Body, s.Width(s.Fill), s.MaxLines(1), s.FontWeight(600))
-			ui.Text("将替换当前设置，包括快捷键和屏蔽规则。保留本机账号、登录状态和观看记录。").Style(theme.Body, s.Width(s.Fill))
+			ui.Text("导入会覆盖当前设置，包括快捷键和屏蔽规则。本机账号、登录状态和观看历史会保留。").Style(theme.Body, s.Width(s.Fill))
 			if a.cfg.Peek().Player.Incognito && !incoming.Player.Incognito {
 				ui.Text("此配置会关闭无痕模式。").Style(theme.Body, s.TextColor(p.Danger))
 			}
-			if len(incoming.Profiles)+len(incoming.FavoriteRules) > 0 {
+			var items, hints []string
+			if n := len(incoming.Profiles); n > 0 {
+				items = append(items, fmt.Sprintf("%d 个账号的信息", n))
+				hints = append(hints, "账号信息仅含昵称和 UID，新设备上需重新登录。")
+			}
+			if n := len(incoming.FavoriteRules); n > 0 {
+				items = append(items, fmt.Sprintf("%d 条收藏夹整理规则", n))
+				hints = append(hints, "同一收藏夹已有的规则会被替换。")
+			}
+			if len(items) > 0 {
 				accounts.Set(true)
-				ui.Checkbox(accounts, fmt.Sprintf("合并 %d 个账号和 %d 条收藏夹整理规则", len(incoming.Profiles), len(incoming.FavoriteRules)))
-				ui.Text("同一收藏夹使用导入的规则。新设备上需要重新登录。").Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
+				ui.Checkbox(accounts, "同时导入 "+strings.Join(items, "、"))
+				ui.Text(strings.Join(hints, "")).Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
 			}
 		} else {
-			ui.Text("配置文件中会保留你的屏蔽列表和自定义规则，分享前请留意个人信息。").Style(theme.Body, s.Width(s.Fill))
+			ui.Text("导出的文件包含屏蔽列表和自定义规则。分享前请确认其中没有个人信息。").Style(theme.Body, s.Width(s.Fill))
 			ui.Checkbox(accounts, "包含账号信息")
-			ui.Text("勾选后包含账号昵称、UID 和收藏夹整理规则。登录凭据与第三方令牌始终留在本机。").Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
+			ui.Text("勾选后会导出昵称、UID 和收藏夹整理规则。登录凭据和第三方令牌不会导出。").Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.Spacer()
@@ -159,5 +168,5 @@ func (a *App) applyImportedConfig(incoming store.Config, accounts bool) {
 		*c = incoming
 	})
 	a.resetRate()
-	a.toast("已应用配置")
+	a.toast("已导入配置")
 }

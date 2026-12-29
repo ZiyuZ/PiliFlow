@@ -70,7 +70,7 @@ func prepareSeason(s bili.Season, v tabs.VideoSnapshot, resume bool) (seasonData
 		}
 	}
 	if !ok || e.ID <= 0 {
-		return out, bili.PlaybackRestriction("未找到对应剧集，请检查链接或更新状态")
+		return out, bili.PlaybackRestriction("找不到该剧集，请确认链接是否正确或剧集是否已上线")
 	}
 	out.current = episodeVideo(&s, e)
 	for _, ep := range s.Episodes {
@@ -122,7 +122,7 @@ func (a *App) applySeason(b *playback, v tabs.VideoSnapshot, data seasonData, pr
 	d := &bili.VideoDetail{VideoItem: bili.VideoItem{BVID: x.BVID, AID: x.AID, CID: x.CID, Title: x.Title, Author: x.Author, CoverURL: x.CoverURL, DurationSec: int(x.DurationSec), Desc: data.info.Evaluate}}
 	b.vod.detail.Set(d)
 	if x.CID <= 0 || x.AID <= 0 || x.BVID == "" {
-		b.stream.Set(&streamInfo{err: bili.PlaybackRestriction("本集尚未上线，请在选集中选择其他集")})
+		b.stream.Set(&streamInfo{err: bili.PlaybackRestriction("本集尚未上线，请在「选集」中选择其他集数")})
 		return
 	}
 	a.refreshOpened(x, v.ID, false)
@@ -178,7 +178,7 @@ func (a *App) seasonOverview(b *playback, p theme.Palette) {
 	ui.Text(season.Title).Style(theme.SectionTitle, s.TextColor(p.Text))
 	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 		if season.Rating.Score > 0 {
-			w.Badge(p, fmt.Sprintf("B站 %.1f 分", season.Rating.Score))
+			w.Badge(p, fmt.Sprintf("B 站 %.1f 分", season.Rating.Score))
 		}
 		update := season.NewEP.Desc
 		if season.Publish.Finished == 1 {

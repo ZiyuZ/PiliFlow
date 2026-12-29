@@ -75,7 +75,7 @@ func (a *App) waitText() string {
 		text = "正在缓冲"
 	case d.Seeking:
 		target := a.ctrl.Position.Get()
-		text = "正在跳转至 " + stamp(target)
+		text = "正在跳转到 " + stamp(target)
 		// A DASH video stream can keep filling its cache while the
 		// separate audio request or the decoder is still catching up.
 		if d.CacheDurationSec > 0 && d.CacheEndSec > target.Seconds() {
@@ -87,7 +87,7 @@ func (a *App) waitText() string {
 	case a.ctrl.Status.Get() == player.Loading:
 		text = "正在加载"
 	default:
-		return "正在等待播放恢复…"
+		return "正在恢复播放…"
 	}
 	if speed := cacheSpeed(d); speed != "" && (!d.Seeking || d.PausedForCache || d.CacheSpeedBps > 0) {
 		return text + " · 下载 " + speed
@@ -174,9 +174,9 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32,
 			ui.Column().Style(theme.FadeMotion(), s.Position(s.Absolute), s.Insets(0), s.Right(right), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				if msg == "充电专属视频" || msg == "试看结束" {
 					v := a.video(id)
-					description := "请在哔哩哔哩查看完整版的观看条件。"
+					description := "完整版的观看要求请以哔哩哔哩页面为准。"
 					if v.ChargingExclusive || msg == "充电专属视频" {
-						description = "开通对应充电档位后，刷新观看完整版。"
+						description = "开通对应的充电档位后，刷新即可观看完整版。"
 					}
 					w.StateCard(p, w.Zap, msg, description, "在哔哩哔哩查看", func() {
 						if err := mygo.Shell.OpenExternal(videoLink(v, -1)); err != nil {
@@ -185,15 +185,15 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32,
 					}, w.ExternalLink)
 					ui.Button("刷新").OnClick(a.reloadActive)
 				} else if msg == "播放引擎初始化失败" {
-					w.StateCard(p, w.Play, msg, "请检查设置中的 libmpv 播放引擎，或重新初始化。", "重试", func() { a.activate(id) })
+					w.StateCard(p, w.Play, msg, "请重试。若仍无法播放，可在「设置 → 数据与诊断」中管理播放引擎。", "重试", func() { a.activate(id) })
 				} else if msg == "主播暂未开播" || msg == "主播正在轮播" || msg == "直播连接中断" {
-					w.StateCard(p, w.Radio, msg, "稍后可重新连接直播间。", "刷新直播流", func() { a.startLivePlayback(id, a.video(id)) })
+					w.StateCard(p, w.Radio, msg, "请稍后再试。", "重新连接直播", func() { a.startLivePlayback(id, a.video(id)) })
 				} else if msg == "无法播放视频" {
 					description := "请检查网络连接和账号的播放权限。"
 					if st := b.stream.Peek(); st != nil && st.err != nil {
 						var api *bili.APIError
 						if errors.As(st.err, &api) && api.Code == -101 && !a.auth.Get().IsSignedIn() {
-							w.StateCard(p, w.LogIn, msg, friendlyError(st.err), "去登录", func() { a.loginOpen.Set(true) })
+							w.StateCard(p, w.LogIn, msg, friendlyError(st.err), "立即登录", func() { a.loginOpen.Set(true) })
 							return
 						}
 						if errors.Is(st.err, player.ErrAudioUnavailable) {

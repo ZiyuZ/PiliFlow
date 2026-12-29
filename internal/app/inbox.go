@@ -169,7 +169,7 @@ func (a *App) messageCenter(p theme.Palette, scroll *ui.ScrollState) {
 						case in.page.Get() != nil && in.page.Get().More:
 							w.PageFooter(p, false, false, func() { a.loadMessages(true) })
 						default:
-							w.StateCard(p, w.Bell, "暂无消息", "有新消息时会显示在这里", "", nil)
+							w.StateCard(p, w.Bell, "暂无消息", "收到新消息后会显示在这里", "", nil)
 						}
 					})
 					return

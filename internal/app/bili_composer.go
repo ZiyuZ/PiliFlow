@@ -121,7 +121,7 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 					b.bullet.Set("")
 				}
 				if !a.cfg.Peek().Player.DanmakuEnabled {
-					a.toast("已发送，当前弹幕显示已关闭")
+					a.toast("弹幕已发送，开启弹幕后可见")
 				}
 			})
 		}

@@ -15,7 +15,7 @@ import (
 
 func (a *App) accountSwitcher(p theme.Palette, auth AuthSnapshot) {
 	if auth.IsSignedIn() {
-		a.settingRow("添加账号", "切换前将当前登录保存在 Windows 凭据管理器。退出登录会移除当前账号。", func() {
+		a.settingRow("添加账号", "切换账号会保留当前登录状态。退出登录会移除该账号的本机凭据。", func() {
 			ui.Button("添加账号").Disabled(a.profileBusy.Get).OnClick(func() { a.switchProfile("") })
 		})
 	}
@@ -42,7 +42,7 @@ func (a *App) removeProfile(uid string) {
 	})
 	a.finish(func() {
 		if err := bili.ClearProfile(uid); err != nil {
-			a.post(func() { a.toast("系统凭据移除失败") })
+			a.post(func() { a.toast("未能删除本机保存的登录凭据") })
 		}
 	})
 }

@@ -103,9 +103,9 @@ func (a *App) lastPartButton(p theme.Palette, ids iter.Seq[int64], play func(int
 		if v.cid == 0 {
 			return
 		}
-		label := "继续上次 · 第 " + countLabel(int64(v.index)) + " 集  " + stamp(seconds(float64(v.pos)))
+		label := "继续观看第 " + countLabel(int64(v.index)) + " 集 · " + stamp(seconds(float64(v.pos)))
 		if v.pos == 0 {
-			label = "重看上次 · 第 " + countLabel(int64(v.index)) + " 集"
+			label = "重新观看第 " + countLabel(int64(v.index)) + " 集"
 		}
 		w.ActionButton(ui.ButtonBase(), w.Play, label).Style(s.TextColor(p.AccentText), s.Background(p.AccentSoft), s.Padding(7, 10), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer)).OnClick(func() { play(v.cid, float64(v.pos)) })
 	})

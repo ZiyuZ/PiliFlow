@@ -52,11 +52,11 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 		s.When(concealed, s.Y(-theme.TitleBarHeight+12),
 			s.Opacity(0)), chromeMotion()).MaterialFunc(theme.FloatingChrome(p.Dark, hidden)).Children(func() {
 		ui.Row().IgnoreInput(concealed).AccessHidden(concealed).Style(s.Size(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
-			w.NavButton(p, w.ChevronLeft, "后退 (Alt+←)", a.canGoBack, a.goBack)
-			w.NavButton(p, w.ChevronRight, "前进 (Alt+→)", a.canGoForward, a.goForward)
+			w.NavButton(p, w.ChevronLeft, "后退（Alt+←）", a.canGoBack, a.goBack)
+			w.NavButton(p, w.ChevronRight, "前进（Alt+→）", a.canGoForward, a.goForward)
 			pill := s.Of(s.Height(30), s.Padding(0, 8), s.Gap(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.AccentSoft)))
 			selected := s.Of(s.Background(p.TabActiveBg), theme.CardShadow)
-			ui.ButtonBase().Label("返回浏览").OnClick(func() { a.jump(m.BrowseSec.Peek()) }).Style(pill,
+			ui.ButtonBase().Label("返回浏览页").OnClick(func() { a.jump(m.BrowseSec.Peek()) }).Style(pill,
 				ui.Animate(ui.Untrack(theme.TransitionHover)), s.Padding(0, 10), s.Gap(6), s.NoShrink(true),
 				s.Justify(s.Center),
 				s.When(func() bool { return m.ActiveID.Get() == tabs.BrowseTabID }, selected)).Children(func() {
@@ -70,7 +70,7 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 			lane.Children(func() {
 				available := func() float32 { return max(0, size.Get().Width-newTabSize-dragSpace-2*tabGap) }
 				a.tabStrip(p, hidden, available, pill, selected)
-				w.IconButton(w.Plus, "新标签页 (Ctrl+T)", a.newTab, s.Size(newTabSize), s.NoShrink(true), s.TextColor(p.TextMuted), s.Hover(s.Background(p.TabHoverBg)))
+				w.IconButton(w.Plus, "新标签页（Ctrl+T）", a.newTab, s.Size(newTabSize), s.NoShrink(true), s.TextColor(p.TextMuted), s.Hover(s.Background(p.TabHoverBg)))
 				ui.Spacer().DragWindow().Style(s.MinWidth(dragSpace), s.Height(s.Fill))
 			})
 			a.windowButtons(p)
@@ -181,7 +181,7 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 			a.closeTab(list[i+1].ID)
 		}
 	})
-	strip.List.Label("视频标签").OnChange(func() {
+	strip.List.Label("视频标签页").OnChange(func() {
 		i, list := selectedIdx.Peek(), m.Tabs.Peek()
 		if i >= 0 && i+1 < len(list) && list[i+1].ID != m.ActiveID.Peek() {
 			a.activate(list[i+1].ID)
@@ -231,11 +231,11 @@ func (a *App) tabStrip(p theme.Palette, hidden func() bool, available func() flo
 				ui.Show(func() bool { return m.PlayingID.Get() == l.id }, func() {
 					ui.DynamicOn(a.ctrl.Muted.Get, func(muted bool) {
 						if muted {
-							w.IconButton(w.VolumeX, "取消标签静音", a.ctrl.ToggleMute, s.Size(22), s.TextColor(p.Accent))
+							w.IconButton(w.VolumeX, "取消静音", a.ctrl.ToggleMute, s.Size(22), s.TextColor(p.Accent))
 							return
 						}
 						ui.Show(func() bool { return !active() }, func() {
-							w.IconButton(w.Volume2, "切换后台静音", a.ctrl.ToggleMute, s.Size(22), s.TextColor(p.Accent))
+							w.IconButton(w.Volume2, "将此标签页静音", a.ctrl.ToggleMute, s.Size(22), s.TextColor(p.Accent))
 						})
 					})
 				})

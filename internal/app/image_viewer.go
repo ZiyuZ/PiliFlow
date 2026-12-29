@@ -240,7 +240,7 @@ func (a *App) saveOriginal(raw string, data []byte) {
 func fetchOriginal(ctx context.Context, client *http.Client, raw string) ([]byte, error) {
 	raw = bili.AllowedMediaURL(raw)
 	if raw == "" {
-		return nil, fmt.Errorf("图片地址不受支持")
+		return nil, fmt.Errorf("暂不支持此图片地址")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -258,7 +258,7 @@ func fetchOriginal(ctx context.Context, client *http.Client, raw string) ([]byte
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "image/") {
-		return nil, fmt.Errorf("无法获取图片 (%s)", resp.Status)
+		return nil, fmt.Errorf("无法获取图片（%s）", resp.Status)
 	}
 	const limit = 50 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))

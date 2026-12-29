@@ -38,9 +38,9 @@ func friendlyError(err error) string {
 	}
 	switch {
 	case code == -352, strings.Contains(msg, "http 412"):
-		return "触发平台频控校验，请稍后重试或登录后查看"
+		return "B 站暂时限制了访问，请稍后重试"
 	case code == -101:
-		return "需要登录哔哩哔哩账号"
+		return "请先登录哔哩哔哩账号"
 	case code == -400, code == -404:
 		return "当前内容暂不可用"
 	case errors.As(err, &network), strings.Contains(msg, "timeout"), strings.Contains(msg, "network"), strings.Contains(msg, "connection"), strings.Contains(msg, "offline"):
@@ -300,7 +300,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		if sec == tabs.SectionHome && a.category.Peek() != 0 {
 			title = categories[a.category.Peek()] + "加载失败"
 		} else if sec == "" {
-			title, icon = "搜索加载失败", w.Search
+			title, icon = "搜索结果加载失败", w.Search
 			if d.errTitle != "" {
 				title = d.errTitle
 			}
@@ -310,7 +310,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	}
 	if d != nil && !d.loading && len(d.items) == 0 {
 		if sec == tabs.SectionHistory && d.query != "" {
-			w.StateCard(p, w.Search, "没有匹配的观看记录", "请尝试其他关键词", "刷新", retry)
+			w.StateCard(p, w.Search, "没有找到相关观看记录", "请尝试其他关键词", "刷新", retry)
 			return
 		}
 		icon := sections[sec].icon
@@ -321,7 +321,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		return
 	}
 	if d != nil && d.regionSearch != "" {
-		ui.Text("分区接口暂不可用，以下为「"+d.regionSearch+"」的搜索结果").Style(layout.Content, theme.Caption, s.TextColor(p.TextMuted), s.Margin(0, 0, 12))
+		ui.Text("暂时无法加载该分区，以下是「"+d.regionSearch+"」的搜索结果").Style(layout.Content, theme.Caption, s.TextColor(p.TextMuted), s.Margin(0, 0, 12))
 	}
 	layout.AnimateMoves = sec == tabs.SectionFavorites || sec == tabs.SectionHistory || sec == tabs.SectionWatchLater
 	compact := sec == tabs.SectionHot || sec == tabs.SectionWatchLater
@@ -410,7 +410,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	})
 	if scope == filter.ScopeSearch || !compact {
 		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
-			ui.Text("当前视频均已过滤").Style(theme.Body, s.TextColor(p.TextMuted), s.AlignSelf(s.Center), s.Padding(12))
+			ui.Text("所有视频都已被过滤").Style(theme.Body, s.TextColor(p.TextMuted), s.AlignSelf(s.Center), s.Padding(12))
 		})
 	}
 }

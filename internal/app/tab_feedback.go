@@ -84,7 +84,7 @@ func alternateVideoAction(defaultBackground bool, open func(front bool)) (*ui.SV
 	if defaultBackground {
 		return w.Play, "立即观看", func() { open(true) }
 	}
-	return w.TabPlus, "后台新开", func() { open(false) }
+	return w.TabPlus, "在后台打开", func() { open(false) }
 }
 
 func (a *App) noteBackground(id tabs.TabID, before int, cover string) {
@@ -106,9 +106,9 @@ func (a *App) backgroundCue(p theme.Palette, hidden func() bool) {
 		label := "已在后台打开"
 		switch {
 		case cue.added == 0:
-			label = "标签页已存在"
+			label = "已在后台"
 		case cue.added > 1:
-			label = fmt.Sprintf("后台新开 %d 个标签页", cue.added)
+			label = fmt.Sprintf("已在后台打开 %d 个标签页", cue.added)
 		}
 		// When the strip is hidden the small icon alone lacks context.
 		text := mode == "text" || cue.added != 1 || ui.Untrack(hidden) && !a.top.Peek()

@@ -114,7 +114,7 @@ func (a *App) groupStrip(p theme.Palette, strip *ui.ScrollState, current *ui.Sig
 				return
 			}
 			if r.err != nil {
-				ui.Button("重试分组").OnClick(a.loadFollowGroups)
+				ui.Button("重新加载分组").OnClick(a.loadFollowGroups)
 				return
 			}
 			special := false
@@ -211,7 +211,7 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 	}
 	search := func() { filter.Set(dynamicSource{}); query = strings.TrimSpace(input.Peek()); load(false) }
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.TextInput(input).Placeholder("搜索全部关注").OnSubmit(search).Label("搜索已关注 UP 主").Style(s.Width(0), s.Grow(1))
+		ui.TextInput(input).Placeholder("搜索已关注的 UP 主").OnSubmit(search).Label("搜索已关注的 UP 主").Style(s.Width(0), s.Grow(1))
 		ui.Button("搜索").OnClick(search)
 	})
 	ui.Row().Style(s.Width(s.Fill)).Children(func() {
@@ -228,14 +228,14 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(6)).Children(func() {
 			w.Avatar(p, u.Face, u.Name, 38)
 			ui.ButtonBase().Label(u.Name).Style(s.Grow(1), s.Width(0), s.Cursor(s.CursorPointer)).OnClick(func() { closePanel(); a.openUser(u.MID, u.Name, u.Face) }).Children(func() { ui.Text(u.Name).Style(theme.Body, s.MaxLines(1)) })
-			ui.Button("看动态").Label("查看 " + u.Name + " 的动态").OnClick(func() { closePanel(); a.selectSource(dynamicSource{id: u.MID, name: u.Name}) })
+			ui.Button("查看动态").Label("查看 " + u.Name + " 的动态").OnClick(func() { closePanel(); a.selectSource(dynamicSource{id: u.MID, name: u.Name}) })
 			a.followButton(u.MID, sig)
 		})
 	}).EstimatedRowHeight(60).Style(s.Width(s.Fill), s.Height(0), s.Grow(1)).TrackScroll(scroll)
 	ui.DynamicOn(state.Get, func(d *followPage) {
 		switch {
 		case d.err != nil:
-			w.StateCard(p, w.User, "加载关注失败", friendlyError(d.err), "重试", func() { load(d.page > 0) })
+			w.StateCard(p, w.User, "关注列表加载失败", friendlyError(d.err), "重试", func() { load(d.page > 0) })
 		case d.more || d.loading:
 			w.PageFooter(p, d.loading, false, func() { load(true) })
 		case len(d.rows) == 0:
@@ -270,5 +270,5 @@ func (a *App) blockSpace(p theme.Palette, u *userSpaceState) {
 			a.toast("已加入黑名单")
 		})
 	})
-	w.MenuButton(ui.Button("更多").Label("空间更多操作"), func(m *w.Menu) { m.Item("加入黑名单").OnClick(confirm) })
+	w.MenuButton(ui.Button("更多").Label("更多空间操作"), func(m *w.Menu) { m.Item("加入黑名单").OnClick(confirm) })
 }

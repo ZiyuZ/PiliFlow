@@ -151,11 +151,11 @@ func (a *App) startUpdateDownload() {
 		return
 	}
 	if version.Current().IsDev {
-		a.toast("开发模式暂不支持原地替换，请通过正式发行版体验自动更新")
+		a.toast("开发版不支持自动安装更新，请手动下载新版")
 		return
 	}
 	if st.release.AssetID <= 0 {
-		u.state.Set(updateState{status: "error", release: st.release, errText: "请前往发行页下载适用的安装包"})
+		u.state.Set(updateState{status: "error", release: st.release, errText: "请前往下载页面选择适合本机的版本"})
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -195,17 +195,17 @@ func (a *App) startUpdateDownload() {
 				return
 			}
 			u.state.Set(updateState{status: "ready", release: st.release, targetPath: target, stagedPath: staged})
-			a.toast("新版本已就绪，点击重启以完成替换")
+			a.toast("新版已就绪，重启 PiliFlow 即可完成更新")
 		})
 	}()
 }
 
 func (u *updateController) downloadError(info *updater.ReleaseInfo, err error) {
-	st := updateState{status: "error", release: info, errText: "下载或解压失败，请重试或前往发行页下载"}
+	st := updateState{status: "error", release: info, errText: "下载或解压失败，请重试或手动下载新版"}
 	switch {
 	case errors.Is(err, updater.ErrNotWritable):
 		st.notWritable = true
-		st.errText = "当前安装目录不可写，请手动下载更新"
+		st.errText = "无法写入程序目录，请手动下载新版"
 	}
 	u.state.Set(st)
 }
@@ -272,7 +272,7 @@ func (a *App) applyUpdateAndRelaunch() {
 			}
 			if !saved {
 				a.update.state.Set(st)
-				a.toast("保存配置或会话失败，请检查后重试")
+				a.toast("无法保存设置或标签页，请确认程序目录可写后重试")
 				return
 			}
 			if err != nil {
