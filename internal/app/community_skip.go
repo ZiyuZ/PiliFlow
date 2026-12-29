@@ -140,7 +140,7 @@ func (a *App) skipCommunity(b *playback, pt danmaku.AirdropPoint, automatic bool
 	}
 	undo := &skipUndo{from, pt.Label}
 	t.undoSkip.Set(undo)
-	ui.Current().After(6*time.Second, func() {
+	ui.Current().After(3*time.Second, func() {
 		if t.ctx.Err() == nil && t.undoSkip.Peek() == undo {
 			t.undoSkip.Set(nil)
 		}
