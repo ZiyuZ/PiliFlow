@@ -37,13 +37,22 @@ func (a *App) removeProfile(uid string) {
 	if uid == "" || !slices.ContainsFunc(profiles, func(p store.Profile) bool { return p.UID == uid }) {
 		return
 	}
-	a.change(func(c *store.Config) {
-		c.Profiles = slices.DeleteFunc(c.Profiles, func(p store.Profile) bool { return p.UID == uid })
-	})
+	a.profileBusy.Set(true)
 	a.finish(func() {
-		if err := bili.ClearProfile(uid); err != nil {
-			a.post(func() { a.toast("未能删除本机保存的登录凭据") })
-		}
+		err := bili.ClearProfile(uid)
+		a.post(func() {
+			a.profileBusy.Set(false)
+			if a.lifetime.Err() != nil {
+				return
+			}
+			if err != nil {
+				a.toast("未能删除本机保存的登录凭据，请重试")
+				return
+			}
+			a.change(func(c *store.Config) {
+				c.Profiles = slices.DeleteFunc(c.Profiles, func(p store.Profile) bool { return p.UID == uid })
+			})
+		})
 	})
 }
 

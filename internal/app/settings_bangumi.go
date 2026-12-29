@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bangumi"
+	"github.com/ZiyuZ/PiliFlow/internal/credentials"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -15,12 +16,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const bangumiSecret = "bangumi.auth"
-
-func bangumiSecrets() mygo.SecretsModule { return mygo.Secrets.Service("io.github.ziyuz.piliflow") }
-
 func loadBangumiAccount(context.Context) (*bangumi.Account, error) {
-	data, err := bangumiSecrets().Get(bangumiSecret)
+	data, err := credentials.Vault().Get(credentials.Bangumi)
 	if errors.Is(err, mygo.ErrSecretNotFound) {
 		return nil, nil
 	}
@@ -32,8 +29,7 @@ func loadBangumiAccount(context.Context) (*bangumi.Account, error) {
 }
 
 func disconnectBangumi(context.Context) (*bangumi.Account, error) {
-	err := bangumiSecrets().Delete(bangumiSecret)
-	if err != nil && !errors.Is(err, mygo.ErrSecretNotFound) {
+	if err := credentials.Delete(credentials.Bangumi); err != nil {
 		return nil, errors.New("未能删除本机保存的 Bangumi 令牌")
 	}
 	return nil, nil
@@ -103,7 +99,7 @@ func (a *App) bangumiSettings(p theme.Palette) {
 								return nil, err
 							}
 							data, err := json.Marshal(user)
-							if err != nil || bangumiSecrets().Set(bangumiSecret, data) != nil {
+							if err != nil || credentials.Vault().Set(credentials.Bangumi, data) != nil {
 								return nil, errors.New("无法保存 Bangumi 令牌")
 							}
 							return &user, nil

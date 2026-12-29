@@ -61,7 +61,8 @@ func (a *App) configTransfer(p theme.Palette) {
 			open.Set(true)
 		})
 	})
-	w.DialogFrame(p, open, "配置迁移", 442, 14, func(_ ui.Element, p theme.Palette) {
+	w.DialogFrame(p, open, "配置迁移", 442, 14, func(panel ui.Element, p theme.Palette) {
+		panel.Style(s.MaxHeight(s.Percent(92)))
 		close := func() { open.Set(false) }
 		importing := source != ""
 		title, action := "导出配置", "选择保存位置"
@@ -69,46 +70,73 @@ func (a *App) configTransfer(p theme.Palette) {
 			title, action = "导入配置", "替换当前设置"
 		}
 		w.DialogTitle(title, "关闭", close, nil)
-		accounts := ui.NewSignal(false)
-		if importing {
-			ui.Text(source).TooltipTruncated().Style(theme.Body, s.Width(s.Fill), s.MaxLines(1), s.FontWeight(600))
-			ui.Text("导入会覆盖当前设置，包括快捷键和屏蔽规则。本机账号、登录状态和观看历史会保留。").Style(theme.Body, s.Width(s.Fill))
-			if a.cfg.Peek().Player.Incognito && !incoming.Player.Incognito {
-				ui.Text("此配置会关闭无痕模式。").Style(theme.Body, s.TextColor(p.Danger))
+		accounts, allow := ui.NewSignal(false), ui.NewSignal(false)
+		safe := incoming
+		ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Padding(0, 12, 0, 0), s.Gap(12)).Children(func() {
+			if importing {
+				ui.Text(source).TooltipTruncated().Style(theme.Body, s.Width(s.Fill), s.MaxLines(1), s.FontWeight(600))
+				ui.Text("导入将替换设置、快捷键和屏蔽规则，保留本机账号、登录状态和观看历史。").Style(theme.Body, s.Width(s.Fill))
+				if changes := protectImport(a.cfg.Peek(), &safe); len(changes) != 0 {
+					ui.Checkbox(allow, "同时应用以下隐私和账号设置")
+					ui.Text(strings.Join(changes, "、")+"。不勾选则保留原设置。").Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextSecondary))
+				}
+				var items, hints []string
+				if n := len(incoming.Profiles); n > 0 {
+					items = append(items, fmt.Sprintf("%d 个账号", n))
+					hints = append(hints, "账号信息仅含昵称和 UID，新设备上需重新登录。")
+				}
+				if n := len(incoming.FavoriteRules); n > 0 {
+					items = append(items, fmt.Sprintf("%d 条收藏夹整理规则", n))
+					hints = append(hints, "同一收藏夹已有的规则会被替换。")
+				}
+				if len(items) > 0 {
+					ui.Checkbox(accounts, "同时导入账号信息或收藏夹规则")
+					ui.Text(strings.Join(items, "、")+"。"+strings.Join(hints, "")).Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
+				}
+			} else {
+				ui.Text("导出的文件包含屏蔽列表和自定义规则。分享前请确认其中没有个人信息。").Style(theme.Body, s.Width(s.Fill))
+				ui.Checkbox(accounts, "包含账号信息")
+				ui.Text("勾选后会导出昵称、UID 和收藏夹整理规则。登录凭据和第三方令牌不会导出。").Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
 			}
-			var items, hints []string
-			if n := len(incoming.Profiles); n > 0 {
-				items = append(items, fmt.Sprintf("%d 个账号的信息", n))
-				hints = append(hints, "账号信息仅含昵称和 UID，新设备上需重新登录。")
-			}
-			if n := len(incoming.FavoriteRules); n > 0 {
-				items = append(items, fmt.Sprintf("%d 条收藏夹整理规则", n))
-				hints = append(hints, "同一收藏夹已有的规则会被替换。")
-			}
-			if len(items) > 0 {
-				accounts.Set(true)
-				ui.Checkbox(accounts, "同时导入 "+strings.Join(items, "、"))
-				ui.Text(strings.Join(hints, "")).Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
-			}
-		} else {
-			ui.Text("导出的文件包含屏蔽列表和自定义规则。分享前请确认其中没有个人信息。").Style(theme.Body, s.Width(s.Fill))
-			ui.Checkbox(accounts, "包含账号信息")
-			ui.Text("勾选后会导出昵称、UID 和收藏夹整理规则。登录凭据和第三方令牌不会导出。").Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
-		}
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		})
+		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(8)).Children(func() {
 			ui.Spacer()
 			ui.Button("取消").OnClick(close)
 			ui.PrimaryButton(action).OnClick(func() {
 				include := accounts.Peek()
 				if importing {
 					close()
-					a.applyImportedConfig(incoming, include)
+					if allow.Peek() {
+						a.applyImportedConfig(incoming, include)
+					} else {
+						a.applyImportedConfig(safe, include)
+					}
 				} else if a.exportConfig(include) {
 					close()
 				}
 			})
 		})
 	})
+}
+
+// Only changes that expand data sharing, recording or account actions need consent.
+func protectImport(current store.Config, incoming *store.Config) []string {
+	var changes []string
+	protect := func(name string, old bool, next *bool, risk bool) {
+		if old != *next && *next == risk {
+			changes = append(changes, name)
+			*next = old
+		}
+	}
+	p, q := current.Player, &incoming.Player
+	protect("关闭无痕模式", p.Incognito, &q.Incognito, false)
+	protect("上报观看历史", p.ReportHistory, &q.ReportHistory, true)
+	protect("播完移出稍后再看", p.AutoRemoveLater, &q.AutoRemoveLater, true)
+	protect("同步云端屏蔽规则", p.DanmakuCloud, &q.DanmakuCloud, true)
+	protect("启用社区空降", p.CommunitySkip, &q.CommunitySkip, true)
+	protect("启用 Bangumi", current.Bangumi.Enabled, &incoming.Bangumi.Enabled, true)
+	protect("自动标记看过的剧集", current.Bangumi.AutoMark, &incoming.Bangumi.AutoMark, true)
+	return changes
 }
 
 func (a *App) exportConfig(accounts bool) bool {

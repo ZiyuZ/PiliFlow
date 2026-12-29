@@ -4,15 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/ZiyuZ/PiliFlow/internal/credentials"
 	"github.com/egoist/mygo"
 )
-
-const (
-	authService = "io.github.ziyuz.piliflow"
-	authKey     = "bilibili.auth"
-)
-
-func authSecrets() mygo.SecretsModule { return mygo.Secrets.Service(authService) }
 
 func SaveAuth(c AuthCookies) error { return SaveProfile("", c) }
 func SaveProfile(uid string, c AuthCookies) error {
@@ -20,12 +14,12 @@ func SaveProfile(uid string, c AuthCookies) error {
 	if err != nil {
 		return err
 	}
-	return authSecrets().Set(authKey+uid, b)
+	return credentials.Vault().Set(credentials.Bilibili+uid, b)
 }
 
 func LoadAuth() (AuthCookies, bool, error) { return LoadProfile("") }
 func LoadProfile(uid string) (AuthCookies, bool, error) {
-	b, err := authSecrets().Get(authKey + uid)
+	b, err := credentials.Vault().Get(credentials.Bilibili + uid)
 	if errors.Is(err, mygo.ErrSecretNotFound) {
 		return AuthCookies{}, false, nil
 	}
@@ -41,9 +35,5 @@ func LoadProfile(uid string) (AuthCookies, bool, error) {
 
 func ClearAuth() error { return ClearProfile("") }
 func ClearProfile(uid string) error {
-	err := authSecrets().Delete(authKey + uid)
-	if errors.Is(err, mygo.ErrSecretNotFound) {
-		return nil
-	}
-	return err
+	return credentials.Delete(credentials.Bilibili + uid)
 }

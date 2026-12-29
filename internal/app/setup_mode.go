@@ -556,10 +556,10 @@ func (a *setup) body(p theme.Palette, phase string) {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(11, 14), s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Icon(w.Trash2).Style(s.Size(16), s.Shrink(0), s.TextColor(p.Danger))
 				ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(2)).Children(func() {
-					ui.Text("同时删除本机设置、缓存和使用记录").Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Text))
-					ui.Text("关闭此选项可保留登录状态和本机数据").Style(theme.Micro, s.TextColor(p.TextMuted))
+					ui.Text("同时删除设置、缓存、使用记录和登录凭据").Style(s.FontSize(13), s.FontWeight(500), s.TextColor(p.Text))
+					ui.Text("包括此 Windows 用户共享的 B 站登录和 Bangumi 令牌").Style(theme.Micro, s.TextColor(p.TextMuted))
 				})
-				ui.Switch(a.purge, "").Label("同时删除本机设置、缓存和使用记录")
+				ui.Switch(a.purge, "").Label("同时删除设置、缓存、使用记录和登录凭据")
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
@@ -655,18 +655,18 @@ func (a *setup) body(p theme.Palette, phase string) {
 			ui.Button("关闭").OnClick(a.close).Style(s.Height(38), s.Radius(theme.RadiusSM))
 			ui.Spacer()
 			if phase == "launchError" {
-				ui.ButtonBase().Label("重试").OnClick(a.launch).Style(s.Height(38), s.Padding(0, 18), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover))).Children(func() {
+				ui.ButtonBase().Label("重试").OnClick(a.launch).Style(s.Height(38), s.Padding(0, 18), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover)), s.Focused(s.Background(p.AccentHover))).Children(func() {
 					ui.Text("重试").Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.OnAccent))
 				})
 				return
 			}
 			if !a.opts.Uninstall {
-				ui.Button("修改安装选项").OnClick(func() { a.phase.Set("idle") }).Style(s.Height(38))
+				ui.Button("修改选项").OnClick(func() { a.phase.Set("idle") }).Style(s.Height(38))
 			}
 			if a.progress.Peek().Stage == installer.StageLibMPV {
-				ui.Button("选择本地 DLL").OnClick(func() { a.browse(true) }).Style(s.Height(38), s.Radius(theme.RadiusSM))
+				ui.Button("本地 DLL").Label("选择本地 DLL").OnClick(func() { a.browse(true) }).Style(s.Height(38), s.Radius(theme.RadiusSM))
 			}
-			ui.ButtonBase().Label("重试").OnClick(a.start).Style(s.Height(38), s.Padding(0, 18), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover))).Children(func() {
+			ui.ButtonBase().Label("重试").OnClick(a.start).Style(s.Height(38), s.Padding(0, 18), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover)), s.Focused(s.Background(p.AccentHover))).Children(func() {
 				ui.Text("重试").Style(s.FontSize(13), s.FontWeight(600), s.TextColor(p.OnAccent))
 			})
 		})
@@ -702,7 +702,7 @@ func (a *setup) body(p theme.Palette, phase string) {
 					s.Height(40), s.Width(s.Fill), s.Radius(10), s.Cursor(s.CursorPointer),
 					s.Align(s.Center), s.Justify(s.Center),
 					s.Background(p.Accent),
-					s.Hover(s.Background(p.AccentHover)), s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
+					s.Hover(s.Background(p.AccentHover)), s.Focused(s.Background(p.AccentHover)), s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
 				).Children(func() {
 					ui.Text("完成").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.OnAccent))
 				})
@@ -713,7 +713,7 @@ func (a *setup) body(p theme.Palette, phase string) {
 				s.Height(40), s.Grow(2), s.Radius(10), s.Gap(6), s.Cursor(s.CursorPointer),
 				s.Align(s.Center), s.Justify(s.Center),
 				s.Background(p.Accent),
-				s.Hover(s.Background(p.AccentHover)), s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
+				s.Hover(s.Background(p.AccentHover)), s.Focused(s.Background(p.AccentHover)), s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
 			).Children(func() {
 				ui.Icon(w.Play).Style(s.Size(15), s.TextColor(p.OnAccent))
 				ui.Text("立即启动").Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.OnAccent))
@@ -726,7 +726,7 @@ func (a *setup) modeCard(p theme.Palette, icon *ui.SVG, title, detail string, ch
 	a.cardBox(p, func() {
 		ui.ButtonBase().Label(title).OnClick(choose).Style(
 			s.Width(s.Fill), s.Height(86), s.Padding(0, 16), s.Gap(14), s.Align(s.Center),
-			s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Pressed(s.Scale(0.985)),
+			s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.AccentSoft)), s.Pressed(s.Scale(0.985)),
 			ui.Animate(ui.Untrack(theme.TransitionCard)),
 		).Children(func() {
 			ui.Box().Style(s.Size(40), s.Radius(12), s.Background(p.AccentSoft), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -837,7 +837,7 @@ func (a *setup) installOptions(p theme.Palette) {
 				s.Grow(1), s.Height(42), s.Radius(10), s.Cursor(s.CursorPointer),
 				s.Align(s.Center), s.Justify(s.Center),
 				s.Background(p.Accent),
-				s.Hover(s.Background(p.AccentHover)),
+				s.Hover(s.Background(p.AccentHover)), s.Focused(s.Background(p.AccentHover)),
 				s.Pressed(s.Scale(0.985)), ui.Animate(btnMotion),
 			).Disabled(strings.TrimSpace(dir) == "").OnClick(a.start).Children(func() {
 				ui.Text(label).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.OnAccent))

@@ -12,7 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/credentials"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 )
 
 // Stage identifies a phase of the install or uninstall workflow.
@@ -457,10 +458,9 @@ func Uninstall(ctx context.Context, opts UninstallOptions, onProgress func(Progr
 
 	if opts.RemoveUserData {
 		emitProgress(onProgress, Progress{Stage: StageCleanup, Detail: "正在清理用户数据"})
-		if err := bili.ClearAuth(); err != nil {
+		if err := clearLogins(opts.InstallDir); err != nil {
 			recordErr(fmt.Errorf("installer: clear stored login: %w", err))
-		}
-		if opts.InstallDir != "" {
+		} else if opts.InstallDir != "" {
 			recordErr(removeUserData(opts.InstallDir))
 		}
 	}
@@ -490,8 +490,22 @@ func Uninstall(ctx context.Context, opts UninstallOptions, onProgress func(Progr
 	return nil
 }
 
-// The user may have selected an existing directory. Leave unrelated files
-// under generic names like data and cache alone.
+// Keep the profile index available until all saved logins have been removed.
+func clearLogins(root string) error {
+	err := errors.Join(credentials.Delete(credentials.Bilibili), credentials.Delete(credentials.Bangumi))
+	if root != "" {
+		cfg, loadErr := store.Load(filepath.Join(root, "data", "config.toml"))
+		if loadErr != nil {
+			return errors.Join(err, loadErr)
+		}
+		for _, profile := range cfg.Profiles {
+			err = errors.Join(err, credentials.Delete(credentials.Bilibili+profile.UID))
+		}
+	}
+	return err
+}
+
+// Leave unrelated files in user-selected directories alone.
 func removeUserData(root string) error {
 	data, cache := filepath.Join(root, "data"), filepath.Join(root, "cache")
 	remove := func(path string) error {
@@ -507,8 +521,8 @@ func removeUserData(root string) error {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		backup := strings.HasSuffix(name, ".bak") && (strings.HasPrefix(name, "config.toml.") || strings.HasPrefix(name, "session.json."))
-		if !entry.IsDir() && (name == "config.toml" || name == "session.json" || name == "window-state.json" || backup) {
+		backup := strings.HasSuffix(name, ".bak") && (strings.HasPrefix(name, "config.toml.") || strings.HasPrefix(name, "session.json.") || strings.HasPrefix(name, "bangumi-scores.json."))
+		if !entry.IsDir() && (name == "config.toml" || name == "session.json" || name == "bangumi-scores.json" || name == "window-state.json" || backup) {
 			if err := remove(filepath.Join(data, name)); err != nil {
 				return err
 			}
