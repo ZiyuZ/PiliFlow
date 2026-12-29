@@ -293,7 +293,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 		})
 	})
 	group("软件更新", func() {
-		a.settingsToggle("启动时自动检查更新", "发现新版本时，在侧边栏的「设置」旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
+		a.settingsToggle("启动时自动检查更新", "发现新版本时，在导航栏的「设置」旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
 		a.settingsToggle("接收预发布版本", "也接收在 GitHub 上标为预发布的版本", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
 		if a.mpvSetup != nil {
 			a.settingsToggle("同时检查播放引擎更新", "检查 PiliFlow 更新时一并查询 libmpv 版本", func(c *store.Config) *bool { return &c.Update.CheckEngine })

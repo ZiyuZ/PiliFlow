@@ -94,9 +94,15 @@ const (
 	MaxContentWidth = 3840
 	MinCardWidth    = 180
 	MaxCardWidth    = 480
+	MinTabRailWidth = 200
+	MaxTabRailWidth = 360
 )
 
 type AppearanceConfig struct {
+	ShowTabProgress  bool    `toml:"show_tab_progress"`
+	TabLayout        string  `toml:"tab_layout"`
+	TabRailWidth     int     `toml:"tab_rail_width"`
+	TabRailCollapsed bool    `toml:"tab_rail_collapsed"`
 	AmbientLight     bool    `toml:"ambient_light"`
 	UIScale          float64 `toml:"ui_scale"`
 	Theme            string  `toml:"theme"`
@@ -392,7 +398,7 @@ var ImageCacheLimitsMB = []int{128, 256, 512, 1024, 2048, 4096, 0}
 func DefaultConfig() Config {
 	return Config{
 		ImageCacheMB: 512,
-		Appearance:   AppearanceConfig{UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
+		Appearance:   AppearanceConfig{TabLayout: "horizontal", ShowTabProgress: true, TabRailWidth: 248, UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
 		Navigation: NavigationConfig{
 			ClickOpensInBackground: true, BackgroundFeedback: "auto",
 			StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit",
@@ -465,6 +471,12 @@ func readConfig(path string, importing bool) (Config, error) {
 	}
 	if !slices.Contains([]string{"full", "standard", "narrow", "custom"}, cfg.Appearance.ContentWidth) {
 		cfg.Appearance.ContentWidth = defaults.Appearance.ContentWidth
+	}
+	if cfg.Appearance.TabLayout != "vertical" {
+		cfg.Appearance.TabLayout = defaults.Appearance.TabLayout
+	}
+	if cfg.Appearance.TabRailWidth < MinTabRailWidth || cfg.Appearance.TabRailWidth > MaxTabRailWidth {
+		cfg.Appearance.TabRailWidth = defaults.Appearance.TabRailWidth
 	}
 	if cfg.Appearance.CardWidthPx < MinCardWidth || cfg.Appearance.CardWidthPx > MaxCardWidth {
 		cfg.Appearance.CardWidthPx = defaults.Appearance.CardWidthPx

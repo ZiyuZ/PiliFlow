@@ -31,7 +31,11 @@ func (a *App) tabMenu(id tabs.TabID) func(*w.Menu) {
 			m.Separator()
 		}
 		m.Danger("关闭标签页", ui.ShortcutText(ui.Ctrl, ui.KeyW)).OnClick(func() { a.closeTab(id) })
-		m.Danger("关闭右侧标签页").Disabled(i == len(list)-1).OnClick(func() { a.closeRightTabs(id) })
+		closeFollowing := "关闭右侧标签页"
+		if a.verticalTabs() {
+			closeFollowing = "关闭下方标签页"
+		}
+		m.Danger(closeFollowing).Disabled(i == len(list)-1).OnClick(func() { a.closeRightTabs(id) })
 		other := slices.ContainsFunc(list, func(t tabs.Tab) bool { return t.ID != id && t.ID != tabs.BrowseTabID })
 		m.Danger("关闭其他标签页").Disabled(!other).OnClick(func() { a.closeOtherTabs(id) })
 		for _, duplicate := range []bool{false, true} {

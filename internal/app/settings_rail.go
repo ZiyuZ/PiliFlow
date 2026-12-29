@@ -15,13 +15,13 @@ var messageKinds = [4]string{"回复我的", "@我的", "收到的赞", "系统�
 
 func (a *App) railSettings(p theme.Palette) {
 	open := ui.NewSignal(false)
-	a.settingRow("侧边栏", "调整页面顺序，选择要显示的页面和数字角标", func() {
-		ui.Button("自定义").Label("自定义侧边栏").OnClick(func() { open.Set(true) })
+	a.settingRow("导航栏", "调整页面顺序，选择要显示的页面和数字角标", func() {
+		ui.Button("自定义").Label("自定义导航栏").OnClick(func() { open.Set(true) })
 	})
-	w.DialogFrame(p, open, "侧边栏设置", 510, 10, func(panel ui.Element, p theme.Palette) {
+	w.DialogFrame(p, open, "导航栏设置", 510, 10, func(panel ui.Element, p theme.Palette) {
 		panel.Style(s.MaxHeight(s.Percent(92)))
-		w.DialogTitle("自定义侧边栏", "关闭侧边栏设置", func() { open.Set(false) }, func() {
-			ui.Button("恢复默认").Label("恢复默认侧边栏").OnClick(func() {
+		w.DialogTitle("自定义导航栏", "关闭导航栏设置", func() { open.Set(false) }, func() {
+			ui.Button("恢复默认").Label("恢复默认导航栏").OnClick(func() {
 				a.change(func(c *store.Config) {
 					nav, defaults := &c.Navigation, store.DefaultConfig().Navigation
 					nav.RailOrder, nav.HiddenRailItems = nil, nil

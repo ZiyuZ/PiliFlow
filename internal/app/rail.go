@@ -85,14 +85,7 @@ func (a *App) rail(p theme.Palette, hidden, hideTop func() bool) {
 func (a *App) railItems(p theme.Palette, available func() float32) {
 	navList := ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.Height(0), s.MinHeight(0), s.Grow(1), s.Gap(3))
 	room := navList.Size()
-	visible := ui.NewMemoFunc(func() []tabs.BrowseSection {
-		nav := a.cfg.Get().Navigation
-		order := railOrder(nav)
-		if len(nav.HiddenRailItems) == 0 {
-			return order
-		}
-		return slices.DeleteFunc(slices.Clone(order), func(sec tabs.BrowseSection) bool { return !railVisible(nav, sec) })
-	}, slices.Equal[[]tabs.BrowseSection])
+	visible := a.navigationPages()
 	// Keep the account, appearance and settings reachable at every zoom level.
 	height := func() float32 {
 		n := len(visible.Get())
@@ -103,7 +96,7 @@ func (a *App) railItems(p theme.Palette, available func() float32) {
 		return min(38, max(26, (available()-12+3)/float32(n+3)-3))
 	}
 	item := func(sec tabs.BrowseSection) {
-		active := func() bool { return a.tabs.ActiveID.Get() == tabs.BrowseTabID && a.tabs.BrowseSec.Get() == sec }
+		active := func() bool { return a.pageActive(sec) }
 		info := sections[sec]
 		row := ui.Row().Style(theme.ReorderMotion(), s.Width(s.Fill), s.Justify(s.Center))
 		if sec != tabs.SectionSettings {
@@ -123,22 +116,12 @@ func (a *App) railItems(p theme.Palette, available func() float32) {
 				ui.Animate(ui.Untrack(theme.TransitionTab)))
 			ui.Box().Style(s.Width(38), s.Height(height)).Children(func() {
 				w.IconButton(info.icon, info.title, func() {
-					if active() && sec != tabs.SectionSettings && sec != tabs.SectionDevPreview {
-						if a.cfg.Peek().Navigation.RefreshOnRailReselect && a.bili != nil {
-							a.refreshBrowse(sec)
-						} else if scroll := a.scroll[sec]; scroll != nil {
-							a.scrollTop(scroll)
-						}
-						return
-					}
-					a.jump(sec)
+					a.selectPage(sec)
 				}, s.Width(38), s.Height(height), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)), s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
 				if sec == tabs.SectionSettings {
 					a.updateDot(p, 4, 4)
 				}
-				if railBadges[sec] != nil {
-					w.CountBadge(p, func() int { return a.badgeCount(sec) })
-				}
+				a.pageBadge(p, sec)
 			})
 		})
 	}
@@ -148,6 +131,117 @@ func (a *App) railItems(p theme.Palette, available func() float32) {
 			item(tabs.SectionDevPreview)
 		}
 	})
+	a.accountActions(p, height)
+	item(tabs.SectionSettings)
+}
+
+func (a *App) navigationPages() *ui.Memo[[]tabs.BrowseSection] {
+	return ui.NewMemoFunc(func() []tabs.BrowseSection {
+		nav := a.cfg.Get().Navigation
+		order := railOrder(nav)
+		if len(nav.HiddenRailItems) == 0 {
+			return order
+		}
+		return slices.DeleteFunc(slices.Clone(order), func(sec tabs.BrowseSection) bool { return !railVisible(nav, sec) })
+	}, slices.Equal[[]tabs.BrowseSection])
+}
+
+func (a *App) pageActive(sec tabs.BrowseSection) bool {
+	return a.tabs.ActiveID.Get() == tabs.BrowseTabID && a.tabs.BrowseSec.Get() == sec
+}
+
+func (a *App) selectPage(sec tabs.BrowseSection) {
+	if a.pageActive(sec) && sec != tabs.SectionSettings && sec != tabs.SectionDevPreview {
+		if a.cfg.Peek().Navigation.RefreshOnRailReselect && a.bili != nil {
+			a.refreshBrowse(sec)
+		} else if scroll := a.scroll[sec]; scroll != nil {
+			a.scrollTop(scroll)
+		}
+		return
+	}
+	a.jump(sec)
+}
+
+func (a *App) pageBadge(p theme.Palette, sec tabs.BrowseSection) {
+	if railBadges[sec] != nil {
+		w.CountBadge(p, func() int { return a.badgeCount(sec) })
+	}
+}
+
+// Reserve a draggable lane between page navigation and window actions.
+func (a *App) topNavigation(p theme.Palette) {
+	pages := a.navigationPages()
+	lane := ui.Row().Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center))
+	room := lane.Size()
+	lane.Children(func() {
+		available := func() float32 { return max(0, room.Get().Width-dragSpace) }
+		count := func() int {
+			n := len(pages.Get())
+			if dev.Enabled() {
+				n++
+			}
+			return n
+		}
+		labels := ui.NewMemo(func() bool { return available() >= float32(count()*90+32) })
+		slot := func() float32 {
+			return min(40, max(30, available()/float32(count())))
+		}
+		items := w.HorizontalStrip(ui.NewScrollState()).Style(s.MaxWidth(available), s.Height(s.Fill), s.Align(s.Center))
+		size := items.Size()
+		item := func(sec tabs.BrowseSection) {
+			info := sections[sec]
+			active := func() bool { return a.pageActive(sec) }
+			width := func() float32 {
+				if !labels.Get() {
+					return slot()
+				}
+				if sec == tabs.SectionWatchLater || sec == tabs.SectionDevPreview {
+					return 104
+				}
+				return 84
+			}
+			row := ui.Box().Style(theme.ReorderMotion(), s.Width(width), s.Height(32), s.NoShrink(true), s.Padding(0, 2))
+			ui.Effect(func() {
+				if active() && size.Get().Width > 0 {
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+				}
+			})
+			row.Children(func() {
+				button := ui.ButtonBase().Label(info.title).Tooltip(func() string {
+					if labels.Get() {
+						return ""
+					}
+					return info.title
+				}).OnClick(func() { a.selectPage(sec) }).Style(
+					theme.HoverMotion(), s.Size(s.Fill), s.Gap(6), s.Align(s.Center), s.Justify(s.Center),
+					s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.TextColor(p.TextSecondary),
+					s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.TabHoverBg)),
+					s.When(active, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+				button.Children(func() {
+					ui.Icon(info.icon).Style(s.Size(17))
+					ui.Show(labels.Get, func() { ui.Text(info.title).Style(theme.Body, s.FontWeight(500)) })
+				})
+				a.pageBadge(p, sec)
+			})
+		}
+		items.Children(func() {
+			ui.For(pages.Get, func(sec tabs.BrowseSection) tabs.BrowseSection { return sec }, item)
+			if dev.Enabled() {
+				item(tabs.SectionDevPreview)
+			}
+		})
+		ui.Spacer().DragWindow().Style(s.MinWidth(dragSpace), s.Height(s.Fill))
+	})
+	height := func() float32 { return 34 }
+	a.accountActions(p, height)
+	ui.Box().Style(s.Size(34)).Children(func() {
+		w.IconButton(w.Settings, "设置", func() { a.jump(tabs.SectionSettings) }, s.TextColor(p.TextSecondary),
+			s.When(func() bool { return a.pageActive(tabs.SectionSettings) }, s.Background(p.AccentSoft), s.TextColor(p.AccentText)))
+		a.updateDot(p, 3, 3)
+	})
+}
+
+func (a *App) accountActions(p theme.Palette, height func() float32) {
 	ui.DynamicOn(a.auth.Get, func(auth AuthSnapshot) {
 		info := auth.Account
 		if auth.IsBooting() {
@@ -182,7 +276,6 @@ func (a *App) railItems(p theme.Palette, available func() float32) {
 		change := func() { a.change(func(c *store.Config) { c.Appearance.Theme = next }) }
 		w.IconButton(icon, tip, change, s.Width(38), s.Height(height), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
 	})
-	item(tabs.SectionSettings)
 }
 
 func (a *App) updateDot(p theme.Palette, top, right float32) {

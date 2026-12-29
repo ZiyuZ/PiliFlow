@@ -88,7 +88,7 @@ type App struct {
 	settingTarget         *ui.Signal[settingHit]
 	danmakuFonts          *ui.Signal[[]string]
 	scroll                map[tabs.BrowseSection]*ui.ScrollState
-	strip                 *ui.ScrollState
+	strip, verticalStrip  *ui.ScrollState
 	filterStrips          map[tabs.BrowseSection]*ui.ScrollState
 	tabCue                *ui.Signal[*tabCue]
 	hoveredCard           *ui.Signal[*cardAction]
@@ -122,12 +122,13 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 		article:       ui.NewSignal(bili.LinkTarget{}),
 		imageLightbox: ui.NewSignalFunc(lightboxState{}, nil),
 		settingsPage:  ui.NewSignal(0), settingTarget: ui.NewSignal(settingHit{}),
-		scroll:       make(map[tabs.BrowseSection]*ui.ScrollState),
-		strip:        ui.NewScrollState(),
-		filterStrips: make(map[tabs.BrowseSection]*ui.ScrollState),
-		tabCue:       ui.NewSignal((*tabCue)(nil)),
-		hoveredCard:  ui.NewSignal((*cardAction)(nil)),
-		tabOrigin:    make(map[tabs.TabID]tabs.TabID),
+		scroll:        make(map[tabs.BrowseSection]*ui.ScrollState),
+		strip:         ui.NewScrollState(),
+		verticalStrip: ui.NewScrollState(),
+		filterStrips:  make(map[tabs.BrowseSection]*ui.ScrollState),
+		tabCue:        ui.NewSignal((*tabCue)(nil)),
+		hoveredCard:   ui.NewSignal((*cardAction)(nil)),
+		tabOrigin:     make(map[tabs.TabID]tabs.TabID),
 	}
 
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
@@ -548,6 +549,16 @@ func (a *App) View() {
 	}
 	a.startupNotices = nil
 	a.watchModes()
+	ui.Watch(func() bool {
+		p := a.cfg.Get().Player
+		return p.PreviousTabOnAdvance == "delay" && p.AutoPlayNext != "off"
+	}, func(enabled, _ bool) {
+		if !enabled {
+			for id := range a.pendingTabClose.Peek() {
+				a.cancelTabClose(id)
+			}
+		}
+	})
 	a.watchImageCache()
 	a.watchViewingTime()
 	tuning := ui.NewMemo(func() player.Tuning {
@@ -654,10 +665,27 @@ func (a *App) View() {
 					return p
 				}
 			}
-			ui.DynamicOn(chromePalette(hideRail), func(ink theme.Palette) { a.rail(ink, hideRail, hideTop) })
+			rail := a.newTabRail()
+			ui.DynamicOn(chromePalette(hideRail), func(ink theme.Palette) {
+				ui.DynamicOn(a.verticalTabs, func(vertical bool) {
+					if vertical {
+						a.tabRail(ink, rail, hideRail, hideTop)
+					} else {
+						a.rail(ink, hideRail, hideTop)
+					}
+				})
+			})
 			ui.Row().Style(s.Size(s.Fill),
 				s.When(func() bool { return !hideTop() }, s.PaddingTop(theme.TitleBarHeight)),
-				s.When(func() bool { return !hideRail() }, s.PaddingLeft(theme.RailWidth))).Children(func() {
+				s.PaddingLeft(func() float32 {
+					if hideRail() {
+						return 0
+					}
+					if a.verticalTabs() && !rail.folded() {
+						return rail.width()
+					}
+					return theme.RailWidth
+				})).Children(func() {
 				ui.DynamicOn(a.tabs.ActiveID.Get, func(id tabs.TabID) {
 					if id == tabs.BrowseTabID {
 						ui.DynamicOn(a.tabs.BrowseSec.Get, func(sec tabs.BrowseSection) {
@@ -673,7 +701,12 @@ func (a *App) View() {
 				})
 			})
 			ui.DynamicOn(chromePalette(hideTop), func(ink theme.Palette) { a.titlebar(ink, hideTop) })
-			a.backgroundCue(p, hideTop)
+			a.backgroundCue(p, func() bool {
+				if a.verticalTabs() {
+					return hideRail() && !a.edge.Get()
+				}
+				return hideTop() && !a.top.Get()
+			})
 			a.accountDialog(p)
 			a.dynamicCommentsDialog(p)
 			a.quickDialog(p)

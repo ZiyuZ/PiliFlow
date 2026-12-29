@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
@@ -13,11 +14,39 @@ import (
 
 const upNextWidth = 310
 
+const tabCloseDelay = 3 * time.Second
+
+type tabCloseTimer struct {
+	deadline time.Time
+	cancel   func()
+}
+
 func (a *App) cancelTabClose(id tabs.TabID) {
-	if cancel := a.pendingTabClose[id]; cancel != nil {
-		cancel()
-		delete(a.pendingTabClose, id)
+	pending := a.pendingTabClose.Peek()
+	if timer, ok := pending[id]; ok {
+		timer.cancel()
+		next := maps.Clone(pending)
+		delete(next, id)
+		a.pendingTabClose.Set(next)
 	}
+}
+
+func (a *App) delayTabClose(ctx *ui.Context, id tabs.TabID) {
+	a.cancelTabClose(id)
+	next := maps.Clone(a.pendingTabClose.Peek())
+	deadline := ctx.Now().Add(tabCloseDelay)
+	cancel := ctx.After(tabCloseDelay, func() {
+		if a.pendingTabClose.Peek()[id].deadline != deadline {
+			return
+		}
+		a.cancelTabClose(id)
+		p := a.cfg.Peek().Player
+		if p.PreviousTabOnAdvance == "delay" && p.AutoPlayNext != "off" && id != a.tabs.ActiveID.Peek() && id != a.tabs.PlayingID.Peek() {
+			a.closeTab(id)
+		}
+	})
+	next[id] = tabCloseTimer{deadline, cancel}
+	a.pendingTabClose.Set(next)
 }
 
 // Only the end-of-video countdown owns automatic closing. A manual Next
@@ -40,13 +69,7 @@ func (a *App) autoAdvance(ctx *ui.Context, id tabs.TabID, n nextVideo) {
 	case "delay":
 		// This timer outlives the outgoing player view. Returning to the tab
 		// cancels it even if the user switches away again before it fires.
-		a.pendingTabClose[id] = ctx.After(3*time.Second, func() {
-			delete(a.pendingTabClose, id)
-			p := a.cfg.Peek().Player
-			if p.PreviousTabOnAdvance == "delay" && p.AutoPlayNext != "off" && id != a.tabs.ActiveID.Peek() && id != a.tabs.PlayingID.Peek() {
-				a.closeTab(id)
-			}
-		})
+		a.delayTabClose(ctx, id)
 	}
 }
 
@@ -143,7 +166,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, theme.PopupMotion()).MaterialFunc(theme.ControlMaterial).Children(func() {
 			ui.Text(func() string {
 				if n.leftCount > 0 {
-					return fmt.Sprintf("左侧还有 %d 个视频未播 · %d 秒后继续", n.leftCount, seconds.Get())
+					return fmt.Sprintf("前面还有 %d 个视频未播 · %d 秒后继续", n.leftCount, seconds.Get())
 				}
 				return fmt.Sprintf("%d 秒后播放", seconds.Get())
 			}).Style(theme.Caption, theme.Tabular, s.TextColor(p.Accent))

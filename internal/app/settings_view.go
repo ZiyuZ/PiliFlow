@@ -156,9 +156,11 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					floatSlider(a, p, "控制栏自动隐藏", "设置鼠标停止移动后，控制栏保持显示的时间", w.SliderInputOptions{Max: 15, Step: .5, Decimals: 1, Unit: "秒", ZeroLabel: "不自动隐藏"}, 1, func(c *store.Config) *float64 { return &c.Player.ControlsHideSec })
 				})
 				group("页面与排版", func() {
+					choice("标签页布局", "纵向布局将标签页放在左侧，页面导航移到顶部", []string{"横向", "纵向"}, []string{"horizontal", "vertical"}, func(c *store.Config) *string { return &c.Appearance.TabLayout })
+					toggle("显示标签页播放进度", "在每个视频标签底部显示观看进度，同时隐藏横向标签栏的滚动条", func(c *store.Config) *bool { return &c.Appearance.ShowTabProgress })
 					a.homeLayoutSettings(p)
 					a.railSettings(p)
-					toggle("再次点击侧边栏刷新", "再次点击当前页图标即可刷新。关闭后仅回到顶部。", func(c *store.Config) *bool { return &c.Navigation.RefreshOnRailReselect })
+					toggle("再次点击导航刷新", "再次点击当前页图标即可刷新。关闭后仅回到顶部。", func(c *store.Config) *bool { return &c.Navigation.RefreshOnRailReselect })
 					a.settingRow("界面缩放", "调整整个应用的显示比例", func() {
 						w.SegmentedControl(p, []string{"85%", "90%", "100%", "110%", "125%", "150%"}, func() int { return scaleIndex(a.cfg.Get().Appearance.UIScale) }, func(i int) { a.setScale(scales[i]) }, 330)
 					})
@@ -218,9 +220,9 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("后台打开反馈", "默认在封面上提示。没有封面时，在点击位置提示。", []string{"自动", "带文字", "仅标签栏"}, []string{"auto", "text", "tabs"}, func(c *store.Config) *string { return &c.Navigation.BackgroundFeedback })
 				})
 				group("标签页与窗口", func() {
-					choice("新标签页位置", "", []string{"标签栏末尾", "当前页右侧"}, []string{"end", "right"}, func(c *store.Config) *string { return &c.Navigation.NewTabPosition })
-					choice("关闭标签页后切换到", "", []string{"右侧标签页", "左侧标签页", "上次使用的标签页"}, []string{"right", "left", "recent"}, func(c *store.Config) *string { return &c.Navigation.CloseFocus })
-					toggle("播放时自动隐藏顶栏", "将鼠标移到窗口顶部即可显示标签页", func(c *store.Config) *bool { return &c.Navigation.AutoHideTitleBarInVideo })
+					choice("新标签页位置", "", []string{"标签栏末尾", "当前页之后"}, []string{"end", "right"}, func(c *store.Config) *string { return &c.Navigation.NewTabPosition })
+					choice("关闭标签页后切换到", "", []string{"下一个标签页", "上一个标签页", "上次使用的标签页"}, []string{"right", "left", "recent"}, func(c *store.Config) *string { return &c.Navigation.CloseFocus })
+					toggle("播放时自动隐藏顶栏", "将鼠标移到窗口顶部即可显示顶栏", func(c *store.Config) *bool { return &c.Navigation.AutoHideTitleBarInVideo })
 					toggle("播放时自动隐藏侧边栏", "将鼠标移到窗口左侧即可显示侧边栏", func(c *store.Config) *bool { return &c.Navigation.AutoHideRailInVideo })
 					choice("关闭窗口时", "托盘不可用时直接退出", []string{"直接退出", "最小化到托盘"}, []string{"quit", "tray"}, func(c *store.Config) *string { return &c.Navigation.CloseBehavior })
 				})
@@ -229,7 +231,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				group("播放结束后", func() {
 					toggle("播完退出全屏", "没有下一条可播视频且未开启单曲循环时退出全屏", func(c *store.Config) *bool { return &c.Player.ExitFullscreen })
 
-					choice("自动播放下一个视频", "队列和右侧标签页播完后，等 5 秒再接着播放左侧未开始的视频。「推荐连播」还会继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
+					choice("自动播放下一个视频", "队列和后续标签页播完后，等 5 秒再播放前面未开始的视频。「推荐连播」还会继续播放相关视频。", []string{"关闭", "顺序连播", "推荐连播"}, []string{"off", "queue", "related"}, func(c *store.Config) *string { return &c.Player.AutoPlayNext })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.AutoPlayNext != "off" }, func() {
 						choice("连播时如何处理上一标签页", "仅在自动切换标签页时生效。选「3 秒后关闭」时，提前切回可保留该页。", []string{"立即关闭", "3 秒后关闭", "保留"}, []string{"close", "delay", "keep"}, func(c *store.Config) *string { return &c.Player.PreviousTabOnAdvance })
 					})

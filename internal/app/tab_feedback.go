@@ -111,7 +111,7 @@ func (a *App) backgroundCue(p theme.Palette, hidden func() bool) {
 			label = fmt.Sprintf("已在后台打开 %d 个标签页", cue.added)
 		}
 		// When the strip is hidden the small icon alone lacks context.
-		text := mode == "text" || cue.added != 1 || ui.Untrack(hidden) && !a.top.Peek()
+		text := mode == "text" || cue.added != 1 || ui.Untrack(hidden)
 		duration := 580 * time.Millisecond
 		if text || cue.cover != "" {
 			duration = 900 * time.Millisecond
@@ -170,5 +170,78 @@ func (a *App) backgroundCue(p theme.Palette, hidden func() bool) {
 				}
 			})
 		})
+	})
+}
+
+// The playback position is the only bar on a tab. Inactive videos use their
+// saved position. Only the playing tab subscribes to player checkpoints.
+func (a *App) tabProgress(p theme.Palette, id tabs.TabID, closing func() bool) {
+	bar := ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Bottom(1), s.Left(7), s.Right(7), s.Height(2))
+	size := bar.Size()
+	var pixels int
+	ui.Watch(func() int {
+		if closing() {
+			return 0
+		}
+		t, ok := a.tabs.TabByID(id)
+		if !ok || t.Video == nil || t.Video.IsLive {
+			return 0
+		}
+		v := t.Video
+		fraction := watchedFraction(v.PositionSec, v.DurationSec)
+		if a.tabs.PlayingID.Get() == id && a.ctrl.Duration.Get() > 0 {
+			fraction = watchedFraction(a.ctrl.Progress.Get().Seconds(), a.ctrl.Duration.Get().Seconds())
+		} else if a.tabFinished(t) {
+			fraction = 1
+		}
+		if fraction <= 0 {
+			return 0
+		}
+		return max(1, int(fraction*size.Get().Width+.5))
+	}, func(value, _ int) { pixels = value; bar.Repaint() })
+	bar.Draw(func(b *ui.Painter, r ui.Rect) {
+		if pixels <= 0 {
+			return
+		}
+		b.Fill(r, p.Hairline, 1)
+		r.W = min(r.W, float32(pixels))
+		b.Fill(r, p.Accent, 1)
+	})
+}
+
+// The whole tab warms up with the timer. Keep playback bars, unread counts
+// and the close warning visually distinct, including after a layout change.
+func (a *App) tabCloseFeedback(p theme.Palette, id tabs.TabID, compact func() bool) {
+	ui.DynamicOn(func() time.Time { return a.pendingTabClose.Get()[id].deadline }, func(deadline time.Time) {
+		if deadline.IsZero() {
+			return
+		}
+		early, late, ink := s.Hex("#FFF0CC"), s.Hex("#FFBF87"), s.Hex("#853A08")
+		if p.Dark {
+			early, late, ink = s.Hex("#42351F"), s.Hex("#78391D"), s.Hex("#FFD398")
+		}
+		reduced := theme.ReduceMotion.Peek()
+		ui.Box().IgnoreInput(true).Label("即将自动关闭，切回此页可取消").Style(
+			s.Position(s.Absolute), s.Insets(0), theme.FadeMotion()).Draw(func(b *ui.Painter, r ui.Rect) {
+			phase := float32(.65)
+			if !reduced && !b.ReduceMotion() {
+				left := deadline.Sub(b.Now())
+				phase = 1 - min(1, max(0, float32(left)/float32(tabCloseDelay)))
+				if left > 0 {
+					b.AnimationFrameRate(20)
+				}
+			}
+			b.FillGradient(r, ui.LinearGradient{Angle: 100, From: early.Mix(late, .72*phase), To: early.Mix(late, .35+.65*phase)}, theme.RadiusSM)
+		})
+		// Share the close button's space without changing title wrapping.
+		top := float32(7)
+		if compact != nil {
+			top = 15
+		}
+		icon := ui.Icon(w.Hourglass).IgnoreInput(true).Style(theme.HintMotion(), s.Position(s.Absolute),
+			s.Top(top), s.Right(7), s.Size(16), s.TextColor(ink), s.GroupHover(s.Opacity(0)))
+		if compact != nil {
+			icon.Style(s.When(compact, s.Opacity(0)))
+		}
 	})
 }

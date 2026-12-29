@@ -17,7 +17,7 @@ type queueController struct {
 	continuousVideos       []tabs.VideoSnapshot
 	wheelUntil             time.Time
 	nextLoad               *nextLoad // owned only during the countdown's play command
-	pendingTabClose        map[tabs.TabID]func()
+	pendingTabClose        *ui.Signal[map[tabs.TabID]tabCloseTimer]
 	watchLaterCount        *ui.Signal[int]
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
@@ -42,7 +42,7 @@ type queueController struct {
 
 func newQueueController() queueController {
 	return queueController{
-		pendingTabClose: make(map[tabs.TabID]func()),
+		pendingTabClose: ui.NewSignalFunc(make(map[tabs.TabID]tabCloseTimer), nil),
 		watchLaterCount: ui.NewSignal(-1),
 		watchLater:      ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
 		queue:           ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
