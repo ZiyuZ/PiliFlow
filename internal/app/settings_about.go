@@ -70,6 +70,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 		revision++
 		key := revision
 		if clear {
+			a.imageCache.Clear()
 			busy.Set(true)
 		}
 		go func() {
@@ -91,7 +92,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 	}
 	scan(false)
 	group("缓存与数据", func() {
-		a.settingRow("封面图片缓存", "清除本地缓存后按需重新下载图片", func() {
+		a.settingRow("图片缓存", "显示磁盘占用，清理时同时释放查看器缓存", func() {
 			ui.Text(size.Get).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextSecondary))
 			ui.Button("清理缓存").Disabled(busy.Get).OnClick(func() { scan(true) })
 		})

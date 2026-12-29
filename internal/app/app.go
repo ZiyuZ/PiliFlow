@@ -13,6 +13,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -80,6 +81,7 @@ type App struct {
 	compiledFilter        *ui.Signal[*filter.Engine]
 	article               *ui.Signal[bili.LinkTarget]
 	imageLightbox         *ui.Signal[lightboxState]
+	imageCache            w.ImageViewerCache
 	settingsPage          *ui.Signal[int]
 	settingTarget         *ui.Signal[settingHit]
 	danmakuFonts          *ui.Signal[[]string]

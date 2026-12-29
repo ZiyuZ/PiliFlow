@@ -62,7 +62,7 @@ func (a *App) lightboxDialog(_ theme.Palette) {
 			a.imageLightbox.Set(lightboxState{})
 		}
 	})
-	w.ImageViewer(open, func() w.ImageViewerOptions {
+	w.ImageViewer(open, &a.imageCache, func() w.ImageViewerOptions {
 		state := a.imageLightbox.Peek()
 		urls := make([]string, len(state.pics))
 		for i, raw := range state.pics {

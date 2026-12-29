@@ -28,7 +28,7 @@ type ImageViewerOptions struct {
 
 type imageViewer struct {
 	ImageViewerOptions
-	cache               viewerCache
+	session             viewerSession
 	host                *ui.Context
 	index               *ui.Signal[int]
 	image               *ui.Signal[*viewerImage]
@@ -43,7 +43,7 @@ type imageViewer struct {
 }
 
 // ImageViewer is a window-wide modal. The options are read afresh on each open.
-func ImageViewer(open *ui.Signal[bool], options func() ImageViewerOptions) {
+func ImageViewer(open *ui.Signal[bool], cache *ImageViewerCache, options func() ImageViewerOptions) {
 	ui.DialogBase(open, func(back, panel ui.Element) {
 		opts := options()
 		if len(opts.Images) == 0 || opts.Load == nil {
@@ -51,9 +51,9 @@ func ImageViewer(open *ui.Signal[bool], options func() ImageViewerOptions) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		v := &imageViewer{ImageViewerOptions: opts, host: ui.Current(),
-			cache: viewerCache{ctx: ctx, load: opts.Load, requests: make(map[string]*imageRequest), decoder: make(chan struct{}, 1)},
-			index: ui.NewSignal(max(0, min(opts.Index, len(opts.Images)-1))),
-			image: ui.NewSignal((*viewerImage)(nil)), message: ui.NewSignal(""),
+			session: viewerSession{cache: cache, ctx: ctx, load: opts.Load, requests: make(map[string]*imageRequest), decoder: make(chan struct{}, 1)},
+			index:   ui.NewSignal(max(0, min(opts.Index, len(opts.Images)-1))),
+			image:   ui.NewSignal((*viewerImage)(nil)), message: ui.NewSignal(""),
 			original:  ui.NewSignalFunc([]byte(nil), nil),
 			transform: ui.NewSignal(imageTransform{}), visible: ui.NewSignal(true),
 			close: func() { open.Set(false) },
@@ -61,12 +61,11 @@ func ImageViewer(open *ui.Signal[bool], options func() ImageViewerOptions) {
 		back.Style(s.Background(s.Hex("#101116")))
 		panel.Label("图片预览").Style(theme.FadeMotion(), s.Size(s.Fill), s.Overflow(s.Clip), s.TextColor(theme.OnDark.Text)).
 			OnPointerMove(func(_, _ float32) { v.wake() }).OnClick(v.close)
+		v.load()
 		v.canvas()
 		v.shortcuts()
 		ui.Show(v.visible.Get, v.controls)
-		start := v.host.After(0, func() { v.load() })
 		ui.OnCleanup(func() {
-			start()
 			cancel()
 			if v.stopLoad != nil {
 				v.stopLoad()
@@ -74,7 +73,9 @@ func ImageViewer(open *ui.Signal[bool], options func() ImageViewerOptions) {
 			if v.hide != nil {
 				v.hide()
 			}
-			clear(v.cache.requests)
+			// Return the displayed picture last so it has eviction priority.
+			v.session.keep(v.Images[v.index.Peek()])
+			v.session.keep()
 		})
 	})
 }
@@ -84,19 +85,33 @@ func (v *imageViewer) load() {
 		v.stopLoad()
 	}
 	v.dragging = false
-	v.image.Set(nil)
-	v.original.Set(nil)
 	v.transform.Set(imageTransform{})
 	v.message.Set("")
 	i, n := v.index.Peek(), len(v.Images)
 	raw, prev, next := v.Images[i], v.Images[(i+n-1)%n], v.Images[(i+1)%n]
-	v.cache.keep(raw, prev, next)
-	r := v.cache.request(raw)
-	ctx, cancel := context.WithCancel(v.cache.ctx)
+	r := v.session.request(raw)
+	v.session.keep(raw, prev, next)
+	show := func(img *viewerImage) {
+		v.original.Set(r.data)
+		v.image.Set(img)
+		v.wake()
+		for _, url := range []string{prev, next} {
+			if url != "" && url != raw {
+				v.session.request(url)
+			}
+		}
+	}
+	if r.preview != nil {
+		show(r.preview)
+		return
+	}
+	v.image.Set(nil)
+	v.original.Set(nil)
+	ctx, cancel := context.WithCancel(v.session.ctx)
 	v.stopLoad = cancel
 	v.wake()
 	go func() {
-		img, err := v.cache.decode(ctx, r)
+		img, err := v.session.decode(ctx, r)
 		if ctx.Err() != nil {
 			return
 		}
@@ -104,26 +119,20 @@ func (v *imageViewer) load() {
 			if ctx.Err() != nil {
 				return
 			}
-			// Saving the source still works if the preview decoder cannot display it.
-			v.original.Set(r.data)
 			if err != nil {
+				// Saving the source still works if the preview decoder cannot display it.
+				v.original.Set(r.data)
 				if len(r.data) > 0 {
 					v.message.Set("无法预览此图片，可保存原图或在浏览器中打开")
 				} else {
 					v.message.Set("图片加载失败")
 				}
 				r.cancel()
-				delete(v.cache.requests, raw)
+				delete(v.session.requests, raw)
 				return
 			}
-			v.image.Set(img)
-			v.wake()
-			// Give the active picture priority, then warm only its neighbors.
-			for _, url := range []string{prev, next} {
-				if url != "" && url != raw {
-					v.cache.request(url)
-				}
-			}
+			r.preview = img
+			show(img)
 		})
 	}()
 }
@@ -413,17 +422,7 @@ func (v *imageViewer) controls() {
 			}
 			if v.SaveAll != nil && len(v.Images) > 1 {
 				IconButton(viewerSaveAll, "批量保存原图", func() {
-					cached := map[string][]byte{}
-					for key, r := range v.cache.requests {
-						select {
-						case <-r.done:
-							if r.err == nil {
-								cached[key] = r.data
-							}
-						default:
-						}
-					}
-					v.SaveAll(v.Images, cached)
+					v.SaveAll(v.Images, v.session.originals(v.Images))
 				}, button)
 			}
 			if v.External != nil {
