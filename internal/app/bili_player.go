@@ -737,6 +737,43 @@ func (a *App) heartbeat(b *playback, flush bool) {
 	}()
 }
 
+// Reload only the selected mirrors. Keep the existing tracks, session,
+// playback intent and timeline, including a paused playhead.
+func (a *App) loadRoute(b *playback, pos time.Duration) error {
+	src := a.ctrl.Source.Peek()
+	if len(b.videoURLs) > 0 {
+		src.PathOrURL = b.videoURLs[b.videoIdx]
+	}
+	if len(b.audioURLs) > 0 {
+		src.AudioURL = b.audioURLs[b.audioIdx]
+	}
+	if b.isLive() {
+		pos = 0
+	}
+	src.StartAt = pos
+	err := a.loadMedia(b.id, src)
+	if err == nil {
+		b.loadedAt = time.Now()
+	}
+	b.stream.Set(&streamInfo{options: b.qualities, label: b.stream.Peek().label, err: err})
+	return err
+}
+
+func (a *App) switchRoute(b *playback, st *streamInfo, video, audio int) {
+	if a.live.Peek() != b || b.ctx.Err() != nil || b.stream.Peek() != st || b.recovering ||
+		a.tabs.PlayingID.Peek() != b.id || video == b.videoIdx && audio == b.audioIdx {
+		return
+	}
+	a.rememberEnd(b.id)
+	b.videoIdx, b.audioIdx = video, audio
+	b.recovering = true
+	err := a.loadRoute(b, a.ctrl.Position.Peek())
+	b.recovering = false
+	if err != nil {
+		a.recoverStream(b, a.loadPart)
+	}
+}
+
 // A synchronous Load error may leave Status unchanged, so exhaust failed
 // loads here instead of waiting for another Error transition.
 func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)) {
@@ -757,20 +794,12 @@ func (a *App) recoverStream(b *playback, load func(*playback, int, float64, int)
 	for !expired && (!audioStream && b.videoIdx+1 < len(b.videoURLs) || b.audioIdx+1 < len(b.audioURLs)) {
 		if !audioStream && b.videoIdx+1 < len(b.videoURLs) {
 			b.videoIdx++
-			src.PathOrURL = b.videoURLs[b.videoIdx]
 		} else if b.audioIdx+1 < len(b.audioURLs) {
 			b.audioIdx++
-			src.AudioURL = b.audioURLs[b.audioIdx]
 		}
-		if b.isLive() {
-			pos = 0
-		}
-		src.StartAt = pos
-		if err := a.loadMedia(b.id, src); err == nil {
+		if err := a.loadRoute(b, pos); err == nil {
 			b.recovering = false
-			b.loadedAt = time.Now()
-			b.stream.Set(&streamInfo{options: b.qualities, label: b.stream.Peek().label})
-			a.toast("主线路异常，已自动切换备用线路")
+			a.toast("当前线路异常，已自动切换备用线路")
 			return
 		}
 	}

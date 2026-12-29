@@ -204,6 +204,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 		} else if onlineID(v) != "" {
 			m.Item("重新加载视频", ui.ShortcutText(ui.Ctrl, ui.KeyR)).OnClick(a.reloadActive)
 		}
+		a.routeMenu(m, id)
 		if !v.IsLive {
 			m.Submenu("播放倍速", a.speedMenu)
 			m.Submenu("A-B 区间循环", a.rangeMenu)

@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -235,6 +237,7 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 				quality.Tooltip(st.label)
 			}
 			w.MenuButton(quality, func(m *w.Menu) {
+				a.routeMenu(m, id)
 				if b.isVOD() && len(b.vod.audioTracks) > 1 {
 					m.Submenu("音轨", a.trackMenu(b, st))
 					m.Separator()
@@ -255,6 +258,46 @@ func (a *App) streamControls(id tabs.TabID, p theme.Palette, small bool) {
 				ui.Text(label).Style(theme.Caption, s.MaxLines(1))
 			})
 		})
+	})
+}
+
+func (a *App) routeMenu(m *w.Menu, id tabs.TabID) {
+	b := a.live.Peek()
+	if b == nil || b.id != id {
+		return
+	}
+	st := b.stream.Peek()
+	video := len(b.videoURLs) > 1 && !(a.audioMode.Peek() && len(b.audioURLs) > 0)
+	audio := len(b.audioURLs) > 1
+	if st == nil || st.err != nil || !video && !audio {
+		return
+	}
+	m.Submenu("播放线路", func(m *w.Menu) {
+		group := func(prefix string, urls []string, current int, selectRoute func(int)) {
+			for i, raw := range urls {
+				label := prefix + "主线路"
+				if i > 0 {
+					label = prefix + "备用线路 " + strconv.Itoa(i)
+				}
+				item := m.Radio(label, i == current).OnClick(func() { selectRoute(i) })
+				if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+					item.Tooltip(u.Hostname())
+				}
+			}
+		}
+		if video {
+			prefix := ""
+			if audio {
+				prefix = "视频"
+			}
+			group(prefix, b.videoURLs, b.videoIdx, func(i int) { a.switchRoute(b, st, i, b.audioIdx) })
+		}
+		if audio {
+			if video {
+				m.Separator()
+			}
+			group("音频", b.audioURLs, b.audioIdx, func(i int) { a.switchRoute(b, st, b.videoIdx, i) })
+		}
 	})
 }
 

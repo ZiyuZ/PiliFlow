@@ -130,6 +130,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	p := ui.Untrack(theme.ResolveCinema)
 	ctx := ui.Current()
 	recent, hover := ui.NewSignal(true), ui.NewSignal(false)
+	anchor := a.pointer
 	var cancel func()
 	wake := func() {
 		if cancel != nil {
@@ -138,7 +139,10 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 		recent.Set(true)
 		cancel = nil
 		if sec := a.cfg.Peek().Player.ControlsHideSec; sec > 0 {
-			cancel = ctx.After(time.Duration(sec*float64(time.Second)), func() { recent.Set(false) })
+			cancel = ctx.After(time.Duration(sec*float64(time.Second)), func() {
+				anchor = a.pointer
+				recent.Set(false)
+			})
 		}
 	}
 	ui.OnCleanup(func() {
@@ -298,7 +302,14 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 	stage.OnPointerMove(func(x, y float32) {
 		bounds := stage.Bounds()
 		a.pointer = ui.Point{X: bounds.X + x, Y: bounds.Y + y}
-		wake()
+		// Measure net travel, so slow movements count but jitter doesn't
+		// wake the controls or continually postpone their auto-hide timer.
+		const wakeDistance = 8
+		dx, dy := a.pointer.X-anchor.X, a.pointer.Y-anchor.Y
+		if dx*dx+dy*dy >= wakeDistance*wakeDistance {
+			anchor = a.pointer
+			wake()
+		}
 		if !a.cfg.Peek().Player.DrawerHoverReveal || a.video(id).DrawerOpen || bounds.W <= 0 {
 			atEdge.Set(false)
 			return
@@ -438,7 +449,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 			diagnosticsPanel(p, a.ctrl, theme.ControlMaterial, func() { a.diag.Set(false) })
 		})
 		ui.Show(func() bool { return !a.audioMode.Get() }, func() {
-			trigger := ui.Box().IgnoreInput(open).AccessHidden(open)
+			trigger := ui.Box().IgnoreInput(func() bool { return open() || hidden() }).AccessHidden(open)
 			trigger.Style(s.Position(s.Absolute), s.Right(18), s.Top(s.Percent(50)), s.Y(-20),
 				s.When(func() bool { return open() || hidden() && !trigger.FocusWithin() }, s.Opacity(0), s.X(10)), chromeMotion()).Children(func() {
 				w.IconButton(w.PanelRight, "切换右侧抽屉", toggle, s.Size(40), s.Radius(theme.RadiusPill), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, s.Hover(s.Background(p.DrawerSurface), s.TextColor(p.Accent))).MaterialFunc(theme.ControlMaterial).OnHover(hover.Set).OnPointer(cancelOnPress)
@@ -449,7 +460,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark bool) {
 					return s.Transform{X: layoutBar.Get().x, Scale: 1}
 				}),
 				ui.Animate(ui.Untrack(theme.TransitionVideoBar))).Children(func() {
-				bar := ui.Column().Label("播放控制栏").OnPointer(blockStage).Style(s.Width(s.Fill),
+				bar := ui.Column().Label("播放控制栏").IgnoreInput(hidden).OnPointer(blockStage).Style(s.Width(s.Fill),
 					s.MaxWidth(func() float32 { return layoutBar.Get().width }),
 					s.Padding(8, 14, 10), s.When(func() bool { return layoutBar.Get().width < 510 }, s.Padding(8, 8, 10)),
 					s.Radius(theme.RadiusLG),
