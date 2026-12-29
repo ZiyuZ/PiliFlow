@@ -135,12 +135,13 @@ func RemoveSearchHistory(list []string, query string) []string {
 
 // SessionTab deliberately excludes playback sources and temporary cover URLs.
 type SessionTab struct {
-	ID    string        `json:"id"`
-	Kind  string        `json:"kind"`
-	Title string        `json:"title"`
-	Query string        `json:"query,omitempty"`
-	Video *SessionVideo `json:"video,omitempty"`
-	User  *SessionUser  `json:"user,omitempty"`
+	AudioOnly bool          `json:"audio_only,omitempty"`
+	ID        string        `json:"id"`
+	Kind      string        `json:"kind"`
+	Title     string        `json:"title"`
+	Query     string        `json:"query,omitempty"`
+	Video     *SessionVideo `json:"video,omitempty"`
+	User      *SessionUser  `json:"user,omitempty"`
 }
 type SessionUser struct {
 	MID  int64  `json:"mid"`

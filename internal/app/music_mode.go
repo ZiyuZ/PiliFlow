@@ -52,6 +52,14 @@ func (a *App) cycleLoop() {
 	})
 }
 
+func (a *App) modeTab() tabs.TabID {
+	if id := a.tabs.PlayingID.Get(); id != "" {
+		return id
+	}
+	// A restored tab can be visible before the user resumes playback.
+	return a.tabs.ActiveID.Get()
+}
+
 func (a *App) toggleAudio() { a.setAudio(!a.audioMode.Peek()) }
 
 func (a *App) setAudio(on bool) {
@@ -60,7 +68,7 @@ func (a *App) setAudio(on bool) {
 	} else {
 		a.chapterLoop.Set(-1)
 	}
-	a.audioMode.Set(on)
+	a.tabs.SetAudioOnly(a.modeTab(), on)
 	a.ctrl.SetAudioOnly(a.backgroundAudio())
 }
 
@@ -289,8 +297,10 @@ func (a *App) audioQueue(sec tabs.BrowseSection) {
 	}
 	if len(videos) > 0 {
 		a.setQueue(sections[sec].title, videos)
-		a.setAudio(true)
-		a.playQueued(videos[0], false)
+		a.queueAudio = true
+		id := a.openVideoTab(videos[0])
+		a.tabs.SetAudioOnly(id, true)
+		a.playQueueTab(id, false)
 	} else {
 		a.toast("暂无可播放的视频")
 	}

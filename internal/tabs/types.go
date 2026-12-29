@@ -67,11 +67,12 @@ type UserSnapshot struct {
 	Sign, Sort string
 }
 type Tab struct {
-	Sequence bool // Only the live continuous-view tab owns the temporary list.
-	ID       TabID
-	Kind     TabKind
-	Title    string
-	Pinned   bool
-	Video    *VideoSnapshot
-	User     *UserSnapshot
+	Sequence  bool // Only the live continuous-view tab owns the temporary list.
+	AudioOnly bool // Explicit mode, independent of background playback policy.
+	ID        TabID
+	Kind      TabKind
+	Title     string
+	Pinned    bool
+	Video     *VideoSnapshot
+	User      *UserSnapshot
 }

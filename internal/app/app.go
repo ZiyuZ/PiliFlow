@@ -52,7 +52,7 @@ type App struct {
 	feedController
 	queueController
 	desktopController
-	audioMode                    *ui.Signal[bool]
+	audioMode                    *ui.Memo[bool]
 	chapterLoop                  *ui.Signal[int]
 	sleepTimer                   *ui.Signal[int]
 	sleepStop                    bool
@@ -146,7 +146,10 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a.post = mygo.RunOnMain
 	a.toast = func(string) {}
 	a.cfgSaver = store.NewConfigSaver(path, 0, func(err error) { a.post(func() { a.toast("保存配置失败 · " + err.Error()) }) })
-	a.audioMode = ui.NewSignal(false)
+	a.audioMode = ui.NewMemo(func() bool {
+		t, _ := m.TabByID(a.modeTab())
+		return t.AudioOnly
+	})
 	a.chapterLoop = ui.NewSignal(-1)
 	a.sleepTimer = ui.NewSignal(0)
 	a.loopRange = ui.NewSignal(loopRange{})
@@ -429,6 +432,9 @@ func (a *App) activate(id tabs.TabID) {
 		return
 	}
 	a.tabs.Activate(id)
+	if t.AudioOnly && a.pipOpen.Peek() {
+		a.closePip()
+	}
 	// Wait for the DLL before dispatching a real source.
 	if m := a.mpvSetup; m != nil && m.missing.Peek() {
 		a.openMPVManager()

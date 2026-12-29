@@ -22,6 +22,7 @@ type queueController struct {
 	queue                  *ui.Signal[[]tabs.VideoSnapshot]
 	queueSource, queueSort *ui.Signal[string]
 	queueOriginal          []tabs.VideoSnapshot
+	queueAudio             bool
 	savedQueue             *store.SavedQueue
 	shuffleOrder           []int
 	shuffleCurrent         string
@@ -86,6 +87,7 @@ func (a *App) startDynamicQueue() {
 func (a *queueController) setQueue(source string, videos []tabs.VideoSnapshot) {
 	a.resetShuffle()
 	a.savedQueue = nil
+	a.queueAudio = false
 	a.queueOriginal = videos
 	a.queueSource.Set(source)
 	a.queueSort.Set("default")
@@ -93,7 +95,15 @@ func (a *queueController) setQueue(source string, videos []tabs.VideoSnapshot) {
 }
 
 func (a *App) playQueued(v tabs.VideoSnapshot, open bool) {
+	startAudio := a.queueAudio && queueIndex(a.queue.Peek(), v.ID) >= 0 && !a.tabs.HasVideo(v)
 	id := a.openVideoTab(v)
+	if startAudio {
+		a.tabs.SetAudioOnly(id, true)
+	}
+	a.playQueueTab(id, open)
+}
+
+func (a *App) playQueueTab(id tabs.TabID, open bool) {
 	a.tabs.UpdateVideo(id, func(t *tabs.VideoSnapshot) {
 		t.DrawerTab = tabs.DrawerTabQueue
 		t.DrawerOpen = open

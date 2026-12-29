@@ -259,7 +259,7 @@ func TestPreparedFirstFrame(t *testing.T) {
 	if m == nil {
 		t.Fatal("no paused first frame")
 	}
-	c.ActivateSlot(source.ID)
+	c.ActivateSlot(source.ID, false)
 	if !c.PlayPrepared(source, m) {
 		m.Close()
 		t.Fatal("prepared slot rejected")

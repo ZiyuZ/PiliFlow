@@ -168,11 +168,10 @@ func (a *App) activatePlayback(id tabs.TabID, v tabs.VideoSnapshot) bool {
 	}
 	// Reserve first: a full pool can recycle its LRU engine instead of closing
 	// it just before another instance is needed.
-	warm := a.ctrl.ActivateSlot(string(id))
+	warm := a.ctrl.ActivateSlot(string(id), a.audioMode.Peek())
 	a.trimWarm(effectiveKeepAlive(a.cfg.Peek()) - 1)
 	if warm && ok {
 		a.live.Set(b)
-		a.ctrl.SetAudioOnly(a.audioMode.Peek())
 		a.syncLoop()
 		a.restorePlay(id)
 		return true

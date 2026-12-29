@@ -35,6 +35,7 @@ func (m *Manager) ExportSessionOptions(incognito bool) store.SessionSnapshot {
 		}
 		item := store.SessionTab{ID: string(t.ID), Kind: string(t.Kind), Title: t.Title}
 		if v := t.Video; v != nil {
+			item.AudioOnly = t.AudioOnly
 			item.Video = &store.SessionVideo{SeasonID: v.SeasonID, EpisodeID: v.EpisodeID, ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, AuthorMID: v.AuthorMID, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
 			if !strings.Contains(v.LocalPath, "://") {
 				item.Video.LocalPath = v.LocalPath
@@ -65,6 +66,7 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 		t := Tab{ID: id, Kind: TabKind(item.Kind), Title: item.Title}
 		switch t.Kind {
 		case KindVideo:
+			t.AudioOnly = item.AudioOnly
 			v := item.Video
 			if v == nil {
 				continue

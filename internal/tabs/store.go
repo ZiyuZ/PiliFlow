@@ -333,6 +333,18 @@ func (m *Manager) SetPlaying(id TabID) {
 	}
 }
 func (m *Manager) ClearPlaying() { m.PlayingID.Set("") }
+
+func (m *Manager) SetAudioOnly(id TabID, on bool) {
+	list := m.Tabs.Peek()
+	i := indexOf(list, id)
+	if i < 0 || list[i].Video == nil || list[i].AudioOnly == on {
+		return
+	}
+	list = slices.Clone(list)
+	list[i].AudioOnly = on
+	m.Tabs.Set(list)
+}
+
 func (m *Manager) UpdateVideo(id TabID, fn func(*VideoSnapshot)) {
 	list := m.Tabs.Peek()
 	i := indexOf(list, id)

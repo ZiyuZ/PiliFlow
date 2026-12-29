@@ -53,11 +53,11 @@ func TestReactivateCurrentSlotPreservesIntent(t *testing.T) {
 	if err := c.Load(poolVOD("same", time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if !c.ActivateSlot("same") || c.Status.Peek() != Playing || !c.playing {
+	if !c.ActivateSlot("same", false) || c.Status.Peek() != Playing || !c.playing {
 		t.Fatal(c.Status.Peek())
 	}
 	c.Pause()
-	if !c.ActivateSlot("same") || c.Status.Peek() != Paused || c.playing {
+	if !c.ActivateSlot("same", false) || c.Status.Peek() != Paused || c.playing {
 		t.Fatal(c.Status.Peek())
 	}
 }

@@ -386,7 +386,7 @@ func (c *Controller) Screenshot(path string) error {
 }
 
 // ActivateSlot reports whether key was already loaded in the pool.
-func (c *Controller) ActivateSlot(key string) bool {
+func (c *Controller) ActivateSlot(key string, audioOnly bool) bool {
 	if c.closed {
 		return false
 	}
@@ -395,9 +395,14 @@ func (c *Controller) ActivateSlot(key string) bool {
 		return false
 	}
 	if pool.active != nil && key != "" && pool.active.key == key && pool.active.loaded {
+		c.SetAudioOnly(audioOnly)
 		c.syncState(true)
 		return true
 	}
+	// Attach the incoming engine in its own mode. Changing the outgoing
+	// engine first can reopen a parked audio stream as a full video.
+	pool.audioOnly = audioOnly
+	c.AudioOnly.Set(audioOnly)
 	if pool.Activate(key) {
 		c.Source.Set(pool.ActiveSource())
 		c.loaded = true

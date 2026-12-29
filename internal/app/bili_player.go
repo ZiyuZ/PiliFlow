@@ -100,7 +100,7 @@ func (a *App) reloadActive() {
 		a.activate(id)
 		return
 	}
-	a.ctrl.ActivateSlot(string(id))
+	a.ctrl.ActivateSlot(string(id), a.audioMode.Peek())
 	if a.prepareColdSlot(id) {
 		return
 	}
