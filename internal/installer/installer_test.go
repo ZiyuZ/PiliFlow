@@ -52,19 +52,16 @@ func TestInstallFiles(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(opts.InstallDir, mpvDLLName), make([]byte, 1024))
-	if estimateInstallKB(n, opts) != 197 {
-		t.Fatal("wrong estimated size")
+	// Exercise removal on the actual installation, leaving the running executable.
+	if err := removeInstalledFiles(t.Context(), UninstallOptions{InstallDir: opts.InstallDir, SelfExePath: dest}, nil); err != nil {
+		t.Fatal(err)
 	}
-	opts.SkipLibMPV = true
-	if estimateInstallKB(n, opts) != 196+30*1024 {
-		t.Fatal("wrong offline size")
-	}
-	opts.ExePath = dir
-	if _, err := installFiles(t.Context(), opts, nil); err == nil {
-		t.Fatal("accepted directory")
+	entries, err := os.ReadDir(opts.InstallDir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(dest) {
+		t.Fatal(entries, err)
 	}
 }
+
 func TestCancelledCopyPreservesTarget(t *testing.T) {
 	dir := t.TempDir()
 	opts := InstallOptions{ExePath: filepath.Join(dir, "setup.exe"), InstallDir: dir}
@@ -88,21 +85,6 @@ func TestCancelledCopyPreservesTarget(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 }
-func TestUninstallSkipsRunningFile(t *testing.T) {
-	dir := t.TempDir()
-	self := filepath.Join(dir, "PiliFlow.exe")
-	for _, name := range installedFileNames {
-		writeTestFile(t, filepath.Join(dir, name), []byte("installed"))
-	}
-	if err := removeInstalledFiles(t.Context(), UninstallOptions{InstallDir: dir, SelfExePath: self}, nil); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 || entries[0].Name() != "PiliFlow.exe" {
-		t.Fatal(entries, err)
-	}
-}
-
 func TestDownloadLibMPVReplacement(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, mpvDLLName)

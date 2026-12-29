@@ -47,7 +47,6 @@ type MockEngine struct {
 	delivered    bool
 	dirty        bool
 	lastRendered time.Duration
-	rendered     uint64
 
 	wantPlay  bool
 	anchor    time.Time
@@ -154,7 +153,6 @@ func (e *MockEngine) load(src MediaSource) error {
 	e.delivered = false
 	e.dirty = false
 	e.lastRendered = src.StartAt
-	e.rendered = 0
 	e.anchor = now
 	e.anchorPos = src.StartAt
 	e.wantPlay = false
@@ -163,7 +161,6 @@ func (e *MockEngine) load(src MediaSource) error {
 		canvas.render(bufs[0], float32(src.StartAt.Seconds()))
 		e.shown = 0
 		e.pictureReady = true
-		e.rendered = 1
 	}
 	wake := e.wake
 	e.mu.Unlock()
@@ -311,7 +308,6 @@ func (e *MockEngine) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	e.delivered = true
 	e.dirty = false
 	e.lastRendered = pos
-	e.rendered++
 
 	pic := video.PictureBGRA(e.bufs[e.shown], e.stride, e.w, e.h)
 	fn := e.onFrame

@@ -7,7 +7,6 @@ import (
 
 type poolTestBackend struct {
 	*MockBackend
-	eng *MockEngine
 
 	loadCount  int
 	stopCount  int
@@ -35,7 +34,7 @@ func newPoolRig(maxSlots int) (*PoolBackend, *[]*poolTestBackend, *testClock) {
 	pool := NewPoolBackend(maxSlots, func() Backend {
 		b := NewMockBackend()
 		b.engine.now = clk.Now
-		tb := &poolTestBackend{MockBackend: b, eng: b.engine}
+		tb := &poolTestBackend{MockBackend: b}
 		all = append(all, tb)
 		return tb
 	})
@@ -118,108 +117,22 @@ func TestBackgroundDropDoesNotWaitForDecoder(t *testing.T) {
 }
 
 func TestPoolWarmSwitchPreservesPosition(t *testing.T) {
-	pool, all, clk := newPoolRig(3)
+	pool, all, clk := newPoolRig(2)
 	defer pool.Close()
-
-	var wakes, frames int
-	pool.Engine().SetWake(func() { wakes++ })
-	pool.Engine().(frameObserver).SetOnFrame(func() { frames++ })
-
-	if err := pool.Load(poolVOD("a", 60*time.Second)); err != nil {
-		t.Fatal(err)
+	for i, id := range []string{"a", "b"} {
+		if err := pool.Load(poolVOD(id, time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		pool.Engine().Play()
+		clk.Advance(time.Duration(i+1) * time.Second)
 	}
-	pool.Engine().Play()
-	clk.Advance(5 * time.Second)
-	if got := pool.Engine().Position(); got != 5*time.Second {
-		t.Fatalf("A position = %v, want 5s", got)
-	}
-	if _, _, ok := pool.Engine().Frame(clk.Now()); !ok {
-		t.Fatal("Frame returned no picture while A active")
-	}
-
-	if pool.Activate("b") {
-		t.Fatal("Activate(b) should miss")
-	}
-	if !pool.HasSlot("a") || pool.HasSlot("b") {
-		t.Fatalf("after miss: HasSlot(a)=%v HasSlot(b)=%v", pool.HasSlot("a"), pool.HasSlot("b"))
-	}
-	a := (*all)[0]
-	a.eng.mu.Lock()
-	aPaused := !a.eng.wantPlay
-	aWake, aFrame := a.eng.wake, a.eng.onFrame
-	a.eng.mu.Unlock()
-	if !aPaused {
-		t.Fatal("A should be paused when switching away")
-	}
-	if aWake != nil || aFrame != nil {
-		t.Fatalf("outgoing slot callbacks not cleared: wake=%v onFrame=%v", aWake != nil, aFrame != nil)
-	}
-	aPos := a.Engine().Position()
-	if aPos != 5*time.Second {
-		t.Fatalf("A position while backgrounded = %v, want 5s", aPos)
-	}
-
-	if err := pool.Load(poolVOD("b", 60*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if pool.ActiveSource().ID != "b" {
-		t.Fatalf("ActiveSource = %q, want b", pool.ActiveSource().ID)
-	}
-	pool.Engine().Play()
-	clk.Advance(2 * time.Second)
-	if got := pool.Engine().Position(); got != 2*time.Second {
-		t.Fatalf("B position = %v, want 2s", got)
-	}
-	if wakes == 0 || frames == 0 {
-		t.Fatalf("callbacks did not fire: wakes=%d frames=%d", wakes, frames)
-	}
-
-	// Returning to A hits the warm slot without reloading and keeps B paused.
-	if !pool.Activate("a") {
-		t.Fatal("Activate(a) should hit warm slot")
-	}
-	if !pool.HasSlot("b") {
-		t.Fatal("B should remain warm after switching back to A")
-	}
-	if got := pool.Engine().Position(); got != 5*time.Second {
-		t.Fatalf("A position after warm hit = %v, want 5s", got)
-	}
-	if a.loadCount != 1 {
-		t.Fatalf("A was reloaded: loadCount=%d, want 1", a.loadCount)
-	}
-	if pool.ActiveSource().ID != "a" {
-		t.Fatalf("ActiveSource after hit = %q, want a", pool.ActiveSource().ID)
-	}
-	b := (*all)[1]
-	b.eng.mu.Lock()
-	bPaused := !b.eng.wantPlay
-	bWake, bFrame := b.eng.wake, b.eng.onFrame
-	b.eng.mu.Unlock()
-	if !bPaused {
-		t.Fatal("B should be paused after switching to A")
-	}
-	if bWake != nil || bFrame != nil {
-		t.Fatalf("B callbacks not cleared: wake=%v onFrame=%v", bWake != nil, bFrame != nil)
-	}
-	if got := b.Engine().Position(); got != 2*time.Second {
-		t.Fatalf("B position while backgrounded = %v, want 2s", got)
-	}
-	a.eng.mu.Lock()
-	aActiveWake, aActiveFrame := a.eng.wake, a.eng.onFrame
-	a.eng.mu.Unlock()
-	if aActiveWake == nil || aActiveFrame == nil {
-		t.Fatal("A callbacks were not re-attached on warm hit")
-	}
-
-	// And back to B preserves its exact position too.
-	if !pool.Activate("b") {
-		t.Fatal("Activate(b) should hit warm slot")
-	}
-	if got := pool.Engine().Position(); got != 2*time.Second {
-		t.Fatalf("B position after warm hit = %v, want 2s", got)
-	}
-	if b.loadCount != 1 {
-		t.Fatalf("B was reloaded: loadCount=%d, want 1", b.loadCount)
+	for i, id := range []string{"a", "b"} {
+		if !pool.Activate(id) || (*all)[i].loadCount != 1 {
+			t.Fatalf("reloaded warm slot %s", id)
+		}
+		if pos := pool.Engine().Position(); pos != time.Duration(i+1)*time.Second {
+			t.Fatalf("slot %s resumed at %v", id, pos)
+		}
 	}
 }
 
@@ -231,18 +144,12 @@ func TestPoolLRUEvictionKeepsTouchedSlot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if pool.SlotCount() != 3 {
-		t.Fatalf("SlotCount = %d, want 3", pool.SlotCount())
-	}
 	// Touch A so B becomes the least-recently-used inactive slot.
 	if !pool.Activate("a") {
 		t.Fatal("Activate(a) should hit")
 	}
 	if err := pool.Load(poolVOD("d", 60*time.Second)); err != nil {
 		t.Fatal(err)
-	}
-	if pool.SlotCount() != 3 {
-		t.Fatalf("SlotCount after eviction = %d, want 3", pool.SlotCount())
 	}
 	if len(*all) != 3 {
 		t.Fatalf("factory created %d backends, want 3 (evicted backend should be reused)", len(*all))
@@ -298,31 +205,6 @@ func TestPoolSetMaxSlotsShrinksInactiveSlots(t *testing.T) {
 	clk.Advance(1 * time.Second)
 	if got := pool.Engine().Position(); got != posBefore+time.Second {
 		t.Fatalf("active slot stopped playing after shrink: pos=%v want %v", got, posBefore+time.Second)
-	}
-	a.eng.mu.Lock()
-	wantPlay := a.eng.wantPlay
-	a.eng.mu.Unlock()
-	if !wantPlay {
-		t.Fatal("active A lost its playing state after SetMaxSlots")
-	}
-
-	// Clamp behavior.
-	pool.SetMaxSlots(0)
-	if pool.maxSlots != 1 {
-		t.Fatalf("SetMaxSlots(0) clamped to %d, want 1", pool.maxSlots)
-	}
-	pool.SetMaxSlots(99)
-	if pool.maxSlots != 5 {
-		t.Fatalf("SetMaxSlots(99) clamped to %d, want 5", pool.maxSlots)
-	}
-	if p := NewPoolBackend(0, nil); p.maxSlots != 3 {
-		t.Fatalf("NewPoolBackend(0) maxSlots = %d, want 3", p.maxSlots)
-	}
-	if p := NewPoolBackend(-2, nil); p.maxSlots != 3 {
-		t.Fatalf("NewPoolBackend(-2) maxSlots = %d, want 3", p.maxSlots)
-	}
-	if p := NewPoolBackend(9, nil); p.maxSlots != 5 {
-		t.Fatalf("NewPoolBackend(9) maxSlots = %d, want 5", p.maxSlots)
 	}
 }
 

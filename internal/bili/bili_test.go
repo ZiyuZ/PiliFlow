@@ -92,13 +92,23 @@ func TestDecodeDanmaku(t *testing.T) {
 
 func TestStreamSelection(t *testing.T) {
 	var d playData
-	err := json.Unmarshal([]byte(`{"accept_quality":[120,80],"accept_description":["4K","1080P"],"dash":{"video":[{"id":120,"baseUrl":"4k"},{"id":80,"base_url":"hevc","codecid":12},{"id":80,"baseUrl":"avc","codecs":"avc1","width":1920}],"audio":[{"baseUrl":"a","bandwidth":2},{"baseUrl":"b","bandwidth":3}]}}`), &d)
+	err := json.Unmarshal([]byte(`{"accept_quality":[120,80],"accept_description":["4K","1080P"],"dash":{"video":[{"id":120,"baseUrl":"4k"},{"id":80,"base_url":"hevc","codecid":12},{"id":80,"baseUrl":"avc","codecs":"avc1","width":1920}],"audio":[{"baseUrl":"a","bandwidth":2},{"baseUrl":"b","bandwidth":3}],"dolby":{"audio":[{"base_url":"//dolby","backup_url":["//backup"]}]},"flac":{"audio":{"baseUrl":"https://lossless"}}}}`), &d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s, err := d.stream(80, "auto")
 	if err != nil || s.VideoURL != "avc" || s.AudioURL != "b" || s.Width != 1920 || s.QualityLabel != "1080P" || len(s.Qualities) != 2 {
 		t.Fatal(s, err)
+	}
+	if s.SelectAudio("dolby") != "dolby" || len(s.AudioURLs) != 2 || s.AudioURLs[1] != "https://backup" {
+		t.Fatal(s)
+	}
+	if s.SelectAudio("flac") != "flac" || s.AudioURL != "https://lossless" {
+		t.Fatal(s)
+	}
+	s.AudioTracks = s.AudioTracks[:1]
+	if s.SelectAudio("flac") != "standard" || s.AudioURL != "b" {
+		t.Fatal(s)
 	}
 	if s, err = d.stream(64, "auto"); err != nil || s.VideoURL != "avc" {
 		t.Fatal(s, err)

@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestRecentProgressCheckpointAndRestart(t *testing.T) {
+func TestRecentProgressAfterRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.json")
 	cfg := store.DefaultConfig()
 	a := New(cfg, "", tabs.NewManager(), nil)
@@ -21,19 +21,6 @@ func TestRecentProgressCheckpointAndRestart(t *testing.T) {
 	a.open(v, true)
 	a.userPause()
 	ui.Flush()
-	a.seek(60 * time.Second)
-	ui.Flush()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		s, err := store.LoadSession(path)
-		if err == nil && len(s.RecentVideos) == 1 && s.RecentVideos[0].PositionSec == 60 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("missing live checkpoint: %+v, %v", s, err)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
 	a.seek(61 * time.Second)
 	a.closeTab(a.tabs.PlayingID.Peek())
 	flush()

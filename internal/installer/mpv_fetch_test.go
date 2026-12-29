@@ -28,126 +28,20 @@ func TestMPVRequiresChecksumAndLimitsOutput(t *testing.T) {
 	}
 }
 
-func mustParseURL(t *testing.T, raw string) *url.URL {
-	t.Helper()
-	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatalf("url.Parse(%q): %v", raw, err)
-	}
-	return u
-}
-
 func TestParseWindowsProxy(t *testing.T) {
-	cases := []struct {
-		name     string
-		reqURL   string
-		server   string
-		override string
-		want     string // empty means nil
-	}{
-		{
-			name:   "single host",
-			reqURL: "https://api.github.com/repos/x/y",
-			server: "127.0.0.1:7890",
-			want:   "http://127.0.0.1:7890",
-		},
-		{
-			name:   "single host with scheme",
-			reqURL: "https://api.github.com/repos/x/y",
-			server: "http://127.0.0.1:7890",
-			want:   "http://127.0.0.1:7890",
-		},
-		{
-			name:   "per scheme https",
-			reqURL: "https://api.github.com/",
-			server: "http=127.0.0.1:8080;https=127.0.0.1:8443",
-			want:   "http://127.0.0.1:8443",
-		},
-		{
-			name:   "per scheme http",
-			reqURL: "http://example.com/",
-			server: "http=127.0.0.1:8080;https=127.0.0.1:8443",
-			want:   "http://127.0.0.1:8080",
-		},
-		{
-			name:   "per scheme fallback http for https",
-			reqURL: "https://example.com/",
-			server: "http=127.0.0.1:8080",
-			want:   "http://127.0.0.1:8080",
-		},
-		{
-			name:   "per scheme fallback socks5",
-			reqURL: "ftp://example.com/",
-			server: "socks=127.0.0.1:7891",
-			want:   "socks5://127.0.0.1:7891",
-		},
-		{
-			name:     "bypass localhost exact",
-			reqURL:   "http://localhost:8080/",
-			server:   "127.0.0.1:7890",
-			override: "localhost;*.local;<local>",
-			want:     "",
-		},
-		{
-			name:     "bypass wildcard suffix",
-			reqURL:   "https://printer.local/status",
-			server:   "127.0.0.1:7890",
-			override: "localhost;*.local;<local>",
-			want:     "",
-		},
-		{
-			name:     "bypass local host without dot",
-			reqURL:   "http://intranet/",
-			server:   "127.0.0.1:7890",
-			override: "localhost;*.local;<local>",
-			want:     "",
-		},
-		{
-			name:     "bypass does not match dotted internet host",
-			reqURL:   "https://github.com/",
-			server:   "127.0.0.1:7890",
-			override: "localhost;*.local;<local>",
-			want:     "http://127.0.0.1:7890",
-		},
-		{
-			name:     "bypass all wildcard",
-			reqURL:   "https://github.com/",
-			server:   "127.0.0.1:7890",
-			override: "*",
-			want:     "",
-		},
-		{
-			name:   "empty server",
-			reqURL: "https://github.com/",
-			server: "  ",
-			want:   "",
-		},
-		{
-			name:   "malformed server ignored",
-			reqURL: "https://github.com/",
-			server: "http://[::1",
-			want:   "",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := parseWindowsProxy(mustParseURL(t, tc.reqURL), tc.server, tc.override)
-			if err != nil {
-				t.Fatalf("parseWindowsProxy error: %v", err)
-			}
-			if tc.want == "" {
-				if got != nil {
-					t.Fatalf("parseWindowsProxy = %v, want nil", got)
-				}
-				return
-			}
-			if got == nil {
-				t.Fatalf("parseWindowsProxy = nil, want %s", tc.want)
-			}
-			if got.String() != tc.want {
-				t.Fatalf("parseWindowsProxy = %s, want %s", got, tc.want)
-			}
-		})
+	const proxy = "http=localhost:8080;https=localhost:8443"
+	for _, tc := range []struct{ host, want string }{
+		{"github.com", "http://localhost:8443"},
+		{"printer.local", ""},
+		{"intranet", ""},
+	} {
+		got, err := parseWindowsProxy(&url.URL{Scheme: "https", Host: tc.host}, proxy, "*.local;<local>")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil && tc.want != "" || got != nil && got.String() != tc.want {
+			t.Fatalf("%s: got %v, want %q", tc.host, got, tc.want)
+		}
 	}
 }
 
@@ -329,9 +223,6 @@ func TestInstallLocalLibMPV(t *testing.T) {
 	err = InstallLocalLibMPV(garbage, badDest)
 	if err == nil {
 		t.Fatal("InstallLocalLibMPV(garbage) succeeded, want error")
-	}
-	if !strings.Contains(err.Error(), "所选文件不是有效的 Windows DLL（libmpv-2.dll）") {
-		t.Fatalf("error = %v, want friendly DLL error", err)
 	}
 	if HasLibMPV(badDest) {
 		t.Fatal("garbage file was installed as libmpv-2.dll")

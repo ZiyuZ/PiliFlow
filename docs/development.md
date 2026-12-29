@@ -2,7 +2,7 @@
 
 ## 环境要求与快速启动
 
-- **系统**：Windows（amd64 / arm64，主开发与 CI 环境为 Windows amd64）
+- **系统**：Windows（amd64 / arm64，主要开发环境为 Windows amd64）
 - **Go**：1.27+（见 [go.mod](../go.mod)）
 
 首次开发前先拉取裁剪版 `libmpv-2.dll`（下载至 `.local/bin/`），然后启动开发模式：
@@ -26,11 +26,7 @@ go tool mygo dev
 
 ## 测试
 
-GitHub Actions 的 [Windows CI](../.github/workflows/ci.yml) 运行以下命令。
-
-```sh
-go test ./...
-```
+日常排查在本地复现相关问题。推送和拉取请求不运行测试，发布流程单独验证播放引擎和冷启动。
 
 Windows 下的独立音轨启动测试默认使用 mpv 空音频输出，便于在没有声卡的环境中运行。要验证系统音频设备，可在 PowerShell 中设置 `$env:PILIFLOW_TEST_AUDIO_DEVICE = "1"`，再运行 `go test ./internal/player/mpv -run '^TestWindowsSeparateAudioStartup$' -count=1 -v`。
 

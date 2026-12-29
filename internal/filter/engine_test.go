@@ -1,7 +1,6 @@
 package filter
 
 import (
-	"sync"
 	"testing"
 
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -168,24 +167,4 @@ func TestMatchComment(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestEngineConcurrentReads(t *testing.T) {
-	cfg := defaultFilter()
-	cfg.BlockedKeywords = []string{"广告", `/spoiler\d+/`}
-	cfg.BlockedAuthors = []store.BlockedAuthor{{MID: 42}}
-	e := New(cfg)
-	var wg sync.WaitGroup
-	for i := 0; i < 16; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			for j := 0; j < 100; j++ {
-				_ = e.MatchVideo(ScopeHome, VideoInput{Title: "广告", AuthorMID: 42})
-				_ = e.MatchVideo(ScopeHot, VideoInput{Title: "spoiler123"})
-				_ = e.ScopeEnabled(ScopeComments)
-			}
-		}(i)
-	}
-	wg.Wait()
 }

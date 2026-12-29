@@ -14,6 +14,12 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 )
 
+func (a *App) AttachSessionPersistence(path, startupPage string) func() {
+	snap, path, notice := store.LoadForStartup(path, store.LoadSession)
+	a.SetStartupNotices(notice)
+	return a.AttachLoadedSession(path, startupPage, snap, nil)
+}
+
 func batchResponse(code, data string) *http.Response {
 	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"code":` + code + `,"data":` + data + `}`))}
 }
