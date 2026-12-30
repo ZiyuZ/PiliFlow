@@ -23,6 +23,7 @@ type seekTrack struct {
 	chapters       func() []bili.VideoChapter
 	snapEnabled    func() bool
 	snapped        *ui.Signal[float64]
+	snapStart      time.Time
 	timelineDrops  func() []danmaku.AirdropPoint
 	seek           func(time.Duration)
 	undoAdvance    func()
@@ -130,6 +131,9 @@ func (a *seekTrack) render(p theme.Palette, hidden func() bool) {
 							label = stamp(seconds(sec)) + " · " + ch.Content
 						}
 					}
+				}
+				if snapped != 0 && snapped != a.snapped.Peek() {
+					a.snapStart = ctx.Now()
 				}
 				a.snapped.Set(snapped)
 				if snapped == 0 {
@@ -324,6 +328,14 @@ func track(value *ui.Signal[float64], p theme.Palette, a *seekTrack, hidden func
 					if ch.From > 0 && ch.From < d {
 						x := r.X + r.W*float32(ch.From/d)
 						if ch.From == a.snapped.Peek() {
+							if !theme.ReduceMotion.Peek() && !b.ReduceMotion() {
+								t := max(0, float32(b.Now().Sub(a.snapStart))/float32(180*time.Millisecond))
+								if t < 1 {
+									radius := 5 + 7*t*(2-t)
+									b.Fill(ui.Rect{X: x - radius, Y: mid - radius, W: 2 * radius, H: 2 * radius}, p.Accent.Alpha(.44*(1-t)), radius)
+									b.AnimationFrame()
+								}
+							}
 							b.Fill(ui.Rect{X: x - 5, Y: mid - 10, W: 10, H: 20}, p.Accent.Alpha(.32), 5)
 							b.Fill(ui.Rect{X: x - 2, Y: mid - 8, W: 4, H: 16}, p.Text, 2)
 						} else {
