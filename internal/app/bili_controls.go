@@ -13,7 +13,6 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -179,9 +178,7 @@ func (a *App) streamStatus(id tabs.TabID, p theme.Palette, right func() float32,
 						description = "开通对应的充电档位后，刷新即可观看完整版。"
 					}
 					w.StateCard(p, w.Zap, msg, description, "在哔哩哔哩查看", func() {
-						if err := mygo.Shell.OpenExternal(videoLink(v, -1)); err != nil {
-							a.toast("无法打开浏览器")
-						}
+						a.openInBrowser(videoLink(v, -1))
 					}, w.ExternalLink)
 					ui.Button("刷新").OnClick(a.reloadActive)
 				} else if msg == "播放引擎初始化失败" {

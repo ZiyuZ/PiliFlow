@@ -10,6 +10,7 @@ import (
 // Styling the panel itself lets the material sample the backdrop just once.
 type Menu struct {
 	parts *ui.MenuParts
+	left  func() bool
 }
 
 type popupState struct {
@@ -73,7 +74,7 @@ func ContextMenu(target ui.Element, build func(*Menu)) ui.Element {
 			}
 			return 1
 		}))
-		build(&Menu{parts})
+		build(&Menu{parts: parts})
 	}, ui.Placement{Side: ui.SideRight, Offset: 2, EdgeMargin: edge})
 	return target
 }
@@ -86,12 +87,21 @@ func MenuButton(target ui.Element, build func(*Menu), panelStyle ...s.Attr) ui.E
 
 func attachMenu(parts *ui.MenuParts, open *ui.Signal[bool], build func(*Menu), panelStyle ...s.Attr) {
 	parts.Popup(func(panel ui.Element) {
+		m := &Menu{parts: parts}
 		if open != nil {
 			trackPopup(open)
+		} else {
+			// Continue away from the parent when MyGo flipped this submenu.
+			// Only its triggers change direction; ordinary items still read LTR.
+			panel.Direction(ui.LeftToRight)
+			size := panel.Size()
+			m.left = ui.NewMemo(func() bool {
+				return size.Get().Width > 0 && panel.LayoutBounds().X < parts.Trigger.LayoutBounds().X
+			}).Get
 		}
 		menuPanel(panel)
 		panel.Style(panelStyle...)
-		build(&Menu{parts})
+		build(m)
 	})
 }
 
@@ -110,8 +120,8 @@ func MenuPreview() {
 	panel := ui.Column().Label("菜单预览")
 	menuPanel(panel)
 	panel.Style(s.AlignSelf(s.Start)).Children(func() {
-		menuRow(ui.Row(), "播放倍速", submenuArrow).IgnoreInput(true)
-		menuRow(ui.Row(), "播放模式", submenuArrow).IgnoreInput(true)
+		menuRow(ui.Row(), "播放倍速", submenuArrow(nil)).IgnoreInput(true)
+		menuRow(ui.Row(), "播放选项", submenuArrow(nil)).IgnoreInput(true)
 	})
 }
 
@@ -128,10 +138,14 @@ func menuRow(el ui.Element, label string, trailing func()) ui.Element {
 	})
 }
 
+func menuHint[V ui.StringValue](hint V) {
+	ui.Text(hint).Style(theme.Caption, theme.Tabular, s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.When(theme.Liquid, s.TextColor(theme.Dark.TextSecondary)))
+}
+
 func (m *Menu) Item(label string, hint ...string) ui.Element {
 	return menuRow(m.parts.Item(), label, func() {
 		if len(hint) > 0 && hint[0] != "" {
-			ui.Text(hint[0]).Style(theme.Caption, s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.When(theme.Liquid, s.TextColor(theme.Dark.TextSecondary)))
+			menuHint(hint[0])
 		}
 	})
 }
@@ -158,11 +172,35 @@ func (m *Menu) Separator() {
 	m.parts.Separator().Style(s.Height(1), s.NoShrink(true), s.Margin(4, 8), s.Background(s.Palette.Border), s.When(theme.Liquid, s.Background(theme.Dark.HairlineStrong)))
 }
 
-func submenuArrow() { ui.Icon(ChevronRight).Style(s.Size(14), s.NoShrink(true)) }
+func submenuArrow(left func() bool) func() {
+	return func() {
+		ui.Icon(func() *ui.SVG {
+			if left != nil && left() {
+				return ChevronLeft
+			}
+			return ChevronRight
+		}).Style(s.Size(14), s.NoShrink(true))
+	}
+}
 
-func (m *Menu) Submenu(label string, build func(*Menu)) {
+func (m *Menu) Submenu(label string, build func(*Menu), hint ...func() string) {
 	sub := m.parts.Submenu()
-	menuRow(sub.Trigger, label, submenuArrow)
+	if m.left != nil {
+		ui.Watch(m.left, func(left, _ bool) {
+			if left {
+				sub.Trigger.Direction(ui.RightToLeft)
+			} else {
+				sub.Trigger.Direction(ui.LeftToRight)
+			}
+		})
+	}
+	arrow := submenuArrow(m.left)
+	menuRow(sub.Trigger, label, func() {
+		if len(hint) > 0 {
+			ui.Show(func() bool { return hint[0]() != "" }, func() { menuHint(hint[0]) })
+		}
+		arrow()
+	})
 	attachMenu(sub, nil, build)
 }
 

@@ -40,10 +40,12 @@ func loopIcon(mode string) *ui.SVG {
 	}
 }
 
+func loopLabel(mode string) string {
+	return loopNames[max(0, slices.Index(loopModes, mode))]
+}
+
 func (a *App) loopMenu(m *w.Menu) {
-	for i, v := range loopModes {
-		m.Radio(loopNames[i], a.cfg.Get().Player.LoopMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.LoopMode = v }) })
-	}
+	a.playerChoices(m, loopModes, loopNames, func(p *store.PlayerConfig) *string { return &p.LoopMode })
 }
 
 func (a *App) cycleLoop() {
@@ -254,14 +256,14 @@ func (a *App) expireSleep() {
 }
 
 func (a *App) sleepMenu(m *w.Menu) {
+	live := a.video(a.modeTab()).IsLive
 	for i, n := range []int{0, -1, -2, 900, 1800, 3600} {
+		if live && n < 0 {
+			continue
+		}
 		m.Radio([]string{"关闭", "播完当前视频后停止", "连播结束后退出应用", "15 分钟后暂停", "30 分钟后暂停", "60 分钟后暂停"}[i], a.sleepTimer.Get() == n).OnClick(func() {
-			if n == -2 && (a.cfg.Peek().Player.AutoPlayNext == "off" || a.cfg.Peek().Player.LoopMode != "off" || a.cfg.Peek().Player.AutoPlayNext == "related" || a.video(a.tabs.PlayingID.Peek()).IsLive) {
-				if a.video(a.tabs.PlayingID.Peek()).IsLive {
-					a.toast("直播不支持连播结束后退出")
-				} else {
-					a.toast("请先开启「顺序连播」，并将播放模式设为「顺序播放」")
-				}
+			if n == -2 && (a.cfg.Peek().Player.AutoPlayNext != "queue" || a.cfg.Peek().Player.LoopMode != "off") {
+				a.toast("请先开启「顺序连播」，并将播放模式设为「顺序播放」")
 				return
 			}
 			if n < 0 {

@@ -5,8 +5,6 @@ import (
 	"strconv"
 
 	"github.com/ZiyuZ/PiliFlow/internal/media"
-	"github.com/ZiyuZ/PiliFlow/internal/player"
-	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
@@ -153,9 +151,20 @@ func (a *App) enqueue(v media.Video, tail bool) {
 }
 
 func videoLink(v media.Video, sec int) string {
-	url := "https://www.bilibili.com/video/" + v.BVID
-	if v.IsPGC {
+	var url string
+	switch {
+	case v.LocalPath != "":
+		return ""
+	case v.IsLive && v.RoomID > 0:
+		return "https://live.bilibili.com/" + strconv.FormatInt(v.RoomID, 10)
+	case v.IsPGC && v.ID != "":
 		url = "https://www.bilibili.com/bangumi/play/" + v.ID
+	case v.OnlineID() != "":
+		url = "https://www.bilibili.com/video/" + v.OnlineID()
+	case !v.IsLive && v.AID > 0:
+		url = "https://www.bilibili.com/video/av" + strconv.FormatInt(v.AID, 10)
+	default:
+		return ""
 	}
 	sep := "?"
 	if !v.IsPGC && v.PartIndex > 0 {
@@ -168,108 +177,29 @@ func videoLink(v media.Video, sec int) string {
 	return url
 }
 
+func (a *App) openInBrowser(url string) {
+	if url == "" || mygo.Shell.OpenExternal(url) != nil {
+		a.toast("无法打开浏览器")
+	}
+}
+
 func (a *App) videoMediaItems(m *w.Menu, v media.Video) {
 	if v.CoverURL != "" && fullImageURL(v.CoverURL) != "" {
 		m.Item("查看封面").OnClick(func() { a.openLightbox([]string{v.CoverURL}, 0) })
 	}
-	label, text := "复制视频链接", v.ID
-	if v.IsLive {
-		label, text = "复制直播间链接", "https://live.bilibili.com/"+strconv.FormatInt(v.RoomID, 10)
-	} else if v.IsPGC {
-		text = videoLink(v, -1)
-	} else if v.LocalPath != "" {
-		label, text = "复制本地路径", v.LocalPath
-	} else if v.BVID != "" {
-		text = videoLink(v, -1)
+	if v.LocalPath != "" {
+		m.Item("复制本地路径").OnClick(func() { mygo.Clipboard.WriteText(v.LocalPath) })
+		return
 	}
-	m.Item(label).Disabled(text == "").OnClick(func() { mygo.Clipboard.WriteText(text) })
-}
-
-func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
-	return func(m *w.Menu) {
-		play, drawer, info, full := "播放", "打开右侧抽屉", "显示播放信息", "进入全屏"
-		v := a.video(id)
-		if a.tabs.PlayingID.Get() == id && a.ctrl.Status.Get() == player.Playing {
-			play = "暂停"
-		}
-		if a.tabs.Drawer(id).Open {
-			drawer = "收起右侧抽屉"
-		}
-		if a.diag.Get() {
-			info = "隐藏播放信息"
-		}
-		if a.full.Get() {
-			full = "退出全屏"
-		}
-		if !a.playbackEnded(id) {
-			m.Item(play, a.menuShortcut("play_pause")).OnClick(func() { a.toggleVideo(id) })
-		}
-		if a.readingTab(id) {
-			m.Item(drawer, a.menuShortcut("drawer")).OnClick(toggle)
-			m.Separator()
-			a.videoMediaItems(m, v)
-			m.Danger("关闭当前标签页", ui.ShortcutText(ui.Ctrl, ui.KeyW)).OnClick(func() { a.closeTab(id) })
-			return
-		}
+	if link := videoLink(v, -1); link != "" {
+		label := "复制视频链接"
 		if v.IsLive {
-			m.Item("重新连接直播", ui.ShortcutText(ui.Ctrl, ui.KeyR)).OnClick(a.reloadActive)
-		} else if v.OnlineID() != "" {
-			m.Item("重新加载视频", ui.ShortcutText(ui.Ctrl, ui.KeyR)).OnClick(a.reloadActive)
+			label = "复制直播间链接"
 		}
-		a.routeMenu(m, id)
-		if !v.IsLive {
-			m.Submenu("播放倍速", a.speedMenu)
-			m.Submenu("A-B 区间循环", a.rangeMenu)
-			m.Submenu("播放模式", a.loopMenu)
-		}
-		m.Submenu("睡眠定时器", a.sleepMenu)
-		m.Separator()
-		m.Item("仅音频", a.menuShortcut("audio_mode")).OnClick(a.toggleAudio)
-		m.Item("画中画", a.menuShortcut("pip")).OnClick(a.togglePip)
-		m.Submenu("画面比例", func(m *w.Menu) {
-			for i, v := range aspectModes {
-				m.Radio(aspectNames[i], a.cfg.Get().Player.AspectMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.AspectMode = v }) })
-			}
-		})
-		if v.IsLive || v.IsOnlineVideo() {
-			m.Submenu("弹幕文字效果", func(m *w.Menu) {
-				for i, effect := range danmakuEffects {
-					m.Radio(danmakuEffectNames[i], a.cfg.Get().Player.DanmakuEffect == effect).OnClick(func() {
-						a.change(func(c *store.Config) { c.Player.DanmakuEffect = effect })
-					})
-				}
-			})
-		}
-		m.Item(full, a.menuShortcut("fullscreen")).OnClick(a.fullscreen)
-		m.Separator()
-		m.Item(drawer, a.menuShortcut("drawer")).OnClick(toggle)
-		m.Submenu("抽屉显示方式", func(m *w.Menu) {
-			cur := a.cfg.Get().Player.DrawerMode
-			for i, mode := range modes {
-				m.Radio(modeNames[i], cur == mode).OnClick(func() {
-					a.change(func(c *store.Config) { c.Player.DrawerMode = mode })
-				})
-			}
-		})
-		m.Item(info).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
-		m.Separator()
-		if !v.IsLive && !a.cfg.Get().Player.Incognito {
-			m.Item("添加时间书签", a.menuShortcut("bookmark")).OnClick(func() { a.addBookmark(id, "") })
-		}
-		m.Item("截图", a.menuShortcut("screenshot")).OnClick(a.screenshot)
-		a.videoMediaItems(m, v)
-		if !v.IsLive && (v.IsPGC || v.BVID != "") {
-			m.Item("复制当前时间链接").OnClick(func() {
-				mygo.Clipboard.WriteText(videoLink(v, int(a.ctrl.Position.Peek().Seconds())))
-				a.toast("已复制当前时间链接")
-			})
-		}
-		m.Separator()
-		m.Danger("关闭当前标签页", ui.ShortcutText(ui.Ctrl, ui.KeyW)).OnClick(func() {
-			if a.tabs.ActiveID.Peek() == id {
-				a.closeTab(id)
-			}
-		})
+		m.Item(label).OnClick(func() { mygo.Clipboard.WriteText(link) })
+		m.Item("在浏览器中打开").OnClick(func() { a.openInBrowser(link) })
+	} else if v.ID != "" {
+		m.Item("复制视频编号").OnClick(func() { mygo.Clipboard.WriteText(v.ID) })
 	}
 }
 

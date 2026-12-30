@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/media"
@@ -241,9 +240,16 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 			a.fullscreen()
 		}
 	})
+	// One timeline and one overview dialog serve both menus and playback modes.
+	var timeline *timelineView
+	var pictureMenu func(*w.Menu)
+	if !reading {
+		timeline = a.bindTimeline(id, ui.Untrack(func() bool { return a.video(id).IsLive }))
+		pictureMenu = a.pictureMenu(id, p, timeline)
+	}
 	stage := ui.Themed(ui.Untrack(p.Theme)).Label("播放区域").Style(s.Size(s.Fill), s.Overflow(s.Clip),
 		s.Background(p.CinemaBg))
-	w.ContextMenu(stage, a.stageMenu(id, toggle))
+	w.ContextMenu(stage, a.stageMenu(id, toggle, pictureMenu))
 	size := stage.Size()
 	scale := ctx.Scale()
 	ui.Effect(func() {
@@ -391,7 +397,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 				return
 			}
 			if mode == 2 {
-				a.musicStage(id, p, size.Get, drawerSpace.Get, toggle, cancelOnPress)
+				a.musicStage(id, p, timeline, size.Get, drawerSpace.Get, toggle, cancelOnPress)
 				return
 			}
 			a.loadingBackdrop(id, p)
@@ -500,7 +506,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 						wake()
 					}
 				})
-				bar.Children(func() { a.controls(id, p, hidden, layoutBar.Get) })
+				bar.Children(func() { a.controls(id, p, hidden, layoutBar.Get, timeline, pictureMenu) })
 			})
 		})
 		a.watchAirdrops(id)
@@ -546,12 +552,10 @@ func (a *App) shortcutHint(title, action string) string {
 	return title + " (" + a.binding(action) + ")"
 }
 
-func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layout func() controlLayout) {
-	live := ui.Untrack(func() bool { return a.video(id).IsLive })
+func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layout func() controlLayout, timeline *timelineView, pictureMenu func(*w.Menu)) {
+	live := timeline == nil
 	visible := a.controlVisible
-	timeline := a.bindTimeline(id, live)
 	seek := func() { a.playbackSeek(id, p, hidden, timeline) }
-	pictureMenu := a.pictureMenu(id, p, timeline)
 	ui.DynamicOn(func() controlRows { return layout().rows() }, func(mode controlRows) {
 		if !mode.inline {
 			seek()
@@ -632,7 +636,7 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 				if !live && visible("循环模式") {
 					ui.DynamicOn(func() string { return a.cfg.Get().Player.LoopMode }, func(mode string) {
 						icon := loopIcon(mode)
-						w.IconButton(icon, loopNames[max(0, slices.Index(loopModes, mode))], a.cycleLoop, s.Size(26), s.When(func() bool { return mode != "off" }, s.TextColor(p.Accent)))
+						w.IconButton(icon, loopLabel(mode), a.cycleLoop, s.Size(26), s.When(func() bool { return mode != "off" }, s.TextColor(p.Accent)))
 					})
 				}
 				if visible("仅音频") {

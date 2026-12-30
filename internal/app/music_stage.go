@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -12,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) musicStage(id tabs.TabID, p theme.Palette, stageSize func() ui.Size, right func() float32, toggleDrawer func(), cancelOnPress func(ui.PointerEvent)) {
+func (a *App) musicStage(id tabs.TabID, p theme.Palette, timeline *timelineView, stageSize func() ui.Size, right func() float32, toggleDrawer func(), cancelOnPress func(ui.PointerEvent)) {
 	// The backdrop follows the artwork. Playback checkpoints and drawer changes
 	// must not remount the controls or restart the entrance animation.
 	cover := ui.NewMemo(func() string { return a.video(id).CoverURL })
@@ -56,8 +55,8 @@ func (a *App) musicStage(id tabs.TabID, p theme.Palette, stageSize func() ui.Siz
 			ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.When(short, s.Gap(6))).Children(func() {
 				a.audioHeading(id, p, current.Get, short)
 				alwaysVisible := func() bool { return false }
-				live := ui.Untrack(func() bool { return a.video(id).IsLive })
-				a.playbackSeek(id, p, alwaysVisible, a.bindTimeline(id, live))
+				live := timeline == nil
+				a.playbackSeek(id, p, alwaysVisible, timeline)
 				a.audioTransport(id, p, live, compact)
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5), s.PaddingTop(8), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.OverlayBorder)).Children(func() {
 					a.volumeControls(p, alwaysVisible, 32, 74)
@@ -175,7 +174,7 @@ func (a *App) audioTransport(id tabs.TabID, p theme.Palette, live bool, compact 
 			}
 			ui.DynamicOn(func() string { return a.cfg.Get().Player.LoopMode }, func(mode string) {
 				icon := loopIcon(mode)
-				menu(icon, "播放模式", func() string { return loopNames[max(0, slices.Index(loopModes, mode))] }, func() bool { return mode != "off" }, a.loopMenu)
+				menu(icon, "播放模式", func() string { return loopLabel(mode) }, func() bool { return mode != "off" }, a.loopMenu)
 			})
 		})
 		skip := !live && visible("下一个")
