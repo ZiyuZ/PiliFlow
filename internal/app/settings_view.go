@@ -159,6 +159,8 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("动态卡片样式", "选择视频封面是否铺满卡片宽度", []string{"封面铺满", "内嵌卡片"}, []string{"flush", "inset"}, func(c *store.Config) *string { return &c.Appearance.DynamicCardStyle })
 				})
 				group("播放器外观", func() {
+					choice("控制栏样式", "贴地时沿底边展开，空间不足时分两行显示", []string{"悬浮", "贴地"}, []string{"floating", "docked"}, func(c *store.Config) *string { return &c.Player.ControlLayout })
+					a.controlPreview()
 					a.playerLayoutSettings(p)
 					conditionalSettings(func() bool { return !a.cfg.Get().Appearance.LiteMode }, func() {
 						toggle("视频环境光", "用视频画面柔化播放器黑边", func(c *store.Config) *bool { return &c.Appearance.AmbientLight })
@@ -291,6 +293,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("偏好音轨", "下次加载视频时生效。所选音轨不可用时优先使用标准音轨。", []string{"标准", "杜比", "Hi-Res 无损"}, []string{"standard", "dolby", "flac"}, func(c *store.Config) *string { return &c.Player.PreferredAudio })
 					toggle("进度条缩略图", "悬停时预览对应画面", func(c *store.Config) *bool { return &c.Player.TimelineShots })
 					toggle("高能进度条", "在进度条上方显示视频热度曲线", func(c *store.Config) *bool { return &c.Player.TimelineHeat })
+					toggle("章节吸附", "点击或拖动进度条时对齐附近的章节起点，按住 Shift 暂时关闭", func(c *store.Config) *bool { return &c.Player.ChapterSnap })
 				})
 
 				group("画面调节与均衡器", func() {

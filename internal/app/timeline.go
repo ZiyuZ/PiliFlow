@@ -57,7 +57,10 @@ func hasHeat(h *bili.Heatmap, duration time.Duration) bool {
 	return h != nil && len(h.Values) > 1 && h.Step > 0 && duration > 0
 }
 
-func (a *App) bindTimeline(id tabs.TabID) *timelineView {
+func (a *App) bindTimeline(id tabs.TabID, live bool) *timelineView {
+	if live {
+		return nil
+	}
 	current := ui.NewMemo(func() *videoTimeline { return a.currentTimeline(id) })
 	enabled := ui.NewMemo(func() *videoTimeline {
 		if a.cfg.Get().Player.TimelineHeat {

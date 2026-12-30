@@ -284,7 +284,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		return drawerInset(overlay)
 	})
 	layoutBar := ui.NewMemo(func() controlLayout {
-		return controlsLayout(size.Get().Width, drawerSpace.Get())
+		return controlsLayout(size.Get().Width, drawerSpace.Get(), a.cfg.Get().Player.ControlLayout == "docked")
 	})
 	hidden := func() bool {
 		return !reading && !layoutBar.Get().stacked && !a.audioMode.Get() && c.Status.Get() == player.Playing && !recent.Get() && !hover.Get() && !w.MenuOpen(ctx) && !ctx.PopoverMenuOpen()
@@ -296,7 +296,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		if a.audioMode.Get() || hidden() {
 			bar = ui.Size{}
 		}
-		return layoutFooter(size.Get().Width, drawerSpace.Get(), layoutBar.Get().x, bar, leftSize.Get(), rightSize.Get())
+		return layoutFooter(size.Get().Width, drawerSpace.Get(), layoutBar.Get(), bar, leftSize.Get(), rightSize.Get())
 	})
 	stage.Style(s.When(hidden, s.Cursor(s.CursorNone)))
 	stage.OnPointerMove(func(x, y float32) {
@@ -477,7 +477,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		})
 		ui.Show(func() bool { return !a.audioMode.Get() }, func() {
 			drawerTrigger()
-			ui.Row().Style(s.Position(s.Absolute), s.Bottom(stageEdge), s.Left(barMargin), s.Right(barMargin),
+			ui.Row().Style(s.Position(s.Absolute), s.Bottom(func() float32 { return layoutBar.Get().bottom }), s.Left(0), s.Right(0),
 				s.Justify(s.Center), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
 				s.Pose(func() s.Transform {
 					return s.Transform{X: layoutBar.Get().x, Scale: 1}
@@ -486,9 +486,11 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 				bar := ui.Column().Label("播放控制栏").IgnoreInput(hidden).OnPointer(blockStage).Style(s.Width(s.Fill),
 					s.MaxWidth(func() float32 { return layoutBar.Get().width }),
 					s.Padding(8, 14, 10), s.When(func() bool { return layoutBar.Get().width < 510 }, s.Padding(8, 8, 10)),
+					s.When(func() bool { return layoutBar.Get().rows().inline }, s.Padding(6, 14)),
 					s.Radius(theme.RadiusLG),
 					s.Background(p.OverlaySurface),
 					s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow,
+					s.When(func() bool { return layoutBar.Get().docked }, s.Radius(0), s.BorderWidth(1, 0, 0, 0)),
 					s.When(hidden,
 						s.Opacity(0), s.Y(12)), chromeMotion())
 				bar.MaterialFunc(theme.ControlMaterial).OnHover(hover.Set)
@@ -504,7 +506,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		a.watchAirdrops(id)
 		a.drawer(id, open, dismiss, appDark, func() bool { _, overlay := layout(); return overlay }, func() float32 {
 			if !a.audioMode.Get() && layoutBar.Get().stacked {
-				return stageEdge + controlsSize.Get().Height + panelGap
+				return layoutBar.Get().bottom + controlsSize.Get().Height + panelGap
 			}
 			return 0
 		})
@@ -547,21 +549,14 @@ func (a *App) shortcutHint(title, action string) string {
 func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layout func() controlLayout) {
 	live := ui.Untrack(func() bool { return a.video(id).IsLive })
 	visible := a.controlVisible
-	timeline := a.playbackSeek(id, p, hidden, live)
-	sizeClass := func() int {
-		w := layout().width
-		switch {
-		case w < 510:
-			return 2
-		case w < 700:
-			return 1
-		default:
-			return 0
-		}
-	}
+	timeline := a.bindTimeline(id, live)
+	seek := func() { a.playbackSeek(id, p, hidden, timeline) }
 	pictureMenu := a.pictureMenu(id, p, timeline)
-	ui.DynamicOn(sizeClass, func(mode int) {
-		compact, small := mode > 0, mode == 2
+	ui.DynamicOn(func() controlRows { return layout().rows() }, func(mode controlRows) {
+		if !mode.inline {
+			seek()
+		}
+		compact, small := mode.compact, mode.small
 		gap, button, volumeWidth := float32(5), float32(34), float32(52)
 		if compact {
 			gap, button = 4, 30
@@ -585,7 +580,11 @@ func (a *App) controls(id tabs.TabID, p theme.Palette, hidden func() bool, layou
 				}
 			}
 			a.volumeControls(p, hidden, button, volumeWidth)
-			ui.Spacer()
+			if mode.inline {
+				ui.Column().Style(s.Width(0), s.MinWidth(0), s.Grow(1), s.Padding(0, 8)).Children(seek)
+			} else {
+				ui.Spacer()
+			}
 			toolStyle := s.Of(theme.TapMotion(), s.Size(28), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)))
 			if compact {
 				hasTools := visible("仅音频") || visible("画中画") || visible("截图") || visible("画面变换") || visible("播放诊断") || !live && visible("循环模式")
@@ -694,15 +693,14 @@ func (a *App) toggleVideo(id tabs.TabID) {
 	a.togglePlaying()
 }
 
-func (a *App) playbackSeek(id tabs.TabID, p theme.Palette, hidden func() bool, live bool) *timelineView {
+func (a *App) playbackSeek(id tabs.TabID, p theme.Palette, hidden func() bool, timeline *timelineView) {
 	c := a.ctrl
-	var timeline *timelineView
-	if live {
+	if timeline == nil {
 		a.liveBar(id, p)
 	} else {
-		timeline = a.bindTimeline(id)
 		bar := seekTrack{
 			ctrl: c, timeline: timeline, chapters: a.chapters, timelineDrops: a.timelineDrops,
+			snapEnabled: func() bool { return a.cfg.Get().Player.ChapterSnap },
 			preview: func() bool {
 				b := a.live.Get()
 				return b.isVOD() && b.id == id && b.stream.Get() != nil && b.isPreview()
@@ -721,7 +719,6 @@ func (a *App) playbackSeek(id tabs.TabID, p theme.Palette, hidden func() bool, l
 		}
 		bar.render(p, hidden)
 	}
-	return timeline
 }
 
 func (a *App) volumeControls(p theme.Palette, hidden func() bool, button, volumeWidth float32) {

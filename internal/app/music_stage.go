@@ -57,7 +57,7 @@ func (a *App) musicStage(id tabs.TabID, p theme.Palette, stageSize func() ui.Siz
 				a.audioHeading(id, p, current.Get, short)
 				alwaysVisible := func() bool { return false }
 				live := ui.Untrack(func() bool { return a.video(id).IsLive })
-				a.playbackSeek(id, p, alwaysVisible, live)
+				a.playbackSeek(id, p, alwaysVisible, a.bindTimeline(id, live))
 				a.audioTransport(id, p, live, compact)
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(5), s.PaddingTop(8), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.OverlayBorder)).Children(func() {
 					a.volumeControls(p, alwaysVisible, 32, 74)

@@ -48,20 +48,40 @@ func drawerLayout(size ui.Size, ratio float32, mode, fallback string) (s.Transfo
 // Keep type, seek handles and hit targets at the user's chosen scale.
 // The drawer leaves room underneath when even compact controls won't fit beside it.
 type controlLayout struct {
-	width, x, inset float32
-	stacked         bool
+	width, x, bottom float32
+	stacked, docked  bool
 }
 
-func controlsLayout(stageW, drawer float32) controlLayout {
-	const maxWidth, margins, narrowest = 740, 2 * barMargin, 400
-	layout := controlLayout{inset: drawer}
+func controlsLayout(stageW, drawer float32, docked bool) controlLayout {
+	const maxWidth, narrowest = 740, 400
+	layout := controlLayout{docked: docked}
+	margins := float32(2 * barMargin)
+	if docked {
+		margins = 0
+	}
 	if drawer > 0 && stageW-margins-drawer < narrowest {
 		layout.stacked = true
-		layout.inset = 0
+		drawer = 0
 	}
-	layout.width = min(maxWidth, max(1, stageW-margins-layout.inset))
-	layout.x = min(0, (stageW-layout.width-margins)/2-layout.inset)
+	layout.width = max(1, stageW-margins-drawer)
+	if docked {
+		layout.x = -drawer / 2
+	} else {
+		layout.width = min(maxWidth, layout.width)
+		layout.x = min(0, (stageW-layout.width-margins)/2-drawer)
+		layout.bottom = stageEdge
+	}
 	return layout
+}
+
+// Leave room for long timestamps and a useful stretch of seek track.
+type controlRows struct{ inline, compact, small bool }
+
+func (l controlLayout) rows() controlRows {
+	if l.docked && l.width >= 800 {
+		return controlRows{inline: true, compact: l.width < 1080}
+	}
+	return controlRows{compact: l.width < 700, small: l.width < 510}
 }
 
 // Bottom-up coordinates keep layout independent of animation and stage height.
@@ -81,10 +101,10 @@ func (panel playerFooter) clearance(x, width float32) float32 {
 	return bottom
 }
 
-func layoutFooter(width, drawer float32, barX float32, bar, left, right ui.Size) playerFooter {
+func layoutFooter(width, drawer float32, layout controlLayout, bar, left, right ui.Size) playerFooter {
 	var f playerFooter
 	if bar.Height > 0 {
-		f.bar = ui.Rect{X: (width-bar.Width)/2 + barX, Y: stageEdge, W: bar.Width, H: bar.Height}
+		f.bar = ui.Rect{X: (width-bar.Width)/2 + layout.x, Y: layout.bottom, W: bar.Width, H: bar.Height}
 	}
 	place := func(x float32, size ui.Size) ui.Rect {
 		return ui.Rect{X: x, Y: max(stageEdge, f.clearance(x, size.Width)), W: size.Width, H: size.Height}

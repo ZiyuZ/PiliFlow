@@ -202,6 +202,7 @@ type PlayerConfig struct {
 	PreviousTabOnAdvance  string    `toml:"previous_tab_on_advance"`
 	DrawerHoverReveal     bool      `toml:"drawer_hover_reveal"`
 	ControlsHideSec       float64   `toml:"controls_hide_sec"`
+	ControlLayout         string    `toml:"control_layout"`
 	DrawerMode            string    `toml:"drawer_mode"`
 	DrawerTheme           string    `toml:"drawer_theme"`
 	DrawerOpacity         float64   `toml:"drawer_opacity"`
@@ -217,6 +218,7 @@ type PlayerConfig struct {
 	DanmakuAvoidSubs      bool      `toml:"danmaku_avoid_subtitles"`
 	DanmakuCloud          bool      `toml:"danmaku_cloud"`
 	TimelineHeat          bool      `toml:"timeline_heat"`
+	ChapterSnap           bool      `toml:"chapter_snap"`
 	TimelineShots         bool      `toml:"timeline_shots"`
 	PreferredRoute        string    `toml:"preferred_route"`
 	PreferredCodec        string    `toml:"preferred_codec"`
@@ -417,6 +419,7 @@ func DefaultConfig() Config {
 			AutoPlayNext: "queue", PreviousTabOnAdvance: "delay", ExitFullscreen: true,
 			VideoCacheMB: 256, VideoPreload: "smart",
 			OverlayMaterial: "liquid", GlassStrength: 65, DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
+			ControlLayout: "floating", ChapterSnap: true,
 			PreferredAudio: "standard", DanmakuAvoidSubs: true, DanmakuCloud: true, TimelineHeat: true, TimelineShots: true,
 			CommunityAuto: []string{"sponsor", "interaction", "padding"}, CommunityHighlights: true,
 			PreferredQuality: 0, PreferredRoute: "auto", PreferredCodec: "auto", RenderQuality: "standard", ReportHistory: true, AutoResume: true, SeekStepSec: 10, VolumeStepPct: 5,
@@ -455,6 +458,9 @@ func readConfig(path string, importing bool) (Config, error) {
 	}
 	if !slices.Contains([]string{"system", "dark", "light"}, cfg.Appearance.Theme) {
 		cfg.Appearance.Theme = defaults.Appearance.Theme
+	}
+	if cfg.Player.ControlLayout != "docked" {
+		cfg.Player.ControlLayout = defaults.Player.ControlLayout
 	}
 	if !slices.Contains([]string{"adaptive", "overlay", "squeeze"}, cfg.Player.DrawerMode) {
 		cfg.Player.DrawerMode = defaults.Player.DrawerMode
