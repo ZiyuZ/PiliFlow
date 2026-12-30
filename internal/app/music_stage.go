@@ -39,7 +39,7 @@ func (a *App) musicStage(id tabs.TabID, p theme.Palette, stageSize func() ui.Siz
 	short := func() bool { return size.Get().Height < 420 }
 	compact := func() bool { return width() < 370 || width() < 400 && a.sleepTimer.Get() == -2 }
 	stage.Children(func() {
-		ui.Column().Label("音频播放器").Style(s.Width(width), s.Gap(14), s.When(short, s.Gap(7)), s.Align(s.Center),
+		ui.Column().Label("音频播放器").KeepFocus().Style(s.Width(width), s.Gap(14), s.When(short, s.Gap(7)), s.Align(s.Center),
 			ui.Animate(ui.Untrack(theme.TransitionDrawer))).Children(func() {
 			ui.Show(func() bool { return !short() }, func() {
 				ui.Box().Style(theme.AudioMotion(true), s.Width(func() float32 { return min(width(), max(1, (size.Get().Height-295)*16/9)) }),

@@ -85,7 +85,7 @@ func (a *App) pipView() {
 				}), s.Background(p.Accent))
 			})
 		})
-		ui.Row().Style(theme.HoverMotion(), s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(42), s.Padding(4), s.Background(p.OverlaySurface), s.When(func() bool { return !over.Get() }, s.Opacity(0))).MaterialFunc(theme.ControlMaterial).Children(func() {
+		ui.Row().KeepFocus().Style(theme.HoverMotion(), s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(42), s.Padding(4), s.Background(p.OverlaySurface), s.When(func() bool { return !over.Get() }, s.Opacity(0))).MaterialFunc(theme.ControlMaterial).Children(func() {
 			ui.Spacer().DragWindow().Style(s.Height(s.Fill))
 			ui.DynamicOn(func() playControl { return a.playControl(a.tabs.PlayingID.Get()) }, func(control playControl) {
 				w.IconButton(control.icon, control.label, func() { a.pressPlayButton(a.tabs.PlayingID.Peek()) }, theme.HintMotion())

@@ -88,22 +88,42 @@ func (a *App) bind(action, name string) {
 }
 
 func (a *App) shortcutSettings(p theme.Palette) {
-	capture := ui.NewSignal("")
-	ui.DynamicOn(capture.Get, func(action string) {
-		if action == "" {
-			return
-		}
-		ui.Shortcut(0, ui.KeyEscape, func() { capture.Set("") })
-		for name, key := range shortcutKeys {
-			ui.Shortcut(0, key, func() { a.bind(action, name); capture.Set("") })
-		}
-	})
 	for _, pair := range shortcutActions {
 		action := pair[0]
 		a.settingRow(pair[1], "", func() {
-			ui.Button("").Label(pair[1] + "快捷键").OnClick(func() { capture.Set(action) }).Children(func() {
+			recording := ui.NewSignal(false)
+			button := ui.Button("").Label(pair[1] + "快捷键")
+			ui.Watch(button.FocusWithin, func(focused, _ bool) {
+				if !focused {
+					recording.Set(false)
+				}
+			})
+			// A focused button handles Space and Enter before window shortcuts.
+			// Capture on the button itself, only while recording.
+			button.OnClick(func() {
+				button.Focus(ui.FocusOptions{PreventScroll: true})
+				recording.Set(true)
+			}).OnKey(func(e ui.KeyEvent) bool {
+				if !recording.Peek() || e.Mods != 0 {
+					return false
+				}
+				if e.Key == ui.KeyEscape {
+					recording.Set(false)
+					return true
+				}
+				for name, key := range shortcutKeys {
+					if e.Key == key {
+						if !e.Repeat {
+							recording.Set(false)
+							a.bind(action, name)
+						}
+						return true
+					}
+				}
+				return false
+			}).Children(func() {
 				ui.Text(func() string {
-					if capture.Get() == action {
+					if recording.Get() {
 						return "按下新快捷键，Esc 取消"
 					}
 					return a.binding(action)
@@ -112,7 +132,6 @@ func (a *App) shortcutSettings(p theme.Palette) {
 		})
 	}
 	a.markSetting(w.SettingsAction("恢复默认快捷键", w.ConfirmDialog(p, "恢复默认快捷键", "所有播放快捷键都将恢复默认，自定义按键会被覆盖。", func() {
-		capture.Set("")
 		a.change(func(c *store.Config) { c.Shortcuts = store.DefaultShortcuts() })
 	})), "恢复默认快捷键", false)
 }
