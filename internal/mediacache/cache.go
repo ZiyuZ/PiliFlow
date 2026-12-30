@@ -23,30 +23,16 @@ type Cache struct {
 	limit  int
 }
 
-func New(client *http.Client, mb int) *Cache {
-	c := &Cache{client: client}
-	c.Resize(mb)
-	return c
+func New(client *http.Client) *Cache {
+	const budget = 256 << 20
+	return &Cache{client: client, limit: budget / blockSize}
 }
 
-func (c *Cache) Resize(mb int) {
+// Close releases the shared blocks and prevents outstanding readers from refilling the cache.
+func (c *Cache) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.limit = max(0, mb) * ((1 << 20) / blockSize)
-	c.trim(c.limit)
-}
-
-// Each resident block owns one full allocation, including the final short block.
-func (c *Cache) Bytes() int64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return int64(c.lru.Len()) * blockSize
-}
-
-// Active readers keep their cursor, connection and current block.
-func (c *Cache) Clear() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.limit = 0
 	c.trim(0)
 }
 

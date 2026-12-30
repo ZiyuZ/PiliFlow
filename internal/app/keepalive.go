@@ -90,7 +90,7 @@ func (a *App) clearWarm() {
 		delete(a.tabData, id)
 	}
 	a.resources = newVideoResources()
-	a.media.reset(a.cfg.Peek().Player.VideoCacheMB)
+	a.media.reset()
 	for id := range a.warmPlaybacks {
 		a.dropWarm(id)
 	}

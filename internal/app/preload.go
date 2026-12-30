@@ -103,7 +103,7 @@ func (a *App) preloadTarget(id tabs.TabID, n nextVideo) (tabs.TabID, media.Video
 func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 	tab, v, restart := a.preloadTarget(id, n)
 	prefs := a.cfg.Peek().Player
-	if prefs.VideoPreload == "off" || prefs.VideoCacheMB == 0 || v.IsLive || v.ID == a.video(id).ID || v.LocalPath == "" && (a.bili == nil || !v.IsOnlineVideo()) {
+	if prefs.VideoPreload == "off" || v.IsLive || v.ID == a.video(id).ID || v.LocalPath == "" && (a.bili == nil || !v.IsOnlineVideo()) {
 		return nil
 	}
 	if tab != "" && a.ctrl.HasWarmSlot(string(tab)) {

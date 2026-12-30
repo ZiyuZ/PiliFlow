@@ -240,8 +240,8 @@ type PlayerConfig struct {
 	SubtitlePref          string    `toml:"subtitle_pref"`
 	Incognito             bool      `toml:"incognito"`
 	KeepAliveTabs         int       `toml:"keep_alive_tabs"`
-	VideoCacheMB          int       `toml:"video_cache_mb"`
-	VideoPreload          string    `toml:"video_preload"`
+
+	VideoPreload string `toml:"video_preload"`
 }
 
 func (c Config) Clone() Config {
@@ -409,7 +409,6 @@ func normalizeFilter(f FilterConfig) FilterConfig {
 }
 
 var ImageCacheLimitsMB = []int{128, 256, 512, 1024, 2048, 4096, 0}
-var VideoCacheLimitsMB = []int{0, 128, 256, 512, 1024, 2048}
 
 func DefaultConfig() Config {
 	return Config{
@@ -426,7 +425,7 @@ func DefaultConfig() Config {
 			BackgroundVolume: 100, PlaybackRates: []float64{.5, .75, 1, 1.25, 1.5, 2, 2.5, 3}, LongPressRate: 2,
 			HiddenControls: []string{"截图", "播放诊断"}, ControlsHideSec: 2.5, ClickTogglePlay: true, DoubleClickZones: true, DragGestures: true, WheelVolume: true,
 			AutoPlayNext: "queue", PreviousTabOnAdvance: "delay", ExitFullscreen: true,
-			VideoCacheMB: 256, VideoPreload: "smart",
+			VideoPreload:    "smart",
 			OverlayMaterial: "liquid", GlassStrength: 65, DrawerMode: "adaptive", DrawerTheme: "dark", DrawerOpacity: 0.90, AdaptiveFallback: "squeeze", Volume: 0.8, PlaybackRate: 1, HardwareDecode: "auto", BackgroundAudioOnly: true,
 			ControlLayout: "floating", ChapterSnap: true,
 			PreferredAudio: "standard", DanmakuAvoidSubs: true, DanmakuCloud: true, TimelineHeat: true, TimelineShots: true,
@@ -631,9 +630,7 @@ func readConfig(path string, importing bool) (Config, error) {
 	if p.KeepAliveTabs < 1 || p.KeepAliveTabs > 5 {
 		p.KeepAliveTabs = pdefaults.KeepAliveTabs
 	}
-	if !slices.Contains(VideoCacheLimitsMB, p.VideoCacheMB) {
-		p.VideoCacheMB = pdefaults.VideoCacheMB
-	}
+
 	if !slices.Contains([]string{"off", "smart", "all"}, p.VideoPreload) {
 		p.VideoPreload = pdefaults.VideoPreload
 	}

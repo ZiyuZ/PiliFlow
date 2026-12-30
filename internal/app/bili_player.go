@@ -480,7 +480,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		} else {
 			b.videoIdx, b.audioIdx = a.routes().selectRoutes(&src, s)
 		}
-		if a.cfg.Peek().Player.VideoCacheMB > 0 && !s.Preview && cacheable(src) {
+		if !s.Preview && cacheable(src) {
 			entry := a.media.entry(b.id, v.ID)
 			entry.ahead = nil
 			delete(entry.saved, cid)
@@ -814,7 +814,7 @@ func (a *App) loadRoute(b *playback, pos time.Duration) error {
 	}
 	if b.isLive() {
 		pos = 0
-	} else if !cacheable(src) || a.cfg.Peek().Player.VideoCacheMB == 0 {
+	} else if !cacheable(src) {
 		src.Buffer = nil
 	}
 	src.StartAt = pos

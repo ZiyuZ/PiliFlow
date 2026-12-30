@@ -31,10 +31,10 @@ type mediaEntry struct {
 	used   time.Time
 }
 
-func (m *mediaMemory) reset(mb int) {
+func (m *mediaMemory) reset() {
 	m.stopPreload()
 	if m.pool != nil {
-		m.pool.Resize(0)
+		m.pool.Close()
 	}
 	m.pool = mediacache.New(&http.Client{
 		Transport: mediaClient.Transport,
@@ -44,7 +44,7 @@ func (m *mediaMemory) reset(mb int) {
 			}
 			return nil
 		},
-	}, mb)
+	})
 	m.entries = make(map[string]*mediaEntry)
 }
 
@@ -106,7 +106,7 @@ func (m *mediaMemory) entry(id tabs.TabID, key string) *mediaEntry {
 
 func (m *mediaMemory) snapshot(v media.Video, p store.PlayerConfig) (vodSnapshot, bool) {
 	e := m.entries[v.ID]
-	if e == nil || e.ahead == nil || p.VideoCacheMB == 0 {
+	if e == nil || e.ahead == nil {
 		return vodSnapshot{}, false
 	}
 	r := e.ahead
@@ -125,7 +125,7 @@ func cacheable(src player.MediaSource) bool {
 // unfinished work. Completed blocks and resolved URLs belong to the video.
 func (a *App) watchMediaPreload() {
 	clock := ui.Current()
-	ui.Watch(func() int { return a.cfg.Get().Player.VideoCacheMB }, func(mb, _ int) { a.media.pool.Resize(mb) })
+
 	playing := ui.NewMemo(func() bool {
 		return a.ctrl.Status.Get() == player.Playing && !a.ctrl.Waiting() && a.ctrl.Source.Get().Kind != player.KindLive
 	})
@@ -133,12 +133,12 @@ func (a *App) watchMediaPreload() {
 		current                   tabs.TabID
 		next                      nextVideo
 		mode, codec, audio, route string
-		count, quality, mb        int
+		count, quality            int
 	}
 	ui.Watch(func() plan {
 		p := a.cfg.Get().Player
 		id := a.tabs.PlayingID.Get()
-		if p.VideoCacheMB == 0 || p.VideoPreload == "off" || id == "" || !playing.Get() || a.sleepTimer.Get() == -1 {
+		if p.VideoPreload == "off" || id == "" || !playing.Get() || a.sleepTimer.Get() == -1 {
 			return plan{}
 		}
 		if b := a.live.Get(); b.isPreview() {
@@ -148,7 +148,7 @@ func (a *App) watchMediaPreload() {
 		if n.video.ID == "" && p.VideoPreload != "all" {
 			return plan{}
 		}
-		return plan{id, n, p.VideoPreload, p.PreferredCodec, p.PreferredAudio, p.PreferredRoute, len(a.tabs.Tabs.Get()), p.PreferredQuality, p.VideoCacheMB}
+		return plan{id, n, p.VideoPreload, p.PreferredCodec, p.PreferredAudio, p.PreferredRoute, len(a.tabs.Tabs.Get()), p.PreferredQuality}
 	}, func(p, _ plan) {
 		if p.current == "" {
 			return

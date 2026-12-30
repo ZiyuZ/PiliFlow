@@ -138,7 +138,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	}
 
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
-	a.media.reset(cfg.Player.VideoCacheMB)
+	a.media.reset()
 	a.tabData = make(map[tabs.TabID]*videoTabData)
 	a.resources = newVideoResources()
 	a.finish = func(fn func()) { go fn() }
