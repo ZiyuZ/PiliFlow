@@ -55,13 +55,8 @@ func (a *App) danmakuFontSettings(p theme.Palette) {
 			})
 		})
 	})
-	a.settingRow("字重", "可用字重取决于所选字体", func() {
-		w.SegmentedControl(p, []string{"常规", "中等", "半粗", "粗体"}, func() int {
-			return (a.cfg.Get().Player.DanmakuFontWeight - 400) / 100
-		}, func(i int) {
-			a.change(func(c *store.Config) { c.Player.DanmakuFontWeight = 400 + i*100 })
-		}, 254)
-	})
+	settingSelect(a, p, "字重", "可用字重取决于所选字体", []string{"常规", "中等", "半粗", "粗体"}, []int{400, 500, 600, 700}, func(c *store.Config) *int { return &c.Player.DanmakuFontWeight })
+
 }
 
 func (a *App) danmakuPreview() {

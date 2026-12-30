@@ -87,7 +87,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 		}, float32(width))
 	}
 	choice := func(title, desc string, names, values []string, field func(*store.Config) *string) {
-		a.settingRow(title, desc, func() { segments(names, values, field, false, "") })
+		settingSelect(a, p, title, desc, names, values, field)
 	}
 	managed := func(title, desc string, control func(bool)) {
 		ui.DynamicOn(func() bool { return a.cfg.Get().Appearance.LiteMode }, func(disabled bool) {
@@ -108,7 +108,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("主题", "播放器始终使用深色背景", []string{"跟随系统", "浅色", "深色"}, []string{"system", "light", "dark"}, func(c *store.Config) *string { return &c.Appearance.Theme })
 					a.accentSettings(p)
 					a.settingRow("界面缩放", "调整整个应用的显示比例", func() {
-						w.SegmentedControl(p, []string{"85%", "90%", "100%", "110%", "125%", "150%"}, func() int { return scaleIndex(a.cfg.Get().Appearance.UIScale) }, func(i int) { a.setScale(scales[i]) }, 330)
+						w.SegmentedControl(p, []string{"85%", "90%", "100%", "110%", "125%", "150%"}, func() int { return scaleIndex(a.cfg.Get().Appearance.UIScale) }, func(i int) { a.setScale(scales[i]) }, 336)
 					})
 					toggle("性能模式", "关闭玻璃、环境光和复杂动效，减少后台视频占用并降低渲染开销", func(c *store.Config) *bool { return &c.Appearance.LiteMode })
 					managed("减少动效", "减少位移和缩放，只保留短暂淡入淡出", func(disabled bool) {
@@ -187,16 +187,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 				group("标签页打开方式", func() {
 					behavior := func(title string, field func(*store.Config) *bool) {
-						names := []string{"后台打开", "前台打开"}
-						a.settingRow(title, "", func() {
-							w.SegmentedControl(p, names, func() int {
-								c := a.cfg.Get()
-								if *field(&c) {
-									return 0
-								}
-								return 1
-							}, func(i int) { a.change(func(c *store.Config) { *field(c) = i == 0 }) }, 206)
-						})
+						settingSelect(a, p, title, "", []string{"后台打开", "前台打开"}, []bool{true, false}, field)
 					}
 					behavior("在浏览页点击视频", func(c *store.Config) *bool { return &c.Navigation.ClickOpensInBackground })
 					behavior("点击 UP 主空间", func(c *store.Config) *bool { return &c.Navigation.OpenUserInBackground })
@@ -243,7 +234,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 							if !disabled {
 								a.change(func(c *store.Config) { c.Player.KeepAliveTabs = i + 1 })
 							}
-						}, 210)
+						}, settingGroupWidth)
 					})
 					managed("画面渲染质量", "调整画面缩放和去色带效果，不改变片源清晰度", func(disabled bool) {
 						segments([]string{"性能", "均衡", "高质量"}, []string{"lite", "standard", "high"}, func(c *store.Config) *string { return &c.Player.RenderQuality }, disabled, "lite")
@@ -491,8 +482,12 @@ func removeRate(c *store.Config, r float64) {
 	c.Player.LongPressRate = best
 }
 
+// Use a common right-hand column for ordinary choices. Long labels need
+// equal space in every segment, so widen the group in steps.
+const settingGroupWidth = 304
+
 func settingSegmentsWidth(names []string) int {
-	slot := 74
+	slot := 0
 	for _, name := range names {
 		width := 24
 		for _, r := range name {
@@ -504,7 +499,13 @@ func settingSegmentsWidth(names []string) int {
 		}
 		slot = max(slot, width)
 	}
-	return max(206, len(names)*slot+6)
+	need := len(names)*slot + 6
+	for _, width := range []int{settingGroupWidth, 336, 420} {
+		if need <= width {
+			return width
+		}
+	}
+	return need
 }
 
 func settingSelect[T comparable](a *App, p theme.Palette, title, desc string, names []string, values []T, field func(*store.Config) *T) {
