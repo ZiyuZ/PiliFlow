@@ -67,9 +67,9 @@ func (a *App) cacheSettings(p theme.Palette, group func(string, func())) {
 		ui.Button("清理缓存").Disabled(busy).OnClick(clear)
 	}
 	group("视频缓存与预加载", func() {
-		settingSelect(a, "视频缓存上限", "所有点播标签页共享，优先保留最近播放的片段", []string{"关闭", "128 MB", "256 MB", "512 MB", "1 GB", "2 GB"}, store.VideoCacheLimitsMB, func(c *store.Config) *int { return &c.Player.VideoCacheMB })
+		settingSelect(a, p, "视频缓存上限", "所有点播标签页共享，优先保留最近播放的片段", []string{"关闭", "128 MB", "256 MB", "512 MB", "1 GB", "2 GB"}, store.VideoCacheLimitsMB, func(c *store.Config) *int { return &c.Player.VideoCacheMB })
 		conditionalSettings(func() bool { return a.cfg.Get().Player.VideoCacheMB > 0 }, func() {
-			settingSelect(a, "视频预加载", "智能模式只预载下一条，预载全部标签页会消耗更多流量", []string{"关闭", "智能", "全部标签页"}, []string{"off", "smart", "all"}, func(c *store.Config) *string { return &c.Player.VideoPreload })
+			settingSelect(a, p, "视频预加载", "智能模式只预载下一条，预载全部标签页会消耗更多流量", []string{"关闭", "智能", "全部标签页"}, []string{"off", "smart", "all"}, func(c *store.Config) *string { return &c.Player.VideoPreload })
 		})
 		a.settingRow("视频缓存占用", "仅清理共享的音视频片段，正在播放的视频会继续缓冲", func() {
 			// Sample only while this page is mounted. Decoder reads never signal the UI.
@@ -133,7 +133,7 @@ func (a *App) cacheSettings(p theme.Palette, group func(string, func())) {
 			}()
 		}
 		scan(false)
-		settingSelect(a, "图片查看器缓存上限", "仅限制查看器的内存占用。关闭查看器 30 分钟后自动释放", []string{"128 MB", "256 MB", "512 MB", "1 GB", "2 GB", "4 GB", "不限"}, store.ImageCacheLimitsMB, func(c *store.Config) *int { return &c.ImageCacheMB })
+		settingSelect(a, p, "图片查看器缓存上限", "仅限制查看器的内存占用。关闭查看器 30 分钟后自动释放", []string{"128 MB", "256 MB", "512 MB", "1 GB", "2 GB", "4 GB", "不限"}, store.ImageCacheLimitsMB, func(c *store.Config) *int { return &c.ImageCacheMB })
 		a.settingRow("图片缓存占用", "清理查看器和缩略图缓存，保留已保存的图片", func() {
 			usage(func() string { return "查看器 " + cacheSizeLabel(a.imageCache.Bytes()) + " · 磁盘 " + size.Get() }, busy.Get, func() { scan(true) })
 		})

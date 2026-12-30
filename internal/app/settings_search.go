@@ -2,12 +2,14 @@ package app
 
 import (
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 type settingHit struct {
@@ -25,7 +27,7 @@ var settingIndex = []struct {
 	{0, "界面材质", "材质|玻璃|磨砂|纯净,效果强度|玻璃强度"},
 	{0, "导航与页面", "导航栏|侧边栏|自定义排序|消息角标|数字气泡|未读消息|数字角标,首页分区,首页视频卡片"},
 	{0, "内容排版", "内容宽度,内容最大宽度,视频封面大小,封面目标宽度,动态布局|瀑布流,动态卡片样式"},
-	{0, "播放器外观", "控制栏样式|悬浮|贴地|贴底|控制栏布局,播放器抽屉页面,控制栏按钮|播放信息|播放模式|自定义|缩放|旋转|" + strings.Join(controlLabels, "|") + ",视频环境光,抽屉默认模式,黑边空间不足时,抽屉主题,抽屉背景不透明度|抽屉不透明度|抽屉透明度"},
+	{0, "播放器外观", "控制栏样式|悬浮|贴地|贴底|控制栏布局,播放器抽屉页面,控制栏按钮|播放信息|播放模式|自定义|缩放|旋转|" + strings.Join(controlLabels, "|") + ",视频环境光|氛围灯|背光,抽屉默认模式,黑边空间不足时,抽屉主题,抽屉背景不透明度|抽屉不透明度|抽屉透明度"},
 	{1, "启动与会话", "启动时恢复上次会话,启动默认页"},
 	{1, "标签页布局", "标签栏方向|标签页布局|纵向标签页|横向标签页|垂直标签页|折叠标签栏,显示纵向标签页缩略图|标签页封面|标签页缩略图|纯文字,显示标签页播放进度|标签页进度条|标签栏进度|观看进度|横向滚动条"},
 	{1, "标签页打开方式", "在浏览页点击视频,点击 UP 主空间,点击推荐或合集中的视频,后台打开反馈|后台新开"},
@@ -33,7 +35,7 @@ var settingIndex = []struct {
 	{1, "浏览体验", "再次点击导航刷新|再次点击侧边栏刷新|重复点击|回到顶部|换一换,折叠连续动态,隐藏已看完的视频,首页封面悬停预览,动态视频悬停预览,直播悬停预览,首页连续观看入口,评论树状显示|楼中楼"},
 	{1, "窗口行为", "播放时自动隐藏顶栏,播放时自动隐藏侧边栏,关闭窗口时|托盘"},
 	{2, "播放结束后", "播完退出全屏,自动播放下一个视频|顺序连播|推荐连播,连播时如何处理上一标签页|自动关闭|立即关闭|延迟关闭|3 秒后关闭|保留,播完移出稍后再看"},
-	{2, "视频源与解码", "默认清晰度|画质,默认播放线路|备用线路|路线|播放渠道|主线路,偏好视频编码,硬件解码|硬解|软解,保持活跃的视频标签页数|保活,画面渲染质量"},
+	{2, "视频源与解码", "默认清晰度|画质,默认播放线路|备用线路|线路|路线|播放渠道|主线路,偏好视频编码,硬件解码|硬解|软解,保持活跃的视频标签页数|保活,画面渲染质量"},
 	{2, "播放倍速", "倍速规则|播放策略,记忆播放倍速,长按临时倍速"},
 	{2, "音轨与进度条", "偏好音轨|杜比|无损|Hi-Res,进度条缩略图,高能进度条,章节吸附|进度条吸附|章节定位"},
 	{2, "画面调节与均衡器", "亮度,对比度,饱和度,锐化,低音 · 120 Hz|音效|EQ,中音 · 1 kHz,高音 · 8 kHz,自动响度均衡|音量标准化,恢复原始画面和声音"},
@@ -55,7 +57,7 @@ var settingIndex = []struct {
 	{6, "隐私与历史", "无痕模式,上报观看历史"},
 	{7, "社区空降助手", "启用社区空降|广告,自动跳过|片段|分类|赞助"},
 	{7, "Bangumi 番组计划", "启用 Bangumi|评分|追番,Bangumi 账号|令牌,看完后自动标记"},
-	{8, "视频缓存与预加载", "视频缓存上限|内存|音视频缓存,视频预加载|预载|智能预加载|全部标签页|续播预载,视频缓存占用|清理缓存|清理视频缓存|清空缓存"},
+	{8, "视频缓存与预加载", "视频缓存上限|内存|音视频缓存,视频预加载|视频预载|预加载|预载|智能预加载|全部标签页|续播预载,视频缓存占用|清理缓存|清理视频缓存|清空缓存"},
 	{8, "图片缓存", "图片查看器缓存上限|图片缓存上限|内存上限|内存缓存|不限,图片缓存占用|封面图片缓存|清理缓存|清理图片缓存|清空缓存|磁盘缓存"},
 	{8, "应用数据", "导入与导出|配置迁移|导入配置|导出配置|配置导入|配置导出|备份|恢复配置|快捷键导出|快捷键导入|账号信息,应用数据目录"},
 	{8, "播放引擎诊断", "libmpv 版本,播放引擎文件|DLL|下载"},
@@ -73,6 +75,55 @@ func shortcutTitles() string {
 }
 
 func searchKey(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
+
+// GB 2312 level-one characters are sorted by pinyin. Index only our fixed
+// settings vocabulary, keeping Latin acronyms and alias separators intact.
+var settingKeys = sync.OnceValue(func() map[string]string {
+	encoder := simplifiedchinese.GBK.NewEncoder()
+	// First character for each initial, in GB 2312 order.
+	const letters = "abcdefghjklmnopqrstwxyz"
+	bounds, _ := encoder.Bytes([]byte("啊芭擦搭蛾发噶哈击喀垃妈拿哦啪期然撒塌挖昔压匝"))
+	initial := func(r rune) rune {
+		switch r {
+		case '长':
+			return 'c'
+		case '浏':
+			return 'l'
+		case '渲':
+			return 'x'
+		}
+		if r < 128 {
+			return r
+		}
+		b, err := encoder.Bytes([]byte(string(r)))
+		if err != nil || len(b) != 2 || b[0] < 0xb0 || b[0] > 0xd7 || b[1] < 0xa1 {
+			return r
+		}
+		for i := len(letters) - 1; i >= 0; i-- {
+			if b[0] > bounds[2*i] || b[0] == bounds[2*i] && b[1] >= bounds[2*i+1] {
+				return rune(letters[i])
+			}
+		}
+		return r
+	}
+	// Resolve polyphones by word rather than changing 字重 or 强调色.
+	words := strings.NewReplacer("重复", "cf", "重新", "cx", "调节", "tj", "强调", "qd", "字重", "zz")
+	keys := make(map[string]string)
+	add := func(text string) {
+		key := searchKey(text)
+		keys[text] = key + "|" + strings.Map(initial, words.Replace(key))
+	}
+	for _, page := range settingsPages {
+		add(page.title)
+	}
+	for _, e := range settingIndex {
+		add(e.group)
+		for row := range strings.SplitSeq(e.rows, ",") {
+			add(row)
+		}
+	}
+	return keys
+})
 
 func (a *App) settingHint(title string) string {
 	c := a.cfg.Get()
@@ -125,7 +176,7 @@ func (a *App) settingsSearch(p theme.Palette, pages func()) {
 		}
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(3)).Children(func() {
-		field := ui.TextInput(query).Placeholder("搜索设置").OnSubmit(func() { open(first) }).Label("搜索设置").Style(s.Width(0), s.Grow(1))
+		field := ui.TextInput(query).Placeholder("搜索设置").OnSubmit(func() { open(first) }).Label("搜索设置").Tooltip("支持拼音首字母，例如输入 spyjz 查找视频预加载").Style(s.Width(0), s.Grow(1))
 		ui.Show(func() bool { return query.Get() != "" }, func() { w.IconButton(w.X, "清除设置搜索", func() { query.Set(""); field.Focus() }, s.Size(24)) })
 	})
 	ui.OnCleanup(func() { a.settingTarget.Set(settingHit{}) })
@@ -139,6 +190,7 @@ func (a *App) settingsSearch(p theme.Palette, pages func()) {
 				pages()
 				return
 			}
+			keys := settingKeys()
 			for _, e := range settingIndex {
 				page := settingsPages[e.page].title
 				group := e.group
@@ -172,13 +224,13 @@ func (a *App) settingsSearch(p theme.Palette, pages func()) {
 				}
 				found := false
 				for row := range strings.SplitSeq(e.rows, ",") {
-					if strings.Contains(searchKey(row), q) {
+					if strings.Contains(keys[row], q) {
 						title, _, _ := strings.Cut(row, "|")
 						result(title)
 						found = true
 					}
 				}
-				if !found && (strings.Contains(searchKey(group), q) || strings.HasPrefix(searchKey(page), q)) {
+				if !found && (strings.Contains(keys[group], q) || strings.Contains(keys[page], q)) {
 					result("")
 				}
 			}

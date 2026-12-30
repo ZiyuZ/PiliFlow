@@ -72,19 +72,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 	group := func(name string, rows func()) { el := w.SettingsGroup(p, name, rows); a.markSetting(el, name, true) }
 	toggle := a.settingsToggle
 	segments := func(names, values []string, field func(*store.Config) *string, disabled bool, override string) {
-		slot := 74
-		for _, name := range names {
-			width := 24
-			for _, r := range name {
-				if r < 128 {
-					width += 8
-				} else {
-					width += 14
-				}
-			}
-			slot = max(slot, width)
-		}
-		width := min(420, max(206, len(names)*slot+6))
+		width := min(420, settingSegmentsWidth(names))
 		w.SegmentedControl(p, names, func() int {
 			c := a.cfg.Get()
 			value := *field(&c)
@@ -189,7 +177,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						})
 					})
 					conditionalSettings(func() bool { return !restore.Get() }, func() {
-						settingSelect(a, "启动默认页", "", []string{"首页", "热榜", "动态"}, []string{"home", "hot", "dynamic"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
+						settingSelect(a, p, "启动默认页", "", []string{"首页", "热榜", "动态"}, []string{"home", "hot", "dynamic"}, func(c *store.Config) *string { return &c.Navigation.StartupPage })
 					})
 				})
 				group("标签页布局", func() {
@@ -247,8 +235,8 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					toggle("播完移出稍后再看", "播完最后一 P 后，自动将视频移出 B 站「稍后再看」列表", func(c *store.Config) *bool { return &c.Player.AutoRemoveLater })
 				})
 				group("视频源与解码", func() {
-					settingSelect(a, "默认清晰度", "播放时优先使用所选清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码率", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
-					settingSelect(a, "默认播放线路", "新加载的点播视频优先使用所选线路。「自动」会记住换线后成功播放的线路，重启后继续使用。", []string{"自动", "主线路优先", "备用线路 1 优先", "备用线路 2 优先"}, []string{"auto", "main", "backup", "backup2"}, func(c *store.Config) *string { return &c.Player.PreferredRoute })
+					settingSelect(a, p, "默认清晰度", "播放时优先使用所选清晰度", []string{"最高画质", "4K", "1080P60", "1080P 高码率", "1080P", "720P"}, []int{0, 120, 116, 112, 80, 64}, func(c *store.Config) *int { return &c.Player.PreferredQuality })
+					settingSelect(a, p, "默认播放线路", "新加载的点播视频优先使用所选线路。「自动」会记住换线后成功播放的线路，重启后继续使用。", []string{"自动", "主线路", "备用 1", "备用 2"}, []string{"auto", "main", "backup", "backup2"}, func(c *store.Config) *string { return &c.Player.PreferredRoute })
 					choice("偏好视频编码", "视频支持多种编码时优先使用所选编码", []string{"自动", "HEVC", "AVC", "AV1"}, []string{"auto", "hevc", "avc", "av1"}, func(c *store.Config) *string { return &c.Player.PreferredCodec })
 					choice("硬件解码", "自动模式优先使用显卡解码", []string{"自动", "关闭（软解）"}, []string{"auto", "no"}, func(c *store.Config) *string { return &c.Player.HardwareDecode })
 					managed("保持活跃的视频标签页数", "含当前视频。最近切走的视频最多保留 10 分钟，其他视频闲置 3 分钟后释放播放资源。", func(disabled bool) {
@@ -271,13 +259,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 							for i, r := range cfg.PlaybackRates {
 								labels[i] = rateLabel(r)
 							}
-							selected := ui.NewSignal(rateLabel(cfg.LongPressRate))
-							w.Select(selected, labels).Label("长按临时倍速").Style(s.Width(122)).OnChange(func() {
-								rates := a.cfg.Peek().Player.PlaybackRates
-								if i := slices.IndexFunc(rates, func(r float64) bool { return rateLabel(r) == selected.Peek() }); i >= 0 {
-									a.change(func(c *store.Config) { c.Player.LongPressRate = rates[i] })
-								}
-							})
+							settingOptions(a, p, "长按临时倍速", labels, cfg.PlaybackRates, func(c *store.Config) *float64 { return &c.Player.LongPressRate })
 						})
 					})
 					a.rateEditor(p)
@@ -312,7 +294,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 				group("播放策略", func() {
 
-					settingSelect(a, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
+					settingSelect(a, p, "画面比例", "", aspectNames, aspectModes, func(c *store.Config) *string { return &c.Player.AspectMode })
 
 					toggle("自动续播上次观看进度", "从云端或本机记录的上次观看位置继续播放", func(c *store.Config) *bool { return &c.Player.AutoResume })
 				})
@@ -510,19 +492,41 @@ func removeRate(c *store.Config, r float64) {
 	c.Player.LongPressRate = best
 }
 
-func settingSelect[T comparable](a *App, title, desc string, names []string, values []T, field func(*store.Config) *T) {
-	a.settingRow(title, desc, func() {
-		cfg := a.cfg.Peek()
-		selected := ui.NewSignal(names[max(0, slices.Index(values, *field(&cfg)))])
-		ui.Watch(func() T { c := a.cfg.Get(); return *field(&c) }, func(v, _ T) { selected.Set(names[max(0, slices.Index(values, v))]) })
-		w.Select(selected, names).Label(title).Style(s.Width(158)).OnChange(func() {
-			if i := slices.Index(names, selected.Peek()); i >= 0 {
-				a.change(func(c *store.Config) { *field(c) = values[i] })
+func settingSegmentsWidth(names []string) int {
+	slot := 74
+	for _, name := range names {
+		width := 24
+		for _, r := range name {
+			if r < 128 {
+				width += 8
+			} else {
+				width += 14
 			}
-		})
-	})
+		}
+		slot = max(slot, width)
+	}
+	return max(206, len(names)*slot+6)
 }
 
+func settingSelect[T comparable](a *App, p theme.Palette, title, desc string, names []string, values []T, field func(*store.Config) *T) {
+	a.settingRow(title, desc, func() { settingOptions(a, p, title, names, values, field) })
+}
+
+func settingOptions[T comparable](a *App, p theme.Palette, title string, names []string, values []T, field func(*store.Config) *T) {
+	index := func() int { cfg := a.cfg.Get(); return max(0, slices.Index(values, *field(&cfg))) }
+	choose := func(i int) { a.change(func(c *store.Config) { *field(c) = values[i] }) }
+	if width := settingSegmentsWidth(names); len(names) >= 2 && len(names) <= 4 && width <= 420 {
+		w.SegmentedControl(p, names, index, choose, float32(width)).Label(title)
+		return
+	}
+	selected := ui.NewSignal(names[ui.Untrack(index)])
+	ui.Watch(index, func(i, _ int) { selected.Set(names[i]) })
+	w.Select(selected, names).Label(title).Style(s.Width(158)).OnChange(func() {
+		if i := slices.Index(names, selected.Peek()); i >= 0 {
+			choose(i)
+		}
+	})
+}
 func intSlider(a *App, p theme.Palette, title, desc string, opts w.SliderInputOptions, field func(*store.Config) *int) {
 	opts.Label = title
 	opts.Value = func() float64 { c := a.cfg.Get(); return float64(*field(&c)) }
