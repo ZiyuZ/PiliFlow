@@ -293,7 +293,7 @@ func (a *App) timerLabel() string {
 func (a *App) audioQueue(sec tabs.BrowseSection) {
 	var videos []media.Video
 	if sec == tabs.SectionWatchLater {
-		videos = sortedLater(a.watchLater.Peek(), a.watchOrder.Peek())
+		videos = ui.Untrack(a.laterVideos)
 	} else if f := a.feeds[sec]; f != nil {
 		if d := f.state.Peek(); d != nil {
 			for _, item := range d.items {

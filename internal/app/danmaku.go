@@ -206,6 +206,8 @@ func bulletLane(tracks []bullet, item danmaku.Bullet) int {
 }
 
 type bullet struct {
+	id            int64
+	text          string
 	own           bool
 	lineHeight    float32
 	glyphs        []ui.Glyph
@@ -363,13 +365,14 @@ func bulletLanes(height, line, area, inset float32, avoid bool) int {
 	return max(1, int(available/line))
 }
 
-func (a *App) danmaku(id tabs.TabID, right func() float32) {
+func (a *App) danmaku(id tabs.TabID, right func() float32, hover *bulletHover) {
 	c := a.ctrl
 	ui.DynamicOn(a.live.Get, func(b *playback) {
 		if b == nil || b.id != id {
 			return
 		}
 		ui.Show(func() bool { return a.cfg.Get().Player.DanmakuEnabled && !c.AudioOnly.Get() }, func() {
+			ui.OnCleanup(func() { hover.hits = nil })
 			var clock danmakuClock
 			var tracks []bullet
 			var next int
@@ -412,6 +415,7 @@ func (a *App) danmaku(id tabs.TabID, right func() float32) {
 				el.Repaint()
 			})
 			el.Draw(func(p *ui.Painter, r ui.Rect) {
+				hover.hits = hover.hits[:0]
 				animating = false
 				wakeAt = math.Inf(1)
 				cfg := a.cfg.Peek().Player
@@ -501,6 +505,7 @@ func (a *App) danmaku(id tabs.TabID, right func() float32) {
 						continue
 					}
 					t.start, t.mode, t.own = item.TimeSec, item.Mode, item.Own
+					t.id, t.text = item.ID, item.RawText
 					if t.own {
 						t.width += 12
 					}
@@ -536,6 +541,9 @@ func (a *App) danmaku(id tabs.TabID, right func() float32) {
 					}
 					x += r.X
 					y := r.Y + float32(i)*height + 3
+					if b.isVOD() && t.id > 0 && !t.own && alpha > 0 {
+						hover.hits = append(hover.hits, bulletHit{b: b, cid: b.vod.dmCID, id: t.id, text: t.text, rect: ui.Rect{X: x - r.X, Y: y - r.Y, W: width, H: min(height, t.lineHeight)}})
+					}
 					drawBullet(p, t, align(x), align(y+t.ascent), alpha, cfg.DanmakuEffect)
 				}
 				if animating {

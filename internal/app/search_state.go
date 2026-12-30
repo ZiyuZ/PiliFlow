@@ -131,31 +131,28 @@ func (a *App) autocomplete(f *feed) (func(), *ui.Signal[[]string], func(string))
 	return stop, items, start
 }
 
-func (a *App) filterSearch(f *feed, q string, users bool, opts bili.SearchOptions) {
-	a.request(f, feedData{query: q, userTab: users, options: opts}, a.searchPage, nil)
+func (a *App) filterSearch(f *feed, q string, kind string, opts bili.SearchOptions) {
+	a.request(f, feedData{query: q, searchKind: kind, options: opts}, a.searchPage, nil)
 }
 
 func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() float32, scroll *ui.ScrollState) {
-	refresh := func(users bool, opts bili.SearchOptions) {
+	refresh := func(kind string, opts bili.SearchOptions) {
 		scroll.ScrollTo(0, 0)
-		a.filterSearch(f, d.query, users, opts)
+		a.filterSearch(f, d.query, kind, opts)
 	}
-	retry := func() { refresh(d.userTab, d.options) }
-	reset := func() { refresh(false, bili.SearchOptions{Guest: d.options.Guest}) }
+	retry := func() { refresh(d.searchKind, d.options) }
+	reset := func() { refresh("", bili.SearchOptions{Guest: d.options.Guest}) }
 	filtered := d.options.Duration != 0 || d.options.TID != 0
-	compact := func() bool { return !d.userTab && width() < 710 }
+	compact := func() bool { return d.searchKind == "" && width() < 1200 }
 	ui.Row().Style(a.feedContent(), s.Wrap(compact), s.Align(s.Center), s.Gap(10), s.MinHeight(48), s.MarginBottom(18)).Children(func() {
-		kind := 0
-		if d.userTab {
-			kind = 1
-		}
-		w.SegmentedChoice(p, []string{"视频", "UP 主"}, ui.NewSignal(kind), func(i int) { refresh(i == 1, d.options) }, 140).Label("搜索结果类型")
+		kinds := []string{"", "bili_user", "media_bangumi", "media_ft", "live_room", "article"}
+		w.SegmentedChoice(p, []string{"视频", "UP 主", "番剧", "影视", "直播间", "专栏"}, ui.NewSignal(max(0, slices.Index(kinds, d.searchKind))), func(i int) { refresh(kinds[i], d.options) }, 382).Label("搜索结果类型")
 
 		ui.Spacer()
 		a.topButton(p, scroll)
-		if !d.userTab {
+		if d.searchKind == "" {
 			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.When(compact, s.Width(s.Fill), s.PaddingBottom(10))).Children(func() {
-				searchFilters(p, d.options, width, func(opts bili.SearchOptions) { refresh(false, opts) })
+				searchFilters(p, d.options, width, func(opts bili.SearchOptions) { refresh("", opts) })
 				if filtered || d.options.Order != "" {
 					w.IconButton(w.RotateCcw, "重置筛选", reset, s.TextColor(p.TextMuted))
 				}
@@ -163,7 +160,33 @@ func (a *App) resultView(p theme.Palette, f *feed, d *feedData, width func() flo
 		}
 	})
 	layout := a.feedLayout(p, scroll, f, func() { a.moreSearch(f) })
-	if d.userTab {
+	if d.searchKind != "" && d.searchKind != "bili_user" {
+		switch {
+		case d.loading:
+			w.CompactRowSkeleton(p)
+		case !d.hasItems() && d.errText != "":
+			w.StateCard(p, w.Search, "搜索失败", d.errText, "重试", retry)
+		case !d.hasItems():
+			w.EmptyState(p, w.Search, "没有找到相关内容")
+		case d.searchKind == "live_room":
+			w.VirtualGrid(layout, func() int { return a.cardColumns(width()) }, func() []bili.LiveRoom { return f.state.Get().rooms }, func(v bili.LiveRoom) int64 { return v.RoomID }, func(v bili.LiveRoom) { a.roomCard(v, p) })
+		case d.searchKind == "article":
+			w.VirtualGrid(layout, func() int { return a.cardColumns(width()) }, func() []bili.ArticleHit { return f.state.Get().articles }, func(v bili.ArticleHit) int64 { return v.ID }, func(v bili.ArticleHit) {
+				target := bili.LinkTarget{ArticleID: v.ID}
+				open := func() { a.article.Set(target) }
+				card := w.VideoCard(p, w.Card{Title: v.Title, Author: v.Author, CoverURL: v.Cover, Duration: "专栏"}, func(bool) { open() })
+				w.ContextMenu(card, func(m *w.Menu) {
+					m.Item("阅读专栏").OnClick(open)
+					m.CopyText("复制专栏链接", target.ReadingURL())
+					m.Item("在浏览器中打开").OnClick(func() { a.openInBrowser(target.ReadingURL()) })
+				})
+			})
+		default:
+			a.feedGrid(p, filter.ScopeSearch, "", f.state.Get, width, retry, layout)
+		}
+		return
+	}
+	if d.searchKind == "bili_user" {
 		a.userResults(p, f, d, width, retry, layout)
 		return
 	}

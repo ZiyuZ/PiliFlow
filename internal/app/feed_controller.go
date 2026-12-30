@@ -43,7 +43,7 @@ type feedController struct {
 	hotSession             context.Context
 	searchHistory          *ui.Signal[[]string]
 	stopDynamicPoll        context.CancelFunc
-	homeSource             *ui.Signal[string]
+	watchQuery             *ui.Signal[string]
 	guest                  *bili.Client
 	category               *ui.Signal[int]
 	liveFeed, followedLive *feed
@@ -56,7 +56,7 @@ func newFeedController() feedController {
 		social:         newSocial(),
 		favoritesCount: ui.NewSignal(-1),
 		searches:       make(map[tabs.TabID]*searchTab),
-		category:       ui.NewSignal(0), homeSource: ui.NewSignal("默认推荐"), guest: bili.NewClient(),
+		category:       ui.NewSignal(0), watchQuery: ui.NewSignal(""), guest: bili.NewClient(),
 		dismissedBVIDs:    make(map[string]bool),
 		filterVersion:     ui.NewSignal(0),
 		dynamicFilter:     ui.NewSignal(0),
@@ -134,7 +134,9 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
 	source := a.social.source.Peek()
 	c := a.bili
-	homeSource := a.homeSource.Peek()
+	homeSource := a.recommendationSource()
+	desktop := a.cfg.Peek().Navigation.HomeProtocol == "desktop"
+	rules := a.cfg.Peek().Filter
 	if sec == tabs.SectionHome && rid == 0 && homeSource == "游客推荐" {
 		c = a.guest
 		data.options.Guest = true
@@ -152,7 +154,15 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 				}
 				return err
 			}
-			rows, d.more, err = loadHome(ctx, c, d, category, rid, idx, homeSource)
+			rows, d.more, err = loadHome(ctx, c, d, category, rid, idx, homeSource, desktop, more)
+			if err == nil && rules.Scopes.Home {
+				if len(rules.HomeRegions) > 0 {
+					c.FillHomeRegions(ctx, rows)
+				}
+				if rules.HomeExemptFollowing && uid > 0 && !d.options.Guest {
+					c.FillHomeFollowing(ctx, rows, uid)
+				}
+			}
 		case tabs.SectionHot:
 			rows, err = c.Popular(ctx, d.page+1)
 			d.more = len(rows) > 0
@@ -268,7 +278,7 @@ func (a *App) checkDynamicUpdates(ctx context.Context) {
 	}()
 }
 
-func loadHome(ctx context.Context, c *bili.Client, d *feedData, category string, rid, idx int, source string) ([]bili.VideoItem, bool, error) {
+func loadHome(ctx context.Context, c *bili.Client, d *feedData, category string, rid, idx int, source string, desktop, more bool) ([]bili.VideoItem, bool, error) {
 	if rid == 0 {
 		switch source {
 		case "热门视频":
@@ -282,14 +292,16 @@ func loadHome(ctx context.Context, c *bili.Client, d *feedData, category string,
 			var rows []bili.VideoItem
 			for _, p := range page.Posts {
 				if p.Video != nil && p.Type != "forward" {
-					rows = append(rows, *p.Video)
+					item := *p.Video
+					item.Followed = true
+					rows = append(rows, item)
 				}
 			}
 			more := page.HasMore && page.Offset != "" && page.Offset != d.offset
 			d.offset = page.Offset
 			return rows, more, nil
 		}
-		rows, err := c.HomeFeed(ctx, idx)
+		rows, err := c.HomeFeed(ctx, idx, desktop, more)
 		if source == "高赞优先" {
 			rate := func(v bili.VideoItem) float64 {
 				if v.HomeLikePct == nil {
@@ -414,4 +426,17 @@ func (a *App) loadBadgeCounts() {
 			a.countFavorites(rows)
 		}
 	})
+}
+
+func (a *App) recommendationSource() string {
+	source := a.cfg.Peek().Navigation.HomeSource
+	switch source {
+	case "游客推荐", "高赞优先", "热门视频":
+		return source
+	case "关注投稿":
+		if a.auth.Peek().IsSignedIn() {
+			return source
+		}
+	}
+	return "默认推荐"
 }

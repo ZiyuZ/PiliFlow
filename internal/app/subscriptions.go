@@ -46,15 +46,17 @@ func (a *App) subscriptionGrid(p theme.Palette, f *feed, layout w.GridLayout, co
 		folder := selected
 		panel.Style(s.Height(s.Percent(80)), s.MaxHeight(760))
 		w.DialogTitle(folder.Title, "关闭订阅内容", func() { open.Set(false) }, nil)
-		a.subscriptionVideos(p, folder)
+		client := a.bili
+		a.collectionVideos(p, func(ctx context.Context, page int) ([]bili.VideoItem, bool, error) {
+			return client.SubscriptionVideos(ctx, folder, page)
+		})
 	})
 }
 
 // Use a separate feed so paging or closing a subscription can never change
 // the user's own active folder, edit actions or personal favorites badge.
-func (a *App) subscriptionVideos(p theme.Palette, folder bili.Subscription) {
+func (a *App) collectionVideos(p theme.Palette, fetch func(context.Context, int) ([]bili.VideoItem, bool, error)) {
 	f, scroll := newFeed(), ui.NewScrollState()
-	client := a.bili
 	load := func(more bool) {
 		data := feedData{}
 		if more {
@@ -66,7 +68,7 @@ func (a *App) subscriptionVideos(p theme.Palette, folder bili.Subscription) {
 			data.loadingMore = true
 		}
 		a.request(f, data, func(ctx context.Context, d *feedData) error {
-			rows, next, err := client.SubscriptionVideos(ctx, folder, d.page+1)
+			rows, next, err := fetch(ctx, d.page+1)
 			if err != nil {
 				return err
 			}

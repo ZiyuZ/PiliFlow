@@ -51,14 +51,14 @@ type spaceVideosData struct {
 	Page struct{ PN, PS, Count int }
 }
 
-func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order string, page int) (UserVideosPage, error) {
+func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order, keyword string, page int) (UserVideosPage, error) {
 	if order != "click" && order != "stow" {
 		order = "pubdate"
 	}
 	page = max(1, page)
 	q := url.Values{
 		"mid": {num(mid)}, "order": {order}, "pn": {strconv.Itoa(page)}, "ps": {"30"},
-		"tid": {"0"}, "keyword": {""}, "platform": {"web"}, "web_location": {"1550101"},
+		"tid": {"0"}, "keyword": {keyword}, "platform": {"web"}, "web_location": {"1550101"},
 		"order_avoided": {"true"}, "dm_img_list": {"[]"},
 		"dm_img_str":       {"V2ViR0wgMS4wIChPcGVuR0wgRVMgMi4wIENocm9taXVtKQ"},
 		"dm_cover_img_str": {"QU5HTEUgKE5WSURJQSkgRDMxMSk"},
@@ -106,4 +106,70 @@ func (c *Client) FetchUserVideos(ctx context.Context, mid int64, order string, p
 		})
 	}
 	return result, nil
+}
+
+type UserCollection struct {
+	ID     int64
+	Title  string
+	Series bool
+	Count  int
+}
+
+func (c *Client) UserCollections(ctx context.Context, mid int64, page int) ([]UserCollection, bool, error) {
+	type entry struct {
+		Meta struct {
+			Season int64 `json:"season_id"`
+			Series int64 `json:"series_id"`
+			Name   string
+			Total  int
+		}
+	}
+	var d struct {
+		Lists struct {
+			Seasons []entry `json:"seasons_list"`
+			Series  []entry `json:"series_list"`
+			Page    struct{ Total int }
+		} `json:"items_lists"`
+	}
+	q := url.Values{"mid": {num(mid)}, "page_num": {strconv.Itoa(page)}, "page_size": {"20"}}
+	if err := c.signed(ctx, "/x/polymer/web-space/seasons_series_list", q, &d); err != nil {
+		return nil, false, err
+	}
+	var rows []UserCollection
+	for _, v := range append(d.Lists.Seasons, d.Lists.Series...) {
+		m := v.Meta
+		id := m.Season
+		if id == 0 {
+			id = m.Series
+		}
+		if id > 0 {
+			rows = append(rows, UserCollection{ID: id, Title: m.Name, Series: m.Season == 0, Count: m.Total})
+		}
+	}
+	return rows, page*20 < d.Lists.Page.Total, nil
+}
+
+func (c *Client) CollectionVideos(ctx context.Context, mid int64, v UserCollection, page int) ([]VideoItem, bool, error) {
+	q := url.Values{"mid": {num(mid)}}
+	path := "/x/polymer/web-space/seasons_archives_list"
+	if v.Series {
+		path = "/x/series/archives"
+		q.Set("series_id", num(v.ID))
+		q.Set("pn", strconv.Itoa(page))
+		q.Set("ps", "30")
+		q.Set("sort", "asc")
+	} else {
+		q.Set("season_id", num(v.ID))
+		q.Set("page_num", strconv.Itoa(page))
+		q.Set("page_size", "30")
+	}
+	var d struct {
+		Archives []archive
+		Page     struct{ Total int }
+		Meta     struct{ Total int }
+	}
+	if err := c.signed(ctx, path, q, &d); err != nil {
+		return nil, false, err
+	}
+	return videos(d.Archives), page*30 < max(d.Page.Total, d.Meta.Total, v.Count), nil
 }

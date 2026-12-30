@@ -248,7 +248,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	a.folderRequest = nil
 	a.recommendations = homeBatches{}
 	a.category.Set(0)
-	a.homeSource.Set("默认推荐")
+	a.watchQuery.Set("")
 	a.reload(tabs.SectionHome)
 	if a.tabs.BrowseSec.Peek() == tabs.SectionHot {
 		a.reload(tabs.SectionHot)

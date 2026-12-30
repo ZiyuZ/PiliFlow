@@ -240,7 +240,22 @@ func (a *App) change(fn func(*store.Config)) {
 	if a.cfg.Peek().Player.PreferredRoute != c.Player.PreferredRoute {
 		a.slowHosts = nil
 	}
+	oldFilter := a.cfg.Peek().Filter
+	needHomeMetadata := c.Filter.Scopes.Home && (c.Filter.HomeExemptFollowing && (!oldFilter.Scopes.Home || !oldFilter.HomeExemptFollowing) || len(c.Filter.HomeRegions) > 0 && (!oldFilter.Scopes.Home || len(oldFilter.HomeRegions) == 0))
 	a.cfg.Set(c)
+	if nav.HomeSource != c.Navigation.HomeSource || nav.HomeProtocol != c.Navigation.HomeProtocol || needHomeMetadata {
+		a.recommendations = homeBatches{}
+		if f := a.feeds[tabs.SectionHome]; f != nil {
+			f.reset()
+			a.tabs.BrowseScroll[tabs.SectionHome] = 0
+			if scroll := a.scroll[tabs.SectionHome]; scroll != nil {
+				scroll.ScrollTo(0, 0)
+			}
+			if a.tabs.BrowseSec.Peek() == tabs.SectionHome {
+				a.reload(tabs.SectionHome)
+			}
+		}
+	}
 	if privateChanged {
 		a.restoreHistory(a.savedHistory)
 	}

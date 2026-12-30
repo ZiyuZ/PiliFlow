@@ -518,6 +518,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	b.vod.airdrops.Set(nil)
 	b.vod.dismissedDrops.Set(map[float64]bool{})
 	b.vod.dmCID, b.vod.dmDuration = cid, float64(duration)
+	b.vod.dmLikes = nil
 	b.vod.timeline.Set(newVideoTimeline(b.vod.dmCtx, bvid, d.AID, cid))
 	b.vod.dmCenter = 0
 	b.vod.segments = make(map[int]context.CancelFunc)

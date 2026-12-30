@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -16,6 +17,25 @@ func (a *App) filterEngine() *filter.Engine {
 	}
 	return a.compiledFilter.Get()
 }
+func (a *App) filteredCard(scope filter.Scope, v media.Video, item bili.VideoItem, hideWatched bool) bool {
+	if hideWatched && a.hiddenByProgress(item) {
+		return true
+	}
+	if scope != filter.ScopeHome {
+		return a.blockedIn(scope, v, item.HomeLikePct)
+	}
+	a.filterVersion.Get()
+	followed := item.Followed
+	if u := a.social.authors[v.AuthorMID]; u != nil {
+		if u.version != 0 {
+			followed = u.followed.Get()
+		} else {
+			followed = followed || u.followed.Get()
+		}
+	}
+	return a.dismissedBVIDs[videoKey(v)] || a.filterEngine().MatchVideo(scope, filter.VideoInput{BVID: v.BVID, Title: v.Title, Author: v.Author, AuthorMID: v.AuthorMID, DurationSec: v.DurationSec, HomeLikePct: item.HomeLikePct, Views: item.Views, Region: item.Region, Followed: followed})
+}
+
 func (a *App) blockedIn(scope filter.Scope, v media.Video, likePct *float64) bool {
 	a.filterVersion.Get()
 	return a.dismissedBVIDs[videoKey(v)] || a.filterEngine().MatchVideo(scope, filter.VideoInput{BVID: v.BVID, Title: v.Title, Author: v.Author, AuthorMID: v.AuthorMID, DurationSec: v.DurationSec, HomeLikePct: likePct})

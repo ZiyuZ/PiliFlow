@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -95,13 +96,13 @@ func (a *App) posterScores(it bili.SeasonBrief) func() string {
 	}
 }
 
-func (a *App) homeSeasonGrid(p theme.Palette, get func() *feedData, cols func() int, layout w.GridLayout) {
+func (a *App) posterGrid(p theme.Palette, get func() *feedData, cols func() int, layout w.GridLayout, scope filter.Scope, sec tabs.BrowseSection) {
 	layout.Estimate = 320
 	rows := ui.NewMemoFunc(func() []bili.SeasonBrief {
 		var items []bili.SeasonBrief
 		if d := get(); d != nil {
 			for _, it := range d.seasons {
-				if !a.blocked(seasonVideo(it)) {
+				if !a.blockedIn(scope, seasonVideo(it), nil) {
 					items = append(items, it)
 				}
 			}
@@ -117,7 +118,7 @@ func (a *App) homeSeasonGrid(p theme.Palette, get func() *feedData, cols func() 
 			meta += it.Followers
 		}
 		c := w.Card{Title: it.Title, Author: meta, CoverURL: it.Cover, Duration: it.Badge, Poster: true, PosterScores: a.posterScores(it)}
-		a.renderSectionCard(p, seasonVideo(it), c, tabs.SectionHome)
+		a.renderSectionCard(p, seasonVideo(it), c, sec)
 	})
 }
 

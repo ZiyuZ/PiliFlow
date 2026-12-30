@@ -424,3 +424,11 @@ func (a *App) reloadFolder(id int64) {
 	}
 	a.loadPage(tabs.SectionFavorites, id, false, filter)
 }
+
+func (a *App) laterVideos() []media.Video {
+	list := a.watchLater.Get()
+	if q := searchKey(a.watchQuery.Get()); q != "" {
+		list = slices.DeleteFunc(slices.Clone(list), func(v media.Video) bool { return !strings.Contains(searchKey(v.Title+" "+v.Author+" "+v.BVID), q) })
+	}
+	return sortedLater(list, a.watchOrder.Get())
+}

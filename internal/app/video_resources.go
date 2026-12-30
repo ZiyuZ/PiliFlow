@@ -24,9 +24,9 @@ type videoResources struct {
 }
 
 type submissionKey struct {
-	mid   int64
-	order string
-	page  int
+	mid            int64
+	order, keyword string
+	page           int
 }
 type seasonKey struct{ season, episode int64 }
 type segmentKey struct {

@@ -89,6 +89,9 @@ func (m chargingMeta) exclusive() bool {
 }
 
 type archive struct {
+	Tname      string
+	Tid        int
+	IsFollowed json.RawMessage `json:"is_followed"`
 	chargingMeta
 	ID, Aid, Cid           int64
 	Bvid, Title, Pic, Desc string
@@ -105,11 +108,21 @@ type archive struct {
 }
 
 func (a archive) item() VideoItem {
+	region := a.Tname
+	if region == "" && a.Tid > 0 {
+		for name, id := range RegionIDs {
+			if id == a.Tid {
+				region = name
+				break
+			}
+		}
+	}
 	aid := a.Aid
 	if aid == 0 {
 		aid = a.ID
 	}
 	return VideoItem{
+		Region: region, Followed: string(a.IsFollowed) == "1" || string(a.IsFollowed) == "true" || strings.Contains(string(a.RcmdReason), "已关注"),
 		ChargingExclusive: a.exclusive(),
 		BVID:              a.Bvid,
 		AID:               aid,
@@ -150,13 +163,19 @@ func archiveItems(rows []archive, home bool) []VideoItem {
 	return items
 }
 
-func (c *Client) HomeFeed(ctx context.Context, freshIdx int) ([]VideoItem, error) {
+func (c *Client) HomeFeed(ctx context.Context, freshIdx int, desktop, more bool) ([]VideoItem, error) {
 	idx := strconv.Itoa(freshIdx)
 	op := "0"
 	if freshIdx > 0 {
 		op = "4"
 	}
 	q := url.Values{"fresh_idx": {idx}, "fresh_type": {op}, "brush": {idx}, "ps": {"20"}, "version": {"1"}, "homepage_ver": {"1"}, "feed_version": {"V8"}}
+	if desktop {
+		if freshIdx > 0 && !more {
+			op = "3"
+		}
+		q = url.Values{"plat": {"1"}, "fresh_idx": {idx}, "fresh_type": {op}, "feed_version": {"V1"}, "x_num": {"3"}, "y_num": {"4"}, "ps": {"30"}}
+	}
 	var d struct{ Item []archive }
 	if err := c.signed(ctx, "/x/web-interface/wbi/index/top/feed/rcmd", q, &d); err != nil {
 		return nil, err
@@ -273,4 +292,53 @@ func (d historyResult) videos() []VideoItem {
 		})
 	}
 	return items
+}
+
+// Enrich only the current batch when a user enabled rules that need these
+// fields. Missing metadata must not prevent the feed from loading.
+func (c *Client) FillHomeRegions(ctx context.Context, rows []VideoItem) {
+	var ids []string
+	for _, v := range rows {
+		if v.Region == "" && v.AID > 0 {
+			ids = append(ids, "av"+num(v.AID))
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var cards map[string]struct {
+		Tname, TnameV2 string
+		Parent         string `json:"pid_name_v2"`
+	}
+	if c.get(ctx, "/x/article/cards", url.Values{"ids": {strings.Join(ids, ",")}}, &cards) != nil {
+		return
+	}
+	for i, v := range rows {
+		if card, ok := cards["av"+num(v.AID)]; ok {
+			rows[i].Region = strings.TrimSpace(strings.Join([]string{card.Parent, card.TnameV2, card.Tname}, " "))
+		}
+	}
+}
+
+func (c *Client) FillHomeFollowing(ctx context.Context, rows []VideoItem, uid int64) {
+	seen := map[int64]bool{}
+	var ids []string
+	for _, v := range rows {
+		if mid := v.AuthorMID; mid > 0 && mid != uid && !v.Followed && !seen[mid] {
+			seen[mid] = true
+			ids = append(ids, num(mid))
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var relations map[string]struct{ Attribute int }
+	if c.get(ctx, "/x/relation/relations", url.Values{"fids": {strings.Join(ids, ",")}}, &relations) != nil {
+		return
+	}
+	for i, v := range rows {
+		if attr := relations[num(v.AuthorMID)].Attribute; attr == 1 || attr == 2 || attr == 6 {
+			rows[i].Followed = true
+		}
+	}
 }

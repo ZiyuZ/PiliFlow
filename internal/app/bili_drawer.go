@@ -151,6 +151,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			ui.Show(b.vod.dmFailed.Get, func() {
 				ui.Button("弹幕加载失败，点击重试").OnClick(func() { a.retryDanmaku(b) })
 			})
+			report := a.danmakuReport(b, p)
 			ui.DynamicOn(func() *bulletCache { return a.processedBullets(b) }, func(r *bulletCache) {
 				if r == nil {
 					ui.Show(func() bool { return !b.vod.dmFailed.Get() }, func() { w.CompactRowSkeleton(p) })
@@ -178,6 +179,16 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					w.ContextMenu(ui.Row().Style(row, s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(10), s.Align(s.Center)), func(m *w.Menu) {
 						m.Item("跳转到此处").OnClick(func() { a.seek(at) })
 						m.CopyText("复制弹幕", item.RawText)
+						if item.ID > 0 && !item.Own {
+							cid := b.vod.dmCID
+							sig := b.vod.likeSignal(item.ID)
+							label := "点赞弹幕"
+							if sig.Get().on {
+								label = "取消点赞"
+							}
+							m.Item(label).Disabled(sig.Get().busy).OnClick(func() { a.likeDanmaku(b, cid, item.ID) })
+							m.Item("举报弹幕…").OnClick(func() { report(cid, item.ID, item.RawText) })
+						}
 						m.Separator()
 						m.Danger("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })
 						m.Danger("将整条弹幕设为屏蔽关键词").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
@@ -216,7 +227,7 @@ func (a *App) authorDrawer(b *playback, detail *bili.VideoDetail, p theme.Palett
 		if d != nil && (d.loading || d.loadingMore || !d.more && d.errText == "") {
 			return
 		}
-		a.loadSubmissions(b.vod.tabCtx, videos, detail.AuthorMID, "pubdate", d != nil && d.page > 0, detail)
+		a.loadSubmissions(b.vod.tabCtx, videos, detail.AuthorMID, "pubdate", "", d != nil && d.page > 0, detail)
 	}
 	ui.OnCleanup(ui.Current().After(0, func() {
 		if videos.state.Peek() == nil {

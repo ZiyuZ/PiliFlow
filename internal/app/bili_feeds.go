@@ -85,12 +85,14 @@ type feedData struct {
 	query               string
 	order               string
 	options             bili.SearchOptions
-	userTab             bool
+	searchKind          string
+	articles            []bili.ArticleHit
+	collections         []bili.UserCollection
 	users               []bili.SearchUserItem
 }
 
 func (d *feedData) hasItems() bool {
-	return d != nil && (len(d.items) > 0 || len(d.posts) > 0 || len(d.rooms) > 0 || len(d.users) > 0 || len(d.seasons) > 0 || len(d.subscriptions) > 0)
+	return d != nil && (len(d.items) > 0 || len(d.posts) > 0 || len(d.rooms) > 0 || len(d.users) > 0 || len(d.seasons) > 0 || len(d.subscriptions) > 0 || len(d.articles) > 0 || len(d.collections) > 0)
 }
 
 type feed struct {
@@ -293,7 +295,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	posters := d != nil && d.seasonType != 0
 	posterCols := func() int { return a.posterColumns(width()) }
 	if d != nil && len(d.seasons) > 0 {
-		a.homeSeasonGrid(p, get, posterCols, layout)
+		a.posterGrid(p, get, posterCols, layout, scope, sec)
 		return
 	}
 	if d != nil && len(d.items) == 0 && d.errText != "" {
@@ -354,7 +356,8 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		return
 	}
 	if sec == tabs.SectionWatchLater {
-		videos := ui.NewMemoFunc(func() []media.Video { return sortedLater(a.watchLater.Get(), a.watchOrder.Get()) }, nil)
+		videos := ui.NewMemoFunc(a.laterVideos, nil)
+		ui.Show(func() bool { return len(videos.Get()) == 0 }, func() { w.EmptyState(p, w.Search, "没有匹配的待看视频") })
 		w.VirtualGrid(layout, cols, videos.Get, func(v media.Video) string { return v.ID }, func(v media.Video) {
 			c := card(v)
 			if i, ok := d.videoIndex[v.BVID]; ok {
@@ -388,10 +391,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 					continue
 				}
 			}
-			if (sec == tabs.SectionHome || sec == tabs.SectionFavorites || sec == "" && scope == "") && a.hiddenByProgress(item) {
-				continue
-			}
-			if a.blockedIn(scope, v, item.HomeLikePct) {
+			if a.filteredCard(scope, v, item, sec == tabs.SectionHome || sec == tabs.SectionFavorites || sec == "" && scope == "") {
 				continue
 			}
 			// Keep surviving library cards mounted when an earlier one is

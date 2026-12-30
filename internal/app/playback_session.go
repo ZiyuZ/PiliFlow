@@ -69,6 +69,7 @@ type vodState struct {
 	dmCtx           context.Context
 	dmBase          *result[bili.DanmakuItem] // immediate predecessor of a chronological append
 	dmCID           int64
+	dmLikes         map[int64]*ui.Signal[likeState]
 	dmDuration      float64
 	dmCenter        int
 	dmFailed        *ui.Signal[bool]

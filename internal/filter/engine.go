@@ -27,6 +27,9 @@ const (
 
 // VideoInput describes a video card in any feed.
 type VideoInput struct {
+	Views       int64
+	Region      string
+	Followed    bool
 	HomeLikePct *float64
 	BVID        string
 	Title       string
@@ -131,6 +134,9 @@ func (m matcher) match(text string) bool {
 // concurrent reads.
 type Engine struct {
 	homeMinLikePct      int
+	homeMinViews        int64
+	homeExemptFollowing bool
+	homeRegions         matcher
 	scopes              store.FilterScopes
 	minDurationSec      int
 	maxDurationMin      int
@@ -154,8 +160,9 @@ type Engine struct {
 // New builds an immutable Engine from cfg. Invalid regex rules are skipped.
 func New(cfg store.FilterConfig) *Engine {
 	e := &Engine{
-		scopes:              cfg.Scopes,
-		homeMinLikePct:      cfg.HomeMinLikePct,
+		scopes:         cfg.Scopes,
+		homeMinLikePct: cfg.HomeMinLikePct,
+		homeMinViews:   int64(cfg.HomeMinViews), homeExemptFollowing: cfg.HomeExemptFollowing, homeRegions: compileMatcher(cfg.HomeRegions),
 		minDurationSec:      cfg.MinDurationSec,
 		maxDurationMin:      cfg.MaxDurationMin,
 		commentMinLevel:     cfg.CommentMinLevel,
@@ -248,6 +255,14 @@ func (e *Engine) MatchVideo(scope Scope, v VideoInput) bool {
 	}
 	if e.whitelist.match(v.Title) {
 		return false
+	}
+	if scope == ScopeHome {
+		if e.homeExemptFollowing && v.Followed {
+			return false
+		}
+		if v.Views > 0 && v.Views < e.homeMinViews || v.Region != "" && e.homeRegions.match(v.Region) {
+			return true
+		}
 	}
 	if scope == ScopeHome && v.HomeLikePct != nil && *v.HomeLikePct < float64(e.homeMinLikePct) {
 		return true

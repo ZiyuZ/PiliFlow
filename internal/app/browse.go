@@ -8,6 +8,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/media"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -278,11 +279,9 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 							if signed {
 								sources = append(sources, "关注投稿")
 							}
-							w.Select(a.homeSource, sources).Label("推荐来源").Style(s.Width(118)).OnChange(func() {
-								a.feeds[tabs.SectionHome].reset()
-								a.recommendations = homeBatches{}
-								scroll.ScrollTo(0, 0)
-								a.reload(tabs.SectionHome)
+							source := ui.NewSignal(a.recommendationSource())
+							w.Select(source, sources).Label("推荐来源").Style(s.Width(118)).OnChange(func() {
+								a.change(func(c *store.Config) { c.Navigation.HomeSource = source.Peek() })
 							})
 						})
 						ui.Show(func() bool { return a.cfg.Get().Navigation.ContinuousHome }, func() {
@@ -307,10 +306,10 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 				w.Select(a.watchOrder, []string{"默认顺序", "时长升序", "时长降序"}).Label("稍后再看排序").Style(s.Width(116))
 				ui.Row().Style(s.Gap(10), s.Align(s.Center), s.When(narrowLater, s.Width(s.Fill))).Children(func() {
 					a.laterActions(p)
-					empty := func() bool { return len(a.watchLater.Get()) == 0 }
+					empty := func() bool { return len(a.laterVideos()) == 0 }
 					w.ActionButton(ui.Button(""), w.Headphones, "仅音频连播").Disabled(empty).OnClick(func() { a.audioQueue(sec) })
 					w.ActionButton(ui.PrimaryButton(""), w.Play, "全部连播").Disabled(empty).OnClick(func() {
-						videos := sortedLater(a.watchLater.Peek(), a.watchOrder.Peek())
+						videos := ui.Untrack(a.laterVideos)
 						if len(videos) > 0 {
 							a.setQueue("稍后再看", videos)
 							a.playQueued(videos[0], true)
@@ -348,6 +347,13 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 		if sec == tabs.SectionHistory {
 			ui.Row().Style(a.feedContent(), s.Gap(6), s.Align(s.Center)).Children(func() { a.historySearch(scroll) })
 		}
+		if sec == tabs.SectionWatchLater {
+			ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(6)).Children(func() {
+				field := ui.TextInput(a.watchQuery).Placeholder("搜索稍后再看 · 标题、UP 主或 BV 号").Label("搜索稍后再看").Style(s.Width(s.Fill), s.MaxWidth(340))
+				ui.Show(func() bool { return a.watchQuery.Get() != "" }, func() { w.IconButton(w.X, "清除稍后再看搜索", func() { a.watchQuery.Set(""); field.Focus() }) })
+				ui.Watch(a.watchQuery.Get, func(_, _ string) { scroll.ScrollTo(0, 0) })
+			})
+		}
 		if sec == tabs.SectionFavorites {
 			ui.Column().Style(a.feedContent(), s.Gap(10)).Children(func() { a.folderActions(p, scroll) })
 		}
@@ -384,7 +390,7 @@ func (a *App) visibleHomeVideos(limit int) []media.Video {
 	}
 	for _, item := range d.items {
 		v := snapshot(item)
-		if !a.blockedIn(filter.ScopeHome, v, item.HomeLikePct) && !a.hiddenByProgress(item) {
+		if !a.filteredCard(filter.ScopeHome, v, item, true) {
 			items = append(items, v)
 			if len(items) == limit {
 				break

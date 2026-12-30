@@ -457,7 +457,8 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 					}
 				})
 			})
-			a.danmaku(id, drawerSpace.Get)
+			hoverDM := &bulletHover{selected: ui.NewSignal((*bulletHit)(nil))}
+			a.danmaku(id, drawerSpace.Get, hoverDM)
 			a.subtitleOverlay(id, func() subtitleFrame {
 				frame := subtitleFrame{size: size.Get(), right: drawerSpace.Get()}
 				if open() {
@@ -466,7 +467,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 				}
 				return frame
 			}, footer.Get)
-			a.stageGestures(p, wake, cancelAdvance, drawerSpace.Get, showWait, func() (func(), bool) {
+			a.stageGestures(p, hoverDM, wake, cancelAdvance, drawerSpace.Get, showWait, func() (func(), bool) {
 				if _, overlay := layout(); open() && overlay {
 					return dismiss, true
 				}

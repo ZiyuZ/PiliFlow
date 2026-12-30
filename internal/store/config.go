@@ -70,6 +70,9 @@ func DefaultFilterScopes() FilterScopes {
 }
 
 type FilterConfig struct {
+	HomeMinViews         int             `toml:"home_min_views"`
+	HomeExemptFollowing  bool            `toml:"home_exempt_following"`
+	HomeRegions          []string        `toml:"home_regions,omitempty"`
 	HomeMinLikePct       int             `toml:"home_min_like_pct"`
 	Scopes               FilterScopes    `toml:"scopes"`
 	MinDurationSec       int             `toml:"min_duration_sec"`
@@ -119,6 +122,8 @@ type AppearanceConfig struct {
 	DynamicCardStyle  string  `toml:"dynamic_card_style"`
 }
 type NavigationConfig struct {
+	HomeSource              string   `toml:"home_source,omitempty"`
+	HomeProtocol            string   `toml:"home_protocol,omitempty"`
 	OmitMessages            [4]bool  `toml:"omit_messages"`
 	ContinuousHome          bool     `toml:"continuous_home"`
 	DynamicPreview          bool     `toml:"dynamic_preview"`
@@ -246,6 +251,7 @@ func (c Config) Clone() Config {
 	c.Navigation.HiddenRailItems = slices.Clone(c.Navigation.HiddenRailItems)
 	c.Shortcuts = maps.Clone(c.Shortcuts)
 	c.Bangumi.Subjects = maps.Clone(c.Bangumi.Subjects)
+	c.Filter.HomeRegions = slices.Clone(c.Filter.HomeRegions)
 	c.Filter.BlockedKeywords = slices.Clone(c.Filter.BlockedKeywords)
 	c.Filter.WhitelistKeywords = slices.Clone(c.Filter.WhitelistKeywords)
 	c.Filter.BlockedAuthors = slices.Clone(c.Filter.BlockedAuthors)
@@ -380,6 +386,9 @@ func clampInt(v, lo, hi int) int {
 func normalizeFilter(f FilterConfig) FilterConfig {
 	return FilterConfig{
 		Scopes:               f.Scopes,
+		HomeMinViews:         clampInt(f.HomeMinViews, 0, 1000000),
+		HomeExemptFollowing:  f.HomeExemptFollowing,
+		HomeRegions:          normalizeUniqueFold(f.HomeRegions),
 		HomeMinLikePct:       clampInt(f.HomeMinLikePct, 0, 20),
 		MinDurationSec:       clampInt(f.MinDurationSec, 0, 3600),
 		MaxDurationMin:       clampInt(f.MaxDurationMin, 0, 600),
@@ -406,7 +415,7 @@ func DefaultConfig() Config {
 	return Config{
 		ImageCacheMB: 512,
 		Appearance:   AppearanceConfig{TabLayout: "horizontal", ShowTabProgress: true, TabRailWidth: 248, UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
-		Navigation: NavigationConfig{
+		Navigation: NavigationConfig{HomeProtocol: "web",
 			ClickOpensInBackground: true, BackgroundFeedback: "auto",
 			StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit",
 			ShowMessageBadge: true, ShowDynamicBadge: true, RefreshOnRailReselect: true,
@@ -643,6 +652,9 @@ func readConfig(path string, importing bool) (Config, error) {
 	p.DanmakuBlockUsers = normalizeUniqueStrings(p.DanmakuBlockUsers)
 	cfg.Shortcuts = normalizeShortcuts(cfg.Shortcuts)
 	cfg.Filter = normalizeFilter(cfg.Filter)
+	if cfg.Navigation.HomeProtocol != "desktop" {
+		cfg.Navigation.HomeProtocol = "web"
+	}
 	return cfg, nil
 }
 

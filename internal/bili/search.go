@@ -196,3 +196,54 @@ func (c *Client) FetchHotSearch(ctx context.Context) ([]HotSearchItem, error) {
 	}
 	return items, nil
 }
+
+// Topic searches share one endpoint but use different identifiers and artwork.
+type ArticleHit struct {
+	ID                   int64
+	Title, Author, Cover string
+}
+type TopicResults struct {
+	Seasons  []SeasonBrief
+	Rooms    []LiveRoom
+	Articles []ArticleHit
+	More     bool
+}
+
+func (c *Client) SearchTopics(ctx context.Context, kind, keyword string, page int) (TopicResults, error) {
+	var d struct {
+		Pages  int `json:"num_pages"`
+		Result []struct {
+			ID, RoomID, UID, Online                               int64
+			SeasonID                                              int64 `json:"season_id"`
+			Title, Author, Uname, Cover, UserCover, Pic, AreaName string
+			RoomCover                                             string                  `json:"user_cover"`
+			Live                                                  int                     `json:"live_status"`
+			IndexShow                                             string                  `json:"index_show"`
+			Images                                                []string                `json:"image_urls"`
+			MediaScore                                            struct{ Score float64 } `json:"media_score"`
+		}
+	}
+	q := url.Values{"search_type": {kind}, "keyword": {keyword}, "page": {strconv.Itoa(page)}}
+	var out TopicResults
+	if err := c.signed(ctx, "/x/web-interface/wbi/search/type", q, &d); err != nil {
+		return out, err
+	}
+	out.More = page < d.Pages
+	for _, v := range d.Result {
+		title := searchText(v.Title)
+		switch kind {
+		case "media_bangumi", "media_ft":
+			out.Seasons = append(out.Seasons, SeasonBrief{ID: v.SeasonID, Title: title, Cover: mediaURL(v.Cover), IndexShow: v.IndexShow, Score: v.MediaScore.Score})
+		case "live_room":
+			cover := first(v.UserCover, v.RoomCover, v.Cover, v.Pic)
+			out.Rooms = append(out.Rooms, LiveRoom{RoomID: v.RoomID, UID: v.UID, Uname: searchText(v.Uname), Title: title, Cover: mediaURL(cover), AreaName: v.AreaName, Online: v.Online, LiveStatus: v.Live})
+		case "article":
+			cover := v.Pic
+			if len(v.Images) > 0 {
+				cover = v.Images[0]
+			}
+			out.Articles = append(out.Articles, ArticleHit{ID: v.ID, Title: title, Author: searchText(v.Author), Cover: mediaURL(cover)})
+		}
+	}
+	return out, nil
+}

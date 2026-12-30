@@ -206,7 +206,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 					scroll.ScrollTo(0, 0)
 					opts := d.options
 					opts.Guest = guest.Peek()
-					a.filterSearch(results, d.query, d.userTab, opts)
+					a.filterSearch(results, d.query, d.searchKind, opts)
 				} else {
 					suggest(input.Peek())
 				}
@@ -235,7 +235,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 				ui.Column().Style(content).Children(func() {
 					type phase struct {
 						query string
-						users bool
+						kind  string
 						opts  bili.SearchOptions
 						empty *feedData
 					}
@@ -244,7 +244,7 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 						if d == nil || d.loading || !d.hasItems() {
 							return phase{empty: d}
 						}
-						return phase{query: d.query, users: d.userTab, opts: d.options}
+						return phase{query: d.query, kind: d.searchKind, opts: d.options}
 					}, func(_ phase) {
 						d := results.state.Peek()
 						if d == nil {
@@ -366,7 +366,11 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 	var target bili.LinkTarget
 	client := a.bili
 	opts := bili.SearchOptions{Guest: f.guestSearch}
-	a.request(f, feedData{query: q, options: opts}, func(ctx context.Context, d *feedData) error {
+	kind := ""
+	if prev := f.state.Peek(); isQuery && prev != nil {
+		kind = prev.searchKind
+	}
+	a.request(f, feedData{query: q, options: opts, searchKind: kind}, func(ctx context.Context, d *feedData) error {
 		if strings.Contains(input, "://") && (!isWebLink(input) || !supportedLink(input)) {
 			return errUnsupportedLink
 		}
@@ -392,7 +396,28 @@ func (a *App) searchPage(ctx context.Context, d *feedData) error {
 	if d.options.Guest {
 		client = a.guest
 	}
-	if d.userTab {
+	if d.searchKind != "" && d.searchKind != "bili_user" {
+		rows, err := client.SearchTopics(ctx, d.searchKind, d.query, d.page+1)
+		if err != nil {
+			return err
+		}
+		switch d.searchKind {
+		case "live_room":
+			n := len(d.rooms)
+			d.rooms = mergePage(d.rooms, rows.Rooms, func(v bili.LiveRoom) (int64, bool) { return v.RoomID, v.RoomID > 0 })
+			d.more = rows.More && len(d.rooms) > n
+			d.page++
+		case "article":
+			n := len(d.articles)
+			d.articles = mergePage(d.articles, rows.Articles, func(v bili.ArticleHit) (int64, bool) { return v.ID, v.ID > 0 })
+			d.more = rows.More && len(d.articles) > n
+			d.page++
+		default:
+			d.appendSeasons(rows.Seasons, rows.More)
+		}
+		return nil
+	}
+	if d.searchKind == "bili_user" {
 		users, more, err := client.SearchUsers(ctx, d.query, d.page+1)
 		if err == nil {
 			before := len(d.users)

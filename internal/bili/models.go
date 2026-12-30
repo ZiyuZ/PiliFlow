@@ -53,6 +53,8 @@ type UserVideosPage struct {
 }
 
 type VideoItem struct {
+	Region                  string
+	Followed                bool
 	ChargingExclusive       bool
 	HomeLikePct             *float64
 	BVID                    string
