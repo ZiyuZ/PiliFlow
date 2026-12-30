@@ -57,6 +57,9 @@ func dynamicMetric(p theme.Palette, icon *ui.SVG, label, count string, click fun
 func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Element {
 	name, face := post.Author, post.AuthorFace
 	room := post.Room
+	roomLink := func(flush bool) {
+		w.ContextMenu(a.roomLink(*room, p, flush), a.roomMenu(*room))
+	}
 	var v media.Video
 	var c w.Card
 	var action *cardAction
@@ -88,8 +91,9 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 			author := ui.Row()
 			if post.AuthorMID > 0 {
 				w.ContextMenu(author, func(m *w.Menu) {
-					m.Item("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.AuthorMID, name) })
 					m.Item("查看 UP 主空间").OnClick(func() { a.openUser(post.AuthorMID, name, face) })
+					m.Separator()
+					m.Danger("在动态中屏蔽该 UP 主").OnClick(func() { a.blockDynamicAuthor(post.AuthorMID, name) })
 				})
 				author.Role(ui.RoleButton).Focusable().Label("查看 "+name+" 的空间").OnClick(func() { a.openUser(post.AuthorMID, name, face) }).Style(theme.HoverMotion(), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.AccentText)))
 			}
@@ -123,13 +127,25 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 			}
 		})
 	}
+	link := "https://t.bilibili.com/" + post.ID
+	copyLink := func() {
+		mygo.Clipboard.WriteText(link)
+		a.toast("已复制动态链接")
+	}
+	panel := ui.Column()
+	if post.ID != "" {
+		w.ContextMenu(panel, func(m *w.Menu) {
+			if post.CommentOID > 0 {
+				m.Item("查看评论").OnClick(func() { a.openDynamicComments(*post.DynamicPost) })
+			}
+			m.Item("复制动态链接").OnClick(copyLink)
+			m.Item("在浏览器中打开").OnClick(func() { a.openInBrowser(link) })
+		})
+	}
 	footerBar := func(pad s.Attr) {
 		ui.Row().Style(full, pad).Children(func() {
 			if post.ID != "" {
-				dynamicMetric(p, w.Share, "复制动态链接", countLabel(post.Shares), func() {
-					mygo.Clipboard.WriteText("https://t.bilibili.com/" + post.ID)
-					a.toast("已复制动态链接")
-				})
+				dynamicMetric(p, w.Share, "复制动态链接", countLabel(post.Shares), copyLink)
 			} else {
 				dynamicMetric(p, w.Share, "转发", countLabel(post.Shares), nil)
 			}
@@ -185,7 +201,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 				dynamicParagraph(post.quote, p, true)
 			}
 			if forwardedRoom {
-				a.roomLink(*room, p, false)
+				roomLink(false)
 			} else if reference {
 				videoLink(ui.Row()).Style(theme.HoverMotion(), s.Gap(10), s.Align(s.Center), s.Background(p.Surface), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
 					ui.Box().Style(s.Width(s.Percent(40)), s.MaxWidth(160), s.Shrink(0)).Children(func() { w.CompactCover(c, 0) })
@@ -196,7 +212,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 	}
 
 	if !inset {
-		return ui.Column().Style(full, s.Overflow(s.Clip), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
+		return panel.Style(full, s.Overflow(s.Clip), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
 			// Segment 1: Header + optional caption
 			ui.Column().Style(full, s.Padding(12, 16, 10), s.Gap(8)).Children(func() {
 				authorHeader()
@@ -204,7 +220,7 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 			})
 			// Segment 2: Full-bleed media or a quoted post.
 			if room != nil && !forwardedRoom {
-				a.roomLink(*room, p, true)
+				roomLink(true)
 			} else if post.Video != nil && !reference {
 				videoLink(ui.Column()).Style(s.Background(p.Bg), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
 					w.CoverFlush(c)
@@ -223,11 +239,11 @@ func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Eleme
 		})
 	}
 
-	return ui.Column().Style(full, s.Overflow(s.Clip), s.Padding(14, 16, 10), s.Gap(10), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
+	return panel.Style(full, s.Overflow(s.Clip), s.Padding(14, 16, 10), s.Gap(10), s.Background(p.Surface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.Hairline), theme.CardShadow).Children(func() {
 		authorHeader()
 		dynamicParagraph(post.Text, p, false)
 		if room != nil && !forwardedRoom {
-			a.roomLink(*room, p, false)
+			roomLink(false)
 		} else if post.Video != nil && !reference {
 			var region ui.Element
 			if stacked {

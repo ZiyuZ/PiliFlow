@@ -244,7 +244,7 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 				m.Separator()
 			}
 			m.Item("查看个人空间").OnClick(author)
-			m.Item("屏蔽该用户的评论").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
+			m.Danger("屏蔽该用户的评论").OnClick(func() { a.blockCommentUser(c.AuthorMID, c.Author) })
 		}
 	}
 	w.ContextMenu(el, menu).Style(s.Align(s.Start), s.Gap(10), row).Children(func() {

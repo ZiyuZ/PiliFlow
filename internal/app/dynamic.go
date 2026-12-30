@@ -104,6 +104,9 @@ func (a *App) dynamicFeed(p theme.Palette, scroll *ui.ScrollState) {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(0, theme.PagePadX)).Children(func() { a.followFilters(p, centered) })
 		}
 		viewport := w.TrackFeed(ui.ScrollView(), scroll).Style(s.Size(s.Fill), s.Padding(0, theme.PagePadX))
+		if f := a.feeds[tabs.SectionDynamic]; f != nil {
+			w.ContextMenu(viewport, a.feedMenu(tabs.SectionDynamic, scroll, f))
+		}
 		reading.viewport = viewport
 		viewport.Children(func() {
 			ui.Column().Style(centered, w.ViewportMinHeight(viewport), s.Padding(10, 0, 24), s.Gap(theme.CardGap)).Children(func() {

@@ -9,6 +9,7 @@ func glyph(path string) *ui.SVG {
 var (
 	TabPlus           = glyph("M2 14V5a2 2 0 0 1 2-2h12M8 7h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM11 14h6M14 11v6")
 	TabCheck          = glyph("M2 14V5a2 2 0 0 1 2-2h12M8 7h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM10 14l3 3 5-6")
+	ArrowDownToLine   = glyph("M5 20H19 M12 4V16 M6 10L12 16L18 10")
 	ArrowUpToLine     = glyph("M5 4H19 M12 20V8 M6 14L12 8L18 14")
 	Bell              = glyph("M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20a2.3 2.3 0 0 0 4 0M12 3V2")
 	Gamepad           = glyph("M8 6h8q4 0 5 6l1 5q0 4-4 2l-3-3H9l-3 3q-4 2-4-2l1-5q1-6 5-6ZM6 11h4M8 9v4m7-1h.1m2-2h.1")

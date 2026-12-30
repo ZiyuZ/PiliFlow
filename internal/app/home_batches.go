@@ -34,17 +34,18 @@ func (h *homeBatches) remember(d *feedData, y float32) {
 	h.forward = nil
 }
 
-func (a *App) homeBatchButtons(p theme.Palette, scroll *ui.ScrollState) {
+func (a *App) homeBatchStep(scroll *ui.ScrollState, forward bool) (enabled func() bool, step func()) {
 	f := a.feeds[tabs.SectionHome]
 	h := &a.recommendations
-	// Both stacks change together with the visible feed.
-	canStep := func(stack *[]homeBatch) func() bool {
-		return func() bool {
-			d := f.state.Get()
-			return d.hasItems() && d.homeCategory == 0 && len(*stack) > 0
-		}
+	from, to := &h.back, &h.forward
+	if forward {
+		from, to = to, from
 	}
-	step := func(from, to *[]homeBatch) {
+	enabled = func() bool {
+		d := f.state.Get()
+		return d.hasItems() && d.homeCategory == 0 && len(*from) > 0
+	}
+	step = func() {
 		d := f.state.Peek()
 		if len(*from) == 0 || !d.hasItems() || d.homeCategory != 0 {
 			return
@@ -59,11 +60,19 @@ func (a *App) homeBatchButtons(p theme.Palette, scroll *ui.ScrollState) {
 		f.state.Set(target.data)
 		scroll.ScrollTo(0, target.y)
 	}
-	back, forward := canStep(&h.back), canStep(&h.forward)
+	return enabled, step
+}
+
+func (a *App) homeBatchButtons(p theme.Palette, scroll *ui.ScrollState) {
+	if a.feeds[tabs.SectionHome] == nil {
+		return
+	}
+	back, prev := a.homeBatchStep(scroll, false)
+	forward, next := a.homeBatchStep(scroll, true)
 	ui.Show(func() bool { return back() || forward() }, func() {
 		ui.Row().Style(s.Gap(2), s.NoShrink(true), theme.ContentFade()).Children(func() {
-			w.NavButton(p, w.ChevronLeft, "上一批推荐", back, func() { step(&h.back, &h.forward) })
-			w.NavButton(p, w.ChevronRight, "下一批推荐", forward, func() { step(&h.forward, &h.back) })
+			w.NavButton(p, w.ChevronLeft, "上一批推荐", back, prev)
+			w.NavButton(p, w.ChevronRight, "下一批推荐", forward, next)
 		})
 	})
 }

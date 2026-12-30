@@ -35,7 +35,12 @@ func (a *App) subscriptionGrid(p theme.Palette, f *feed, layout w.GridLayout, co
 		if it.Type == 21 {
 			label = "合集"
 		}
-		w.VideoCard(p, w.Card{Title: it.Title, CoverURL: it.Cover, Author: it.Upper.Name, Duration: fmt.Sprintf("%s · %d", label, it.Count)}, func(bool) { selected = it; open.Set(true) })
+		show := func() { selected = it; open.Set(true) }
+		card := w.VideoCard(p, w.Card{Title: it.Title, CoverURL: it.Cover, Author: it.Upper.Name, Duration: fmt.Sprintf("%s · %d", label, it.Count)}, func(bool) { show() })
+		w.ContextMenu(card, func(m *w.Menu) {
+			m.Item("查看" + label).OnClick(show)
+			m.CopyText("复制名称", it.Title)
+		})
 	})
 	w.DialogFrame(p, open, "订阅内容", 680, 16, func(panel ui.Element, p theme.Palette) {
 		folder := selected

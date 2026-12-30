@@ -352,7 +352,7 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 			ui.Column().Style(a.feedContent(), s.Gap(10)).Children(func() { a.folderActions(p, scroll) })
 		}
 		if f := a.feeds[sec]; f != nil {
-			a.gridViewport(func() {
+			a.feedViewport(sec, scroll, f).Children(func() {
 				a.feedGrid(p, feedScope(sec), sec, f.state.Get, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() {
 					if d := f.state.Peek(); d != nil {
 						a.loadFeed(sec, d.folderID, false)
@@ -524,8 +524,12 @@ func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v media.V
 	})
 }
 
-func (a *App) gridViewport(content func()) {
-	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.PaddingTop(6)).Children(content)
+func gridViewport() ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.PaddingTop(6))
+}
+
+func (a *App) feedViewport(sec tabs.BrowseSection, scroll *ui.ScrollState, f *feed) ui.Element {
+	return w.ContextMenu(gridViewport(), a.feedMenu(sec, scroll, f))
 }
 func (a *App) feedLayout(p theme.Palette, scroll *ui.ScrollState, f *feed, more func()) w.GridLayout {
 	layout := feedLayout(p, scroll, f, more)

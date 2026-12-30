@@ -145,7 +145,7 @@ func (a *App) seasonLibrary(p theme.Palette, scroll *ui.ScrollState, kind int) {
 			}
 			return a.posterColumns(width)
 		}
-		a.gridViewport(func() {
+		a.feedViewport(tabs.SectionFavorites, scroll, f).Children(func() {
 			ui.DynamicOn(func() bool { return f.state.Get().hasItems() }, func(ready bool) {
 				if !ready {
 					ui.DynamicOn(f.state.Get, func(d *feedData) {

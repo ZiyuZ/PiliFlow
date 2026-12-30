@@ -215,7 +215,17 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 			if tab == tabs.DrawerTabOverview {
 				gap = 10
 			}
-			viewport := ui.ScrollView().Style(theme.PaneMotion(), s.Size(s.Fill))
+			viewport := ui.ScrollView().Style(theme.PaneMotion(), s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0))
+			if tab == tabs.DrawerTabEpisodes {
+				scroll := ui.NewScrollState()
+				viewport.TrackScroll(scroll)
+				ui.Show(func() bool { return scroll.MaxY() > 0 }, func() {
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(18), s.Padding(5, 10), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(border)).Children(func() {
+						w.ActionButton(ui.Button(""), w.ArrowUpToLine, "回到顶部").Disabled(func() bool { return scroll.Y() <= 0 }).OnClick(func() { a.scrollTop(scroll) })
+						w.ActionButton(ui.Button(""), w.ArrowDownToLine, "直达底部").Disabled(func() bool { return scroll.Y() >= scroll.MaxY()-0.5 }).OnClick(func() { scroll.ScrollTo(0, scroll.MaxY()) })
+					})
+				})
+			}
 			viewport.Children(func() {
 				ui.Column().Style(s.Width(s.Fill), w.ViewportMinHeight(viewport), s.Padding(12, 14, 18), s.Gap(gap)).Children(func() {
 					a.drawerBody(id, tab, p)
@@ -287,13 +297,22 @@ func (a *App) openRelated(v media.Video) {
 	a.open(v, !a.cfg.Peek().Navigation.OpenRelatedInBackground)
 }
 
-func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *ui.ScrollState, p theme.Palette) {
+func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *ui.ScrollState, current *bili.VideoDetail, p theme.Palette) {
+	isCurrent := func(item bili.VideoItem) bool {
+		return current != nil && (item.BVID == current.BVID || current.AID > 0 && item.AID == current.AID)
+	}
 	visible := ui.NewMemoFunc(func() []bili.VideoItem {
 		rows := items()
 		out := make([]bili.VideoItem, 0, len(rows))
 		seen := make(map[string]bool, len(rows))
 		for _, item := range rows {
-			if item.BVID == "" || seen[item.BVID] || label == "投稿" && a.hiddenByProgress(item) || a.blockedIn(filter.ScopeRelated, snapshot(item), item.HomeLikePct) {
+			if item.BVID == "" || seen[item.BVID] {
+				continue
+			}
+			if current != nil && !isCurrent(item) && a.hiddenByProgress(item) {
+				continue
+			}
+			if a.blockedIn(filter.ScopeRelated, snapshot(item), item.HomeLikePct) {
 				continue
 			}
 			seen[item.BVID] = true
@@ -307,21 +326,27 @@ func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *
 			return
 		}
 		ui.List(visible, func(item bili.VideoItem) string { return item.BVID }, func(item bili.VideoItem, _ ui.ListRow) {
-			a.drawerVideoCard(snapshot(item), a.videoItemCard(item), item.Danmaku, label, p)
+			a.drawerVideoCard(snapshot(item), a.videoItemCard(item), item.Danmaku, label, isCurrent(item), p)
 		}).EstimatedRowHeight(88).Style(s.Width(s.Fill), s.Height(0), s.MinHeight(0), s.Grow(1)).TrackScroll(scroll)
 	})
 }
 
-func (a *App) drawerVideoCard(related media.Video, cover w.Card, danmaku int64, label string, p theme.Palette) {
+func (a *App) drawerVideoCard(related media.Video, cover w.Card, danmaku int64, label string, current bool, p theme.Palette) {
 	row := s.Of(theme.HoverMotion(), s.Padding(8, 6), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
-	over := ui.NewSignal(false)
-	action := a.bindCard(&cover, related)
-	item := w.ContextMenu(ui.Box().OnHover(func(in bool) { over.Set(in); action.hover(in) }), action.menu(""))
 	cover.Title, cover.Author, cover.Caption = related.Title, related.Author, ""
-	o := w.CompactRowOptions{Drawer: true}
+	o := w.CompactRowOptions{Drawer: true, Current: current}
 	if danmaku > 0 {
 		o.Danmaku = countLabel(danmaku)
 	}
+	if current {
+		w.ContextMenu(ui.Box(), func(m *w.Menu) { a.videoMediaItems(m, related) }).Label("当前视频："+related.Title).Style(s.Width(s.Fill), s.Padding(8, 6), s.Radius(theme.RadiusSM), s.Background(p.AccentSoft)).Children(func() {
+			w.CompactVideoRow(p, cover, o)
+		})
+		return
+	}
+	over := ui.NewSignal(false)
+	action := a.bindCard(&cover, related)
+	item := w.ContextMenu(ui.Box().OnHover(func(in bool) { over.Set(in); action.hover(in) }), action.menu(""))
 	o.CoverAction = func() (*ui.SVG, string, func()) {
 		if cover.OpenFeedback() != "" || !(over.Get() || item.FocusWithin()) {
 			return nil, "", nil

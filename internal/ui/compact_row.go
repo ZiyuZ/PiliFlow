@@ -59,16 +59,18 @@ func CompactVideoRow(p theme.Palette, c Card, o CompactRowOptions) {
 			if o.QueueNumber > 0 {
 				ui.Text(c.Title).TooltipTruncated().Style(theme.Body, s.MaxLines(1), s.TextColor(p.Text), s.When(o.Current, s.TextColor(p.AccentText)))
 			} else {
-				ui.Text(c.Title).TooltipTruncated().Style(theme.CardTitle, s.MaxLines(2), s.TextColor(p.Text))
+				ui.Text(c.Title).TooltipTruncated().Style(theme.CardTitle, s.MaxLines(2), s.TextColor(p.Text), s.When(o.Current, s.TextColor(p.AccentText)))
 			}
 			if !o.Drawer {
 				ui.Text(o.Meta).TooltipTruncated().Style(theme.Caption, s.MaxLines(1), s.TextColor(p.TextMuted))
 				return
 			}
 			muted := s.Of(theme.Micro, theme.Tabular, s.TextColor(p.TextMuted), s.MaxLines(1))
-			if c.Author != "" || c.Date != "" {
+			if o.Current || c.Author != "" || c.Date != "" {
 				ui.Row().Style(s.Gap(6)).Children(func() {
-					if c.Author != "" {
+					if o.Current {
+						ui.Text("当前视频").Style(muted, s.TextColor(p.AccentText))
+					} else if c.Author != "" {
 						ui.Text(c.Author).TooltipTruncated().Style(muted, s.MinWidth(0), s.Shrink(1))
 					}
 					if c.Date != "" {

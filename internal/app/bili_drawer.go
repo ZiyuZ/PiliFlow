@@ -11,7 +11,6 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -39,7 +38,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				w.EmptyState(p, w.Compass, "暂无推荐")
 				return
 			}
-			a.drawerVideos(func() []bili.VideoItem { return r.items }, "推荐", b.vod.relatedScroll, p)
+			a.drawerVideos(func() []bili.VideoItem { return r.items }, "推荐", b.vod.relatedScroll, nil, p)
 		})
 		return
 	}
@@ -178,9 +177,10 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					at := seconds(item.TimeSec)
 					w.ContextMenu(ui.Row().Style(row, s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(10), s.Align(s.Center)), func(m *w.Menu) {
 						m.Item("跳转到此处").OnClick(func() { a.seek(at) })
-						m.Item("复制弹幕").OnClick(func() { mygo.Clipboard.WriteText(item.RawText) })
-						m.Item("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })
-						m.Item("将整条弹幕设为屏蔽关键词").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
+						m.CopyText("复制弹幕", item.RawText)
+						m.Separator()
+						m.Danger("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })
+						m.Danger("将整条弹幕设为屏蔽关键词").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
 					}).OnClick(func() { a.seek(at) }).Children(func() {
 						ui.Text(stamp(at)).Style(theme.Mono, theme.Micro, theme.Tabular, s.Width(60), s.Shrink(0), s.TextColor(p.TextMuted), s.MaxLines(1))
 						ui.Text(item.DisplayText).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill), s.MaxLines(1))
@@ -225,7 +225,7 @@ func (a *App) authorDrawer(b *playback, detail *bili.VideoDetail, p theme.Palett
 	}))
 	ui.Text(detail.Author+" · 最新投稿").Style(theme.SectionTitle, s.MaxLines(1), s.Shrink(0))
 	ui.Show(func() bool { return videos.state.Get().hasItems() }, func() {
-		a.drawerVideos(func() []bili.VideoItem { return videos.state.Get().items }, "投稿", b.vod.authorScroll, p)
+		a.drawerVideos(func() []bili.VideoItem { return videos.state.Get().items }, "投稿", b.vod.authorScroll, detail, p)
 	})
 	ui.DynamicOn(videos.state.Get, func(d *feedData) {
 		if d == nil || d.loading {
@@ -240,7 +240,7 @@ func (a *App) authorDrawer(b *playback, detail *bili.VideoDetail, p theme.Palett
 			return
 		}
 		if len(d.items) == 0 && !d.more {
-			w.EmptyState(p, w.Monitor, "暂无其他投稿")
+			w.EmptyState(p, w.Monitor, "暂无投稿")
 		}
 		pageFooter(p, d, load)
 	})

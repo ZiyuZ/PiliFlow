@@ -26,7 +26,15 @@ func (a *App) openLiveRoom(r bili.LiveRoom, front bool) {
 	if r.RoomID <= 0 {
 		return
 	}
-	a.open(media.Video{Identity: media.Live(r.RoomID), Metadata: media.Metadata{Title: r.Title, Author: r.Uname, AuthorMID: r.UID, CoverURL: r.Cover}}, front)
+	a.open(liveVideo(r), front)
+}
+
+func liveVideo(r bili.LiveRoom) media.Video {
+	return media.Video{Identity: media.Live(r.RoomID), Metadata: media.Metadata{Title: r.Title, Author: r.Uname, AuthorMID: r.UID, CoverURL: r.Cover}}
+}
+
+func (a *App) roomMenu(r bili.LiveRoom) func(*w.Menu) {
+	return (&cardAction{app: a, video: liveVideo(r)}).menu("")
 }
 
 func (a *App) loadRooms(f *feed, area int, more, followed bool) {
@@ -107,7 +115,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 			a.topButton(p, scroll)
 			w.ActionButton(ui.Button(""), w.RefreshCw, "刷新").OnClick(func() { reload(area()); loadFollowed() })
 		})
-		a.gridViewport(func() {
+		a.feedViewport(tabs.SectionLive, scroll, f).Children(func() {
 			ui.DynamicOn(followed.state.Get, func(d *feedData) {
 				if d == nil || len(d.rooms) == 0 || !a.auth.Peek().IsSignedIn() {
 					return
@@ -116,7 +124,7 @@ func (a *App) liveBrowse(p theme.Palette, scroll *ui.ScrollState) {
 					ui.Text("我关注的直播").Style(theme.SectionTitle, s.TextColor(p.Text))
 					w.HorizontalStrip(a.liveFollowedStrip).Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(8)).Children(func() {
 						for _, r := range d.rooms {
-							ui.Row().Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(theme.HoverMotion(), s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
+							w.ContextMenu(ui.Row(), a.roomMenu(r)).Label(r.Uname).Tooltip(r.Title).OnClick(func() { a.openLiveRoom(r, true) }).Style(theme.HoverMotion(), s.NoShrink(true), s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).Children(func() {
 								ui.Box().Style(s.Size(36)).Children(func() {
 									liveAvatar(r, p)
 									ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Size(10), s.Radius(5), s.Background(s.Hex("#ff635e")))
@@ -164,7 +172,7 @@ func liveAvatar(r bili.LiveRoom, p theme.Palette) {
 }
 
 func (a *App) roomCard(r bili.LiveRoom, p theme.Palette) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+	w.ContextMenu(ui.Column(), a.roomMenu(r)).Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
 		a.roomLink(r, p, false)
 		author := ui.Text(r.Uname).TooltipTruncated().Style(theme.Caption, s.TextColor(p.TextMuted), s.MaxLines(1))
 		if r.UID > 0 {
@@ -173,12 +181,12 @@ func (a *App) roomCard(r bili.LiveRoom, p theme.Palette) {
 	})
 }
 
-func (a *App) roomLink(r bili.LiveRoom, p theme.Palette, flush bool) {
+func (a *App) roomLink(r bili.LiveRoom, p theme.Palette, flush bool) ui.Element {
 	radius, titleStyle := float32(theme.RadiusMD), s.Of(theme.Body, s.FontWeight(600), s.MaxLines(1))
 	if flush {
 		radius, titleStyle = 0, s.Of(theme.CardTitle, s.Padding(0, 16, 11), s.MaxLines(2))
 	}
-	ui.Column().Group().Role(ui.RoleButton).Focusable().Label(r.Title).OnClick(func() {
+	return ui.Column().Group().Role(ui.RoleButton).Focusable().Label(r.Title).OnClick(func() {
 		a.openLiveRoom(r, true)
 	}).Style(theme.CardMotion(), s.Width(s.Fill), s.Cursor(s.CursorPointer), s.Gap(8), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() {
 		var preview func(*ui.Signal[float32])

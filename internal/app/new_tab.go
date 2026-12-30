@@ -195,11 +195,13 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 		if dev.Enabled() {
 			openFile = a.openFile
 		}
-		bar := w.SearchBar(p, input, compact, func() int { return len(suggestions.Peek()) }, selected, submit, dismiss, openFile, keyword, func() {
+		bar := w.SearchBar(p, input, compact, func() int { return len(suggestions.Peek()) }, selected, submit, dismiss, openFile, keyword, func(focus func()) {
 			guest := ui.NewSignal(results.guestSearch)
-			ui.Checkbox(guest, "游客搜索").Tooltip("此标签页的搜索和联想词将使用游客身份").OnChange(func() {
+			w.IconButton(w.EyeOff, "游客搜索", func() {
+				guest.Set(!guest.Peek())
 				results.guestSearch = guest.Peek()
 				dismiss()
+				focus()
 				if d := results.state.Peek(); d != nil && keyword(d.query) {
 					scroll.ScrollTo(0, 0)
 					opts := d.options
@@ -208,6 +210,12 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 				} else {
 					suggest(input.Peek())
 				}
+			}, s.Size(30), s.NoShrink(true), s.Radius(theme.RadiusSM), s.TextColor(p.TextMuted),
+				s.Checked(s.Background(p.AccentSoft), s.TextColor(p.AccentText))).Role(ui.RoleSwitch).Checked(guest.Get).Tooltip(func() string {
+				if guest.Get() {
+					return "游客搜索已开启，点击关闭"
+				}
+				return "开启游客搜索，仅此标签页的搜索和联想词使用游客身份"
 			})
 		}, func() { dismiss(); a.quick.Set(true) })
 		barSize := bar.Size()

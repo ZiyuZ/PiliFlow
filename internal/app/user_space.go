@@ -79,8 +79,7 @@ func (a *App) loadUserVideos(u *userSpaceState, more bool) {
 	a.loadSubmissions(a.session, u.videos, u.mid, u.order.Peek(), more, nil)
 }
 
-// Space and drawer use the same paging and retry rules. Only the drawer
-// excludes the playing video and keeps its own scroll position.
+// Space and drawer share cached pages and keep separate scroll positions.
 func (a *App) loadSubmissions(parent context.Context, videos *feed, mid int64, order string, more bool, current *bili.VideoDetail) {
 	if parent.Err() != nil {
 		return
@@ -107,7 +106,7 @@ func (a *App) loadSubmissions(parent context.Context, videos *feed, mid int64, o
 			return err
 		}
 		rows := slices.DeleteFunc(slices.Clone(page.Items), func(v bili.VideoItem) bool {
-			return v.BVID == "" || current != nil && (v.BVID == current.BVID || current.AID > 0 && v.AID == current.AID)
+			return v.BVID == ""
 		})
 		if current != nil {
 			for i := range rows {

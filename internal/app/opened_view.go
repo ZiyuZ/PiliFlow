@@ -91,7 +91,7 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 				})
 			})
 		})
-		a.gridViewport(func() {
+		gridViewport().Children(func() {
 			type state int
 			const (
 				normal state = iota
