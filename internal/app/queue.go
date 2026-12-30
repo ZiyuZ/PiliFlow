@@ -242,6 +242,17 @@ func (a *App) tabFinished(t tabs.Tab) bool {
 	return v != nil && !v.IsLive && (a.playIntent[t.ID] == finished || v.DurationSec > 0 && v.PositionSec >= v.DurationSec)
 }
 
+func (a *App) firstUnstartedTab() tabs.TabID {
+	playing := a.tabs.PlayingID.Get()
+	for _, t := range a.tabs.Tabs.Get() {
+		if t.Video == nil || t.Sequence || t.ID == playing || t.Video.IsLive || t.Video.PositionSec > 0 || a.playIntent[t.ID] != resumeOnReturn {
+			continue
+		}
+		return t.ID
+	}
+	return ""
+}
+
 // Explicit Next can resume a paused tab. Only auto-advance wraps to the left.
 func (a *App) nextAt(id tabs.TabID, skip int, automatic bool) nextVideo {
 	list := a.tabs.Tabs.Get()

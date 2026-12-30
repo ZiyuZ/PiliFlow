@@ -71,11 +71,18 @@ func (a *App) playerView(id tabs.TabID, appDark, reading bool) {
 	a.readyPlayerView(id, appDark, reading)
 }
 
+const ambientOpacity = .38
+
+func (a *App) ambientEnabled() bool {
+	cfg := a.cfg.Get().Appearance
+	return cfg.AmbientLight && !cfg.LiteMode
+}
+
 // Blur a fifth-size view of the same decoded frame before scaling it up.
 // The foreground player stays mounted when the ambient layer is hidden.
 func ambientLight(video *ui.VideoPlayer) {
-	ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() {
-		ui.Box().Style(s.Width(s.Percent(20)), s.Height(s.Percent(20)), s.Scale(5.6), s.Opacity(.38)).Children(func() {
+	ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Insets(0), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), theme.ContentFade()).Children(func() {
+		ui.Box().Style(s.Width(s.Percent(20)), s.Height(s.Percent(20)), s.Scale(5.6), s.Opacity(ambientOpacity)).Children(func() {
 			ui.Video(video).Fit(ui.Cover).IgnoreInput(true).Style(s.Size(s.Fill), s.Blur(12))
 		})
 	})
@@ -417,8 +424,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 						ratio = 4.0 / 3
 					}
 					ui.Show(func() bool {
-						cfg := a.cfg.Get().Appearance
-						if !cfg.AmbientLight || cfg.LiteMode || mode == "cover" || !a.stageVideoReady(id) {
+						if !a.ambientEnabled() || mode == "cover" || !a.stageVideoReady(id) {
 							return false
 						}
 						sz, r := size.Get(), ratio

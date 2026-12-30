@@ -262,14 +262,13 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 				})
 			})
 		})
-		ui.Dynamic(func() {
-			list := suggestions.Get()
-			if len(list) == 0 {
-				return
-			}
-			ui.Box().Style(s.Position(s.Absolute), s.Insets(0), s.Top(func() float32 { return barSize.Get().Height }), s.ZIndex(1)).OnClick(dismiss).Children(func() {
-				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(s.Percent(90)), s.Padding(0, theme.PagePadX)).Children(func() {
-					w.SearchSuggestions(p, list, selected, choose)
+		ui.Show(func() bool { return len(suggestions.Get()) > 0 }, func() {
+			ui.Box().Style(theme.PaneMotion(), s.Position(s.Absolute), s.Insets(0), s.Top(func() float32 { return barSize.Get().Height }), s.ZIndex(1)).OnClick(dismiss).Children(func() {
+				ui.Dynamic(func() {
+					list := suggestions.Get()
+					ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(s.Percent(90)), s.Padding(0, theme.PagePadX)).Children(func() {
+						w.SearchSuggestions(p, list, selected, choose)
+					})
 				})
 			})
 		})

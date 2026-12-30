@@ -13,14 +13,25 @@ import (
 const searchBarWidth = 760
 
 func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[bool], optionCount func() int, selected *ui.Signal[int], submit, dismiss, openFile func(), keyword func(string) bool, extra func(focus func()), quick func()) ui.Element {
-	return ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(18, theme.PagePadX, 22), s.Shrink(0),
-		s.When(compact.Get, s.Padding(14, theme.PagePadX, 10)), s.When(quick == nil, s.Padding(0))).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(searchBarWidth), s.Height(58), s.Align(s.Center), s.Gap(10), s.Padding(6, 6, 6, 18),
-			s.Radius(18), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
+	progress := theme.LayoutProgress(compact.Get, theme.TransitionTabOpen)
+	dim := func(from, to float32) func() float32 {
+		return func() float32 { return from + (to-from)*progress() }
+	}
+	return ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Shrink(0), s.Padding(func() s.Edges {
+		if quick == nil {
+			return s.Edges{}
+		}
+		t := progress()
+		return s.Edges{Top: 18 - 4*t, Right: theme.PagePadX, Bottom: 22 - 12*t, Left: theme.PagePadX}
+	})).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MaxWidth(searchBarWidth), s.Height(dim(58, 46)), s.Align(s.Center), s.Gap(10), s.Padding(func() s.Edges {
+			pad := 6 - 2*progress()
+			return s.Edges{Top: pad, Right: pad, Bottom: pad, Left: 6 + 2*pad}
+		}),
+			s.Radius(dim(18, 14)), s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
 			s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Color: p.BadgeBg.Alpha(.06)}),
 			s.FocusWithin(s.BorderColor(p.Accent), s.Shadow(s.BoxShadow{Y: 4, Blur: 18, Color: p.Accent.Alpha(.16)})),
-			ui.Animate(ui.Untrack(theme.TransitionCard)),
-			s.When(compact.Get, s.Height(46), s.Radius(14), s.Padding(4, 4, 4, 14))).Children(func() {
+			ui.Animate(ui.Untrack(theme.TransitionCard))).Children(func() {
 			ui.Icon(Search).Style(s.Size(21), s.TextColor(p.TextMuted))
 			field := ui.TextInputBase(input).Search().AutoComplete(ui.AutoCompleteList).
 				Placeholder("搜索视频、UP 主，或粘贴 B 站链接、BV 号").OnSubmit(submit)
@@ -67,9 +78,8 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 			if openFile != nil {
 				IconButton(FolderOpen, "打开本地视频…", openFile, s.Size(30), s.TextColor(p.TextMuted))
 			}
-			ui.ButtonBase().OnClick(submit).Style(s.Width(92), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
-				theme.TapMotion(), s.Cursor(s.CursorPointer), s.Radius(12), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover)),
-				s.When(compact.Get, s.Width(78), s.Radius(10))).Children(func() {
+			ui.ButtonBase().OnClick(submit).Style(s.Width(dim(92, 78)), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
+				theme.TapMotion(), s.Cursor(s.CursorPointer), s.Radius(dim(12, 10)), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover))).Children(func() {
 				ui.Text(func() string {
 					q := strings.TrimSpace(input.Get())
 					if q != "" && !keyword(q) {

@@ -159,12 +159,12 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("动态卡片样式", "选择视频封面是否铺满卡片宽度", []string{"封面铺满", "内嵌卡片"}, []string{"flush", "inset"}, func(c *store.Config) *string { return &c.Appearance.DynamicCardStyle })
 				})
 				group("播放器外观", func() {
-					choice("控制栏样式", "贴地时沿底边展开，空间不足时分两行显示", []string{"悬浮", "贴地"}, []string{"floating", "docked"}, func(c *store.Config) *string { return &c.Player.ControlLayout })
+					choice("控制栏样式", "贴底时沿底边展开，空间不足时分两行显示", []string{"悬浮", "贴底"}, []string{"floating", "docked"}, func(c *store.Config) *string { return &c.Player.ControlLayout })
 					a.controlPreview()
-					a.playerLayoutSettings(p)
 					conditionalSettings(func() bool { return !a.cfg.Get().Appearance.LiteMode }, func() {
-						toggle("视频环境光", "用视频画面柔化播放器黑边", func(c *store.Config) *bool { return &c.Appearance.AmbientLight })
+						toggle("视频环境光", "用画面色彩柔化黑边，视频铺满时无效果", func(c *store.Config) *bool { return &c.Appearance.AmbientLight })
 					})
+					a.playerLayoutSettings(p)
 					choice("抽屉默认模式", "自适应会优先利用画面两侧的黑边", modeNames, modes, func(c *store.Config) *string { return &c.Player.DrawerMode })
 					conditionalSettings(func() bool { return a.cfg.Get().Player.DrawerMode == "adaptive" }, func() {
 						choice("黑边空间不足时", "「挤压」缩小画面以留出空间，「覆盖」让抽屉遮住部分画面", modeNames[1:], modes[1:], func(c *store.Config) *string { return &c.Player.AdaptiveFallback })

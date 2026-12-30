@@ -76,6 +76,22 @@ func TransitionCard() *ui.Transition {
 	return transition(ui.Transition{Animation: AnimCard, Pose: true, Shadow: true, Colors: true})
 }
 
+// LayoutProgress keeps related dimensions in sync across a layout change.
+func LayoutProgress(active func() bool, motion func() *ui.Transition) func() float32 {
+	target := func() float32 {
+		if active() {
+			return 1
+		}
+		return 0
+	}
+	t := ui.Untrack(motion)
+	if !t.Pose {
+		return target
+	}
+	value := ui.AnimateTo(target, t.Animation)
+	return func() float32 { return min(1, max(0, value.Get())) }
+}
+
 // The window remounts its appearance subtree when motion preferences change.
 // Style construction must not subscribe the current list or page to them.
 func HoverMotion() s.Attr { return ui.Animate(ui.Untrack(TransitionHover)) }

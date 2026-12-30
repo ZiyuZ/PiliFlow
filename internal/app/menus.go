@@ -15,8 +15,14 @@ func (a *App) feedMenu(sec tabs.BrowseSection, scroll *ui.ScrollState, f *feed) 
 	return func(m *w.Menu) {
 		d := f.state.Get()
 		label := "刷新"
-		if sec == tabs.SectionHome && d != nil && d.homeCategory == 0 {
-			label = "刷新推荐"
+		if sec == tabs.SectionHome {
+			if id := a.firstUnstartedTab(); id != "" {
+				m.Item("开始播放").Tooltip("从第一个未开始的视频标签页播放").OnClick(func() { a.playTab(id, false) })
+				m.Separator()
+			}
+			if d != nil && d.homeCategory == 0 {
+				label = "刷新推荐"
+			}
 		}
 		m.Item(label, ui.ShortcutText(ui.Ctrl, ui.KeyR)).Disabled(d != nil && d.loading).OnClick(func() { a.refreshBrowse(sec) })
 		if scroll.Y() > 0 {

@@ -13,26 +13,21 @@ import (
 // Keep the same elements mounted as the track moves between the two wings.
 func (a *App) controlPreview() {
 	p := ui.Untrack(theme.ResolveCinema)
-	dock := func() float32 {
-		if a.cfg.Get().Player.ControlLayout == "docked" {
-			return 1
-		}
-		return 0
-	}
-	motion := ui.Untrack(theme.TransitionVideoBar)
-	if motion.Pose {
-		amount := ui.AnimateTo(dock, motion.Animation)
-		dock = func() float32 { return min(1, max(0, amount.Get())) }
-	}
+	dock := theme.LayoutProgress(func() bool { return a.cfg.Get().Player.ControlLayout == "docked" }, theme.TransitionVideoBar)
 	ui.Box().Style(s.Width(s.Fill), s.Padding(0, 16, 14)).Children(func() {
 		scene := ui.Box().Label("控制栏样式预览").IgnoreInput(true).Style(s.Width(s.Fill), s.Height(158), s.Radius(theme.RadiusSM), s.Overflow(s.Clip))
-		scene.Draw(glassLandscape)
+		scene.Style(s.Background(s.Hex("#000000")), s.Align(s.Center), s.Justify(s.Center))
 		size := scene.Size()
 		edge := func() float32 {
 			w := size.Get().Width
 			return (1 - dock()) * max(12, (w-420)/2)
 		}
 		scene.Children(func() {
+			// Leave side bars visible even when the settings column is narrow.
+			ui.Show(a.ambientEnabled, func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Insets(-16), s.Blur(18), s.Opacity(ambientOpacity), theme.FadeMotion()).Draw(glassLandscape)
+			})
+			ui.Box().Style(s.Width(s.Percent(74)), s.MaxWidth(410), s.Height(s.Fill)).Draw(glassLandscape)
 			bar := ui.Box().MaterialFunc(theme.ControlMaterial).Style(s.Position(s.Absolute), s.Left(edge), s.Right(edge),
 				s.Bottom(func() float32 { return (1 - dock()) * 14 }), s.Height(func() float32 { return 72 - 28*dock() }),
 				s.Radius(func() float32 { return theme.RadiusLG * (1 - dock()) }), s.TextColor(p.Text),
