@@ -17,8 +17,9 @@ import (
 // Only the UI owns the index. Workers and mpv readers share the byte store.
 // A queue item can acquire a buffer before it has a tab.
 type mediaMemory struct {
-	pool    *mediacache.Cache
-	entries map[string]*mediaEntry
+	pool          *mediacache.Cache
+	entries       map[string]*mediaEntry
+	cancelPreload context.CancelFunc
 }
 
 type mediaEntry struct {
@@ -26,11 +27,12 @@ type mediaEntry struct {
 	saved  map[int64]vodSnapshot
 	posted map[segmentKey][]bili.DanmakuItem
 	buffer *mediacache.Video
-	ahead  *nextLoad
+	ahead  *prefetchedPart
 	used   time.Time
 }
 
 func (m *mediaMemory) reset(mb int) {
+	m.stopPreload()
 	if m.pool != nil {
 		m.pool.Resize(0)
 	}
@@ -44,6 +46,13 @@ func (m *mediaMemory) reset(mb int) {
 		},
 	}, mb)
 	m.entries = make(map[string]*mediaEntry)
+}
+
+func (m *mediaMemory) stopPreload() {
+	if m.cancelPreload != nil {
+		m.cancelPreload()
+		m.cancelPreload = nil
+	}
 }
 
 func (m *mediaMemory) forget(id tabs.TabID, tabsOpen []tabs.Tab) {
@@ -101,7 +110,7 @@ func (m *mediaMemory) snapshot(v media.Video, p store.PlayerConfig) (vodSnapshot
 		return vodSnapshot{}, false
 	}
 	r := e.ahead
-	if r.video.PartIndex != v.PartIndex || v.CID != 0 && r.sourceCID != v.CID || r.video.EpisodeID != v.EpisodeID ||
+	if r.part != v.PartIndex || v.CID != 0 && r.sourceCID != v.CID || r.episode != v.EpisodeID ||
 		r.qn != p.PreferredQuality || r.codec != p.PreferredCodec || !time.Now().Before(r.stream.ReuseUntil) {
 		return vodSnapshot{}, false
 	}
@@ -145,6 +154,7 @@ func (a *App) watchMediaPreload() {
 			return
 		}
 		ctx, cancel := context.WithCancel(a.session)
+		a.media.cancelPreload = cancel
 		var stop func()
 		ui.OnCleanup(func() {
 			cancel()
@@ -169,23 +179,12 @@ func (a *App) watchMediaPreload() {
 				}
 			}
 			try := func(n nextVideo) bool {
-				id, v := a.preloadTarget(p.current, n)
+				id, v, restart := a.preloadTarget(p.current, n)
 				if v.ID == "" || tried[v.ID] || id == p.current || v.IsLive || v.LocalPath != "" || v.ChargingExclusive || !v.IsOnlineVideo() || a.ctrl.HasWarmSlot(string(id)) {
 					return false
 				}
 				tried[v.ID] = true
-				if e := a.media.entries[v.ID]; e != nil && e.saved[v.CID].cid > 0 && time.Now().Before(e.saved[v.CID].stream.ReuseUntil) {
-					return false
-				}
-				if _, ok := a.media.snapshot(v, a.cfg.Peek().Player); ok {
-					e := a.media.entries[v.ID]
-					if e.primed() {
-						return false
-					}
-					a.primeTracks(ctx, e, next)
-					return true
-				}
-				a.primeVideo(ctx, id, v, next)
+				a.primeVideo(ctx, id, v, restart, next)
 				return true
 			}
 			if try(p.next) || p.mode != "all" {
@@ -201,11 +200,12 @@ func (a *App) watchMediaPreload() {
 	})
 }
 
-func (a *App) primeVideo(ctx context.Context, id tabs.TabID, v media.Video, done func()) {
+func (a *App) primeVideo(ctx context.Context, id tabs.TabID, v media.Video, restart bool, done func()) {
 	prefs, client, signed, routes := a.cfg.Peek().Player, a.videoClient(), a.auth.Peek().IsSignedIn(), a.routes()
 	entry := a.media.entry(id, v.ID)
+	saved, _ := a.savedPlayback(id, v)
 	fetchPlayback(a, ctx, func(ctx context.Context) (*nextLoad, error) {
-		r := &nextLoad{video: v}
+		r := &nextLoad{video: v, restart: restart, vodSnapshot: saved}
 		if !r.resolve(ctx, client, prefs, signed) {
 			return nil, nil
 		}
@@ -213,7 +213,6 @@ func (a *App) primeVideo(ctx context.Context, id tabs.TabID, v media.Video, done
 		if !cacheable(r.source) {
 			return nil, nil
 		}
-		r.qn, r.codec, r.reused = prefs.PreferredQuality, prefs.PreferredCodec, true
 		return r, nil
 	}, func(r *nextLoad, _ error) {
 		if r == nil || a.media.entries[v.ID] != entry {
@@ -227,30 +226,23 @@ func (a *App) primeVideo(ctx context.Context, id tabs.TabID, v media.Video, done
 				return
 			}
 		}
-		entry.ahead = r
-		a.primeTracks(ctx, entry, done)
+		entry.ahead = r.prefetched(prefs)
+		a.primeTracks(ctx, entry.buffer, r.source, done)
 	})
 }
 
 const (
-	videoHead = 2 << 20
-	audioHead = 256 << 10
+	videoBudget = 2 << 20
+	audioBudget = 256 << 10
 )
 
-func (e *mediaEntry) primed() bool {
-	s := e.ahead.source
-	return e.buffer.HasPrefix(s.PathOrURL, videoHead) && (s.AudioURL == "" || e.buffer.HasPrefix(s.AudioURL, audioHead))
-}
-
-func (a *App) primeTracks(ctx context.Context, entry *mediaEntry, done func()) {
-	r, buffer := entry.ahead, entry.buffer
-	src := r.source
+func (a *App) primeTracks(ctx context.Context, buffer *mediacache.Video, src player.MediaSource, done func()) {
 	fetchPlayback(a, ctx, func(ctx context.Context) (struct{}, error) {
 		if src.AudioURL != "" {
-			if err := buffer.Prime(ctx, src.AudioURL, src.Headers, audioHead); err != nil {
+			if err := buffer.Prime(ctx, src.AudioURL, src.Headers, src.StartAt, audioBudget); err != nil {
 				return struct{}{}, err
 			}
 		}
-		return struct{}{}, buffer.Prime(ctx, src.PathOrURL, src.Headers, videoHead)
+		return struct{}{}, buffer.Prime(ctx, src.PathOrURL, src.Headers, src.StartAt, videoBudget)
 	}, func(_ struct{}, _ error) { done() })
 }

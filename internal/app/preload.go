@@ -24,6 +24,20 @@ type nextLoad struct {
 	media     *player.Prepared
 }
 
+// Background and countdown preloads share only the resolved part. Keep the
+// temporary player, session, queue candidate and tab position out of the cache.
+type prefetchedPart struct {
+	vodSnapshot
+	part               int
+	episode, sourceCID int64
+}
+
+func (r *nextLoad) prefetched(p store.PlayerConfig) *prefetchedPart {
+	m := r.vodSnapshot
+	m.qn, m.codec, m.reused = p.PreferredQuality, p.PreferredCodec, true
+	return &prefetchedPart{m, r.video.PartIndex, r.video.EpisodeID, r.sourceCID}
+}
+
 func localSource(id string, v media.Video) player.MediaSource {
 	return player.MediaSource{ID: id, Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: 16.0 / 9, Duration: seconds(v.DurationSec), StartAt: seconds(v.PositionSec)}
 }
@@ -67,7 +81,7 @@ func applyVideoPart(v *media.Video, d *bili.VideoDetail, part int, cid int64, du
 	v.DurationSec = float64(duration)
 }
 
-func (a *App) preloadTarget(id tabs.TabID, n nextVideo) (tabs.TabID, media.Video) {
+func (a *App) preloadTarget(id tabs.TabID, n nextVideo) (tabs.TabID, media.Video, bool) {
 	v := n.video
 	tab := n.tab
 	if tab == "" && id != a.continuousTab {
@@ -79,21 +93,21 @@ func (a *App) preloadTarget(id tabs.TabID, n nextVideo) (tabs.TabID, media.Video
 			}
 		}
 	}
-	return tab, v
+	restart := id != a.continuousTab && (a.playIntent[tab] == finished || n.tab == "" && queueIndex(a.queue.Peek(), v.ID) >= 0)
+	if restart {
+		v.PositionSec = 0
+	}
+	return tab, v, restart
 }
 
 func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
-	tab, v := a.preloadTarget(id, n)
+	tab, v, restart := a.preloadTarget(id, n)
 	prefs := a.cfg.Peek().Player
 	if prefs.VideoPreload == "off" || prefs.VideoCacheMB == 0 || v.IsLive || v.ID == a.video(id).ID || v.LocalPath == "" && (a.bili == nil || !v.IsOnlineVideo()) {
 		return nil
 	}
 	if tab != "" && a.ctrl.HasWarmSlot(string(tab)) {
 		return nil
-	}
-	restart := id != a.continuousTab && (a.playIntent[tab] == finished || n.tab == "" && queueIndex(a.queue.Peek(), v.ID) >= 0)
-	if restart {
-		v.PositionSec = 0
 	}
 	build := a.ctrl.Preloader()
 	if build == nil {
@@ -129,12 +143,11 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 				// A skipped countdown can be the first load of this video.
 				// Retain its data even when the temporary decoder is discarded.
 				if !saved.reused && saved.cid == 0 {
-					data := *load
-					data.qn, data.codec, data.reused = prefs.PreferredQuality, prefs.PreferredCodec, true
+					data := load.prefetched(prefs)
 					a.post(func() {
 						e := a.media.entries[v.ID]
 						if ctx.Err() == nil && e != nil && e.buffer == buffer {
-							e.ahead = &data
+							e.ahead = data
 						}
 					})
 				}

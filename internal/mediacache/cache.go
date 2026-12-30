@@ -33,7 +33,21 @@ func (c *Cache) Resize(mb int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.limit = max(0, mb) * ((1 << 20) / blockSize)
-	c.trim()
+	c.trim(c.limit)
+}
+
+// Each resident block owns one full allocation, including the final short block.
+func (c *Cache) Bytes() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return int64(c.lru.Len()) * blockSize
+}
+
+// Active readers keep their cursor, connection and current block.
+func (c *Cache) Clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.trim(0)
 }
 
 type Video struct {
@@ -58,8 +72,8 @@ type block struct {
 	data   []byte
 }
 
-func (c *Cache) trim() {
-	for c.lru.Len() > c.limit {
+func (c *Cache) trim(limit int) {
+	for c.lru.Len() > limit {
 		b := c.lru.Remove(c.lru.Back()).(block)
 		delete(b.track.blocks, b.offset)
 	}
@@ -166,7 +180,10 @@ func (r *Reader) get(off int64) ([]byte, error) {
 			return nil, io.EOF
 		}
 		if e := t.blocks[off]; e != nil {
-			c.lru.MoveToFront(e)
+			// Revisiting a prefetch plan is not a new playback.
+			if r.limit == 0 {
+				c.lru.MoveToFront(e)
+			}
 			data := e.Value.(block).data
 			c.mu.Unlock()
 			return data, nil
@@ -203,9 +220,9 @@ func (r *Reader) get(off int64) ([]byte, error) {
 		delete(t.pending, off)
 		if err == nil {
 			t.size = total
-			if c.limit > 0 && r.video.tracks != nil {
+			if c.limit > 0 && r.video.tracks != nil && r.ctx.Err() == nil {
 				t.blocks[off] = c.lru.PushFront(block{t, off, data})
-				c.trim()
+				c.trim(c.limit)
 			}
 		}
 		close(done)
@@ -285,28 +302,24 @@ func (r *Reader) connect(off, size, end int64) (int64, error) {
 	return total, nil
 }
 
-// HasPrefix consults the actual blocks, including LRU evictions and resizes.
-func (v *Video) HasPrefix(url string, limit int64) bool {
-	v.cache.mu.Lock()
-	defer v.cache.mu.Unlock()
-	t := v.tracks[url]
-	if t == nil || t.size <= 0 {
-		return false
-	}
-	for off := int64(0); off < min(limit, t.size); off += blockSize {
-		if t.blocks[off] == nil {
-			return false
-		}
-	}
-	return true
-}
-
-// Prime uses the same block path as playback without creating a player.
-func (v *Video) Prime(ctx context.Context, url string, headers map[string]string, limit int64) error {
+// Prime keeps initialization data and spends the remaining budget near the
+// playback target. Audio and video each carry their own time-to-byte index.
+func (v *Video) Prime(ctx context.Context, url string, headers map[string]string, start time.Duration, limit int64) error {
 	r := v.Open(ctx, url, headers)
 	defer r.Close()
 	r.limit = limit
-	for off := int64(0); off < limit; off += blockSize {
+	var off int64
+	if start > 0 && limit > blockSize {
+		r.limit = blockSize
+		head, err := r.get(0)
+		if err != nil {
+			return err
+		}
+		offset := segmentOffset(head, start, r.Size())
+		off = max(blockSize, offset/blockSize*blockSize)
+		r.limit = off + limit - blockSize
+	}
+	for ; off < r.limit; off += blockSize {
 		if _, err := r.get(off); err != nil {
 			if err == io.EOF {
 				return nil

@@ -335,13 +335,26 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		a.chapterLoop.Set(-1)
 		b.vod.chapters.Set(nil)
 	}
-	var resume time.Duration
+	var resume, startedAt time.Duration
+	canResume := func() bool {
+		return resume > 0 && !b.vod.skipCloudResume && !prefs.Incognito && !a.cfg.Peek().Player.Incognito
+	}
+	// Use an already-known checkpoint for the first read, including danmaku.
+	startPosition := func() time.Duration {
+		if next != nil && next.media != nil {
+			return next.source.StartAt
+		}
+		if canResume() && a.cfg.Peek().Player.AutoResume {
+			return resume
+		}
+		return seconds(pos)
+	}
 	applyResume := func() {
-		if a.live.Peek() != b || b.vod.skipCloudResume || prefs.Incognito || a.cfg.Peek().Player.Incognito || resume == 0 || b.stream.Peek() == nil || b.stream.Peek().err != nil {
+		if a.live.Peek() != b || !canResume() || b.stream.Peek() == nil || b.stream.Peek().err != nil {
 			return
 		}
 		if a.cfg.Peek().Player.AutoResume {
-			if next == nil || next.source.StartAt != resume {
+			if startedAt != resume {
 				a.seek(resume)
 			}
 			a.toast("已从 " + stamp(resume) + " 续播")
@@ -454,7 +467,8 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 				a.toast("当前仅可试看，请检查会员或购买状态")
 			}
 		}
-		src := streamSource(a.sourceID(b.id, bvid), d.Title, d.Author, duration, seconds(pos), s)
+		startedAt = startPosition()
+		src := streamSource(a.sourceID(b.id, bvid), d.Title, d.Author, duration, startedAt, s)
 		if next != nil && next.media != nil {
 			// Keep the exact mirrors already opened by the countdown worker.
 			if i := slices.Index(s.VideoURLs, next.source.PathOrURL); i > 0 {
@@ -473,7 +487,6 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 			src.Buffer = entry.buffer
 		}
 		if next != nil && next.media != nil {
-			src.StartAt = next.source.StartAt
 			err = a.playPreloaded(b.id, src, next)
 		} else {
 			err = a.loadMedia(b.id, src)
@@ -512,12 +525,13 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	b.sending.Set(false)
 	b.vod.dmBase = nil
 	b.dm.Set(nil)
+	dmPosition := startPosition().Seconds()
 	if next != nil && next.media != nil {
 		applyStream(next.stream, nil)
 	} else {
 		fetchPlayback(a, ctx, requestStream, applyStream)
 	}
-	a.fetchSegments(b, pos)
+	a.fetchSegments(b, dmPosition)
 }
 
 func (a *App) retryDanmaku(b *playback) {

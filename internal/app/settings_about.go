@@ -2,9 +2,7 @@ package app
 
 import (
 	"fmt"
-	"io/fs"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,96 +15,13 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
 )
-
-func imageCacheSize() string {
-	root, err := mygo.App.Path(mygo.PathCache)
-	if err != nil {
-		return "不可用"
-	}
-	var total int64
-	err = filepath.WalkDir(filepath.Join(root, "mygo-netimage"), func(path string, d fs.DirEntry, err error) error {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if d.Type().IsRegular() {
-			info, err := d.Info()
-			if os.IsNotExist(err) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			total += info.Size()
-		}
-		return nil
-	})
-	if err != nil {
-		return "不可用"
-	}
-	return cacheSizeLabel(total)
-}
-
-func cacheSizeLabel(total int64) string {
-	if total < 1024 {
-		return fmt.Sprintf("%d B", total)
-	}
-	n := float64(total) / 1024
-	for _, unit := range []string{"KB", "MB", "GB", "TB"} {
-		if n < 1024 || unit == "TB" {
-			return fmt.Sprintf("%.1f %s", n, unit)
-		}
-		n /= 1024
-	}
-	return ""
-}
 
 func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 	ctx := ui.Current()
-	size := ui.NewSignal("正在计算…")
-	busy := ui.NewSignal(false)
-	var revision int
-	ui.OnCleanup(func() { revision++ })
-	scan := func(clear bool) {
-		revision++
-		key := revision
-		if clear {
-			a.imageCache.Clear()
-			busy.Set(true)
-		}
-		go func() {
-			if clear {
-				netimage.Clear()
-			}
-			label := imageCacheSize()
-			ctx.Post(func() {
-				if revision != key {
-					return
-				}
-				size.Set(label)
-				busy.Set(false)
-				if clear {
-					ctx.Toast("已清理图片缓存")
-				}
-			})
-		}()
-	}
-	scan(false)
-	group("配置迁移", func() { a.configTransfer(p) })
-	group("缓存与数据", func() {
-		settingSelect(a, "图片查看器缓存上限", "优先保留最近查看的图片。关闭查看器 30 分钟后自动释放内存缓存。",
-			[]string{"128 MB", "256 MB", "512 MB", "1 GB", "2 GB", "4 GB", "不限"}, store.ImageCacheLimitsMB,
-			func(c *store.Config) *int { return &c.ImageCacheMB })
-		a.settingRow("图片缓存", "清理已缓存的原图和缩略图", func() {
-			ui.Text(func() string {
-				return "内存 " + cacheSizeLabel(a.imageCache.Bytes()) + " · 磁盘 " + size.Get()
-			}).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextSecondary))
-			ui.Button("清理缓存").Disabled(busy.Get).OnClick(func() { scan(true) })
-		})
+	a.cacheSettings(p, group)
+	group("应用数据", func() {
+		a.configTransfer(p)
 		dir := "未设置"
 		if a.path != "" {
 			dir = filepath.Dir(a.path)

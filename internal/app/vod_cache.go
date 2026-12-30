@@ -89,6 +89,9 @@ func (a *App) savedPlayback(id tabs.TabID, v media.Video) (vodSnapshot, bool) {
 	}
 	p := a.cfg.Peek().Player
 	if m.codec != p.PreferredCodec || m.qn != p.PreferredQuality || !time.Now().Before(m.stream.ReuseUntil) {
+		if fresh, ok := a.media.snapshot(v, p); ok {
+			return fresh, true
+		}
 		m.stream = bili.PlayStream{}
 		m.reused = false
 	} else {
