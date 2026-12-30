@@ -59,6 +59,7 @@ func (a *App) dropWarm(id tabs.TabID) {
 }
 
 func (a *App) forgetTab(id tabs.TabID) {
+	a.media.forget(id)
 	delete(a.savedVOD, id)
 	a.cancelTabClose(id)
 	if a.nav.autoFrom == id {
@@ -84,6 +85,7 @@ func (a *App) forgetTab(id tabs.TabID) {
 }
 
 func (a *App) clearWarm() {
+	a.media.reset(a.cfg.Peek().Player.VideoCacheMB)
 	clear(a.savedVOD)
 	for id := range a.warmPlaybacks {
 		a.dropWarm(id)

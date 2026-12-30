@@ -35,6 +35,7 @@ var settingIndex = []struct {
 	{2, "播放结束后", "播完退出全屏,自动播放下一个视频|顺序连播|推荐连播,连播时如何处理上一标签页|自动关闭|立即关闭|延迟关闭|3 秒后关闭|保留,播完移出稍后再看"},
 	{2, "视频源与解码", "默认清晰度|画质,默认播放线路|备用线路|路线|播放渠道|主线路,偏好视频编码,硬件解码|硬解|软解,保持活跃的视频标签页数|保活,画面渲染质量"},
 	{2, "播放倍速", "倍速规则|播放策略,记忆播放倍速,长按临时倍速"},
+	{2, "视频缓存与预加载", "视频缓存上限|内存|音视频缓存,视频预加载|预载|智能预加载|全部标签页"},
 	{2, "音轨与进度条", "偏好音轨|杜比|无损|Hi-Res,进度条缩略图,高能进度条"},
 	{2, "画面调节与均衡器", "亮度,对比度,饱和度,锐化,低音 · 120 Hz|音效|EQ,中音 · 1 kHz,高音 · 8 kHz,自动响度均衡|音量标准化,恢复原始画面和声音"},
 	{2, "播放策略", "画面比例,自动续播上次观看进度"},
@@ -76,6 +77,8 @@ func searchKey(s string) string { return strings.ToLower(strings.Join(strings.Fi
 func (a *App) settingHint(title string) string {
 	c := a.cfg.Get()
 	switch {
+	case title == "视频预加载" && c.Player.VideoCacheMB == 0:
+		return "开启视频缓存后可调"
 	case title == "显示纵向标签页缩略图" && c.Appearance.TabLayout != "vertical":
 		return "将标签栏方向设为纵向后可调"
 	case (title == "抽屉背景不透明度" || title == "抽屉主题") && theme.Liquid():

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/mediacache"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -18,6 +19,7 @@ type nextLoad struct {
 	candidate nextVideo
 	video     tabs.VideoSnapshot
 	source    player.MediaSource
+	sourceCID int64
 	media     *player.Prepared
 }
 
@@ -52,11 +54,8 @@ func videoPart(v tabs.VideoSnapshot, d *bili.VideoDetail, part int) (int, int64,
 	return part, cid, duration
 }
 
-func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
+func (a *App) preloadTarget(id tabs.TabID, n nextVideo) (tabs.TabID, tabs.VideoSnapshot) {
 	v := n.video
-	if v.IsLive || v.ID == a.video(id).ID || v.LocalPath == "" && (a.bili == nil || !isOnlineVideo(v)) {
-		return nil
-	}
 	tab := n.tab
 	if tab == "" && id != a.continuousTab {
 		for _, existing := range a.tabs.Tabs.Peek() {
@@ -66,6 +65,15 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 				break
 			}
 		}
+	}
+	return tab, v
+}
+
+func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
+	tab, v := a.preloadTarget(id, n)
+	prefs := a.cfg.Peek().Player
+	if prefs.VideoPreload == "off" || prefs.VideoCacheMB == 0 || v.IsLive || v.ID == a.video(id).ID || v.LocalPath == "" && (a.bili == nil || !isOnlineVideo(v)) {
+		return nil
 	}
 	if tab != "" && a.ctrl.HasWarmSlot(string(tab)) {
 		return nil
@@ -84,17 +92,18 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	ui.OnCleanup(cancel)
-	prefs, client, signed := a.cfg.Peek().Player, a.bili, a.auth.Peek().IsSignedIn()
+	client, signed := a.bili, a.auth.Peek().IsSignedIn()
 	saved, _ := a.savedPlayback(tab, v)
+	var buffer *mediacache.Video
+	if v.LocalPath == "" {
+		buffer = a.media.entry(tab, v.ID).buffer
+	}
 	routes := a.routes()
 	ready := make(chan *nextLoad)
 	a.finish(func() {
 		load := &nextLoad{candidate: n, video: v, restart: restart, session: parent, vodSnapshot: saved}
 		if v.LocalPath != "" {
 			load.source = localSource("", v)
-		} else if saved.reused {
-			load.stream.SelectAudio(prefs.PreferredAudio)
-			load.source = streamSource("", v.Title, v.Author, int(v.DurationSec), seconds(v.PositionSec), load.stream)
 		} else if !load.resolve(ctx, client, prefs, signed) {
 			return
 		}
@@ -103,6 +112,22 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 		}
 		if v.LocalPath == "" {
 			routes.selectRoutes(&load.source, load.stream)
+			if cacheable(load.source) {
+				// A skipped countdown can be the first load of this video.
+				// Retain its data even when the temporary decoder is discarded.
+				if !saved.reused && saved.cid == 0 {
+					data := *load
+					data.qn, data.codec, data.reused = prefs.PreferredQuality, prefs.PreferredCodec, true
+					a.post(func() {
+						e := a.media.entries[v.ID]
+						if ctx.Err() == nil && e != nil && e.buffer == buffer {
+							e.ahead = &data
+							e.primed = false
+						}
+					})
+				}
+				load.source.Buffer = buffer
+			}
 		}
 		load.media = build(load.source)
 		if load.media == nil {
@@ -133,17 +158,20 @@ func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.Pla
 	v := r.video
 	bvid, cid, duration := onlineID(v), v.CID, int(v.DurationSec)
 	var err error
-	if r.detail.BVID != "" {
-		v.Title, v.Author = r.detail.Title, r.detail.Author
-	} else if v.IsPGC {
-		r.season, err = fetchSeasonData(ctx, client, v, signed, !p.Incognito)
-		if err != nil {
-			return false
+	if v.IsPGC {
+		if r.season.current.BVID == "" {
+			r.season, err = fetchSeasonData(ctx, client, v, signed, !p.Incognito)
+			if err != nil {
+				return false
+			}
 		}
+		r.detail = *r.season.detail()
 		v = r.season.current
 		bvid, cid, duration = v.BVID, v.CID, int(v.DurationSec)
 	} else {
-		r.detail, err = client.FetchVideoDetail(ctx, bvid)
+		if r.detail.BVID == "" {
+			r.detail, err = client.FetchVideoDetail(ctx, bvid)
+		}
 		if err != nil || r.detail.RequiresCharge {
 			return false
 		}
@@ -153,6 +181,7 @@ func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.Pla
 	if cid <= 0 || bvid == "" {
 		return false
 	}
+	r.sourceCID = cid
 	var info chan *bili.PlayerInfo
 	if r.info == nil {
 		info = make(chan *bili.PlayerInfo, 1)
@@ -165,10 +194,12 @@ func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.Pla
 			info <- &i
 		}()
 	}
-	if v.IsPGC {
-		r.stream, err = client.FetchPGCStream(ctx, v.EpisodeID, cid, bvid, p.PreferredQuality, p.PreferredCodec)
-	} else {
-		r.stream, err = client.FetchPlayStreamWithPrefs(ctx, bvid, cid, p.PreferredQuality, p.PreferredCodec)
+	if !r.reused {
+		if v.IsPGC {
+			r.stream, err = client.FetchPGCStream(ctx, v.EpisodeID, cid, bvid, p.PreferredQuality, p.PreferredCodec)
+		} else {
+			r.stream, err = client.FetchPlayStreamWithPrefs(ctx, bvid, cid, p.PreferredQuality, p.PreferredCodec)
+		}
 	}
 	if err != nil || r.stream.Preview {
 		return false

@@ -52,7 +52,7 @@ func (a *App) evictWarm(id tabs.TabID) {
 func (a *App) savedPlayback(id tabs.TabID, v tabs.VideoSnapshot) (vodSnapshot, bool) {
 	m, ok := a.savedVOD[id]
 	if !ok || m.detail.BVID != onlineID(v) || m.cid != v.CID || m.season.current.EpisodeID != v.EpisodeID {
-		return vodSnapshot{}, false
+		return a.media.snapshot(v, a.cfg.Peek().Player)
 	}
 	p := a.cfg.Peek().Player
 	if m.codec != p.PreferredCodec || m.qn != p.PreferredQuality || !time.Now().Before(m.stream.ReuseUntil) {

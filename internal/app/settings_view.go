@@ -260,6 +260,12 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 						segments([]string{"性能", "均衡", "高质量"}, []string{"lite", "standard", "high"}, func(c *store.Config) *string { return &c.Player.RenderQuality }, disabled, "lite")
 					})
 				})
+				group("视频缓存与预加载", func() {
+					settingSelect(a, "视频缓存上限", "所有标签页共享内存，优先保留最近使用的音视频片段。关闭标签页时释放。", []string{"关闭", "128 MB", "256 MB", "512 MB", "1 GB", "2 GB"}, store.VideoCacheLimitsMB, func(c *store.Config) *int { return &c.Player.VideoCacheMB })
+					conditionalSettings(func() bool { return a.cfg.Get().Player.VideoCacheMB > 0 }, func() {
+						choice("视频预加载", "播放稳定后，智能模式预载下一条，全部标签页模式还会依次预载其他视频的开头。关闭后仅缓存正常播放的数据。", []string{"关闭", "智能", "全部标签页"}, []string{"off", "smart", "all"}, func(c *store.Config) *string { return &c.Player.VideoPreload })
+					})
+				})
 				group("播放倍速", func() {
 					toggle("记忆播放倍速", "下次打开视频或重启时沿用上次选择的倍速", func(c *store.Config) *bool { return &c.Player.RememberRate })
 					a.settingRow("长按临时倍速", "松开后恢复原倍速", func() {

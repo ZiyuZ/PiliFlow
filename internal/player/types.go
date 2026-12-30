@@ -7,6 +7,8 @@ package player
 import (
 	"fmt"
 	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/mediacache"
 )
 
 // MediaKind distinguishes on-demand videos from live streams.
@@ -32,6 +34,7 @@ func (k MediaKind) String() string {
 
 // MediaSource describes one piece of media handed to a Backend.
 type MediaSource struct {
+	Buffer      *mediacache.Video // shared compressed tracks, independent of the player slot
 	ID          string
 	Title       string
 	Author      string

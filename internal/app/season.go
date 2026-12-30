@@ -120,6 +120,13 @@ func (data *seasonData) detail() *bili.VideoDetail {
 
 func (a *App) applySeason(b *playback, v tabs.VideoSnapshot, data seasonData, pre *streamPrefetch) {
 	x := data.current
+	// A season link becomes an episode tab once its resume point is known.
+	if v.ID != x.ID {
+		if entry := a.media.entries[v.ID]; entry != nil && a.media.entries[x.ID] == nil {
+			a.media.entries[x.ID] = entry
+			delete(a.media.entries, v.ID)
+		}
+	}
 	x.PositionSec = v.PositionSec
 	state := &seasonPlayback{seasonData: data, following: ui.NewSignal(data.info.Status.Follow > 0)}
 	b.vod.season = state

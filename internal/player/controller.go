@@ -10,6 +10,7 @@ import (
 
 func mediaSourceEqual(a, b MediaSource) bool {
 	return a.ID == b.ID &&
+		a.Buffer == b.Buffer &&
 		a.Title == b.Title &&
 		a.Author == b.Author &&
 		a.Kind == b.Kind &&

@@ -63,6 +63,7 @@ type App struct {
 	pooled        bool
 	warmPlaybacks map[tabs.TabID]*playback
 	savedVOD      map[tabs.TabID]vodSnapshot
+	media         mediaMemory
 	slowHosts     slowHosts
 	workingRoutes routePreference
 	warmTimers    map[tabs.TabID]*time.Timer
@@ -134,6 +135,7 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	}
 
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
+	a.media.reset(cfg.Player.VideoCacheMB)
 	a.finish = func(fn func()) { go fn() }
 	a.viewing = ui.NewSignalFunc(make(map[string]map[string]store.ViewingDay), nil)
 	a.bookmarks = ui.NewSignalFunc(make(map[string][]store.Bookmark), nil)
@@ -598,6 +600,7 @@ func (a *App) View() {
 	})
 	if a.bili != nil {
 		a.watchSlowRoutes()
+		a.watchMediaPreload()
 		a.watchCommunitySkips()
 		a.watchBangumi()
 		ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {

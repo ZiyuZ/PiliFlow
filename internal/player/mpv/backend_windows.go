@@ -49,6 +49,7 @@ type Backend struct {
 	expectAudio        bool // separate DASH track requested for this entry
 	hiddenGen          uint64
 	deferredVideo      *player.MediaSource
+	tracks             *cachedSource
 	started            bool
 	acquireTimeouts    int
 	lib                *library
@@ -150,6 +151,9 @@ func New(cfg Config) (*Backend, error) {
 		runtime.KeepAlive(version)
 	}
 	callbacks.Store(b.id, b)
+	if err := l.check("register media stream", l.addStream(b.handle, "piliflow", b.id, openStream)); err != nil {
+		return nil, err
+	}
 	// A small cover doesn't need another D3D device on every hover.
 	if !cfg.Preview {
 		b.gpu, err = newDevice()
@@ -651,7 +655,7 @@ func (b *Backend) Load(src player.MediaSource) error {
 	return b.load(src)
 }
 
-// load queues loadfile. libmpv performs the network and decoding work.
+// load queues loadfile. The stream callbacks run on libmpv's demux threads.
 // The pool keeps the full DASH source for recovery and warm activation.
 func (b *Backend) load(src player.MediaSource) error {
 	b.stop()
@@ -678,6 +682,9 @@ func (b *Backend) load(src player.MediaSource) error {
 		default:
 			fields = append(fields, k+": "+v)
 		}
+	}
+	if src.Buffer != nil {
+		src = b.cachedSource(src)
 	}
 	if src.AudioURL != "" {
 		audio = append(audio, src.AudioURL)
@@ -751,6 +758,7 @@ func (b *Backend) stop() {
 	b.mu.Lock()
 	active := b.active
 	b.deferredVideo = nil
+	b.tracks = nil
 	b.started = false
 	b.audioRoute = audioRoute{initialized: b.audioRoute.initialized}
 	b.active, b.loaded, b.buffering, b.ended, b.hasFrame = false, false, false, false, false

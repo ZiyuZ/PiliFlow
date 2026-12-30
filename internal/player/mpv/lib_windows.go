@@ -111,6 +111,7 @@ type library struct {
 	getString          func(uintptr, string) *byte
 	free               func(*byte)
 	command            func(uintptr, **byte) int32
+	addStream          func(uintptr, string, uintptr, uintptr) int32
 	commandAsync       func(uintptr, uint64, **byte) int32
 	observe            func(uintptr, uint64, string, int32) int32
 	wait               func(uintptr, float64) *event
@@ -144,7 +145,8 @@ func openLibrary(path string) (*library, error) {
 		"set_option_string": &l.option, "set_property_string": &l.setString, "set_property": &l.set,
 		"get_property": &l.get, "get_property_string": &l.getString, "free": &l.free,
 		"command": &l.command, "command_async": &l.commandAsync, "observe_property": &l.observe,
-		"wait_event": &l.wait, "wakeup": &l.wakeup, "error_string": &l.errorString,
+		"stream_cb_add_ro": &l.addStream,
+		"wait_event":       &l.wait, "wakeup": &l.wakeup, "error_string": &l.errorString,
 		"render_context_create": &l.createRender, "render_context_free": &l.freeRender,
 		"render_context_set_update_callback": &l.callback, "render_context_update": &l.update,
 		"render_context_render": &l.render, "render_context_report_swap": &l.swap,
