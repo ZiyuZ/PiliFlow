@@ -95,10 +95,7 @@ func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
 	toolbar.Style(s.When(compact, s.Direction(s.Vertical))).Children(func() {
 		ui.Row().Style(s.Width(0), s.Grow(1), s.Align(s.Center), s.Gap(4),
 			s.When(compact, s.Width(s.Fill), s.Grow(0))).Children(func() {
-			ui.TextInput(b.search).Label("搜索已加载的评论").Placeholder("搜索已加载的评论").Style(s.Width(0), s.Grow(1))
-			ui.Show(func() bool { return b.search.Get() != "" }, func() {
-				w.IconButton(w.X, "清除评论搜索", func() { b.search.Set("") }, s.Size(28))
-			})
+			w.SearchField(b.search, "搜索已加载的评论", w.SearchOptions{})
 		})
 		ui.Row().Style(s.Gap(6), s.NoShrink(true), s.When(compact, s.Width(s.Fill))).Children(func() {
 			flex := s.When(compact, s.Width(0), s.Grow(1))

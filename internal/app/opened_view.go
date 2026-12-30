@@ -80,10 +80,7 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 		})
 		ui.Show(func() bool { return !private() }, func() {
 			ui.Row().Style(a.feedContent(), s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ui.TextInput(a.openedQuery).Placeholder("搜索标题、UP 主或视频编号").Label("搜索最近打开").Style(s.Width(0), s.Grow(1), s.MinWidth(180), s.MaxWidth(300))
-				ui.Show(func() bool { return a.openedQuery.Get() != "" }, func() {
-					w.IconButton(w.X, "清除搜索内容", func() { a.openedQuery.Set("") }, s.Size(28))
-				})
+				w.SearchField(a.openedQuery, "搜索最近打开", w.SearchOptions{Placeholder: "搜索标题、UP 主或视频编号"}, s.MinWidth(180), s.MaxWidth(300))
 				ui.Checkbox(a.onlyUnwatched, "仅显示未观看")
 				ui.Spacer()
 				ui.DynamicOn(func() int { return len(matches.Get()) }, func(n int) {

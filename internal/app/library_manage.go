@@ -212,12 +212,12 @@ func (a *App) historySearch(scroll *ui.ScrollState) {
 		a.tabs.BrowseScroll[tabs.SectionHistory] = 0
 		a.loadPage(tabs.SectionHistory, 0, false, &folderFilter{keyword: strings.TrimSpace(input.Peek())})
 	}
-	ui.TextInput(input).Placeholder("搜索观看历史").OnSubmit(submit).Label("搜索观看历史").Style(s.Width(0), s.Grow(1), s.MaxWidth(300))
-	w.IconButton(w.Search, "搜索观看历史", submit)
-	ui.Show(func() bool {
-		d := a.feeds[tabs.SectionHistory].state.Get()
-		return input.Get() != "" || d != nil && d.query != ""
-	}, func() { w.IconButton(w.X, "清除搜索内容", func() { input.Set(""); submit() }) })
+	w.SearchField(input, "搜索观看历史", w.SearchOptions{Enter: submit, Applied: func() string {
+		if d := a.feeds[tabs.SectionHistory].state.Get(); d != nil {
+			return d.query
+		}
+		return ""
+	}}, s.MaxWidth(300))
 	ui.Checkbox(a.unfinished, "仅显示未看完").OnChange(func() { scroll.ScrollTo(0, 0) })
 }
 
@@ -405,14 +405,7 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 			ui.Spacer()
 			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Width(246), s.MaxWidth(s.Fill)).Children(func() {
 				submit := func() { apply(d.order, query.Peek()) }
-				ui.TextInput(query).Placeholder("搜索当前收藏夹…").OnSubmit(submit).Label("搜索当前收藏夹").Style(s.Width(0), s.Grow(1))
-				ui.DynamicOn(func() bool { return d.query != "" && query.Get() == d.query }, func(applied bool) {
-					if applied {
-						w.IconButton(w.X, "清除搜索内容", func() { query.Set(""); apply(d.order, "") }, s.Size(28))
-						return
-					}
-					w.IconButton(w.Search, "搜索当前收藏夹", submit, s.Size(28)).Disabled(func() bool { return d.loading || strings.TrimSpace(query.Get()) == d.query })
-				})
+				w.SearchField(query, "搜索当前收藏夹", w.SearchOptions{Enter: submit, Applied: func() string { return d.query }, Busy: func() bool { return d.loading }})
 			})
 		})
 	})

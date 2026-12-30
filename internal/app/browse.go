@@ -73,6 +73,17 @@ func (a *App) cardColumns(width float32) int {
 	return max(2, int(available/a.cardBaseWidth()))
 }
 
+func (a *App) homeGridSize() (int, int) {
+	v := a.homeViewport
+
+	width := ui.Untrack(func() float32 { return a.effectiveContentWidth(v.Width - 2*theme.PagePadX) })
+	cols := ui.Untrack(func() int { return a.cardColumns(width) })
+	cardWidth := (width+theme.CardGap)/float32(cols) - theme.CardGap
+	// Include partial rows. The text area reserves two title lines and metadata.
+	rowHeight := cardWidth*9/16 + 72 + theme.CardGap
+	return cols, max(1, int((v.Height+rowHeight-1)/rowHeight))
+}
+
 // Sidebar re-selection and keyboard refresh use the current list and filters.
 func (a *App) refreshBrowse(sec tabs.BrowseSection) {
 	scroll := a.scroll[sec]
@@ -276,6 +287,9 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 					ui.Show(func() bool { return a.category.Get() == 0 }, func() {
 						ui.DynamicOn(func() bool { return a.auth.Get().IsSignedIn() }, func(signed bool) {
 							sources := []string{"默认推荐", "游客推荐", "热门视频", "高赞优先"}
+							if a.cfg.Peek().Navigation.HomeProtocol == "app" {
+								sources = []string{"游客推荐", "热门视频"}
+							}
 							if signed {
 								sources = append(sources, "关注投稿")
 							}
@@ -349,8 +363,7 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 		}
 		if sec == tabs.SectionWatchLater {
 			ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(6)).Children(func() {
-				field := ui.TextInput(a.watchQuery).Placeholder("搜索稍后再看 · 标题、UP 主或 BV 号").Label("搜索稍后再看").Style(s.Width(s.Fill), s.MaxWidth(340))
-				ui.Show(func() bool { return a.watchQuery.Get() != "" }, func() { w.IconButton(w.X, "清除稍后再看搜索", func() { a.watchQuery.Set(""); field.Focus() }) })
+				w.SearchField(a.watchQuery, "搜索稍后再看", w.SearchOptions{Placeholder: "搜索稍后再看 · 标题、UP 主或 BV 号"}, s.MaxWidth(340))
 				ui.Watch(a.watchQuery.Get, func(_, _ string) { scroll.ScrollTo(0, 0) })
 			})
 		}
@@ -358,7 +371,19 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 			ui.Column().Style(a.feedContent(), s.Gap(10)).Children(func() { a.folderActions(p, scroll) })
 		}
 		if f := a.feeds[sec]; f != nil {
-			a.feedViewport(sec, scroll, f).Children(func() {
+			viewport := a.feedViewport(sec, scroll, f)
+			if sec == tabs.SectionHome {
+				ui.Watch(viewport.Size().Get, func(v, _ ui.Size) {
+					if v.Width > 0 && v.Height > 0 {
+						a.homeViewport = v
+						if a.waitHomeLayout {
+							a.waitHomeLayout = false
+							a.reload(tabs.SectionHome)
+						}
+					}
+				})
+			}
+			viewport.Children(func() {
 				a.feedGrid(p, feedScope(sec), sec, f.state.Get, func() float32 { return size.Get().Width - 2*theme.PagePadX }, func() {
 					if d := f.state.Peek(); d != nil {
 						a.loadFeed(sec, d.folderID, false)

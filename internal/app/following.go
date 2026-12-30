@@ -261,8 +261,7 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 	}
 	search := func() { filter.Set(dynamicSource{}); query = strings.TrimSpace(input.Peek()); load(false) }
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.TextInput(input).Placeholder("搜索已关注的 UP 主").OnSubmit(search).Label("搜索已关注的 UP 主").Style(s.Width(0), s.Grow(1))
-		ui.Button("搜索").OnClick(search)
+		w.SearchField(input, "搜索已关注的 UP 主", w.SearchOptions{Enter: search, Applied: func() string { state.Get(); return query }})
 	})
 	ui.Row().Style(s.Width(s.Fill)).Children(func() {
 		a.groupStrip(p, ui.NewScrollState(), filter, func(src dynamicSource) { filter.Set(src); query = ""; input.Set(""); load(false) })

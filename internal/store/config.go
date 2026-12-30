@@ -652,7 +652,7 @@ func readConfig(path string, importing bool) (Config, error) {
 	p.DanmakuBlockUsers = normalizeUniqueStrings(p.DanmakuBlockUsers)
 	cfg.Shortcuts = normalizeShortcuts(cfg.Shortcuts)
 	cfg.Filter = normalizeFilter(cfg.Filter)
-	if cfg.Navigation.HomeProtocol != "desktop" {
+	if cfg.Navigation.HomeProtocol != "desktop" && cfg.Navigation.HomeProtocol != "app" {
 		cfg.Navigation.HomeProtocol = "web"
 	}
 	return cfg, nil

@@ -201,14 +201,11 @@ func (a *App) transcript(b *playback, p theme.Palette) {
 		return result
 	}, slices.Equal[[]line])
 	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-		field := ui.TextInput(query).Placeholder("搜索字幕内容").OnSubmit(func() {
+		w.SearchField(query, "搜索字幕内容", w.SearchOptions{Enter: func() {
 			if hits := rows.Peek(); len(hits) > 0 && strings.TrimSpace(query.Peek()) != "" {
 				a.seek(seconds(hits[0].From))
 			}
-		}).Label("搜索字幕内容").Style(s.Width(0), s.Grow(1))
-		ui.Show(func() bool { return query.Get() != "" }, func() {
-			w.IconButton(w.X, "清除字幕搜索", func() { query.Set(""); field.Focus() }, s.Size(24))
-		})
+		}})
 		ui.Show(func() bool { return b.vod.secondary.activeSub.Get() != 0 }, func() {
 			w.Select(slot, []string{"主字幕", "第二字幕"}).Style(s.Width(102))
 		})

@@ -10,6 +10,46 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Applied returns the last submitted query for server-side searches.
+type SearchOptions struct {
+	Placeholder string
+	Enter       func()
+	Applied     func() string
+	Busy        func() bool
+}
+
+func SearchField(input *ui.Signal[string], label string, opts SearchOptions, attrs ...s.Attr) ui.Element {
+	hint := opts.Placeholder
+	if hint == "" {
+		hint = label
+	}
+	entry := ui.TextInput(input).Placeholder(hint)
+	field := entry.Label(label).Style(s.Width(0), s.MinWidth(0), s.Grow(1)).Style(attrs...)
+	busy := func() bool { return opts.Busy != nil && opts.Busy() }
+	if opts.Enter != nil {
+		submit := func() {
+			if !busy() {
+				opts.Enter()
+			}
+		}
+		entry.OnSubmit(submit)
+		if opts.Applied != nil {
+			IconButton(Search, label, submit, s.Size(28)).Disabled(busy)
+		}
+	}
+	ui.Show(func() bool { return input.Get() != "" || opts.Applied != nil && opts.Applied() != "" }, func() {
+		IconButton(X, "清除"+label, func() {
+			refresh := opts.Applied != nil && opts.Applied() != ""
+			input.Set("")
+			field.Focus()
+			if refresh {
+				opts.Enter()
+			}
+		}, s.Size(28)).Disabled(busy)
+	})
+	return field
+}
+
 const searchBarWidth = 760
 
 func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[bool], optionCount func() int, selected *ui.Signal[int], submit, dismiss, openFile func(), keyword func(string) bool, extra func(focus func()), quick func()) ui.Element {

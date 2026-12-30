@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
 	"net/url"
 	"strconv"
 	"strings"
@@ -163,18 +164,23 @@ func archiveItems(rows []archive, home bool) []VideoItem {
 	return items
 }
 
-func (c *Client) HomeFeed(ctx context.Context, freshIdx int, desktop, more bool) ([]VideoItem, error) {
+type HomeRequest struct {
+	Protocol      string
+	Columns, Rows int
+}
+
+func (c *Client) HomeFeed(ctx context.Context, freshIdx int, layout HomeRequest, more bool) ([]VideoItem, error) {
 	idx := strconv.Itoa(freshIdx)
 	op := "0"
 	if freshIdx > 0 {
 		op = "4"
 	}
 	q := url.Values{"fresh_idx": {idx}, "fresh_type": {op}, "brush": {idx}, "ps": {"20"}, "version": {"1"}, "homepage_ver": {"1"}, "feed_version": {"V8"}}
-	if desktop {
+	if layout.Protocol == "desktop" {
 		if freshIdx > 0 && !more {
 			op = "3"
 		}
-		q = url.Values{"plat": {"1"}, "fresh_idx": {idx}, "fresh_type": {op}, "feed_version": {"V1"}, "x_num": {"3"}, "y_num": {"4"}, "ps": {"30"}}
+		q = url.Values{"plat": {"1"}, "fresh_idx": {idx}, "fresh_type": {op}, "feed_version": {"V1"}, "x_num": {strconv.Itoa(max(1, layout.Columns))}, "y_num": {strconv.Itoa(max(1, layout.Rows))}, "ps": {"30"}}
 	}
 	var d struct{ Item []archive }
 	if err := c.signed(ctx, "/x/web-interface/wbi/index/top/feed/rcmd", q, &d); err != nil {
@@ -292,6 +298,49 @@ func (d historyResult) videos() []VideoItem {
 		})
 	}
 	return items
+}
+
+// AppHome keeps the raw cursor even when an ad or non-video card is skipped.
+func (c *Client) AppHome(ctx context.Context, cursor string) ([]VideoItem, string, error) {
+	var page struct {
+		Items []struct {
+			Goto         string `json:"card_goto"`
+			Title, Cover string
+			Idx          int64
+			Ad           json.RawMessage `json:"ad_info"`
+			Views        string          `json:"cover_left_text_1"`
+			Danmaku      string          `json:"cover_left_text_2"`
+			Args         struct {
+				Aid   int64
+				Tname string
+				MID   int64  `json:"up_id"`
+				Name  string `json:"up_name"`
+			}
+			Player struct {
+				Cid      int64
+				Duration int
+			} `json:"player_args"`
+		}
+	}
+	q := url.Values{"platform": {"android"}, "mobi_app": {"android"}, "build": {"8430300"}, "column": {"2"}, "idx": {first(cursor, "0")}}
+	_, err := c.callWithOptions(ctx, "https://app.bilibili.com/x/v2/feed/index", q, nil, &page, requestOptions{})
+	if err != nil {
+		return nil, "", err
+	}
+	var rows []VideoItem
+	next := ""
+	for _, v := range page.Items {
+		if v.Idx > 0 {
+			next = num(v.Idx)
+		}
+		id := BVIDForAID(v.Args.Aid)
+		if id == "" || v.Goto != "av" || len(v.Ad) > 0 && string(v.Ad) != "null" {
+			continue
+		}
+		rows = append(rows, VideoItem{BVID: id, AID: v.Args.Aid, CID: v.Player.Cid, Title: v.Title, CoverURL: mediaURL(v.Cover), DurationSec: v.Player.Duration,
+			Region: v.Args.Tname, Author: v.Args.Name, AuthorMID: v.Args.MID, Views: displayCount(v.Views), Danmaku: displayCount(v.Danmaku)})
+	}
+	return rows, next, nil
 }
 
 // Enrich only the current batch when a user enabled rules that need these

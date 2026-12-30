@@ -183,16 +183,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 					a.loadUserVideos(u, false)
 				}
 				ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
-					ui.TextInput(u.query).Placeholder("搜索该 UP 主的投稿").OnSubmit(submit).Label("搜索投稿").Style(s.Width(175))
-					ui.Show(func() bool { return u.query.Get() != "" || u.videos.state.Get() != nil && u.keyword != "" }, func() {
-						w.IconButton(w.X, "清除投稿搜索", func() {
-							u.query.Set("")
-							if u.keyword != "" {
-								submit()
-							}
-						})
-					})
-					w.IconButton(w.Search, "搜索投稿", submit)
+					w.SearchField(u.query, "搜索投稿", w.SearchOptions{Placeholder: "搜索该 UP 主的投稿", Enter: submit, Applied: func() string { u.videos.state.Get(); return u.keyword }}, s.Width(175), s.Grow(0))
 				})
 				a.topButton(p, u.scroll)
 			})

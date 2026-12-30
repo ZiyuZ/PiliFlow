@@ -210,7 +210,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					choice("关闭标签页后切换到", "", []string{"下一个标签页", "上一个标签页", "上次使用的标签页"}, []string{"right", "left", "recent"}, func(c *store.Config) *string { return &c.Navigation.CloseFocus })
 				})
 				group("浏览体验", func() {
-					choice("首页推荐接口", "默认、游客及高赞推荐使用的请求方式。热门和关注投稿不受影响", []string{"网页端", "桌面端"}, []string{"web", "desktop"}, func(c *store.Config) *string { return &c.Navigation.HomeProtocol })
+					choice("首页推荐接口", "桌面端跟随首页布局，App 端仅提供游客推荐。热门和关注投稿不受影响", []string{"网页端", "桌面端", "App 端（游客）"}, []string{"web", "desktop", "app"}, func(c *store.Config) *string { return &c.Navigation.HomeProtocol })
 					toggle("再次点击导航刷新", "再次点击当前页图标即可刷新。关闭后仅回到顶部。", func(c *store.Config) *bool { return &c.Navigation.RefreshOnRailReselect })
 					toggle("折叠连续动态", "同一 UP 主半小时内连发多条动态时，默认只展开第一条", func(c *store.Config) *bool { return &c.Navigation.FoldPosts })
 					toggle("隐藏已看完的视频", "适用于首页、动态、投稿和收藏。进度未知的视频仍会显示。", func(c *store.Config) *bool { return &c.Navigation.HideCompleted })

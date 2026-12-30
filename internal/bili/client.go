@@ -157,10 +157,12 @@ func (c *Client) mediaJSON(ctx context.Context, target string, limit int64, out 
 	if err != nil {
 		return err
 	}
-	for k, v := range c.StreamHeaders() {
-		req.Header.Set(k, v)
+	if req.URL.Hostname() != "app.bilibili.com" {
+		for k, v := range c.StreamHeaders() {
+			req.Header.Set(k, v)
+		}
+		req.Header.Set("Origin", site)
 	}
-	req.Header.Set("Origin", site)
 	res, err := c.http.Do(req)
 	if err != nil {
 		return err

@@ -101,8 +101,7 @@ func (a *App) bookmarksPage(p theme.Palette, scroll *ui.ScrollState) {
 		})
 		ui.Show(func() bool { return !private() && len(entries.Get()) > 0 }, func() {
 			ui.Row().Style(a.feedContent(), s.Align(s.Center), s.Gap(10)).Children(func() {
-				ui.TextInput(query).Placeholder("搜索备注、标题、UP 主或视频编号").Label("搜索时间书签").Style(s.Width(320), s.MaxWidth(s.Fill))
-				ui.Show(func() bool { return query.Get() != "" }, func() { w.IconButton(w.X, "清除搜索", func() { query.Set("") }) })
+				w.SearchField(query, "搜索时间书签", w.SearchOptions{Placeholder: "搜索备注、标题、UP 主或视频编号"}, s.MaxWidth(320))
 				ui.Spacer()
 				ui.Text(func() string { return fmt.Sprintf("%d 条书签", len(matches.Get())) }).Style(theme.Caption, s.TextColor(p.TextMuted))
 			})
