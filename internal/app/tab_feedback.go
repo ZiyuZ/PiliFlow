@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -24,13 +25,13 @@ type tabCue struct {
 type cardAction struct {
 	previewTime func() time.Duration
 	app         *App
-	video       tabs.VideoSnapshot
+	video       media.Video
 	key         string
 }
 
-func (a *App) bindCard(c *w.Card, v tabs.VideoSnapshot) *cardAction {
+func (a *App) bindCard(c *w.Card, v media.Video) *cardAction {
 	if c.Progress == nil && !v.IsLive && !v.IsPGC && v.ID != "" {
-		c.Progress = a.historyBar(v, v.CoverProgress, 0)
+		c.Progress = a.historyBar(v, 0, 0)
 	}
 	action := &cardAction{app: a, video: v, key: v.ID}
 	ui.OnCleanup(func() { action.hover(false) })
@@ -188,9 +189,9 @@ func (a *App) tabProgress(p theme.Palette, id tabs.TabID, closing func() bool) {
 			return 0
 		}
 		v := t.Video
-		fraction := watchedFraction(v.PositionSec, v.DurationSec)
+		fraction := v.Fraction()
 		if a.tabs.PlayingID.Get() == id && a.ctrl.Duration.Get() > 0 {
-			fraction = watchedFraction(a.ctrl.Progress.Get().Seconds(), a.ctrl.Duration.Get().Seconds())
+			fraction = media.Fraction(a.ctrl.Progress.Get().Seconds(), a.ctrl.Duration.Get().Seconds())
 		} else if a.tabFinished(t) {
 			fraction = 1
 		}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/mediacache"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -21,10 +22,11 @@ type mediaMemory struct {
 }
 
 type mediaEntry struct {
-	tab    tabs.TabID
+	owners map[tabs.TabID]struct{}
+	saved  map[int64]vodSnapshot
+	posted map[segmentKey][]bili.DanmakuItem
 	buffer *mediacache.Video
 	ahead  *nextLoad
-	primed bool
 	used   time.Time
 }
 
@@ -44,9 +46,18 @@ func (m *mediaMemory) reset(mb int) {
 	m.entries = make(map[string]*mediaEntry)
 }
 
-func (m *mediaMemory) forget(id tabs.TabID) {
+func (m *mediaMemory) forget(id tabs.TabID, tabsOpen []tabs.Tab) {
 	for key, e := range m.entries {
-		if e.tab == id {
+		if _, ok := e.owners[id]; !ok {
+			continue
+		}
+		delete(e.owners, id)
+		for _, t := range tabsOpen {
+			if t.ID != id && t.Video != nil && t.Video.ID == key {
+				e.owners[t.ID] = struct{}{}
+			}
+		}
+		if len(e.owners) == 0 {
 			e.buffer.Release()
 			delete(m.entries, key)
 		}
@@ -61,7 +72,7 @@ func (m *mediaMemory) entry(id tabs.TabID, key string) *mediaEntry {
 			var oldest string
 			count := 0
 			for k, x := range m.entries {
-				if x.tab != "" {
+				if len(x.owners) > 0 {
 					continue
 				}
 				count++
@@ -74,17 +85,17 @@ func (m *mediaMemory) entry(id tabs.TabID, key string) *mediaEntry {
 				delete(m.entries, oldest)
 			}
 		}
-		e = &mediaEntry{buffer: m.pool.Video()}
+		e = &mediaEntry{owners: make(map[tabs.TabID]struct{}), saved: make(map[int64]vodSnapshot), posted: make(map[segmentKey][]bili.DanmakuItem), buffer: m.pool.Video()}
 		m.entries[key] = e
 	}
 	if id != "" {
-		e.tab = id
+		e.owners[id] = struct{}{}
 	}
 	e.used = time.Now()
 	return e
 }
 
-func (m *mediaMemory) snapshot(v tabs.VideoSnapshot, p store.PlayerConfig) (vodSnapshot, bool) {
+func (m *mediaMemory) snapshot(v media.Video, p store.PlayerConfig) (vodSnapshot, bool) {
 	e := m.entries[v.ID]
 	if e == nil || e.ahead == nil || p.VideoCacheMB == 0 {
 		return vodSnapshot{}, false
@@ -159,16 +170,16 @@ func (a *App) watchMediaPreload() {
 			}
 			try := func(n nextVideo) bool {
 				id, v := a.preloadTarget(p.current, n)
-				if v.ID == "" || tried[v.ID] || id == p.current || v.IsLive || v.LocalPath != "" || v.ChargingExclusive || !isOnlineVideo(v) || a.ctrl.HasWarmSlot(string(id)) {
+				if v.ID == "" || tried[v.ID] || id == p.current || v.IsLive || v.LocalPath != "" || v.ChargingExclusive || !v.IsOnlineVideo() || a.ctrl.HasWarmSlot(string(id)) {
 					return false
 				}
 				tried[v.ID] = true
-				if _, ok := a.savedVOD[id]; ok {
+				if e := a.media.entries[v.ID]; e != nil && e.saved[v.CID].cid > 0 && time.Now().Before(e.saved[v.CID].stream.ReuseUntil) {
 					return false
 				}
 				if _, ok := a.media.snapshot(v, a.cfg.Peek().Player); ok {
 					e := a.media.entries[v.ID]
-					if e.primed {
+					if e.primed() {
 						return false
 					}
 					a.primeTracks(ctx, e, next)
@@ -190,8 +201,8 @@ func (a *App) watchMediaPreload() {
 	})
 }
 
-func (a *App) primeVideo(ctx context.Context, id tabs.TabID, v tabs.VideoSnapshot, done func()) {
-	prefs, client, signed, routes := a.cfg.Peek().Player, a.bili, a.auth.Peek().IsSignedIn(), a.routes()
+func (a *App) primeVideo(ctx context.Context, id tabs.TabID, v media.Video, done func()) {
+	prefs, client, signed, routes := a.cfg.Peek().Player, a.videoClient(), a.auth.Peek().IsSignedIn(), a.routes()
 	entry := a.media.entry(id, v.ID)
 	fetchPlayback(a, ctx, func(ctx context.Context) (*nextLoad, error) {
 		r := &nextLoad{video: v}
@@ -216,9 +227,19 @@ func (a *App) primeVideo(ctx context.Context, id tabs.TabID, v tabs.VideoSnapsho
 				return
 			}
 		}
-		entry.ahead, entry.primed = r, false
+		entry.ahead = r
 		a.primeTracks(ctx, entry, done)
 	})
+}
+
+const (
+	videoHead = 2 << 20
+	audioHead = 256 << 10
+)
+
+func (e *mediaEntry) primed() bool {
+	s := e.ahead.source
+	return e.buffer.HasPrefix(s.PathOrURL, videoHead) && (s.AudioURL == "" || e.buffer.HasPrefix(s.AudioURL, audioHead))
 }
 
 func (a *App) primeTracks(ctx context.Context, entry *mediaEntry, done func()) {
@@ -226,15 +247,10 @@ func (a *App) primeTracks(ctx context.Context, entry *mediaEntry, done func()) {
 	src := r.source
 	fetchPlayback(a, ctx, func(ctx context.Context) (struct{}, error) {
 		if src.AudioURL != "" {
-			if err := buffer.Prime(ctx, src.AudioURL, src.Headers, 256<<10); err != nil {
+			if err := buffer.Prime(ctx, src.AudioURL, src.Headers, audioHead); err != nil {
 				return struct{}{}, err
 			}
 		}
-		return struct{}{}, buffer.Prime(ctx, src.PathOrURL, src.Headers, 2<<20)
-	}, func(_ struct{}, err error) {
-		if entry.ahead == r {
-			entry.primed = err == nil
-		}
-		done()
-	})
+		return struct{}{}, buffer.Prime(ctx, src.PathOrURL, src.Headers, videoHead)
+	}, func(_ struct{}, _ error) { done() })
 }

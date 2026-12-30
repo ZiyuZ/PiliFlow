@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
@@ -57,12 +57,12 @@ func dynamicMetric(p theme.Palette, icon *ui.SVG, label, count string, click fun
 func (a *App) feedCard(post post, p theme.Palette, stacked, inset bool) ui.Element {
 	name, face := post.Author, post.AuthorFace
 	room := post.Room
-	var v tabs.VideoSnapshot
+	var v media.Video
 	var c w.Card
 	var action *cardAction
 	if post.Video != nil {
 		v = snapshot(*post.Video)
-		c = liveCard(*post.Video)
+		c = a.videoItemCard(*post.Video)
 		action = a.bindCard(&c, v)
 		c.Preview = a.coverPreview(v, true, action)
 		action.key += "/" + post.ID

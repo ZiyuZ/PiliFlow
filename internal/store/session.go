@@ -1,6 +1,8 @@
 package store
 
-import "strings"
+import (
+	"strings"
+)
 
 type DynamicMark struct {
 	Scope string `json:"scope"`
@@ -55,8 +57,6 @@ type SessionSnapshot struct {
 	SettingsPage  int                      `json:"settings_page,omitempty"`
 }
 
-// SessionHistory is frozen while browsing privately. Embedding keeps the
-// on-disk fields alongside the rest of the session.
 type PartProgress struct {
 	BVID     string  `json:"bv"`
 	Position float64 `json:"pos"`
@@ -64,6 +64,7 @@ type PartProgress struct {
 	Updated  int64   `json:"updated"`
 }
 
+// SessionHistory is frozen while browsing privately.
 type SessionHistory struct {
 	Parts           map[int64]PartProgress `json:"parts,omitempty"`
 	Queue           *SavedQueue            `json:"queue,omitempty"`
@@ -84,19 +85,20 @@ type OpenedVideo struct {
 
 // RecentVideo stores only the details needed to render and reopen a VOD.
 type RecentVideo struct {
-	SeasonID    int64   `json:"season_id,omitempty"`
-	EpisodeID   int64   `json:"episode_id,omitempty"`
-	BVID        string  `json:"bvid"`
-	AID         int64   `json:"aid,omitempty"`
-	CID         int64   `json:"cid,omitempty"`
-	PartIndex   int     `json:"part_index,omitempty"`
-	Title       string  `json:"title"`
-	Author      string  `json:"author,omitempty"`
-	AuthorMID   int64   `json:"author_mid,omitempty"`
-	CoverURL    string  `json:"cover_url,omitempty"`
-	DurationSec float64 `json:"duration_sec"`
-	PositionSec float64 `json:"position_sec"`
-	ViewedAt    int64   `json:"viewed_at"`
+	ChargingExclusive bool    `json:"charging_exclusive,omitempty"`
+	SeasonID          int64   `json:"season_id,omitempty"`
+	EpisodeID         int64   `json:"episode_id,omitempty"`
+	BVID              string  `json:"bvid,omitempty"`
+	AID               int64   `json:"aid,omitempty"`
+	CID               int64   `json:"cid,omitempty"`
+	PartIndex         int     `json:"part_index,omitempty"`
+	Title             string  `json:"title,omitempty"`
+	Author            string  `json:"author,omitempty"`
+	AuthorMID         int64   `json:"author_mid,omitempty"`
+	CoverURL          string  `json:"cover_url,omitempty"`
+	DurationSec       float64 `json:"duration_sec,omitempty"`
+	PositionSec       float64 `json:"position_sec"`
+	ViewedAt          int64   `json:"viewed_at,omitempty"`
 }
 
 // PushSearchHistory moves a trimmed query to the front of the history list.
@@ -153,20 +155,10 @@ type SessionUser struct {
 	Sort string `json:"sort,omitempty"`
 }
 type SessionVideo struct {
-	SeasonID    int64   `json:"season_id,omitempty"`
-	EpisodeID   int64   `json:"episode_id,omitempty"`
-	ID          string  `json:"id"`
-	BVID        string  `json:"bvid,omitempty"`
-	CID         int64   `json:"cid,omitempty"`
-	Author      string  `json:"author,omitempty"`
-	AuthorMID   int64   `json:"author_mid,omitempty"`
-	LocalPath   string  `json:"local_path,omitempty"`
-	PositionSec float64 `json:"position_sec"`
-	PartIndex   int     `json:"part_index,omitempty"`
-	DrawerOpen  bool    `json:"drawer_open"`
-	DrawerTab   string  `json:"drawer_tab"`
-	IsLive      bool    `json:"is_live,omitempty"`
-	RoomID      int64   `json:"room_id,omitempty"`
+	SavedVideo
+	DrawerOpen bool   `json:"drawer_open"`
+	DrawerTab  string `json:"drawer_tab"`
+	IsLive     bool   `json:"is_live,omitempty"`
 }
 
 func LoadSession(path string) (SessionSnapshot, error) {

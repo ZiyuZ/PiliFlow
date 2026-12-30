@@ -51,6 +51,7 @@ func (a *App) expireAuth(err error) bool {
 	a.inbox.reset()
 	a.resetCloudRules()
 	a.social.reset()
+	a.resources = newVideoResources()
 	a.closeDynamicComments()
 	for _, sec := range []tabs.BrowseSection{tabs.SectionHistory, tabs.SectionFavorites, tabs.SectionDynamic, tabs.SectionWatchLater} {
 		if f := a.feeds[sec]; f != nil {

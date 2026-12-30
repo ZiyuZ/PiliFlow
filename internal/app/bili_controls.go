@@ -242,7 +242,7 @@ func (a *App) toggleBullets() {
 
 func (a *App) openDanmakuDrawer(id tabs.TabID) {
 	if a.requireLogin() {
-		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabDanmaku })
+		a.tabs.SetDrawer(id, true, tabs.DrawerTabDanmaku)
 	}
 }
 

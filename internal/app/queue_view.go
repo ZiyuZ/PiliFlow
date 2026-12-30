@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -43,7 +44,7 @@ func (a *App) queueView(id tabs.TabID, p theme.Palette) {
 	// Keep each row mounted while its position changes. Only the inner
 	// content depends on the current number and available queue actions.
 	type entry struct {
-		video                 tabs.VideoSnapshot
+		video                 media.Video
 		index, current, total int
 	}
 	rows := func() []entry {

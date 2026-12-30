@@ -200,13 +200,11 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	atomic.AddUint64(&a.authGen, 1)
 	a.stopSession()
 	a.clearWarm()
-	clear(a.followVersion)
 	clear(a.dismissedBVIDs)
 	a.filterVersion.Set(a.filterVersion.Peek() + 1)
 	a.selectHistoryOwner("")
 	a.followedLive.reset()
 	a.dynamicUnread.Set(0)
-	clear(a.followPending)
 	a.inbox.reset()
 	a.libraryFeed.reset()
 	a.libraryKind.Set(0)
@@ -235,7 +233,7 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 		a.readVideo(page.id, a.video(page.id))
 	}
 	for _, u := range a.users {
-		u.followed.Set(false)
+		u.card.Set(nil)
 		a.loadUserCard(u)
 		a.loadUserVideos(u, false)
 	}

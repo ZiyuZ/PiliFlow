@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -20,7 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) startLivePlayback(id tabs.TabID, v tabs.VideoSnapshot) {
+func (a *App) startLivePlayback(id tabs.TabID, v media.Video) {
 	a.endPlayback()
 	a.ctrl.SetRate(1)
 	ctx, cancel := context.WithCancel(a.session)
@@ -103,9 +104,8 @@ func (a *App) loadLiveStream(b *playback, qn int) {
 				r = info
 				b.live.room.Set(r)
 				b.live.online.Set(r.Online)
-				a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) {
-					v.RoomID = r.RoomID
-					v.ID = fmt.Sprintf("live-%d", r.RoomID)
+				a.tabs.UpdateVideo(b.id, func(v *media.Video) {
+					v.Identity = media.Live(r.RoomID)
 					v.Title, v.Author, v.AuthorMID, v.CoverURL = r.Title, r.Uname, r.UID, r.Cover
 				})
 				if a.auth.Peek().IsSignedIn() {
@@ -249,7 +249,7 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 						ui.Box().Style(s.Size(36)).Children(func() { liveAvatar(r, p) })
 						ui.Text(r.Uname).Style(theme.Body, s.MaxLines(1))
 					})
-					a.followButton(r.UID, b.followed)
+					a.followButton(r.UID)
 				})
 				ui.Text(r.Title).Style(theme.SectionTitle)
 				ui.Text(fmt.Sprintf("房间号 %d  ·  %s", r.RoomID, r.AreaName)).Style(theme.Caption, s.TextColor(p.TextMuted))

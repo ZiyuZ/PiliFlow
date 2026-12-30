@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -12,18 +13,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func seasonSnapshot(sid, eid int64, title string) tabs.VideoSnapshot {
-	id := fmt.Sprintf("ss%d", sid)
-	if eid > 0 {
-		id = fmt.Sprintf("ep%d", eid)
-	}
+func seasonSnapshot(sid, eid int64, title string) media.Video {
+	ref := media.Season(sid, eid)
 	if title == "" {
-		title = id
+		title = ref.ID
 	}
-	return tabs.VideoSnapshot{ID: id, IsPGC: true, SeasonID: sid, EpisodeID: eid, Title: title}
+	return media.Video{Identity: ref, Metadata: media.Metadata{Title: title}}
 }
 
-func episodeVideo(s *bili.Season, e bili.Episode) tabs.VideoSnapshot {
+func episodeVideo(s *bili.Season, e bili.Episode) media.Video {
 	v := seasonSnapshot(s.ID, e.ID, s.Title+" · "+e.Name())
 	v.CoverURL = e.Cover
 	if v.CoverURL == "" {
@@ -40,15 +38,15 @@ func episodeVideo(s *bili.Season, e bili.Episode) tabs.VideoSnapshot {
 
 type seasonData struct {
 	info    bili.Season
-	current tabs.VideoSnapshot
-	queue   []tabs.VideoSnapshot
+	current media.Video
+	queue   []media.Video
 }
 type seasonPlayback struct {
 	seasonData
 	following *ui.Signal[bool]
 }
 
-func prepareSeason(s bili.Season, v tabs.VideoSnapshot, resume bool) (seasonData, error) {
+func prepareSeason(s bili.Season, v media.Video, resume bool) (seasonData, error) {
 	out := seasonData{info: s}
 	var e bili.Episode
 	var ok bool
@@ -81,8 +79,10 @@ func prepareSeason(s bili.Season, v tabs.VideoSnapshot, resume bool) (seasonData
 	return out, nil
 }
 
-func fetchSeasonData(ctx context.Context, client *bili.Client, v tabs.VideoSnapshot, signed, resume bool) (seasonData, error) {
-	s, err := client.FetchSeason(ctx, v.SeasonID, v.EpisodeID)
+func fetchSeasonData(ctx context.Context, client videoClient, v media.Video, signed, resume bool) (seasonData, error) {
+	s, err := client.seasons.get(ctx, seasonKey{v.SeasonID, v.EpisodeID}, func(ctx context.Context) (bili.Season, error) {
+		return client.FetchSeason(ctx, v.SeasonID, v.EpisodeID)
+	})
 	if err != nil {
 		return seasonData{}, err
 	}
@@ -95,8 +95,18 @@ func fetchSeasonData(ctx context.Context, client *bili.Client, v tabs.VideoSnaps
 	return prepareSeason(s, v, resume)
 }
 
-func (a *App) startSeason(b *playback, v tabs.VideoSnapshot) {
-	client := a.bili
+func (s *socialState) season(data seasonData) *seasonPlayback {
+	id := data.info.ID
+	following := s.seasons[id]
+	if following == nil {
+		following = ui.NewSignal(data.info.Status.Follow > 0)
+		s.seasons[id] = following
+	}
+	return &seasonPlayback{seasonData: data, following: following}
+}
+
+func (a *App) startSeason(b *playback, v media.Video) {
+	client := a.videoClient()
 	signed := a.auth.Peek().IsSignedIn()
 	resume := !a.cfg.Peek().Player.Incognito
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (seasonData, error) {
@@ -118,7 +128,7 @@ func (data *seasonData) detail() *bili.VideoDetail {
 	return &bili.VideoDetail{VideoItem: bili.VideoItem{BVID: x.BVID, AID: x.AID, CID: x.CID, Title: x.Title, Author: x.Author, CoverURL: x.CoverURL, DurationSec: int(x.DurationSec), Desc: data.info.Evaluate}}
 }
 
-func (a *App) applySeason(b *playback, v tabs.VideoSnapshot, data seasonData, pre *streamPrefetch) {
+func (a *App) applySeason(b *playback, v media.Video, data seasonData, pre *streamPrefetch) {
 	x := data.current
 	// A season link becomes an episode tab once its resume point is known.
 	if v.ID != x.ID {
@@ -128,9 +138,9 @@ func (a *App) applySeason(b *playback, v tabs.VideoSnapshot, data seasonData, pr
 		}
 	}
 	x.PositionSec = v.PositionSec
-	state := &seasonPlayback{seasonData: data, following: ui.NewSignal(data.info.Status.Follow > 0)}
+	state := a.social.season(data)
 	b.vod.season = state
-	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { x.DrawerTab, x.DrawerOpen = t.DrawerTab, t.DrawerOpen; *t = x })
+	a.tabs.UpdateVideo(b.id, func(t *media.Video) { *t = x })
 	b.vod.detail.Set(data.detail())
 	if x.CID <= 0 || x.AID <= 0 || x.BVID == "" {
 		b.stream.Set(&streamInfo{err: bili.PlaybackRestriction("本集尚未上线，请在「选集」中选择其他集数")})
@@ -142,7 +152,7 @@ func (a *App) applySeason(b *playback, v tabs.VideoSnapshot, data seasonData, pr
 	a.openVideoComments(b)
 }
 
-func (a *App) seasonQueue(id tabs.TabID) []tabs.VideoSnapshot {
+func (a *App) seasonQueue(id tabs.TabID) []media.Video {
 	if b := a.drawerPlayback(id); b.isVOD() && b.vod.detail.Get() != nil && b.vod.season != nil {
 		return b.vod.season.queue
 	}
@@ -156,27 +166,13 @@ func (a *App) toggleSeason(b *playback) {
 	state := b.vod.season
 	next, id, client := !state.following.Peek(), state.info.ID, a.bili
 	b.vod.busy.Set(true)
-	fetchPlayback(a, b.ctx, func(ctx context.Context) (bool, error) { return next, client.FollowSeason(ctx, id, next) }, func(on bool, err error) {
+	fetchPlayback(a, a.session, func(ctx context.Context) (bool, error) { return next, client.FollowSeason(ctx, id, next) }, func(on bool, err error) {
 		b.vod.busy.Set(false)
 		if err != nil {
 			a.writeError(err)
 			return
 		}
 		state.following.Set(on)
-		for tab, cached := range a.savedVOD {
-			if cached.season.info.ID == id {
-				cached.season.info.Status.Follow = int(boolCount(on))
-				a.savedVOD[tab] = cached
-			}
-		}
-		for _, other := range a.warmPlaybacks {
-			if other.isVOD() && other.vod.season != nil && other.vod.season.info.ID == id {
-				other.vod.season.following.Set(on)
-			}
-		}
-		if active := a.live.Peek(); active.isVOD() && active.vod.season != nil && active.vod.season.info.ID == id {
-			active.vod.season.following.Set(on)
-		}
 		if k := a.libraryKind.Peek(); k > 0 && k != librarySubscriptions && a.tabs.ActiveID.Peek() == tabs.BrowseTabID && a.tabs.BrowseSec.Peek() == tabs.SectionFavorites {
 			a.loadLibrary(k, false)
 		}
@@ -267,8 +263,8 @@ func (a *App) seasonEpisodes(b *playback, p theme.Palette) {
 	}
 }
 
-func (a *App) openSeasonPart(v tabs.VideoSnapshot) {
+func (a *App) openSeasonPart(v media.Video) {
 	id := a.openVideoTab(v)
-	a.tabs.UpdateVideo(id, func(t *tabs.VideoSnapshot) { t.DrawerOpen = true; t.DrawerTab = tabs.DrawerTabEpisodes })
+	a.tabs.SetDrawer(id, true, tabs.DrawerTabEpisodes)
 	a.playTab(id, false)
 }

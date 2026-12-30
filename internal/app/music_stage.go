@@ -81,7 +81,7 @@ func (a *App) musicStage(id tabs.TabID, p theme.Palette, stageSize func() ui.Siz
 							a.speedButton(p)
 						}
 					}
-					w.IconButton(w.PanelRight, "切换右侧抽屉", toggleDrawer, s.Size(32), s.When(func() bool { return a.video(id).DrawerOpen }, s.TextColor(p.Accent))).OnPointer(cancelOnPress)
+					w.IconButton(w.PanelRight, "切换右侧抽屉", toggleDrawer, s.Size(32), s.When(func() bool { return a.tabs.Drawer(id).Open }, s.TextColor(p.Accent))).OnPointer(cancelOnPress)
 					a.fullscreenButton(32)
 				})
 			})

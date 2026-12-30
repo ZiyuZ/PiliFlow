@@ -1,6 +1,9 @@
 package app
 
-import "github.com/ZiyuZ/PiliFlow/internal/tabs"
+import (
+	"github.com/ZiyuZ/PiliFlow/internal/media"
+	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+)
 
 // A snapshot keeps the sequence stable across refreshes and account feed updates.
 func (a *App) startContinuous() {
@@ -16,7 +19,6 @@ func (a *App) startContinuous() {
 	}
 	a.continuousVideos = videos
 	v := videos[0]
-	v.DrawerTab = tabs.DrawerTabQueue
 	if a.continuousTab == "" {
 		a.continuousTab = a.tabs.OpenSequence(v)
 		a.focusTab(a.continuousTab, true)
@@ -44,10 +46,9 @@ func (a *App) stepContinuous(delta int) bool {
 	return true
 }
 
-func (a *App) replaceContinuous(v tabs.VideoSnapshot) {
+func (a *App) replaceContinuous(v media.Video) {
 	id := a.continuousTab
-	prev := a.video(id)
-	v.DrawerTab, v.DrawerOpen = prev.DrawerTab, prev.DrawerOpen
+
 	if a.tabs.PlayingID.Peek() == id {
 		a.rememberPosition()
 		a.endPlayback()
@@ -59,11 +60,10 @@ func (a *App) replaceContinuous(v tabs.VideoSnapshot) {
 	if id == a.coldID {
 		a.coldID = ""
 	}
-	delete(a.savedVOD, id)
-	a.media.forget(id)
+	a.releaseVideoTab(id)
 	delete(a.pendingComment, id)
 	delete(a.linkJump, id)
-	a.tabs.UpdateVideo(id, func(out *tabs.VideoSnapshot) { *out = v })
+	a.tabs.UpdateVideo(id, func(out *media.Video) { *out = v })
 	a.playIntent[id] = resumeOnReturn
 	a.focusTab(id, true)
 }

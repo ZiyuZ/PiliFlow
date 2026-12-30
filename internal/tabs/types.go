@@ -1,5 +1,9 @@
 package tabs
 
+import (
+	"github.com/ZiyuZ/PiliFlow/internal/media"
+)
+
 type TabID string
 
 const BrowseTabID TabID = "browse"
@@ -42,24 +46,9 @@ const (
 	DrawerTabTranscript DrawerTab = "transcript"
 )
 
-type VideoSnapshot struct {
-	ChargingExclusive        bool     `json:"-"`
-	HomeLikePct              *float64 `json:"-"`
-	IsPGC                    bool
-	SeasonID, EpisodeID      int64
-	ID, BVID                 string
-	CoverURL                 string
-	AID, CID                 int64
-	Title, Author, LocalPath string
-	AuthorMID                int64
-	DurationSec, PositionSec float64
-	CoverProgress            float32 `json:"-"` // List metadata only, never a resume position.
-	ViewedAt                 int64
-	PartIndex                int
-	DrawerOpen               bool
-	DrawerTab                DrawerTab
-	IsLive                   bool
-	RoomID                   int64
+type DrawerState struct {
+	Open bool
+	Page DrawerTab
 }
 type UserSnapshot struct {
 	MID        int64
@@ -67,12 +56,13 @@ type UserSnapshot struct {
 	Sign, Sort string
 }
 type Tab struct {
+	Drawer    DrawerState
 	Sequence  bool // Only the live continuous-view tab owns the temporary list.
 	AudioOnly bool // Explicit mode, independent of background playback policy.
 	ID        TabID
 	Kind      TabKind
 	Title     string
 	Pinned    bool
-	Video     *VideoSnapshot
+	Video     *media.Video
 	User      *UserSnapshot
 }

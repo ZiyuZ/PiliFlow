@@ -160,12 +160,8 @@ func (a *App) captureSession(snap *store.SessionSnapshot) {
 		}
 		switch a.ctrl.Status.Peek() {
 		case player.Playing, player.Paused, player.Ended, player.Buffering:
-			t.Video.PositionSec = a.ctrl.Position.Peek().Seconds()
-			v := a.video(tabs.TabID(t.ID))
-			v.PositionSec = t.Video.PositionSec
-			if d := a.ctrl.Duration.Peek(); d > 0 {
-				v.DurationSec = d.Seconds()
-			}
+			v := a.checkpoint(a.video(tabs.TabID(t.ID)))
+			t.Video.PositionSec, t.Video.DurationSec = v.PositionSec, v.DurationSec
 			a.updateHistory(v)
 		}
 	}

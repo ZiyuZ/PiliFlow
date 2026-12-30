@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 )
@@ -13,7 +14,7 @@ const openedLimit = 500
 
 // Explicit opens include reused tabs. Restoring a session or just switching
 // tabs must not move a video to the front.
-func (a *App) openVideoTab(v tabs.VideoSnapshot) tabs.TabID {
+func (a *App) openVideoTab(v media.Video) tabs.TabID {
 	id := a.tabs.OpenVideo(v, false)
 	a.recordOpened(a.video(id))
 	return id
@@ -28,7 +29,7 @@ func (a *App) reopenClosed() {
 
 func openedIndex(list []store.OpenedVideo, id string) int {
 	return slices.IndexFunc(list, func(x store.OpenedVideo) bool {
-		return recentID(x.RecentVideo) == id
+		return x.VideoID() == id
 	})
 }
 
@@ -47,14 +48,14 @@ func (a *App) replaceOpened(uid string, entries []store.OpenedVideo) {
 	a.opened.Set(all)
 }
 
-func (a *App) recordOpened(v tabs.VideoSnapshot) {
-	if !a.canRecordHistory() || v.IsLive || v.LocalPath != "" || !isOnlineVideo(v) {
+func (a *App) recordOpened(v media.Video) {
+	if !a.canRecordHistory() || v.IsLive || v.LocalPath != "" || !v.IsOnlineVideo() {
 		return
 	}
 	uid := a.historyUID
 	list := a.opened.Peek()[uid]
-	entry := store.OpenedVideo{RecentVideo: recentMetadata(v), OpenedAt: time.Now().Unix()}
-	key := recentID(entry.RecentVideo)
+	entry := store.OpenedVideo{RecentVideo: store.NewRecentVideo(v), OpenedAt: time.Now().Unix()}
+	key := entry.VideoID()
 	if key == "" {
 		return
 	}
@@ -76,8 +77,8 @@ func (a *App) recordOpened(v tabs.VideoSnapshot) {
 
 // Resolve a season link to its actual episode in place. Loading details must
 // neither mark it watched nor recreate a row removed while the request ran.
-func (a *App) refreshOpened(v tabs.VideoSnapshot, original string, played bool) {
-	if !a.canRecordHistory() || v.IsLive || !isOnlineVideo(v) {
+func (a *App) refreshOpened(v media.Video, original string, played bool) {
+	if !a.canRecordHistory() || v.IsLive || !v.IsOnlineVideo() {
 		return
 	}
 	uid := a.historyUID
@@ -87,9 +88,9 @@ func (a *App) refreshOpened(v tabs.VideoSnapshot, original string, played bool) 
 		return
 	}
 	entry := list[i]
-	entry.RecentVideo = recentMetadata(v)
+	entry.RecentVideo = store.NewRecentVideo(v)
 	entry.Watched = entry.Watched || played
-	key := recentID(entry.RecentVideo)
+	key := entry.VideoID()
 	if entry == list[i] {
 		return
 	}

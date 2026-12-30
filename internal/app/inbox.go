@@ -262,7 +262,7 @@ func (a *App) notification(p theme.Palette, m bili.Message) {
 					if m.Business == "弹幕" {
 						tab = tabs.DrawerTabDanmaku
 					}
-					a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tab })
+					a.tabs.SetDrawer(id, true, tab)
 				}
 			})
 		}

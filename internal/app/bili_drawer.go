@@ -7,6 +7,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -29,7 +30,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			if r.err != nil {
 				w.StateCard(p, w.Play, "推荐加载失败", friendlyError(r.err), "重试", func() {
 					if b.ctx.Err() == nil && b.vod.related.Peek() == r {
-						a.loadRelated(b, onlineID(a.video(b.id)))
+						a.loadRelated(b, a.video(b.id).OnlineID())
 					}
 				})
 				return
@@ -128,16 +129,17 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 				})
 			}
 			for i, page := range d.Pages {
+				part := media.Video{Identity: media.Submission(d.BVID, d.AID, page.CID), Metadata: media.Metadata{DurationSec: float64(page.DurationSec)}}
 				title := page.Part
 				if len(d.Pages) == 1 && d.Title != "" {
 					title = d.Title
 				}
 				ui.ButtonBase().Label(fmt.Sprintf("播放 P%d %s", page.Page, title)).Selected(func() bool { return a.video(b.id).CID == page.CID }).Style(s.Direction(s.Horizontal), s.Align(s.Center), row, s.When(func() bool { return a.video(b.id).CID == page.CID }, s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() {
-					a.playPartAt(b.id, i, a.partResume(page.CID))
+					a.playPartAt(b.id, i, a.partResume(part))
 				}).Children(func() {
 					ui.Text(fmt.Sprintf("P%d", page.Page)).Style(theme.Mono)
 					ui.Text(title).TooltipTruncated().Style(theme.Body, s.Grow(1), s.MinWidth(0), s.MaxLines(2))
-					a.partBadge(p, tabs.VideoSnapshot{ID: d.BVID, BVID: d.BVID, CID: page.CID, DurationSec: float64(page.DurationSec)})
+					a.partBadge(p, part)
 					ui.Text(stamp(seconds(float64(page.DurationSec)))).Style(muted)
 				})
 			}
@@ -214,7 +216,7 @@ func (a *App) authorDrawer(b *playback, detail *bili.VideoDetail, p theme.Palett
 		if d != nil && (d.loading || d.loadingMore || !d.more && d.errText == "") {
 			return
 		}
-		a.loadSubmissions(b.ctx, videos, detail.AuthorMID, "pubdate", d != nil && d.page > 0, detail)
+		a.loadSubmissions(b.vod.tabCtx, videos, detail.AuthorMID, "pubdate", d != nil && d.page > 0, detail)
 	}
 	ui.OnCleanup(ui.Current().After(0, func() {
 		if videos.state.Peek() == nil {
@@ -260,13 +262,13 @@ func (a *App) chaptersBlock(b *playback, p theme.Palette) {
 		}
 	})
 }
-func episodeSnapshot(ep bili.UGCSeasonEpisode) tabs.VideoSnapshot {
-	return tabs.VideoSnapshot{ID: ep.BVID, BVID: ep.BVID, AID: ep.AID, CID: ep.CID, Title: ep.Title, CoverURL: ep.CoverURL, DurationSec: float64(ep.DurationSec)}
+func episodeSnapshot(ep bili.UGCSeasonEpisode) media.Video {
+	return media.Video{Identity: media.Submission(ep.BVID, ep.AID, ep.CID), Metadata: media.Metadata{Title: ep.Title, CoverURL: ep.CoverURL, DurationSec: float64(ep.DurationSec)}}
 }
 func (a *App) seasonBlock(d *bili.VideoDetail, p theme.Palette) {
 	season := d.Season
 	initial := 0
-	var videos []tabs.VideoSnapshot
+	var videos []media.Video
 	for i, sec := range season.Sections {
 		for _, ep := range sec.Episodes {
 			if ep.BVID == d.BVID {

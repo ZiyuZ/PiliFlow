@@ -2,19 +2,20 @@ package app
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"slices"
-	"strconv"
-	"strings"
 )
 
-func (a *App) videoRate(v tabs.VideoSnapshot) float64 {
+func (a *App) videoRate(v media.Video) float64 {
 	if v.IsLive {
 		return 1
 	}

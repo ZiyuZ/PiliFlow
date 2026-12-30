@@ -44,7 +44,7 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 			if unseen && e.Watched {
 				continue
 			}
-			if query == "" || strings.Contains(strings.ToLower(e.Title+" "+e.Author+" "+e.BVID+" "+recentID(e.RecentVideo)), query) {
+			if query == "" || strings.Contains(strings.ToLower(e.Title+" "+e.Author+" "+e.BVID+" "+e.VideoID()), query) {
 				out = append(out, e)
 			}
 		}
@@ -126,7 +126,7 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 				}
 				layout := w.GridLayout{AnimateMoves: true, Scroll: scroll, Estimate: 246, Content: a.feedContent()}
 				cols := func() int { return a.cardColumns(size.Get().Width - 2*theme.PagePadX) }
-				w.VirtualGrid(layout, cols, matches.Get, func(e store.OpenedVideo) string { return recentID(e.RecentVideo) }, func(e store.OpenedVideo) {
+				w.VirtualGrid(layout, cols, matches.Get, func(e store.OpenedVideo) string { return e.VideoID() }, func(e store.OpenedVideo) {
 					a.openedCard(p, uid, e)
 				})
 			})
@@ -135,7 +135,7 @@ func (a *App) openedPage(p theme.Palette, scroll *ui.ScrollState) {
 }
 
 func (a *App) openedCard(p theme.Palette, uid string, e store.OpenedVideo) {
-	v := recentSnapshot(e.RecentVideo)
+	v := e.Video()
 	v.PositionSec = 0
 	c := card(v)
 	c.CoverURL = v.CoverURL

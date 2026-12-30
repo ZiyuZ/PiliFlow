@@ -6,6 +6,8 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -361,7 +363,7 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 	})
 }
 
-func (a *App) visibleHomeVideos(limit int) []tabs.VideoSnapshot {
+func (a *App) visibleHomeVideos(limit int) []media.Video {
 	home := a.feeds[tabs.SectionHome]
 	if home == nil {
 		return nil
@@ -370,9 +372,19 @@ func (a *App) visibleHomeVideos(limit int) []tabs.VideoSnapshot {
 	if d == nil {
 		return nil
 	}
-	items := make([]tabs.VideoSnapshot, 0, limit)
-	for v := range d.homeVideos {
-		if !a.blocked(v) && !a.hiddenByProgress(v) {
+	items := make([]media.Video, 0, limit)
+	for _, season := range d.seasons {
+		v := seasonVideo(season)
+		if !a.blocked(v) {
+			items = append(items, v)
+		}
+		if len(items) == limit {
+			return items
+		}
+	}
+	for _, item := range d.items {
+		v := snapshot(item)
+		if !a.blockedIn(filter.ScopeHome, v, item.HomeLikePct) && !a.hiddenByProgress(item) {
 			items = append(items, v)
 			if len(items) == limit {
 				break
@@ -482,7 +494,7 @@ func libraryMove() s.Attr {
 	return ui.Animate(t)
 }
 
-func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v tabs.VideoSnapshot, c w.Card) {
+func (a *App) videoRow(p theme.Palette, sec tabs.BrowseSection, i int, v media.Video, c w.Card) {
 	action := a.bindCard(&c, v)
 	motion := theme.HoverMotion()
 	if sec == tabs.SectionWatchLater {

@@ -106,11 +106,12 @@ func (a *App) changeComment(api commentAPI, b *commentState, c bili.Comment, roo
 	}
 	b.commentPending = true
 	b.comments.Set(&next)
+	oid, typ := b.oid, b.typ
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (struct{}, error) {
 		if remove {
-			return struct{}{}, api.DeleteCommentByType(ctx, b.oid, b.typ, c.RPID)
+			return struct{}{}, api.DeleteCommentByType(ctx, oid, typ, c.RPID)
 		}
-		return struct{}{}, api.LikeCommentByType(ctx, b.oid, b.typ, c.RPID, !c.Liked)
+		return struct{}{}, api.LikeCommentByType(ctx, oid, typ, c.RPID, !c.Liked)
 	}, func(_ struct{}, err error) {
 		b.commentPending = false
 		if err != nil {
@@ -147,8 +148,9 @@ func (a *App) loadThread(api commentAPI, b *commentState, c bili.Comment) {
 		total int
 		more  bool
 	}
+	oid, typ := b.oid, b.typ
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (replies, error) {
-		rows, total, more, err := api.FetchCommentRepliesByType(ctx, b.oid, b.typ, c.RPID, page)
+		rows, total, more, err := api.FetchCommentRepliesByType(ctx, oid, typ, c.RPID, page)
 		return replies{rows, total, more}, err
 	}, func(r replies, err error) {
 		if b.threads[c.RPID] != t {

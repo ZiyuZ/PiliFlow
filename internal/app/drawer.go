@@ -6,6 +6,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -13,7 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func drawerTabs(v tabs.VideoSnapshot) ([]tabs.DrawerTab, []string) {
+func drawerTabs(v media.Video) ([]tabs.DrawerTab, []string) {
 	if v.IsLive {
 		return []tabs.DrawerTab{tabs.DrawerTabDanmaku, tabs.DrawerTabOverview}, []string{"直播聊天", "直播间简介"}
 	}
@@ -40,10 +41,10 @@ func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), appDark bo
 		// A direct action (for example a comment link) may target a hidden page.
 		ui.DynamicOn(func() tabs.DrawerTab {
 			v := a.video(id)
-			if !v.DrawerOpen || v.IsLive {
+			if !a.tabs.Drawer(id).Open || v.IsLive {
 				return ""
 			}
-			tab := v.DrawerTab
+			tab := a.tabs.Drawer(id).Page
 			if tab == tabs.DrawerTabTranscript {
 				tab = tabs.DrawerTabMarks
 			}
@@ -128,7 +129,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 	// Pose already slides the whole drawer. A second layout animation
 	// leaves the controls at fractional offsets when changing modes.
 	motion.Position = false
-	video := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
+	video := ui.Untrack(func() media.Video { return a.video(id) })
 	choices, labels := drawerTabs(video)
 	if !video.IsLive {
 		cfg := a.cfg.Peek().Player
@@ -144,7 +145,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 		choices, labels = tabsByName, pages
 	}
 	index := func() int {
-		t := a.video(id).DrawerTab
+		t := a.tabs.Drawer(id).Page
 		if t == tabs.DrawerTabTranscript {
 			t = tabs.DrawerTabMarks
 		}
@@ -187,7 +188,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 			drawerReflectionLens()
 		})
 		drawerSelector(p, "详情分页", labels, index, func(i int) {
-			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerTab = choices[i] })
+			a.tabs.SetDrawer(id, a.tabs.Drawer(id).Open, choices[i])
 		}, dismiss).Style(s.Padding(12, 14), s.BorderWidth(0, 0, 1, 0), s.BorderColor(border))
 		ui.DynamicOn(index, func(i int) {
 			if video.IsLive {
@@ -225,7 +226,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 }
 
 func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
-	v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
+	v := ui.Untrack(func() media.Video { return a.video(id) })
 	if tab == tabs.DrawerTabMarks {
 		a.notesPanel(id, p)
 		return
@@ -234,7 +235,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 		a.queueView(id, p)
 		return
 	}
-	if isOnlineVideo(v) {
+	if v.IsOnlineVideo() {
 		ui.DynamicOn(func() *playback { return a.drawerPlayback(id) }, func(b *playback) {
 			if b.isVOD() {
 				if b == a.reading.Peek() {
@@ -245,7 +246,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 					ui.OnCleanup(ui.Current().After(0, func() {
 						if tab == tabs.DrawerTabRelated {
 							if b == a.reading.Peek() && b.vod.related.Peek() == nil {
-								a.loadRelated(b, onlineID(v))
+								a.loadRelated(b, v.OnlineID())
 							}
 							return
 						}
@@ -282,7 +283,7 @@ func (a *App) drawerBody(id tabs.TabID, tab tabs.DrawerTab, p theme.Palette) {
 	}
 }
 
-func (a *App) openRelated(v tabs.VideoSnapshot) {
+func (a *App) openRelated(v media.Video) {
 	a.open(v, !a.cfg.Peek().Navigation.OpenRelatedInBackground)
 }
 
@@ -292,7 +293,7 @@ func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *
 		out := make([]bili.VideoItem, 0, len(rows))
 		seen := make(map[string]bool, len(rows))
 		for _, item := range rows {
-			if item.BVID == "" || seen[item.BVID] || label == "投稿" && a.hiddenByProgress(snapshot(item)) || a.blockedIn(filter.ScopeRelated, snapshot(item)) {
+			if item.BVID == "" || seen[item.BVID] || label == "投稿" && a.hiddenByProgress(item) || a.blockedIn(filter.ScopeRelated, snapshot(item), item.HomeLikePct) {
 				continue
 			}
 			seen[item.BVID] = true
@@ -306,12 +307,12 @@ func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *
 			return
 		}
 		ui.List(visible, func(item bili.VideoItem) string { return item.BVID }, func(item bili.VideoItem, _ ui.ListRow) {
-			a.drawerVideoCard(snapshot(item), liveCard(item), item.Danmaku, label, p)
+			a.drawerVideoCard(snapshot(item), a.videoItemCard(item), item.Danmaku, label, p)
 		}).EstimatedRowHeight(88).Style(s.Width(s.Fill), s.Height(0), s.MinHeight(0), s.Grow(1)).TrackScroll(scroll)
 	})
 }
 
-func (a *App) drawerVideoCard(related tabs.VideoSnapshot, cover w.Card, danmaku int64, label string, p theme.Palette) {
+func (a *App) drawerVideoCard(related media.Video, cover w.Card, danmaku int64, label string, p theme.Palette) {
 	row := s.Of(theme.HoverMotion(), s.Padding(8, 6), s.Gap(8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.OverlayHover)))
 	over := ui.NewSignal(false)
 	action := a.bindCard(&cover, related)

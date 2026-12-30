@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 )
 
@@ -15,7 +16,7 @@ func TestBackgroundBatchAndSession(t *testing.T) {
 	m.JumpToBrowse(SectionDynamic)
 	m.BrowseScroll[SectionDynamic] = 123
 	for i := range 2 {
-		v := VideoSnapshot{ID: fmt.Sprint(i), BVID: "BV1", CID: int64(i + 1), Title: "视频", CoverURL: "https://cdn/cover", LocalPath: "https://cdn/stream"}
+		v := media.Video{Identity: media.Identity{ID: fmt.Sprint(i), BVID: "BV1", CID: int64(i + 1), LocalPath: "https://cdn/stream"}, Metadata: media.Metadata{Title: "视频", CoverURL: "https://cdn/cover"}}
 		id := m.OpenVideo(v, false)
 		tab, ok := m.TabByID(id)
 		if !ok || tab.Video == nil || tab.Video.ID != v.ID || m.ActiveID.Get() != BrowseTabID || m.PlayingID.Get() != "" {
@@ -23,7 +24,7 @@ func TestBackgroundBatchAndSession(t *testing.T) {
 		}
 	}
 	first := m.Tabs.Get()[1].ID
-	if m.OpenVideo(VideoSnapshot{ID: "0"}, false) != first || m.ActiveID.Get() != BrowseTabID || m.OpenVideo(VideoSnapshot{BVID: "BV1", CID: 1}, true) != first || len(m.Tabs.Get()) != 3 {
+	if m.OpenVideo(media.Video{Identity: media.Identity{ID: "0"}}, false) != first || m.ActiveID.Get() != BrowseTabID || m.OpenVideo(media.Video{Identity: media.Identity{BVID: "BV1", CID: 1}}, true) != first || len(m.Tabs.Get()) != 3 {
 		t.Fatal("duplicate tab or focus lost")
 	}
 	m.SetPlaying(first)
@@ -53,7 +54,7 @@ func TestExportSessionOptionsIncognito(t *testing.T) {
 	m := NewManager()
 	m.JumpToBrowse(SectionHistory)
 	m.BrowseScroll[SectionHistory] = 99
-	m.OpenVideo(VideoSnapshot{ID: "bv1", Title: "Secret Video"}, true)
+	m.OpenVideo(media.Video{Identity: media.Identity{ID: "bv1"}, Metadata: media.Metadata{Title: "Secret Video"}}, true)
 	m.OpenUser(UserSnapshot{MID: 7, Name: "Private User", Face: "https://cdn/face.jpg"})
 	m.OpenNewTab()
 
@@ -71,9 +72,9 @@ func TestExportSessionOptionsIncognito(t *testing.T) {
 
 func TestLiveTabDedupeAndSession(t *testing.T) {
 	m := NewManager()
-	room := VideoSnapshot{IsLive: true, RoomID: 12345, Title: "直播间"}
+	room := media.Video{Identity: media.Identity{IsLive: true, RoomID: 12345}, Metadata: media.Metadata{Title: "直播间"}}
 	id := m.OpenVideo(room, true)
-	if m.OpenVideo(VideoSnapshot{IsLive: true, RoomID: 54321}, false) == id {
+	if m.OpenVideo(media.Video{Identity: media.Identity{IsLive: true, RoomID: 54321}}, false) == id {
 		t.Fatal("different live rooms shared a tab")
 	}
 	restored := NewManager()

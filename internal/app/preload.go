@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/mediacache"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
@@ -17,17 +18,17 @@ type nextLoad struct {
 	session   context.Context
 	restart   bool
 	candidate nextVideo
-	video     tabs.VideoSnapshot
+	video     media.Video
 	source    player.MediaSource
 	sourceCID int64
 	media     *player.Prepared
 }
 
-func localSource(id string, v tabs.VideoSnapshot) player.MediaSource {
+func localSource(id string, v media.Video) player.MediaSource {
 	return player.MediaSource{ID: id, Title: v.Title, Author: v.Author, PathOrURL: v.LocalPath, AspectRatio: 16.0 / 9, Duration: seconds(v.DurationSec), StartAt: seconds(v.PositionSec)}
 }
 
-func initialPart(v tabs.VideoSnapshot, d *bili.VideoDetail) int {
+func initialPart(v media.Video, d *bili.VideoDetail) int {
 	for i, page := range d.Pages {
 		if page.CID == v.CID {
 			return i
@@ -36,7 +37,7 @@ func initialPart(v tabs.VideoSnapshot, d *bili.VideoDetail) int {
 	return v.PartIndex
 }
 
-func videoPart(v tabs.VideoSnapshot, d *bili.VideoDetail, part int) (int, int64, int) {
+func videoPart(v media.Video, d *bili.VideoDetail, part int) (int, int64, int) {
 	cid, duration := d.CID, d.DurationSec
 	if cid == 0 {
 		cid = v.CID
@@ -54,12 +55,24 @@ func videoPart(v tabs.VideoSnapshot, d *bili.VideoDetail, part int) (int, int64,
 	return part, cid, duration
 }
 
-func (a *App) preloadTarget(id tabs.TabID, n nextVideo) (tabs.TabID, tabs.VideoSnapshot) {
+// Playback and the read-only drawer must resolve the same metadata and part.
+func applyVideoPart(v *media.Video, d *bili.VideoDetail, part int, cid int64, duration int) {
+	v.ChargingExclusive = d.ChargingExclusive
+	v.AuthorMID = d.AuthorMID
+	if d.BVID != "" {
+		v.BVID = d.BVID
+	}
+	v.AID, v.CID, v.PartIndex = d.AID, cid, part
+	v.Title, v.Author, v.CoverURL = d.Title, d.Author, d.CoverURL
+	v.DurationSec = float64(duration)
+}
+
+func (a *App) preloadTarget(id tabs.TabID, n nextVideo) (tabs.TabID, media.Video) {
 	v := n.video
 	tab := n.tab
 	if tab == "" && id != a.continuousTab {
 		for _, existing := range a.tabs.Tabs.Peek() {
-			if existing.Video != nil && existing.Video.ID == v.ID {
+			if !existing.Sequence && existing.Video != nil && v.Matches(existing.Video.Identity) {
 				tab = existing.ID
 				v = *existing.Video
 				break
@@ -72,7 +85,7 @@ func (a *App) preloadTarget(id tabs.TabID, n nextVideo) (tabs.TabID, tabs.VideoS
 func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 	tab, v := a.preloadTarget(id, n)
 	prefs := a.cfg.Peek().Player
-	if prefs.VideoPreload == "off" || prefs.VideoCacheMB == 0 || v.IsLive || v.ID == a.video(id).ID || v.LocalPath == "" && (a.bili == nil || !isOnlineVideo(v)) {
+	if prefs.VideoPreload == "off" || prefs.VideoCacheMB == 0 || v.IsLive || v.ID == a.video(id).ID || v.LocalPath == "" && (a.bili == nil || !v.IsOnlineVideo()) {
 		return nil
 	}
 	if tab != "" && a.ctrl.HasWarmSlot(string(tab)) {
@@ -92,7 +105,7 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	ui.OnCleanup(cancel)
-	client, signed := a.bili, a.auth.Peek().IsSignedIn()
+	client, signed := a.videoClient(), a.auth.Peek().IsSignedIn()
 	saved, _ := a.savedPlayback(tab, v)
 	var buffer *mediacache.Video
 	if v.LocalPath == "" {
@@ -122,7 +135,6 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 						e := a.media.entries[v.ID]
 						if ctx.Err() == nil && e != nil && e.buffer == buffer {
 							e.ahead = &data
-							e.primed = false
 						}
 					})
 				}
@@ -154,9 +166,9 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 	return ready
 }
 
-func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.PlayerConfig, signed bool) bool {
+func (r *nextLoad) resolve(ctx context.Context, client videoClient, p store.PlayerConfig, signed bool) bool {
 	v := r.video
-	bvid, cid, duration := onlineID(v), v.CID, int(v.DurationSec)
+	bvid, cid, duration := v.OnlineID(), v.CID, int(v.DurationSec)
 	var err error
 	if v.IsPGC {
 		if r.season.current.BVID == "" {
@@ -170,7 +182,7 @@ func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.Pla
 		bvid, cid, duration = v.BVID, v.CID, int(v.DurationSec)
 	} else {
 		if r.detail.BVID == "" {
-			r.detail, err = client.FetchVideoDetail(ctx, bvid)
+			r.detail, err = client.detail(ctx, bvid)
 		}
 		if err != nil || r.detail.RequiresCharge {
 			return false
@@ -186,7 +198,7 @@ func (r *nextLoad) resolve(ctx context.Context, client *bili.Client, p store.Pla
 	if r.info == nil {
 		info = make(chan *bili.PlayerInfo, 1)
 		go func() {
-			i, err := client.FetchPlayerInfo(ctx, bvid, cid)
+			i, err := client.playerInfo(ctx, bvid, cid)
 			if err != nil {
 				info <- nil
 				return
@@ -241,7 +253,7 @@ func streamSource(id, title, author string, duration int, start time.Duration, s
 	return player.MediaSource{ID: id, Title: title, Author: author, PathOrURL: s.VideoURL, AudioURL: s.AudioURL, Headers: s.Headers, Duration: length, StartAt: start, AspectRatio: ratio}
 }
 
-func (a *App) useNextLoad(id tabs.TabID, v tabs.VideoSnapshot) bool {
+func (a *App) useNextLoad(id tabs.TabID, v media.Video) bool {
 	r := a.nextLoad
 	if r == nil || r.session.Err() != nil || r.media == nil || r.media.Failed() {
 		return false

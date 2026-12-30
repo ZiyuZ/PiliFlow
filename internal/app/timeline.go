@@ -70,9 +70,11 @@ func (a *App) bindTimeline(id tabs.TabID) *timelineView {
 			return
 		}
 		t.requestedHeat = true
-		client := a.bili
+		client := a.videoClient()
 		fetchPlayback(a, t.ctx, func(ctx context.Context) (*bili.Heatmap, error) {
-			return client.FetchHeatmap(ctx, t.bvid, t.aid, t.cid)
+			return client.heat.get(ctx, t.cid, func(ctx context.Context) (*bili.Heatmap, error) {
+				return client.FetchHeatmap(ctx, t.bvid, t.aid, t.cid)
+			})
 		}, func(h *bili.Heatmap, err error) {
 			if err != nil {
 				t.requestedHeat = false
@@ -103,8 +105,10 @@ func (a *App) bindTimeline(id tabs.TabID) *timelineView {
 				return
 			}
 			t.requestedShots = true
-			client := a.bili
-			fetchPlayback(a, t.ctx, func(ctx context.Context) (*bili.VideoShots, error) { return client.FetchVideoShots(ctx, t.bvid, t.cid) }, func(shots *bili.VideoShots, err error) {
+			client := a.videoClient()
+			fetchPlayback(a, t.ctx, func(ctx context.Context) (*bili.VideoShots, error) {
+				return client.shots.get(ctx, t.cid, func(ctx context.Context) (*bili.VideoShots, error) { return client.FetchVideoShots(ctx, t.bvid, t.cid) })
+			}, func(shots *bili.VideoShots, err error) {
 				if err != nil {
 					t.requestedShots = false
 					t.retryShots = time.Now().Add(15 * time.Second)

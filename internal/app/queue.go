@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -14,20 +15,20 @@ import (
 
 type queueController struct {
 	continuousTab          tabs.TabID
-	continuousVideos       []tabs.VideoSnapshot
+	continuousVideos       []media.Video
 	wheelUntil             time.Time
 	nextLoad               *nextLoad // owned only during the countdown's play command
 	pendingTabClose        *ui.Signal[map[tabs.TabID]tabCloseTimer]
 	watchLaterCount        *ui.Signal[int]
-	queue                  *ui.Signal[[]tabs.VideoSnapshot]
+	queue                  *ui.Signal[[]media.Video]
 	queueSource, queueSort *ui.Signal[string]
-	queueOriginal          []tabs.VideoSnapshot
+	queueOriginal          []media.Video
 	queueAudio             bool
 	savedQueue             *store.SavedQueue
 	shuffleOrder           []int
 	shuffleCurrent         string
-	watchLater             *ui.Signal[[]tabs.VideoSnapshot]
-	history                []tabs.VideoSnapshot
+	watchLater             *ui.Signal[[]media.Video]
+	history                []media.Video
 	historyUID             string
 	parts                  map[int64]store.PartProgress
 	historyVersion         *ui.Signal[int]
@@ -37,15 +38,15 @@ type queueController struct {
 	openedQuery            *ui.Signal[string]
 	unfinished             *ui.Signal[bool]
 	onlyUnwatched          *ui.Signal[bool]
-	latestProgress         *ui.Signal[tabs.VideoSnapshot]
+	latestProgress         *ui.Signal[media.Video]
 }
 
 func newQueueController() queueController {
 	return queueController{
 		pendingTabClose: ui.NewSignalFunc(make(map[tabs.TabID]tabCloseTimer), nil),
 		watchLaterCount: ui.NewSignal(-1),
-		watchLater:      ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
-		queue:           ui.NewSignalFunc([]tabs.VideoSnapshot(nil), nil),
+		watchLater:      ui.NewSignalFunc([]media.Video(nil), nil),
+		queue:           ui.NewSignalFunc([]media.Video(nil), nil),
 		queueSource:     ui.NewSignal(""),
 		queueSort:       ui.NewSignal("default"),
 		historyVersion:  ui.NewSignal(0),
@@ -54,11 +55,11 @@ func newQueueController() queueController {
 		openedQuery:     ui.NewSignal(""),
 		onlyUnwatched:   ui.NewSignal(false),
 		unfinished:      ui.NewSignal(false),
-		latestProgress:  ui.NewSignal(tabs.VideoSnapshot{}),
+		latestProgress:  ui.NewSignal(media.Video{}),
 	}
 }
 
-func (a *queueController) setWatchLater(v []tabs.VideoSnapshot) {
+func (a *queueController) setWatchLater(v []media.Video) {
 	a.watchLater.Set(v)
 	a.watchLaterCount.Set(len(v))
 }
@@ -68,10 +69,10 @@ func (a *App) startDynamicQueue() {
 	if f == nil || f.state.Peek() == nil {
 		return
 	}
-	var videos []tabs.VideoSnapshot
+	var videos []media.Video
 	seen := make(map[string]bool)
 	for _, post := range f.state.Peek().posts {
-		if v := post.Video; v != nil && !seen[v.BVID] && !a.blockedDynamic(post) && !a.hiddenByProgress(snapshot(*v)) {
+		if v := post.Video; v != nil && !seen[v.BVID] && !a.blockedDynamic(post) && !a.hiddenByProgress(*v) {
 			videos = append(videos, snapshot(*v))
 			seen[v.BVID] = true
 		}
@@ -84,7 +85,7 @@ func (a *App) startDynamicQueue() {
 	a.playQueued(videos[0], true)
 }
 
-func (a *queueController) setQueue(source string, videos []tabs.VideoSnapshot) {
+func (a *queueController) setQueue(source string, videos []media.Video) {
 	a.resetShuffle()
 	a.savedQueue = nil
 	a.queueAudio = false
@@ -94,7 +95,7 @@ func (a *queueController) setQueue(source string, videos []tabs.VideoSnapshot) {
 	a.queue.Set(videos)
 }
 
-func (a *App) playQueued(v tabs.VideoSnapshot, open bool) {
+func (a *App) playQueued(v media.Video, open bool) {
 	startAudio := a.queueAudio && queueIndex(a.queue.Peek(), v.ID) >= 0 && !a.tabs.HasVideo(v)
 	id := a.openVideoTab(v)
 	if startAudio {
@@ -104,10 +105,7 @@ func (a *App) playQueued(v tabs.VideoSnapshot, open bool) {
 }
 
 func (a *App) playQueueTab(id tabs.TabID, open bool) {
-	a.tabs.UpdateVideo(id, func(t *tabs.VideoSnapshot) {
-		t.DrawerTab = tabs.DrawerTabQueue
-		t.DrawerOpen = open
-	})
+	a.tabs.SetDrawer(id, open, tabs.DrawerTabQueue)
 	a.playTab(id, true)
 }
 
@@ -116,7 +114,7 @@ func (a *App) playQueueTab(id tabs.TabID, open bool) {
 func (a *App) playTab(id tabs.TabID, restart bool) {
 	restart = restart || a.playIntent[id] == finished
 	if restart {
-		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.PositionSec = 0 })
+		a.tabs.UpdateVideo(id, func(v *media.Video) { v.PositionSec = 0 })
 	}
 	a.playIntent[id] = resumeOnReturn
 	a.focusTab(id, true)
@@ -131,30 +129,30 @@ func (a *App) playTab(id tabs.TabID, restart bool) {
 	}
 }
 
-func queueIndex(q []tabs.VideoSnapshot, id string) int {
-	return slices.IndexFunc(q, func(v tabs.VideoSnapshot) bool { return v.ID == id })
+func queueIndex(q []media.Video, id string) int {
+	return slices.IndexFunc(q, func(v media.Video) bool { return v.ID == id })
 }
 
 // Keep a manually composed queue intact while an unrelated series plays.
-func (a *App) defaultEpisodes(id tabs.TabID) []tabs.VideoSnapshot {
+func (a *App) defaultEpisodes(id tabs.TabID) []media.Video {
 	if q := a.seasonQueue(id); len(q) > 0 && queueIndex(a.queue.Get(), a.video(id).ID) < 0 {
 		return q
 	}
 	return nil
 }
 
-func (a *App) queueVideos() []tabs.VideoSnapshot {
+func (a *App) queueVideos() []media.Video {
 	return a.queueForTab(a.tabs.PlayingID.Get())
 }
 
-func (a *App) queueForTab(id tabs.TabID) []tabs.VideoSnapshot {
+func (a *App) queueForTab(id tabs.TabID) []media.Video {
 	if q := a.defaultEpisodes(id); len(q) > 0 {
 		return q
 	}
 	if q := a.queue.Get(); len(q) > 0 {
 		return q
 	}
-	var q []tabs.VideoSnapshot
+	var q []media.Video
 	for _, t := range a.tabs.Tabs.Get() {
 		if t.Video != nil && !t.Sequence {
 			q = append(q, *t.Video)
@@ -163,7 +161,7 @@ func (a *App) queueForTab(id tabs.TabID) []tabs.VideoSnapshot {
 	return q
 }
 
-func (a *App) editableQueue() ([]tabs.VideoSnapshot, int) {
+func (a *App) editableQueue() ([]media.Video, int) {
 	q := a.queueVideos()
 	if len(a.defaultEpisodes(a.tabs.PlayingID.Peek())) > 0 {
 		a.setQueue("正片", q)
@@ -182,7 +180,7 @@ func (a *App) sortQueue(mode string) {
 	for i, v := range a.queueOriginal {
 		order[v.ID] = i
 	}
-	slices.SortStableFunc(q[start:], func(x, y tabs.VideoSnapshot) int {
+	slices.SortStableFunc(q[start:], func(x, y media.Video) int {
 		switch mode {
 		case "short":
 			return cmp.Compare(x.DurationSec, y.DurationSec)
@@ -234,7 +232,7 @@ func (a *App) removeQueueItem(idx int) {
 }
 
 type nextVideo struct {
-	video     tabs.VideoSnapshot
+	video     media.Video
 	tab       tabs.TabID
 	leftCount int // Remaining unstarted tabs when wrapping back to the left.
 }
@@ -356,12 +354,12 @@ func (a *App) playNext(id tabs.TabID, n nextVideo) {
 	if n.tab != "" {
 		a.playTab(n.tab, false)
 	} else if queueIndex(a.queue.Peek(), n.video.ID) >= 0 {
-		a.playQueued(n.video, a.video(id).DrawerOpen)
+		a.playQueued(n.video, a.tabs.Drawer(id).Open)
 	} else {
 		a.playTab(a.openVideoTab(n.video), false)
 	}
 }
 
-func durationLabel(v tabs.VideoSnapshot) string {
+func durationLabel(v media.Video) string {
 	return stamp(time.Duration(v.DurationSec * float64(time.Second)))
 }

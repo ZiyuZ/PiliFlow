@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
-
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -289,7 +289,7 @@ func (a *App) timerLabel() string {
 }
 
 func (a *App) audioQueue(sec tabs.BrowseSection) {
-	var videos []tabs.VideoSnapshot
+	var videos []media.Video
 	if sec == tabs.SectionWatchLater {
 		videos = sortedLater(a.watchLater.Peek(), a.watchOrder.Peek())
 	} else if f := a.feeds[sec]; f != nil {

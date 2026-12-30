@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 )
@@ -15,12 +16,12 @@ func (a *App) filterEngine() *filter.Engine {
 	}
 	return a.compiledFilter.Get()
 }
-func (a *App) blockedIn(scope filter.Scope, v tabs.VideoSnapshot) bool {
+func (a *App) blockedIn(scope filter.Scope, v media.Video, likePct *float64) bool {
 	a.filterVersion.Get()
-	return a.dismissedBVIDs[videoKey(v)] || a.filterEngine().MatchVideo(scope, filter.VideoInput{BVID: v.BVID, Title: v.Title, Author: v.Author, AuthorMID: v.AuthorMID, DurationSec: v.DurationSec, HomeLikePct: v.HomeLikePct})
+	return a.dismissedBVIDs[videoKey(v)] || a.filterEngine().MatchVideo(scope, filter.VideoInput{BVID: v.BVID, Title: v.Title, Author: v.Author, AuthorMID: v.AuthorMID, DurationSec: v.DurationSec, HomeLikePct: likePct})
 }
 
-func (a *App) blocked(v tabs.VideoSnapshot) bool { return a.blockedIn(filter.ScopeHome, v) }
+func (a *App) blocked(v media.Video) bool { return a.blockedIn(filter.ScopeHome, v, nil) }
 func feedScope(sec tabs.BrowseSection) filter.Scope {
 	switch sec {
 	case tabs.SectionHome:
@@ -31,14 +32,14 @@ func feedScope(sec tabs.BrowseSection) filter.Scope {
 	return ""
 }
 
-func videoKey(v tabs.VideoSnapshot) string {
+func videoKey(v media.Video) string {
 	if v.BVID != "" {
 		return v.BVID
 	}
 	return v.ID
 }
 
-func (a *App) dismissVideo(v tabs.VideoSnapshot) {
+func (a *App) dismissVideo(v media.Video) {
 	key := videoKey(v)
 	if len(a.dismissedBVIDs) >= 500 && !a.dismissedBVIDs[key] {
 		for old := range a.dismissedBVIDs {

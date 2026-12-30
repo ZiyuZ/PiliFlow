@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -25,7 +26,7 @@ func (a *App) openLiveRoom(r bili.LiveRoom, front bool) {
 	if r.RoomID <= 0 {
 		return
 	}
-	a.open(tabs.VideoSnapshot{ID: fmt.Sprintf("live-%d", r.RoomID), RoomID: r.RoomID, IsLive: true, Title: r.Title, Author: r.Uname, AuthorMID: r.UID, CoverURL: r.Cover, DrawerTab: tabs.DrawerTabDanmaku}, front)
+	a.open(media.Video{Identity: media.Live(r.RoomID), Metadata: media.Metadata{Title: r.Title, Author: r.Uname, AuthorMID: r.UID, CoverURL: r.Cover}}, front)
 }
 
 func (a *App) loadRooms(f *feed, area int, more, followed bool) {
@@ -182,7 +183,7 @@ func (a *App) roomLink(r bili.LiveRoom, p theme.Palette, flush bool) {
 	}).Style(theme.CardMotion(), s.Width(s.Fill), s.Cursor(s.CursorPointer), s.Gap(8), s.TextColor(p.Text), s.Hover(s.TextColor(p.AccentText))).Children(func() {
 		var preview func(*ui.Signal[float32])
 		if r.LiveStatus == 1 || r.Badge == "" {
-			preview = a.coverPreview(tabs.VideoSnapshot{IsLive: true, RoomID: r.RoomID}, false, nil)
+			preview = a.coverPreview(media.Video{Identity: media.Live(r.RoomID)}, false, nil)
 		}
 		w.LiveCover(r.Cover, radius, preview, func() {
 			badge := s.Of(s.Position(s.Absolute), theme.Micro, s.TextColor(s.Hex("#ffffff")), s.Padding(3, 7), s.Radius(theme.RadiusPill))

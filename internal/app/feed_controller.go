@@ -9,32 +9,31 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo/ui"
 )
 
 type feedController struct {
-	cloudRules             *ui.Signal[*bili.DanmakuRules]
-	cloudSync              *ui.Signal[cloudSyncState]
-	cancelRules            context.CancelFunc
-	social                 *socialState
-	favoritesCount         *ui.Signal[int]
-	folderRequest          context.CancelFunc
-	feeds                  map[tabs.BrowseSection]*feed
-	searches               map[tabs.TabID]*searchTab
-	users                  map[tabs.TabID]*userSpaceState
-	recommendations        homeBatches
-	dynamicFilter          *ui.Signal[int]
-	liveFollowedStrip      *ui.ScrollState
-	dynamicUnread          *ui.Signal[int]
-	dynamicBaseline        string
-	dynamicMarks           []store.DynamicMark
-	activeReading          *dynamicReading
-	dismissedBVIDs         map[string]bool
-	followSeq              uint64
-	followVersion          map[int64]uint64
-	followPending          map[int64]bool
+	cloudRules        *ui.Signal[*bili.DanmakuRules]
+	cloudSync         *ui.Signal[cloudSyncState]
+	cancelRules       context.CancelFunc
+	social            *socialState
+	favoritesCount    *ui.Signal[int]
+	folderRequest     context.CancelFunc
+	feeds             map[tabs.BrowseSection]*feed
+	searches          map[tabs.TabID]*searchTab
+	users             map[tabs.TabID]*userSpaceState
+	recommendations   homeBatches
+	dynamicFilter     *ui.Signal[int]
+	liveFollowedStrip *ui.ScrollState
+	dynamicUnread     *ui.Signal[int]
+	dynamicBaseline   string
+	dynamicMarks      []store.DynamicMark
+	activeReading     *dynamicReading
+	dismissedBVIDs    map[string]bool
+
 	filterVersion          *ui.Signal[int]
 	watchOrder             *ui.Signal[string]
 	paused, libraryBusy    *ui.Signal[bool]
@@ -63,14 +62,13 @@ func newFeedController() feedController {
 		dynamicFilter:     ui.NewSignal(0),
 		liveFollowedStrip: ui.NewScrollState(),
 		dynamicUnread:     ui.NewSignal(0),
-		followVersion:     make(map[int64]uint64),
-		followPending:     make(map[int64]bool),
-		users:             make(map[tabs.TabID]*userSpaceState),
-		searchHistory:     ui.NewSignalFunc([]string(nil), nil),
-		hot:               ui.NewSignalFunc([]string(nil), nil),
-		watchOrder:        ui.NewSignal("默认顺序"),
-		paused:            ui.NewSignal(false),
-		libraryBusy:       ui.NewSignal(false),
+
+		users:         make(map[tabs.TabID]*userSpaceState),
+		searchHistory: ui.NewSignalFunc([]string(nil), nil),
+		hot:           ui.NewSignalFunc([]string(nil), nil),
+		watchOrder:    ui.NewSignal("默认顺序"),
+		paused:        ui.NewSignal(false),
+		libraryBusy:   ui.NewSignal(false),
 	}
 }
 
@@ -171,8 +169,8 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 		if err == nil {
 			before := len(d.items)
 			d.appendPage(rows)
-			if sec == tabs.SectionHistory {
-				d.indexHistory()
+			if sec == tabs.SectionHistory || sec == tabs.SectionWatchLater {
+				d.indexVideos()
 			}
 			// Some archive endpoints ignore the requested page. Never loop
 			// over identical results, even if the API still advertises more.
@@ -198,7 +196,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 			a.recommendations.freshIdx = idx
 		}
 		if sec == tabs.SectionWatchLater {
-			videos := make([]tabs.VideoSnapshot, 0, len(d.items))
+			videos := make([]media.Video, 0, len(d.items))
 			for _, item := range d.items {
 				videos = append(videos, snapshot(item))
 			}
@@ -379,25 +377,6 @@ func loadDynamic(ctx context.Context, c *bili.Client, d *feedData, uid int64, so
 		return p.ID, d.members == nil || d.members[p.AuthorMID]
 	})
 	return dynamic.UpdateBaseline, nil
-}
-
-func (a *feedController) bumpFollowVersion(mid int64) {
-	if len(a.followVersion) >= 500 && a.followVersion[mid] == 0 {
-		for key := range a.followVersion {
-			if !a.followPending[key] {
-				delete(a.followVersion, key)
-				break
-			}
-		}
-		if len(a.followVersion) >= 500 {
-			for key := range a.followVersion {
-				delete(a.followVersion, key)
-				break
-			}
-		}
-	}
-	a.followSeq++
-	a.followVersion[mid] = a.followSeq
 }
 
 func (a *App) countFavorites(folders []bili.FavFolder) {

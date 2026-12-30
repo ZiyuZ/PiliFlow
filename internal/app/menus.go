@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -113,13 +114,13 @@ func (c *cardAction) menu(sec tabs.BrowseSection) func(*w.Menu) {
 	}
 }
 
-func (a *App) nextMenuItem(m *w.Menu, v tabs.VideoSnapshot) {
+func (a *App) nextMenuItem(m *w.Menu, v media.Video) {
 	current := a.video(a.tabs.PlayingID.Get())
 	m.Item("设为下一条播放").Disabled(current.ID == v.ID).OnClick(func() { a.enqueue(v, false) })
 	m.Item("添加到队尾").Disabled(current.ID == v.ID).OnClick(func() { a.enqueue(v, true) })
 }
 
-func (a *App) enqueue(v tabs.VideoSnapshot, tail bool) {
+func (a *App) enqueue(v media.Video, tail bool) {
 	current := a.video(a.tabs.PlayingID.Peek())
 	if current.ID == v.ID {
 		return
@@ -142,7 +143,7 @@ func (a *App) enqueue(v tabs.VideoSnapshot, tail bool) {
 		a.toast("已设为下一条播放")
 	}
 	a.resetShuffle()
-	for _, item := range []tabs.VideoSnapshot{current, v} {
+	for _, item := range []media.Video{current, v} {
 		if item.ID != "" && queueIndex(a.queueOriginal, item.ID) < 0 {
 			a.queueOriginal = append(a.queueOriginal, item)
 		}
@@ -151,7 +152,7 @@ func (a *App) enqueue(v tabs.VideoSnapshot, tail bool) {
 	a.setEditedQueue(q)
 }
 
-func videoLink(v tabs.VideoSnapshot, sec int) string {
+func videoLink(v media.Video, sec int) string {
 	url := "https://www.bilibili.com/video/" + v.BVID
 	if v.IsPGC {
 		url = "https://www.bilibili.com/bangumi/play/" + v.ID
@@ -167,7 +168,7 @@ func videoLink(v tabs.VideoSnapshot, sec int) string {
 	return url
 }
 
-func (a *App) videoMediaItems(m *w.Menu, v tabs.VideoSnapshot) {
+func (a *App) videoMediaItems(m *w.Menu, v media.Video) {
 	if v.CoverURL != "" && fullImageURL(v.CoverURL) != "" {
 		m.Item("查看封面").OnClick(func() { a.openLightbox([]string{v.CoverURL}, 0) })
 	}
@@ -191,7 +192,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 		if a.tabs.PlayingID.Get() == id && a.ctrl.Status.Get() == player.Playing {
 			play = "暂停"
 		}
-		if v.DrawerOpen {
+		if a.tabs.Drawer(id).Open {
 			drawer = "收起右侧抽屉"
 		}
 		if a.diag.Get() {
@@ -212,7 +213,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 		}
 		if v.IsLive {
 			m.Item("重新连接直播", ui.ShortcutText(ui.Ctrl, ui.KeyR)).OnClick(a.reloadActive)
-		} else if onlineID(v) != "" {
+		} else if v.OnlineID() != "" {
 			m.Item("重新加载视频", ui.ShortcutText(ui.Ctrl, ui.KeyR)).OnClick(a.reloadActive)
 		}
 		a.routeMenu(m, id)
@@ -230,7 +231,7 @@ func (a *App) stageMenu(id tabs.TabID, toggle func()) func(*w.Menu) {
 				m.Radio(aspectNames[i], a.cfg.Get().Player.AspectMode == v).OnClick(func() { a.change(func(c *store.Config) { c.Player.AspectMode = v }) })
 			}
 		})
-		if v.IsLive || isOnlineVideo(v) {
+		if v.IsLive || v.IsOnlineVideo() {
 			m.Submenu("弹幕文字效果", func(m *w.Menu) {
 				for i, effect := range danmakuEffects {
 					m.Radio(danmakuEffectNames[i], a.cfg.Get().Player.DanmakuEffect == effect).OnClick(func() {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -75,7 +76,7 @@ type feedData struct {
 	loading             bool
 	errText, errTitle   string
 	items               []bili.VideoItem
-	historyIndex        map[string]int
+	videoIndex          map[string]int
 	posts               []bili.DynamicPost
 	offset              string
 	more                bool
@@ -353,8 +354,15 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		return
 	}
 	if sec == tabs.SectionWatchLater {
-		videos := ui.NewMemoFunc(func() []tabs.VideoSnapshot { return sortedLater(a.watchLater.Get(), a.watchOrder.Get()) }, nil)
-		w.VirtualGrid(layout, cols, videos.Get, func(v tabs.VideoSnapshot) string { return v.ID }, func(v tabs.VideoSnapshot) { a.videoRow(p, sec, 0, v, card(v)) })
+		videos := ui.NewMemoFunc(func() []media.Video { return sortedLater(a.watchLater.Get(), a.watchOrder.Get()) }, nil)
+		w.VirtualGrid(layout, cols, videos.Get, func(v media.Video) string { return v.ID }, func(v media.Video) {
+			c := card(v)
+			if i, ok := d.videoIndex[v.BVID]; ok {
+				item := d.items[i]
+				c.Progress = a.historyBar(v, listProgress(item), item.ViewedAt)
+			}
+			a.videoRow(p, sec, 0, v, c)
+		})
 		return
 	}
 	type rowKey struct {
@@ -375,15 +383,15 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 		for i, item := range d.items {
 			v := snapshot(item)
 			if sec == tabs.SectionHistory && a.unfinished.Get() {
-				fraction := a.historyBar(v, v.CoverProgress, item.ViewedAt)()
+				fraction := a.historyBar(v, listProgress(item), item.ViewedAt)()
 				if fraction >= 1 || fraction <= 0 {
 					continue
 				}
 			}
-			if (sec == tabs.SectionHome || sec == tabs.SectionFavorites || sec == "" && scope == "") && a.hiddenByProgress(v) {
+			if (sec == tabs.SectionHome || sec == tabs.SectionFavorites || sec == "" && scope == "") && a.hiddenByProgress(item) {
 				continue
 			}
-			if a.blockedIn(scope, v) {
+			if a.blockedIn(scope, v, item.HomeLikePct) {
 				continue
 			}
 			// Keep surviving library cards mounted when an earlier one is
@@ -398,10 +406,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	}, nil)
 	w.VirtualGrid(layout, cols, rows.Get, func(r row) rowKey { return r.key }, func(r row) {
 		i, item := r.key.index, r.item
-		v, c := snapshot(item), liveCard(item)
-		if sec == tabs.SectionHistory {
-			c.Progress = a.historyBar(v, v.CoverProgress, item.ViewedAt)
-		}
+		v, c := snapshot(item), a.videoItemCard(item)
 		if compact {
 			a.videoRow(p, sec, i, v, c)
 		} else {
@@ -415,7 +420,7 @@ func (a *App) gridBody(p theme.Palette, scope filter.Scope, sec tabs.BrowseSecti
 	}
 }
 
-func (a *App) addWatchLater(v tabs.VideoSnapshot) {
+func (a *App) addWatchLater(v media.Video) {
 	if !a.auth.Peek().IsSignedIn() {
 		a.loginOpen.Set(true)
 		return
@@ -473,10 +478,10 @@ func (d *feedData) appendPage(rows []bili.VideoItem) {
 	d.page++
 }
 
-func (d *feedData) indexHistory() {
-	d.historyIndex = make(map[string]int, len(d.items))
+func (d *feedData) indexVideos() {
+	d.videoIndex = make(map[string]int, len(d.items))
 	for i, v := range d.items {
-		d.historyIndex[v.BVID] = i
+		d.videoIndex[v.BVID] = i
 	}
 }
 
@@ -521,16 +526,18 @@ func watchAutoFill(f *feed, needsMore func() bool, trigger func()) {
 	})
 }
 
-func snapshot(item bili.VideoItem) tabs.VideoSnapshot {
-	progress := watchedFraction(float64(item.ProgressSec), float64(item.DurationSec))
+func listProgress(item bili.VideoItem) float32 {
+	progress := media.Fraction(float64(item.ProgressSec), float64(item.DurationSec))
 	if item.PlaybackPercent > 0 {
 		progress = float32(min(1, item.PlaybackPercent/100))
 	}
-	return tabs.VideoSnapshot{
-		ChargingExclusive: item.ChargingExclusive,
-		ID:                item.BVID, BVID: item.BVID, AID: item.AID, CID: item.CID,
-		Title: item.Title, Author: item.Author, AuthorMID: item.AuthorMID, CoverURL: item.CoverURL,
-		DurationSec: float64(item.DurationSec), CoverProgress: progress, HomeLikePct: item.HomeLikePct,
+	return progress
+}
+
+func snapshot(item bili.VideoItem) media.Video {
+	return media.Video{
+		Identity: media.Submission(item.BVID, item.AID, item.CID),
+		Metadata: media.Metadata{Title: item.Title, Author: item.Author, AuthorMID: item.AuthorMID, CoverURL: item.CoverURL, DurationSec: float64(item.DurationSec), ChargingExclusive: item.ChargingExclusive},
 	}
 }
 
@@ -544,8 +551,10 @@ func countLabel(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-func liveCard(item bili.VideoItem) w.Card {
-	c := card(snapshot(item))
+func (a *App) videoItemCard(item bili.VideoItem) w.Card {
+	v := snapshot(item)
+	c := card(v)
+	c.Progress = a.historyBar(v, listProgress(item), item.ViewedAt)
 	if item.Views > 0 {
 		c.Views = countLabel(item.Views)
 	}

@@ -31,13 +31,12 @@ type playback struct {
 	stepDowns                    int
 	vod                          *vodState
 	live                         *liveState
-	followed, sending            *ui.Signal[bool]
+	sending                      *ui.Signal[bool]
 	bullet                       *ui.Signal[string]
 }
 
 type vodState struct {
 	detailRequested        bool
-	relatedLoading         bool
 	resolved               resolvedStream
 	routeChosen            bool
 	entryProgress          store.PartProgress
@@ -48,7 +47,7 @@ type vodState struct {
 	preview                bool
 	ready                  <-chan struct{}
 	tags                   *ui.Signal[[]string]
-	*commentState
+	*videoTabData
 	interactionState
 	airdrops       *ui.Signal[[]danmaku.AirdropPoint]
 	dismissedDrops *ui.Signal[map[float64]bool]
@@ -76,10 +75,6 @@ type vodState struct {
 	segments        map[int]context.CancelFunc
 	retryAfter      map[int]time.Time
 	detail          *ui.Signal[*bili.VideoDetail]
-	related         *ui.Signal[*result[bili.VideoItem]]
-	relatedScroll   *ui.ScrollState
-	authorVideos    *feed
-	authorScroll    *ui.ScrollState
 	airdropGen      uint64
 }
 
@@ -110,18 +105,18 @@ func (b *playback) colorSignal() *ui.Signal[uint32] {
 func playbackBase(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) *playback {
 	return &playback{
 		id: id, ctx: ctx, cancel: cancel,
-		stream:   ui.NewSignal((*streamInfo)(nil)),
-		dm:       ui.NewSignal((*result[bili.DanmakuItem])(nil)),
-		followed: ui.NewSignal(false), sending: ui.NewSignal(false), bullet: ui.NewSignal(""),
+		stream:  ui.NewSignal((*streamInfo)(nil)),
+		dm:      ui.NewSignal((*result[bili.DanmakuItem])(nil)),
+		sending: ui.NewSignal(false), bullet: ui.NewSignal(""),
 	}
 }
 
-func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) *playback {
+func makePlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID, data *videoTabData) *playback {
 	b := playbackBase(ctx, cancel, id)
 	b.vod = &vodState{
 		timeline:         ui.NewSignal((*videoTimeline)(nil)),
 		dmFailed:         ui.NewSignal(false),
-		commentState:     newCommentState(ctx, 0, 1),
+		videoTabData:     data,
 		interactionState: newInteractionState(),
 		airdrops:         ui.NewSignalFunc([]danmaku.AirdropPoint(nil), nil),
 		dismissedDrops:   ui.NewSignalFunc(map[float64]bool{}, nil),
@@ -132,11 +127,8 @@ func newPlayback(ctx context.Context, cancel context.CancelFunc, id tabs.TabID) 
 		resumePromptSec: ui.NewSignal(0.0),
 		detail:          ui.NewSignal((*bili.VideoDetail)(nil)),
 		tags:            ui.NewSignalFunc([]string(nil), nil),
-		related:         ui.NewSignal((*result[bili.VideoItem])(nil)),
-		relatedScroll:   ui.NewScrollState(),
-		authorVideos:    newFeed(),
-		authorScroll:    ui.NewScrollState(),
-		dmColor:         ui.NewSignal(uint32(0xffffff)),
+
+		dmColor: ui.NewSignal(uint32(0xffffff)),
 	}
 	return b
 }

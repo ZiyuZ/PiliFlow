@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -59,8 +60,7 @@ func (a *App) dropWarm(id tabs.TabID) {
 }
 
 func (a *App) forgetTab(id tabs.TabID) {
-	a.media.forget(id)
-	delete(a.savedVOD, id)
+	a.releaseVideoTab(id)
 	a.cancelTabClose(id)
 	if a.nav.autoFrom == id {
 		a.nav.autoFrom = ""
@@ -85,8 +85,12 @@ func (a *App) forgetTab(id tabs.TabID) {
 }
 
 func (a *App) clearWarm() {
+	for id, d := range a.tabData {
+		d.cancel()
+		delete(a.tabData, id)
+	}
+	a.resources = newVideoResources()
 	a.media.reset(a.cfg.Peek().Player.VideoCacheMB)
-	clear(a.savedVOD)
 	for id := range a.warmPlaybacks {
 		a.dropWarm(id)
 	}
@@ -154,12 +158,13 @@ func (a *App) parkPlayback() {
 		return
 	}
 	if b != nil {
+		a.savePlayback(b)
 		b.cancel()
 	}
 	a.ctrl.DropSlot(string(id))
 }
 
-func (a *App) activatePlayback(id tabs.TabID, v tabs.VideoSnapshot) bool {
+func (a *App) activatePlayback(id tabs.TabID, v media.Video) bool {
 	b, ok := a.warmPlaybacks[id]
 	if ok && (v.IsLive || (b != nil && !healthyVOD(b))) {
 		a.dropWarm(id)
@@ -179,6 +184,7 @@ func (a *App) activatePlayback(id tabs.TabID, v tabs.VideoSnapshot) bool {
 		return true
 	}
 	if ok && b != nil {
+		a.savePlayback(b)
 		b.cancel()
 	}
 	return false
@@ -200,7 +206,7 @@ func (a *App) prepareColdSlot(id tabs.TabID) bool {
 	gen, ctx, post := a.coldGeneration, a.lifetime, a.post
 	v := a.video(id)
 	var ready chan struct{}
-	if a.bili != nil && !v.IsLive && isOnlineVideo(v) {
+	if a.bili != nil && !v.IsLive && v.IsOnlineVideo() {
 		ready = make(chan struct{})
 		a.beginVOD(id, v, ready)
 	}

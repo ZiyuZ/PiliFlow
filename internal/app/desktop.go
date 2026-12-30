@@ -116,7 +116,7 @@ func (a *App) mediaCommand(cmd mygo.MediaCommand, pos time.Duration) {
 		q := a.queueVideos()
 		current := a.video(id)
 		if i := queueIndex(q, current.ID); i > 0 && (a.audioMode.Peek() || len(a.queue.Peek()) > 0 || len(a.defaultEpisodes(id)) > 0) {
-			a.playQueued(q[i-1], current.DrawerOpen)
+			a.playQueued(q[i-1], a.tabs.Drawer(id).Open)
 			return
 		}
 		if (!a.audioMode.Peek() || len(a.chapters()) < 2) && a.ctrl.Position.Peek() > 3*time.Second {

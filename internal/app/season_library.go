@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -65,23 +66,10 @@ func (d *feedData) appendSeasons(items []bili.SeasonBrief, next bool) {
 	d.page++
 }
 
-func seasonVideo(it bili.SeasonBrief) tabs.VideoSnapshot {
+func seasonVideo(it bili.SeasonBrief) media.Video {
 	v := seasonSnapshot(it.ID, 0, it.Title)
 	v.CoverURL = it.Cover
 	return v
-}
-
-func (d *feedData) homeVideos(yield func(tabs.VideoSnapshot) bool) {
-	for _, it := range d.seasons {
-		if !yield(seasonVideo(it)) {
-			return
-		}
-	}
-	for _, it := range d.items {
-		if !yield(snapshot(it)) {
-			return
-		}
-	}
 }
 
 func (a *App) posterScores(it bili.SeasonBrief) func() string {

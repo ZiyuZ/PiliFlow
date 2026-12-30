@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -82,7 +83,7 @@ func TestIncognitoPlaybackAndSession(t *testing.T) {
 			a.searchHistory.Set([]string{"private query"})
 			a.tabs.OpenUser(tabs.UserSnapshot{MID: 42, Name: "private user"})
 			a.auth.Set(AuthSnapshot{Status: AuthSignedIn})
-			a.history = []tabs.VideoSnapshot{{ID: "BV1", PositionSec: 4}}
+			a.history = []media.Video{{Identity: media.Identity{ID: "BV1"}, Progress: media.Progress{PositionSec: 4}}}
 			a.seek(23 * time.Second)
 			a.remember()
 			a.heartbeat(b, true)

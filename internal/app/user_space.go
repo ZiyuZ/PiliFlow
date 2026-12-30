@@ -19,10 +19,10 @@ type userSpaceState struct {
 	cancel    context.CancelFunc
 	card      *ui.Signal[*bili.UserCard]
 	cardError *ui.Signal[string]
-	followed  *ui.Signal[bool]
-	videos    *feed
-	scroll    *ui.ScrollState
-	order     *ui.Signal[string]
+
+	videos *feed
+	scroll *ui.ScrollState
+	order  *ui.Signal[string]
 }
 
 func (a *App) openUser(mid int64, name, face string) {
@@ -60,7 +60,8 @@ func (a *App) loadUserCard(u *userSpaceState) {
 	ctx, cancel := context.WithCancel(a.session)
 	u.cancel = cancel
 	u.cardError.Set("")
-	version := a.followVersion[u.mid]
+	author := a.social.author(u.mid)
+	version := author.version
 	client := a.bili
 	fetchPlayback(a, ctx, func(ctx context.Context) (bili.UserCard, error) { return client.FetchUserCard(ctx, u.mid) }, func(card bili.UserCard, err error) {
 		if err != nil {
@@ -68,9 +69,8 @@ func (a *App) loadUserCard(u *userSpaceState) {
 			return
 		}
 		u.card.Set(&card)
-		if version == a.followVersion[u.mid] && !a.followPending[u.mid] {
-			u.followed.Set(card.Followed && a.auth.Peek().IsSignedIn())
-		}
+		author.remember(card.Name, card.Face, true)
+		author.acceptFollow(version, card.Followed && a.auth.Peek().IsSignedIn())
 		a.tabs.UpdateUser(u.id, func(t *tabs.UserSnapshot) { t.Name, t.Face, t.Sign = card.Name, card.Face, card.Sign })
 	})
 }
@@ -80,7 +80,7 @@ func (a *App) loadUserVideos(u *userSpaceState, more bool) {
 }
 
 // Space and drawer use the same paging and retry rules. Only the drawer
-// excludes the playing video and ties its requests to a playback lifetime.
+// excludes the playing video and keeps its own scroll position.
 func (a *App) loadSubmissions(parent context.Context, videos *feed, mid int64, order string, more bool, current *bili.VideoDetail) {
 	if parent.Err() != nil {
 		return
@@ -94,13 +94,19 @@ func (a *App) loadSubmissions(parent context.Context, videos *feed, mid int64, o
 		data = *d
 		data.loadingMore = true
 	}
-	client := a.bili
+	client := a.videoClient()
+	if current == nil && !more && videos.state.Peek() != nil {
+		client.submissions.forget(submissionKey{mid, order, 1})
+	}
 	a.requestWithContext(parent, videos, data, func(ctx context.Context, d *feedData) error {
-		page, err := client.FetchUserVideos(ctx, mid, order, d.page+1)
+		key := submissionKey{mid, order, d.page + 1}
+		page, err := client.submissions.get(ctx, key, func(ctx context.Context) (bili.UserVideosPage, error) {
+			return client.FetchUserVideos(ctx, mid, order, key.page)
+		})
 		if err != nil {
 			return err
 		}
-		rows := slices.DeleteFunc(page.Items, func(v bili.VideoItem) bool {
+		rows := slices.DeleteFunc(slices.Clone(page.Items), func(v bili.VideoItem) bool {
 			return v.BVID == "" || current != nil && (v.BVID == current.BVID || current.AID > 0 && v.AID == current.AID)
 		})
 		if current != nil {
@@ -126,7 +132,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 	u := a.users[id]
 	if u == nil {
 		order := orders[max(0, slices.Index(orders, t.User.Sort))]
-		u = &userSpaceState{id: id, mid: t.User.MID, card: ui.NewSignal((*bili.UserCard)(nil)), cardError: ui.NewSignal(""), followed: ui.NewSignal(false), videos: newFeed(), scroll: ui.NewScrollState(), order: ui.NewSignal(order)}
+		u = &userSpaceState{id: id, mid: t.User.MID, card: ui.NewSignal((*bili.UserCard)(nil)), cardError: ui.NewSignal(""), videos: newFeed(), scroll: ui.NewScrollState(), order: ui.NewSignal(order)}
 		a.users[id] = u
 	}
 	ui.OnCleanup(ui.Current().After(0, func() {
@@ -154,7 +160,7 @@ func (a *App) userSpace(id tabs.TabID, p theme.Palette) {
 					return
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Padding(20), s.Align(s.Center), s.Gap(16), s.Background(p.Surface), s.Radius(theme.RadiusLG), theme.CardShadow).Children(func() {
-					w.AuthorHeaderCard(p, c.Face, c.Name, c.Sign, fmt.Sprintf("粉丝 %s  ·  关注 %s  ·  投稿 %s", countLabel(c.Follower), countLabel(c.Following), countLabel(c.ArchiveCount)), false, func() { a.followButton(u.mid, u.followed); a.blockSpace(p, u) })
+					w.AuthorHeaderCard(p, c.Face, c.Name, c.Sign, fmt.Sprintf("粉丝 %s  ·  关注 %s  ·  投稿 %s", countLabel(c.Follower), countLabel(c.Following), countLabel(c.ArchiveCount)), false, func() { a.followButton(u.mid); a.blockSpace(p, u) })
 				})
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {

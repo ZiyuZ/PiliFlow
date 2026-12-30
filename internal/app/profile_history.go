@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -44,7 +45,7 @@ func (a *App) saveHistory() store.SessionHistory {
 		if v.ID != "" && (q.Current == v.ID || queueIndex(a.queue.Peek(), v.ID) >= 0) {
 			cursor := store.QueueCursor{Current: v.ID, CID: v.CID, PartIndex: v.PartIndex}
 			if a.ctrl.Status.Peek() != player.Ended {
-				cursor.PositionSec = a.ctrl.Position.Peek().Seconds()
+				cursor.PositionSec = a.checkpoint(v).PositionSec
 			}
 			if cursor != q.QueueCursor {
 				// The writer may still be encoding the last cursor. Share only immutable items.
@@ -71,9 +72,9 @@ func (a *App) restoreHistory(h store.SessionHistory) {
 	a.parts = maps.Clone(h.Parts)
 	a.restoreRecent(h)
 	if q := h.Queue; q != nil && !a.cfg.Peek().Player.Incognito {
-		videos := make([]tabs.VideoSnapshot, 0, len(q.Videos))
+		videos := make([]media.Video, 0, len(q.Videos))
 		for _, item := range q.Videos {
-			videos = append(videos, savedSnapshot(item))
+			videos = append(videos, item.Video())
 		}
 		a.setQueue("临时队列", videos)
 		a.savedQueue = q
@@ -82,19 +83,9 @@ func (a *App) restoreHistory(h store.SessionHistory) {
 	}
 }
 
-func savedVideo(v tabs.VideoSnapshot) store.SavedVideo {
-	return store.SavedVideo{RecentVideo: recentMetadata(v), ID: v.ID, LocalPath: v.LocalPath, RoomID: v.RoomID}
-}
-
-func savedSnapshot(item store.SavedVideo) tabs.VideoSnapshot {
-	v := recentSnapshot(item.RecentVideo)
-	v.ID, v.LocalPath, v.RoomID, v.IsLive = item.ID, item.LocalPath, item.RoomID, item.RoomID > 0
-	return v
-}
-
 // Only an explicit edit makes a list persistent. Tab order, live feeds
 // and untouched server playlists should keep following their own sources.
-func (a *App) setEditedQueue(videos []tabs.VideoSnapshot) {
+func (a *App) setEditedQueue(videos []media.Video) {
 	if len(videos) == 0 {
 		a.setQueue("", nil)
 		return
@@ -107,7 +98,7 @@ func (a *App) setEditedQueue(videos []tabs.VideoSnapshot) {
 		if v.ID == "" || strings.Contains(v.LocalPath, "://") || strings.Contains(v.ID, "://") {
 			continue
 		}
-		saved.Videos = append(saved.Videos, savedVideo(v))
+		saved.Videos = append(saved.Videos, store.NewSavedVideo(v))
 	}
 	if len(saved.Videos) == 0 || a.cfg.Peek().Player.Incognito {
 		a.savedQueue = nil
@@ -120,7 +111,7 @@ func (a *App) setEditedQueue(videos []tabs.VideoSnapshot) {
 	a.queue.Set(videos)
 }
 
-func (a *App) openQueue(q []tabs.VideoSnapshot) {
+func (a *App) openQueue(q []media.Video) {
 	if len(q) == 0 {
 		return
 	}
@@ -140,7 +131,7 @@ func (a *App) openQueue(q []tabs.VideoSnapshot) {
 			jump = bili.LinkTarget{Part: v.PartIndex + 1, Seconds: int(v.PositionSec), Timed: true}
 		}
 	}
-	a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabQueue })
+	a.tabs.SetDrawer(id, true, tabs.DrawerTabQueue)
 	if jump.Timed {
 		a.activateLinkedVideo(id, jump)
 		return

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -104,25 +105,13 @@ func (m *Manager) JumpToBrowse(sec BrowseSection) {
 	m.touchRecent(BrowseTabID)
 }
 
-func matchingVideo(list []Tab, v VideoSnapshot) TabID {
+func matchingVideo(list []Tab, v media.Video) TabID {
 	for _, t := range list {
 		other := t.Video
 		if t.Sequence || other == nil {
 			continue
 		}
-		if v.IsPGC || other.IsPGC {
-			if v.IsPGC && other.IsPGC && (v.EpisodeID > 0 && v.EpisodeID == other.EpisodeID || v.EpisodeID == 0 && v.SeasonID > 0 && v.SeasonID == other.SeasonID) {
-				return t.ID
-			}
-			continue
-		}
-		if v.IsLive && v.RoomID > 0 {
-			if other.IsLive && other.RoomID == v.RoomID {
-				return t.ID
-			}
-			continue
-		}
-		if (v.ID != "" && v.ID == other.ID) || (v.BVID != "" && v.BVID == other.BVID && v.CID == other.CID) {
+		if v.Matches(other.Identity) {
 			return t.ID
 		}
 	}
@@ -141,15 +130,15 @@ func (m *Manager) addTab(tab Tab, prefix string) TabID {
 }
 
 // OpenSequence keeps the temporary playlist independent of matching user tabs.
-func (m *Manager) OpenSequence(v VideoSnapshot) TabID {
-	return m.addTab(Tab{Sequence: true, Kind: KindVideo, Title: v.Title, Video: &v}, "video-")
+func (m *Manager) OpenSequence(v media.Video) TabID {
+	return m.addTab(Tab{Sequence: true, Drawer: DrawerState{Page: DrawerTabQueue}, Kind: KindVideo, Title: v.Title, Video: &v}, "video-")
 }
 
-func (m *Manager) HasVideo(v VideoSnapshot) bool {
+func (m *Manager) HasVideo(v media.Video) bool {
 	return matchingVideo(m.Tabs.Get(), v) != ""
 }
 
-func (m *Manager) OpenVideo(v VideoSnapshot, activate bool) TabID {
+func (m *Manager) OpenVideo(v media.Video, activate bool) TabID {
 	list := m.Tabs.Peek()
 	id := matchingVideo(list, v)
 	// A season link should resume the last visited episode, even after
@@ -163,10 +152,11 @@ func (m *Manager) OpenVideo(v VideoSnapshot, activate bool) TabID {
 		}
 	}
 	if id == "" {
-		if v.DrawerTab == "" {
-			v.DrawerTab = DrawerTabOverview
+		page := DrawerTabOverview
+		if v.IsLive {
+			page = DrawerTabDanmaku
 		}
-		id = m.addTab(Tab{Kind: KindVideo, Title: v.Title, Video: &v}, "video-")
+		id = m.addTab(Tab{Kind: KindVideo, Title: v.Title, Video: &v, Drawer: DrawerState{Page: page}}, "video-")
 	}
 	if activate {
 		m.ActiveID.Set(id)
@@ -334,6 +324,29 @@ func (m *Manager) SetPlaying(id TabID) {
 }
 func (m *Manager) ClearPlaying() { m.PlayingID.Set("") }
 
+func (m *Manager) Drawer(id TabID) DrawerState {
+	t, _ := m.TabByID(id)
+	return t.Drawer
+}
+
+func (m *Manager) SetDrawer(id TabID, open bool, page DrawerTab) {
+	list := m.Tabs.Peek()
+	i := indexOf(list, id)
+	if i < 0 || list[i].Video == nil {
+		return
+	}
+	if page == "" {
+		page = list[i].Drawer.Page
+	}
+	d := DrawerState{Open: open, Page: page}
+	if list[i].Drawer == d {
+		return
+	}
+	list = slices.Clone(list)
+	list[i].Drawer = d
+	m.Tabs.Set(list)
+}
+
 func (m *Manager) SetAudioOnly(id TabID, on bool) {
 	list := m.Tabs.Peek()
 	i := indexOf(list, id)
@@ -345,7 +358,7 @@ func (m *Manager) SetAudioOnly(id TabID, on bool) {
 	m.Tabs.Set(list)
 }
 
-func (m *Manager) UpdateVideo(id TabID, fn func(*VideoSnapshot)) {
+func (m *Manager) UpdateVideo(id TabID, fn func(*media.Video)) {
 	list := m.Tabs.Peek()
 	i := indexOf(list, id)
 	if i < 0 || list[i].Video == nil {

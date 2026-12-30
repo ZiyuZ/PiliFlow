@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo/ui"
@@ -47,46 +48,44 @@ func (a *App) closeReading() {
 
 // Give the foreground drawer its own data, without loading a stream, claiming
 // a player slot, or starting a watch-history heartbeat.
-func (a *App) readVideo(id tabs.TabID, v tabs.VideoSnapshot) {
+func (a *App) readVideo(id tabs.TabID, v media.Video) {
 	if old := a.reading.Peek(); old != nil {
 		old.cancel()
 	}
-	if a.bili == nil || v.IsLive || !isOnlineVideo(v) {
+	if a.bili == nil || v.IsLive || !v.IsOnlineVideo() {
 		a.reading.Set(playbackBase(a.lifetime, func() {}, id))
 		return
 	}
-	ctx, cancel := context.WithCancel(a.session)
-	a.reading.Set(newPlayback(ctx, cancel, id))
+	a.reading.Set(a.newVideoPlayback(id))
 }
 
 // A quick switch through a tab with its drawer closed costs no API calls.
-func (a *App) loadDrawerDetails(b *playback, v tabs.VideoSnapshot) {
+func (a *App) loadDrawerDetails(b *playback, v media.Video) {
 	if b != a.reading.Peek() || b.vod.detailRequested || b.vod.detail.Peek() != nil {
 		return
 	}
 	b.vod.detailRequested = true
-	id, ctx, client := b.id, b.ctx, a.bili
+	id, ctx, client := b.id, b.ctx, a.videoClient()
 	apply := func(d *bili.VideoDetail, season *seasonData, err error) {
 		if err != nil {
 			b.stream.Set(&streamInfo{err: err})
 			return
 		}
 		if season != nil {
-			b.vod.season = &seasonPlayback{seasonData: *season, following: ui.NewSignal(season.info.Status.Follow > 0)}
+			b.vod.season = a.social.season(*season)
 		}
 		b.vod.oid, b.vod.upMID = d.AID, d.AuthorMID
-		a.tabs.UpdateVideo(id, func(t *tabs.VideoSnapshot) {
+		a.tabs.UpdateVideo(id, func(t *media.Video) {
 			if season != nil {
 				x := season.current
-				x.DrawerTab, x.DrawerOpen, x.PositionSec = t.DrawerTab, t.DrawerOpen, t.PositionSec
+				x.PositionSec = t.PositionSec
 				*t = x
 				return
 			}
-			t.Title, t.Author, t.CoverURL = d.Title, d.Author, d.CoverURL
-			t.BVID, t.AID, t.AuthorMID = d.BVID, d.AID, d.AuthorMID
 			part, cid, duration := videoPart(v, d, initialPart(v, d))
-			t.PartIndex, t.CID, t.DurationSec = part, cid, float64(duration)
+			applyVideoPart(t, d, part, cid, duration)
 		})
+		a.social.author(d.AuthorMID).remember(d.Author, d.AuthorFace, false)
 		b.vod.detail.Set(d)
 		if !v.IsPGC {
 			a.fetchRelations(b)
@@ -111,7 +110,7 @@ func (a *App) loadDrawerDetails(b *playback, v tabs.VideoSnapshot) {
 		}, func(data seasonData, err error) { apply(data.detail(), &data, err) })
 	} else {
 		fetchPlayback(a, ctx, func(ctx context.Context) (bili.VideoDetail, error) {
-			return client.FetchVideoDetail(ctx, onlineID(v))
+			return client.detail(ctx, v.OnlineID())
 		}, func(d bili.VideoDetail, err error) { apply(&d, nil, err) })
 	}
 }
@@ -122,7 +121,7 @@ func (a *App) seekTab(id tabs.TabID, at time.Duration) {
 		a.seek(at)
 	} else if id == a.tabs.ActiveID.Peek() {
 		if v := a.video(id); v.LocalPath != "" {
-			a.tabs.UpdateVideo(id, func(t *tabs.VideoSnapshot) { t.PositionSec = at.Seconds() })
+			a.tabs.UpdateVideo(id, func(t *media.Video) { t.PositionSec = at.Seconds() })
 			a.playIntent[id] = resumeOnReturn
 			a.focusTab(id, true)
 			if a.coldID != id && a.tabs.PlayingID.Peek() == id {

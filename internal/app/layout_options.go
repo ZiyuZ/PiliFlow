@@ -1,13 +1,15 @@
 package app
 
 import (
+	"slices"
+
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"slices"
 )
 
 func visibleLabels(all, order, hidden []string) []string {
@@ -115,7 +117,7 @@ func (a *App) controlVisible(name string) bool {
 }
 
 func (a *App) playerLayoutSettings(p theme.Palette) {
-	_, labels := drawerTabs(tabs.VideoSnapshot{})
+	_, labels := drawerTabs(media.Video{})
 	a.layoutEditor(p, layoutList{"播放器抽屉页面", "选择右侧抽屉中显示的页面并调整顺序。「简介」始终显示。", labels, func(c *store.Config) (*[]string, *[]string) { return &c.Player.DrawerPages, &c.Player.HiddenDrawer }})
 	a.layoutEditor(p, layoutList{"控制栏按钮", "选择常用按钮。也可右键点击画面，截图或查看播放信息。", controlLabels, func(c *store.Config) (*[]string, *[]string) { return nil, &c.Player.HiddenControls }})
 }

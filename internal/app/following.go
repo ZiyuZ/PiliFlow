@@ -28,19 +28,58 @@ type socialState struct {
 	source        *ui.Signal[dynamicSource]
 	groups        *ui.Signal[*result[bili.FollowGroup]]
 	likes         map[string]*ui.Signal[likeState]
-	followed      map[int64]*ui.Signal[bool]
+	authors       map[int64]*authorState
+	seasons       map[int64]*ui.Signal[bool]
 }
 
 func newSocial() *socialState {
-	return &socialState{source: ui.NewSignal(dynamicSource{}), groups: ui.NewSignal((*result[bili.FollowGroup])(nil)), likes: make(map[string]*ui.Signal[likeState]), followed: make(map[int64]*ui.Signal[bool])}
+	return &socialState{source: ui.NewSignal(dynamicSource{}), groups: ui.NewSignal((*result[bili.FollowGroup])(nil)), likes: make(map[string]*ui.Signal[likeState]), authors: make(map[int64]*authorState), seasons: make(map[int64]*ui.Signal[bool])}
 }
 func (s *socialState) reset() {
 	s.loadingGroups = false
 	s.source.Set(dynamicSource{})
 	s.groups.Set(nil)
 	clear(s.likes)
-	clear(s.followed)
+	clear(s.authors)
+	clear(s.seasons)
 }
+
+type authorProfile struct{ name, face string }
+type authorState struct {
+	profile  *ui.Signal[authorProfile]
+	followed *ui.Signal[bool]
+	pending  bool
+	version  uint64
+}
+
+func (s *socialState) author(mid int64) *authorState {
+	if u := s.authors[mid]; u != nil {
+		return u
+	}
+	u := &authorState{profile: ui.NewSignal(authorProfile{}), followed: ui.NewSignal(false)}
+	if mid > 0 {
+		s.authors[mid] = u
+	}
+	return u
+}
+
+// A space card is authoritative. A cached submission can fill missing fields.
+func (u *authorState) remember(name, face string, space bool) {
+	p := u.profile.Peek()
+	if name != "" && (space || p.name == "") {
+		p.name = name
+	}
+	if face != "" && (space || p.face == "") {
+		p.face = face
+	}
+	u.profile.Set(p)
+}
+func (u *authorState) acceptFollow(version uint64, on bool) {
+	if !u.pending && u.version == version {
+		u.followed.Set(on)
+	}
+}
+
 func (a *App) dynamicLikeButton(d bili.DynamicPost, p theme.Palette) {
 	sig := a.social.likes[d.ID]
 	if sig == nil {
@@ -207,7 +246,18 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 				next.page++
 			}
 			return next, err
-		}, func(next followPage, err error) { next.loading = false; next.err = err; state.Set(&next) })
+		}, func(next followPage, err error) {
+			if err == nil {
+				for _, row := range next.rows[len(d.rows):] {
+					u := a.social.author(row.MID)
+					u.remember(row.Name, row.Face, false)
+					u.acceptFollow(0, true)
+				}
+			}
+			next.loading = false
+			next.err = err
+			state.Set(&next)
+		})
 	}
 	search := func() { filter.Set(dynamicSource{}); query = strings.TrimSpace(input.Peek()); load(false) }
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
@@ -221,16 +271,21 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 	rows := ui.NewMemoFunc(func() []bili.Following { return state.Get().rows }, nil)
 	ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 		ui.List(rows, func(u bili.Following) int64 { return u.MID }, func(u bili.Following, _ ui.ListRow) {
-			sig := a.social.followed[u.MID]
-			if sig == nil {
-				sig = ui.NewSignal(true)
-				a.social.followed[u.MID] = sig
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(6)).Children(func() {
-				w.Avatar(p, u.Face, u.Name, 38)
-				ui.ButtonBase().Label(u.Name).Style(s.Grow(1), s.Width(0), s.Cursor(s.CursorPointer)).OnClick(func() { closePanel(); a.openUser(u.MID, u.Name, u.Face) }).Children(func() { ui.Text(u.Name).Style(theme.Body, s.MaxLines(1)) })
-				ui.Button("查看动态").Label("查看 " + u.Name + " 的动态").OnClick(func() { closePanel(); a.selectSource(dynamicSource{id: u.MID, name: u.Name}) })
-				a.followButton(u.MID, sig)
+			author := a.social.author(u.MID)
+			ui.DynamicOn(author.profile.Get, func(profile authorProfile) {
+				u := u
+				if profile.name != "" {
+					u.Name = profile.name
+				}
+				if profile.face != "" {
+					u.Face = profile.face
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Padding(6)).Children(func() {
+					w.Avatar(p, u.Face, u.Name, 38)
+					ui.ButtonBase().Label(u.Name).Style(s.Grow(1), s.Width(0), s.Cursor(s.CursorPointer)).OnClick(func() { closePanel(); a.openUser(u.MID, u.Name, u.Face) }).Children(func() { ui.Text(u.Name).Style(theme.Body, s.MaxLines(1)) })
+					ui.Button("查看动态").Label("查看 " + u.Name + " 的动态").OnClick(func() { closePanel(); a.selectSource(dynamicSource{id: u.MID, name: u.Name}) })
+					a.followButton(u.MID)
+				})
 			})
 		}).EstimatedRowHeight(60).Style(s.Width(s.Fill), s.Height(0), s.Grow(1)).TrackScroll(scroll)
 	})
@@ -247,28 +302,24 @@ func (a *App) followList(p theme.Palette, closePanel func()) {
 }
 func (a *App) blockSpace(p theme.Palette, u *userSpaceState) {
 	mid := u.mid
+	author := a.social.author(mid)
 	if a.bili == nil || fmt.Sprint(mid) == a.auth.Peek().Account.UID {
 		return
 	}
 	confirm := w.ConfirmDialog(p, "加入黑名单", "该 UP 主将被加入你的哔哩哔哩黑名单。", func() {
-		if !a.requireLogin() || a.followPending[mid] {
+		if !a.requireLogin() || author.pending {
 			return
 		}
 		client := a.bili
-		a.followPending[mid] = true
+		author.pending = true
 		fetchPlayback(a, a.session, func(ctx context.Context) (bool, error) { return true, client.BlockUser(ctx, mid, true) }, func(_ bool, err error) {
-			delete(a.followPending, mid)
+			author.pending = false
 			if err != nil {
 				a.writeError(err)
 				return
 			}
-			a.bumpFollowVersion(mid)
-			if sig := a.social.followed[mid]; sig != nil {
-				sig.Set(false)
-			}
-			if a.users[u.id] == u {
-				u.followed.Set(false)
-			}
+			author.version++
+			author.followed.Set(false)
 			a.toast("已加入黑名单")
 		})
 	})

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -15,12 +16,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func sortedLater(list []tabs.VideoSnapshot, order string) []tabs.VideoSnapshot {
+func sortedLater(list []media.Video, order string) []media.Video {
 	if order == "默认顺序" {
 		return list
 	}
 	out := slices.Clone(list)
-	slices.SortStableFunc(out, func(a, b tabs.VideoSnapshot) int {
+	slices.SortStableFunc(out, func(a, b media.Video) int {
 		if order == "时长降序" {
 			return cmp.Compare(b.DurationSec, a.DurationSec)
 		}
@@ -65,10 +66,10 @@ func (a *App) libraryWrite(work func(context.Context) error, done func(bool)) bo
 	return true
 }
 
-func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
+func (a *App) removeLibraryItem(sec tabs.BrowseSection, v media.Video) {
 	later := a.watchLater.Peek()
-	without := func(list []tabs.VideoSnapshot) []tabs.VideoSnapshot {
-		return slices.DeleteFunc(slices.Clone(list), func(x tabs.VideoSnapshot) bool { return x.ID == v.ID })
+	without := func(list []media.Video) []media.Video {
+		return slices.DeleteFunc(slices.Clone(list), func(x media.Video) bool { return x.ID == v.ID })
 	}
 	f := a.feeds[sec]
 	old := f.state.Peek()
@@ -81,8 +82,8 @@ func (a *App) removeLibraryItem(sec tabs.BrowseSection, v tabs.VideoSnapshot) {
 	}
 	next := *old
 	next.items = slices.Delete(slices.Clone(old.items), i, i+1)
-	if sec == tabs.SectionHistory {
-		next.indexHistory()
+	if sec == tabs.SectionHistory || sec == tabs.SectionWatchLater {
+		next.indexVideos()
 	}
 	next.loadingMore = false
 	if sec == tabs.SectionFavorites {
@@ -164,7 +165,9 @@ func (a *App) clearLibrary(sec tabs.BrowseSection, success string, work func(con
 	})
 }
 func (a *App) laterActions(p theme.Palette) {
-	ui.Button("移出已看").OnClick(w.ConfirmDialog(p, "移出已看", "将从 B 站「稍后再看」中移出所有已看过的视频。", func() { a.clearLibrary(tabs.SectionWatchLater, "已移出看过的视频", a.bili.ClearWatchedWatchLater) }))
+	ui.Button("移出已看").OnClick(w.ConfirmDialog(p, "移出已看", "将从 B 站「稍后再看」中移出所有已看过的视频。", func() {
+		a.clearLibrary(tabs.SectionWatchLater, "已移出看过的视频", a.bili.ClearWatchedWatchLater)
+	}))
 	ui.Button("清空").OnClick(w.ConfirmDialog(p, "清空稍后再看", "将从 B 站「稍后再看」中移出全部视频。此操作无法撤销。", func() { a.clearLibrary(tabs.SectionWatchLater, "已清空稍后再看", a.bili.ClearAllWatchLater) }))
 }
 func (a *App) fetchPause() {

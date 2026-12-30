@@ -6,21 +6,21 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) video(id tabs.TabID) tabs.VideoSnapshot {
+func (a *App) video(id tabs.TabID) media.Video {
 	if t, ok := a.tabs.TabByID(id); ok && t.Video != nil {
 		return *t.Video
 	}
-	return tabs.VideoSnapshot{}
+	return media.Video{}
 }
 
 func (a *App) stageVideoReady(id tabs.TabID) bool {
@@ -175,23 +175,23 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 	preview := ui.NewSignal(false)
 	atEdge := ui.NewSignal(false)
 	ui.Effect(func() {
-		if atEdge.Get() && !a.video(id).DrawerOpen && !preview.Get() && a.cfg.Get().Player.DrawerHoverReveal {
+		if atEdge.Get() && !a.tabs.Drawer(id).Open && !preview.Get() && a.cfg.Get().Player.DrawerHoverReveal {
 			ui.OnCleanup(ctx.After(200*time.Millisecond, func() { preview.Set(true) }))
 		}
 	})
-	open := func() bool { return a.video(id).DrawerOpen || preview.Get() }
+	open := func() bool { return a.tabs.Drawer(id).Open || preview.Get() }
 	dismiss := func() {
 		atEdge.Set(false)
 		preview.Set(false)
-		if a.video(id).DrawerOpen {
-			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = false })
+		if a.tabs.Drawer(id).Open {
+			a.tabs.SetDrawer(id, false, "")
 		}
 	}
 	toggle := func() {
 		cancelAdvance()
 		atEdge.Set(false)
 		preview.Set(false)
-		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) { v.DrawerOpen = !v.DrawerOpen })
+		a.tabs.SetDrawer(id, !a.tabs.Drawer(id).Open, "")
 	}
 	bind := func(action string, fn func()) {
 		if !reading || action == "play_pause" || action == "drawer" {
@@ -266,7 +266,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		}
 	})
 	layout := func() (s.Transform, bool) {
-		if reading || preview.Get() && !a.video(id).DrawerOpen {
+		if reading || preview.Get() && !a.tabs.Drawer(id).Open {
 			return s.Transform{Scale: 1}, true
 		}
 		cfg := a.cfg.Get().Player
@@ -310,7 +310,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 			anchor = a.pointer
 			wake()
 		}
-		if !a.cfg.Peek().Player.DrawerHoverReveal || a.video(id).DrawerOpen || bounds.W <= 0 {
+		if !a.cfg.Peek().Player.DrawerHoverReveal || a.tabs.Drawer(id).Open || bounds.W <= 0 {
 			atEdge.Set(false)
 			return
 		}
@@ -352,7 +352,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		}
 		area.Children(func() {
 			ui.Column().Style(theme.FadeMotion(), s.MaxWidth(func() float32 { return max(100, min(420, size.Get().Width-drawerSpace.Get()-32)) }), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
-				v := ui.Untrack(func() tabs.VideoSnapshot { return a.video(id) })
+				v := ui.Untrack(func() media.Video { return a.video(id) })
 				label := "播放"
 				if !reading || v.PositionSec >= 1 {
 					label = "继续播放"

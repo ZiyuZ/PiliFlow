@@ -9,6 +9,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -62,8 +63,10 @@ type App struct {
 
 	pooled        bool
 	warmPlaybacks map[tabs.TabID]*playback
-	savedVOD      map[tabs.TabID]vodSnapshot
+
 	media         mediaMemory
+	tabData       map[tabs.TabID]*videoTabData
+	resources     *videoResources
 	slowHosts     slowHosts
 	workingRoutes routePreference
 	warmTimers    map[tabs.TabID]*time.Timer
@@ -106,11 +109,11 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	backend := factory()
 	_, pooled := backend.(*player.PoolBackend)
 	a := &App{
-		pooled:            pooled,
-		reading:           ui.NewSignal((*playback)(nil)),
-		linkJump:          make(map[tabs.TabID]bili.LinkTarget),
-		warmPlaybacks:     make(map[tabs.TabID]*playback),
-		savedVOD:          make(map[tabs.TabID]vodSnapshot),
+		pooled:        pooled,
+		reading:       ui.NewSignal((*playback)(nil)),
+		linkJump:      make(map[tabs.TabID]bili.LinkTarget),
+		warmPlaybacks: make(map[tabs.TabID]*playback),
+
 		warmTimers:        make(map[tabs.TabID]*time.Timer),
 		playIntent:        make(map[tabs.TabID]playIntent),
 		compiledFilter:    ui.NewSignal(filter.New(cfg.Filter)),
@@ -136,6 +139,8 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 
 	a.lifetime, a.endLifetime = context.WithCancel(context.Background())
 	a.media.reset(cfg.Player.VideoCacheMB)
+	a.tabData = make(map[tabs.TabID]*videoTabData)
+	a.resources = newVideoResources()
 	a.finish = func(fn func()) { go fn() }
 	a.viewing = ui.NewSignalFunc(make(map[string]map[string]store.ViewingDay), nil)
 	a.bookmarks = ui.NewSignalFunc(make(map[string][]store.Bookmark), nil)
@@ -354,11 +359,8 @@ func (a *App) rememberPosition() {
 	}
 	if id := a.tabs.PlayingID.Peek(); id != "" && id != a.coldID {
 		a.rememberEnd(id)
-		a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) {
-			v.PositionSec = a.ctrl.Position.Peek().Seconds()
-			if d := a.ctrl.Duration.Peek(); d > 0 {
-				v.DurationSec = d.Seconds()
-			}
+		a.tabs.UpdateVideo(id, func(v *media.Video) {
+			*v = a.checkpoint(*v)
 			a.updateHistory(*v)
 		})
 	}
@@ -402,11 +404,11 @@ func (a *App) jump(sec tabs.BrowseSection) {
 	}
 }
 
-func (a *App) open(v tabs.VideoSnapshot, front bool) {
+func (a *App) open(v media.Video, front bool) {
 	a.openFrom(v, front, "")
 }
 
-func (a *App) openFrom(v tabs.VideoSnapshot, front bool, cover string) {
+func (a *App) openFrom(v media.Video, front bool, cover string) {
 	before := len(a.tabs.Tabs.Peek())
 	id := a.openVideoTab(v)
 	if front {
@@ -474,7 +476,7 @@ func (a *App) focusTab(id tabs.TabID, play bool) {
 	if a.tabs.PlayingID.Peek() == id {
 		a.ctrl.SetAudioOnly(a.audioMode.Peek())
 		b := a.live.Peek()
-		if (b == nil && (a.bili == nil || (!v.IsLive && !isOnlineVideo(v)))) || (b != nil && b.id == id && b.ctx.Err() == nil && (b.stream.Peek() == nil || b.stream.Peek().err == nil)) {
+		if (b == nil && (a.bili == nil || (!v.IsLive && !v.IsOnlineVideo()))) || (b != nil && b.id == id && b.ctx.Err() == nil && (b.stream.Peek() == nil || b.stream.Peek().err == nil)) {
 			if b.isLive() {
 				a.connectLiveChat(b)
 			}
@@ -501,7 +503,7 @@ func (a *App) focusTab(id tabs.TabID, play bool) {
 	if a.useNextLoad(id, v) {
 		return
 	}
-	if v.LocalPath != "" || a.bili != nil && (v.IsLive || isOnlineVideo(v)) {
+	if v.LocalPath != "" || a.bili != nil && (v.IsLive || v.IsOnlineVideo()) {
 		if a.prepareColdSlot(id) {
 			return
 		}
@@ -509,12 +511,12 @@ func (a *App) focusTab(id tabs.TabID, play bool) {
 	a.startMedia(id, v)
 }
 
-func (a *App) startMedia(id tabs.TabID, v tabs.VideoSnapshot) {
+func (a *App) startMedia(id tabs.TabID, v media.Video) {
 	if v.IsLive && v.RoomID > 0 && a.bili != nil {
 		a.startLivePlayback(id, v)
 		return
 	}
-	if a.bili != nil && isOnlineVideo(v) {
+	if a.bili != nil && v.IsOnlineVideo() {
 		a.startPlayback(id, v)
 		return
 	}

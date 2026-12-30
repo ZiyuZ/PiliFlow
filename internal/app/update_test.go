@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bundle"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/updater"
@@ -81,7 +82,7 @@ func TestUpdateCheckDownloadAndSwap(t *testing.T) {
 	sessionPath := filepath.Join(t.TempDir(), "session.json")
 	flush := a.AttachSessionPersistence(sessionPath, "home")
 	defer flush()
-	videoTab := a.tabs.OpenVideo(tabs.VideoSnapshot{ID: "BV1update", BVID: "BV1update", Title: "更新前保留的标签页", PositionSec: 77}, false)
+	videoTab := a.tabs.OpenVideo(media.Video{Identity: media.Identity{ID: "BV1update", BVID: "BV1update"}, Metadata: media.Metadata{Title: "更新前保留的标签页"}, Progress: media.Progress{PositionSec: 77}}, false)
 	a.update.state.Peek().release.AssetSize++
 	a.startUpdateDownload()
 	wait("error")

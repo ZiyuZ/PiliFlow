@@ -223,7 +223,7 @@ func (a *App) filteredPosts(d *feedData, filter int) []post {
 	if d != nil {
 		for i := range d.posts {
 			v := &d.posts[i]
-			if a.blockedDynamic(*v) || v.Video != nil && a.hiddenByProgress(snapshot(*v.Video)) {
+			if a.blockedDynamic(*v) || v.Video != nil && a.hiddenByProgress(*v.Video) {
 				continue
 			}
 			kind := 2

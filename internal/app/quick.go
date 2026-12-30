@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -101,7 +102,7 @@ func (a *App) openSpecial(t bili.LinkTarget) bool {
 	}
 	return true
 }
-func (a *App) openLinkedVideo(v tabs.VideoSnapshot, t bili.LinkTarget) {
+func (a *App) openLinkedVideo(v media.Video, t bili.LinkTarget) {
 	if !t.Timed && t.Part == 0 {
 		a.open(v, true)
 		return
@@ -140,11 +141,11 @@ func (a *App) openTarget(t bili.LinkTarget) {
 		id = bili.BVIDForAID(t.AID)
 	}
 	if id != "" {
-		a.openLinkedVideo(tabs.VideoSnapshot{ID: id, BVID: id, AID: t.AID, Title: id, Author: "哔哩哔哩"}, t)
+		a.openLinkedVideo(media.Video{Identity: media.Submission(id, t.AID, 0), Metadata: media.Metadata{Title: id, Author: "哔哩哔哩"}}, t)
 		if t.CommentID > 0 {
 			tab := a.tabs.ActiveID.Peek()
 			a.pendingComment[tab] = commentTarget{t.CommentRoot, t.CommentID}
-			a.tabs.UpdateVideo(tab, func(v *tabs.VideoSnapshot) { v.DrawerOpen = true; v.DrawerTab = tabs.DrawerTabComments })
+			a.tabs.SetDrawer(tab, true, tabs.DrawerTabComments)
 			if b := a.live.Peek(); b.isVOD() && b.id == tab && b.vod.oid > 0 {
 				a.openVideoComments(b)
 			}

@@ -36,9 +36,9 @@ func (a *App) commentComposer(b *commentState, p theme.Palette) {
 				root, parent = b.replyRoot, target.RPID
 			}
 			b.posting.Set(true)
-			client := a.bili
+			client, oid, typ := a.bili, b.oid, b.typ
 			fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.Comment, error) {
-				return client.PostCommentByType(ctx, b.oid, b.typ, msg, root, parent)
+				return client.PostCommentByType(ctx, oid, typ, msg, root, parent)
 			}, func(c bili.Comment, err error) {
 				b.posting.Set(false)
 				if err != nil {
@@ -116,6 +116,9 @@ func (a *App) danmakuComposer(b *playback, p theme.Palette) {
 					id = -time.Now().UnixNano()
 				}
 				item := bili.DanmakuItem{Own: true, ID: id, TimeSec: at.Seconds(), Text: msg, Mode: mode, FontSize: size, Color: color}
+				key := segmentKey{cid, b.vod.segmentAt(item.TimeSec)}
+				entry := a.media.entry(b.id, a.video(b.id).ID)
+				entry.posted[key] = append(entry.posted[key], item)
 				a.addDanmakuItems(b, []bili.DanmakuItem{item})
 				if strings.TrimSpace(b.bullet.Peek()) == msg {
 					b.bullet.Set("")

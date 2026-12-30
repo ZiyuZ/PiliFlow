@@ -285,6 +285,22 @@ func (r *Reader) connect(off, size, end int64) (int64, error) {
 	return total, nil
 }
 
+// HasPrefix consults the actual blocks, including LRU evictions and resizes.
+func (v *Video) HasPrefix(url string, limit int64) bool {
+	v.cache.mu.Lock()
+	defer v.cache.mu.Unlock()
+	t := v.tracks[url]
+	if t == nil || t.size <= 0 {
+		return false
+	}
+	for off := int64(0); off < min(limit, t.size); off += blockSize {
+		if t.blocks[off] == nil {
+			return false
+		}
+	}
+	return true
+}
+
 // Prime uses the same block path as playback without creating a player.
 func (v *Video) Prime(ctx context.Context, url string, headers map[string]string, limit int64) error {
 	r := v.Open(ctx, url, headers)

@@ -60,6 +60,8 @@ go run ./scripts/package v0.1.0
 | `cmd/piliflow` | 程序入口、安装模式分发、单实例锁、配置与会话加载 |
 | `internal/app` | 应用主状态机、界面视图、交互控制器、安装/更新 UI |
 | `internal/bili` | B 站 Web API、WBI 签名、登录认证、DASH/直播流、Protobuf 弹幕与直播 WebSocket |
+| `internal/media` | 视频身份、元数据、分集与观看进度 |
+| `internal/mediacache` | 按内存预算复用压缩音视频数据，播放器各自维护读取位置 |
 | `internal/player` | 播放控制器、原生引擎池、标签保活、连播预加载与静音预览 |
 | `internal/player/mpv` | Windows 下基于 purego + D3D11 共享纹理的 `libmpv` 封装与软件回退 |
 | `internal/danmaku` | 弹幕文本规范化、模糊合并聚类、本地评论时间点提取与空降投票 |
@@ -74,6 +76,14 @@ go run ./scripts/package v0.1.0
 | `internal/updater` | GitHub Releases 版本发现、按附件 ID 下载与原地更新 |
 | `internal/version` | 版本号解析与 SemVer 2.0 比较 |
 | `internal/dev` | 仅开发构建包含的组件与动效预览页、Token 热重载 |
+
+## 视频数据与生命周期
+
+- `media.Video` 组合视频身份、元数据和实际播放进度。列表返回的观看百分比只用于展示和筛选。普通投稿用 BVID 标识，具体分 P 用 CID 区分。番剧入口解析到具体剧集后使用剧集 ID。
+- `tabs.Tab` 管理抽屉、音频模式等标签状态。`app.videoTabData` 保存评论与回复草稿、列表滚动位置和各分 P 的字幕选择。回收播放器时保留这些数据，关闭标签、连续观看切换内容或更换账号时释放。
+- 同一登录会话内，播放页、后台阅读与预载通过 `videoResources` 复用只读接口结果。相同请求合并，最后一个使用者离开时取消未完成的请求。需要筛选或改写共享切片时先复制。
+- `mediaMemory` 管理视频缓冲和已解析的播放地址。普通标签与连续观看可以共用同一视频，关闭其中一个仍保留另一方使用的数据。内存预算可以提前逐出媒体块，过期地址需要重新解析。
+- `store.RecentVideo` 和 `store.SavedVideo` 负责历史、书签、队列与标签的持久化转换。播放地址、媒体缓存、评论草稿和本地字幕内容只保存在内存中。
 
 ## 工程与文档约定
 

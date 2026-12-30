@@ -98,6 +98,6 @@ func (a *App) subscriptionVideos(p theme.Palette, folder bili.Subscription) {
 				return d.items
 			}
 			return nil
-		}, func(v bili.VideoItem) string { return v.BVID }, func(v bili.VideoItem) { a.videoRow(p, "", 0, snapshot(v), liveCard(v)) })
+		}, func(v bili.VideoItem) string { return v.BVID }, func(v bili.VideoItem) { a.videoRow(p, "", 0, snapshot(v), a.videoItemCard(v)) })
 	})
 }

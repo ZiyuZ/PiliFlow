@@ -12,6 +12,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -26,8 +27,8 @@ func (a *App) newTab() {
 	a.activate(id)
 }
 
-func localVideo(path string) tabs.VideoSnapshot {
-	return tabs.VideoSnapshot{ID: path, Title: filepath.Base(path), LocalPath: path, Author: "本地视频"}
+func localVideo(path string) media.Video {
+	return media.Video{Identity: media.Local(path), Metadata: media.Metadata{Title: filepath.Base(path), Author: "本地视频"}}
 }
 
 // Desktop arguments and typed paths may refer to a slow network share.
@@ -46,15 +47,15 @@ func (a *App) openLocalPath(path string, current func() bool) {
 	})
 }
 
-func (a *App) videoCard(p theme.Palette, v tabs.VideoSnapshot) {
+func (a *App) videoCard(p theme.Palette, v media.Video) {
 	a.renderVideoCard(p, v, card(v))
 }
 
-func (a *App) renderVideoCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card) {
+func (a *App) renderVideoCard(p theme.Palette, v media.Video, c w.Card) {
 	a.renderSectionCard(p, v, c, "")
 }
 
-func (a *App) recentVideoCard(p theme.Palette, v tabs.VideoSnapshot) {
+func (a *App) recentVideoCard(p theme.Palette, v media.Video) {
 	c := card(v)
 	c.Progress = a.historyBar(v, 0, 0)
 	if v.PositionSec >= v.DurationSec && v.DurationSec > 0 {
@@ -63,7 +64,7 @@ func (a *App) recentVideoCard(p theme.Palette, v tabs.VideoSnapshot) {
 	a.renderVideoCard(p, v, c)
 }
 
-func (a *App) renderSectionCard(p theme.Palette, v tabs.VideoSnapshot, c w.Card, sec tabs.BrowseSection) {
+func (a *App) renderSectionCard(p theme.Palette, v media.Video, c w.Card, sec tabs.BrowseSection) {
 	if v.AuthorMID > 0 {
 		c.OnAuthor = func() { a.openUser(v.AuthorMID, v.Author, "") }
 	}
@@ -267,12 +268,12 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	})
 }
 
-func (a *App) recentSearchVideos() []tabs.VideoSnapshot {
+func (a *App) recentSearchVideos() []media.Video {
 	_ = a.historyVersion.Get()
 	if a.auth.Get().Account.UID != a.historyUID || a.cfg.Get().Player.Incognito {
 		return nil
 	}
-	items := make([]tabs.VideoSnapshot, 0, 6)
+	items := make([]media.Video, 0, 6)
 	for _, v := range a.history {
 		if v.LocalPath != "" && !dev.Enabled() {
 			continue

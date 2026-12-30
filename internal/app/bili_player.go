@@ -6,11 +6,11 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 )
@@ -30,21 +30,6 @@ type commentList struct {
 	order, total int
 	next         bili.CommentCursor
 	loading      bool
-}
-
-func isOnlineVideo(v tabs.VideoSnapshot) bool { return v.IsPGC || onlineID(v) != "" }
-
-func onlineID(v tabs.VideoSnapshot) string {
-	if v.LocalPath != "" {
-		return ""
-	}
-	if v.BVID != "" {
-		return v.BVID
-	}
-	if strings.HasPrefix(v.ID, "BV") {
-		return v.ID
-	}
-	return ""
 }
 
 func (a *App) endPlayback() {
@@ -79,18 +64,31 @@ func (a *App) reloadActive() {
 		return
 	}
 	v := a.video(id)
+	if v.IsOnlineVideo() {
+		a.invalidateVideo(v)
+		if data := a.tabData[id]; data != nil {
+			discussion := data.commentState
+
+			if !data.relatedLoading {
+				data.related.Set(nil)
+			}
+			if list := discussion.comments.Peek(); list != nil && !discussion.commentsBusy() && discussion.replying.Peek() == nil {
+				a.loadComments(discussion, commentList{order: list.order})
+			}
+		}
+	}
 	if page := a.reading.Peek(); page != nil && page.id == id {
+		a.dropWarm(id)
 		a.readVideo(id, v)
 		return
 	}
 	if a.coldID == id {
 		return
 	}
-	if !v.IsLive && !isOnlineVideo(v) {
+	if !v.IsLive && !v.IsOnlineVideo() {
 		return
 	}
 	if !v.IsLive {
-		delete(a.savedVOD, id)
 		a.toast("正在重新加载视频…")
 	}
 	if b := a.live.Peek(); b != nil && b.id == id && b.stream.Peek() != nil && errors.Is(b.stream.Peek().err, player.ErrEngineUnavailable) {
@@ -121,11 +119,14 @@ func (a *App) reloadActive() {
 		a.startPlayback(id, v)
 		return
 	}
+	if !v.IsPGC {
+		a.loadRelated(b, v.OnlineID())
+	}
 	b.recovering = false
 	a.loadPart(b, v.PartIndex, v.PositionSec, b.qn)
 }
 
-func (a *App) startPlayback(id tabs.TabID, v tabs.VideoSnapshot) {
+func (a *App) startPlayback(id tabs.TabID, v media.Video) {
 	a.beginVOD(id, v, nil)
 }
 
@@ -142,19 +143,18 @@ type streamPrefetch struct {
 	cancel context.CancelFunc
 }
 
-func (a *App) beginVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan struct{}) {
+func (a *App) beginVOD(id tabs.TabID, v media.Video, ready <-chan struct{}) {
 	a.beginResolvedVOD(id, v, ready, nil)
 }
 
-func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan struct{}, next *nextLoad) {
+func (a *App) beginResolvedVOD(id tabs.TabID, v media.Video, ready <-chan struct{}, next *nextLoad) {
 	a.endPlayback()
 	a.ctrl.Stop()
 	b := a.reading.Peek()
 	if b.isVOD() && b.id == id && b.vod.detail.Peek() != nil {
 		a.reading.Set(nil)
 	} else {
-		ctx, cancel := context.WithCancel(a.session)
-		b = newPlayback(ctx, cancel, id)
+		b = a.newVideoPlayback(id)
 	}
 	ctx := b.ctx
 	b.vod.ready = ready
@@ -162,13 +162,12 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 		if saved, ok := a.savedPlayback(id, v); ok {
 			next = &nextLoad{vodSnapshot: saved}
 		} else if d := b.vod.detail.Peek(); d != nil {
-			next = &nextLoad{vodSnapshot: vodSnapshot{detail: *d, related: b.vod.related.Peek()}}
+			next = &nextLoad{vodSnapshot: vodSnapshot{detail: *d}}
 			if b.vod.season != nil {
 				next.season = b.vod.season.seasonData
 			}
 		}
 	}
-	delete(a.savedVOD, id)
 	b.vod.skipCloudResume = next != nil && (next.restart || next.cid != 0)
 	a.live.Set(b)
 	if v.IsPGC {
@@ -179,7 +178,7 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 		a.startSeason(b, v)
 		return
 	}
-	client, bvid := a.bili, onlineID(v)
+	client, bvid := a.videoClient(), v.OnlineID()
 	var pre *streamPrefetch
 	if next != nil {
 		pre = &streamPrefetch{next: next}
@@ -201,6 +200,7 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 			return
 		}
 		loaded := b.vod.detail.Peek() != nil
+		a.social.author(d.AuthorMID).remember(d.Author, d.AuthorFace, false)
 		b.vod.detail.Set(&d)
 		if !loaded {
 			a.fetchRelations(b)
@@ -210,8 +210,10 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 		if next != nil && next.tags != nil {
 			b.vod.tags.Set(next.tags)
 		} else {
-			fetchPlayback(a, ctx, func(ctx context.Context) ([]string, error) { return client.FetchVideoTags(ctx, bvid) }, func(tags []string, err error) {
-				if err == nil && b.vod.detail.Peek() == &d && onlineID(a.video(id)) == bvid {
+			fetchPlayback(a, ctx, func(ctx context.Context) ([]string, error) {
+				return client.tags.get(ctx, bvid, func(ctx context.Context) ([]string, error) { return client.FetchVideoTags(ctx, bvid) })
+			}, func(tags []string, err error) {
+				if err == nil && b.vod.detail.Peek() == &d && a.video(id).OnlineID() == bvid {
 					b.vod.tags.Set(tags)
 				}
 			})
@@ -223,11 +225,9 @@ func (a *App) beginResolvedVOD(id tabs.TabID, v tabs.VideoSnapshot, ready <-chan
 	if next != nil {
 		applyDetail(next.detail, nil)
 	} else {
-		fetchPlayback(a, ctx, func(ctx context.Context) (bili.VideoDetail, error) { return client.FetchVideoDetail(ctx, bvid) }, applyDetail)
+		fetchPlayback(a, ctx, func(ctx context.Context) (bili.VideoDetail, error) { return client.detail(ctx, bvid) }, applyDetail)
 	}
-	if next != nil && next.related != nil {
-		b.vod.related.Set(next.related)
-	} else {
+	if r := b.vod.related.Peek(); r == nil || r.err != nil {
 		a.loadRelated(b, bvid)
 	}
 }
@@ -237,9 +237,11 @@ func (a *App) loadRelated(b *playback, bvid string) {
 		return
 	}
 	b.vod.relatedLoading = true
-	client := a.bili
+	client := a.videoClient()
 	b.vod.related.Set(nil)
-	fetchPlayback(a, b.ctx, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) }, func(items []bili.VideoItem, err error) {
+	fetchPlayback(a, b.vod.tabCtx, func(ctx context.Context) ([]bili.VideoItem, error) {
+		return client.related.get(ctx, bvid, func(ctx context.Context) ([]bili.VideoItem, error) { return client.RelatedVideos(ctx, bvid) })
+	}, func(items []bili.VideoItem, err error) {
 		b.vod.relatedLoading = false
 		b.vod.related.Set(&result[bili.VideoItem]{items, err})
 	})
@@ -272,12 +274,12 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	var next *nextLoad
 	if pre != nil && pre.next != nil {
 		next = pre.next
-		if next.cid != 0 && next.cid != cid {
+		if next.cid != 0 && next.cid != cid || next.sourceCID > 0 && next.sourceCID != cid {
 			next = nil
 		}
 		pre = nil
 	}
-	bvid := onlineID(v)
+	bvid := v.OnlineID()
 	if v.CID != 0 && v.CID != cid {
 		a.rememberPosition()
 	}
@@ -300,12 +302,9 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 	b.vod.preview = false
 	a.ctrl.Stop()
 	a.startedTab = ""
-	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) {
-		t.ChargingExclusive = d.ChargingExclusive
-		t.AuthorMID = d.AuthorMID
-		t.BVID, t.AID, t.CID, t.PartIndex = bvid, d.AID, cid, part
-		t.Title, t.Author, t.CoverURL = d.Title, d.Author, d.CoverURL
-		t.PositionSec, t.DurationSec = pos, float64(duration)
+	a.tabs.UpdateVideo(b.id, func(t *media.Video) {
+		applyVideoPart(t, d, part, cid, duration)
+		t.PositionSec = pos
 	})
 	a.refreshOpened(a.video(b.id), v.ID, false)
 	if d.NoTrial {
@@ -315,7 +314,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		b.stream.Set(&streamInfo{err: bili.ErrNoPlayableStream})
 		return
 	}
-	client := a.bili
+	client := a.videoClient()
 	prefs := a.cfg.Peek().Player
 	if qn == 0 {
 		qn = prefs.PreferredQuality
@@ -365,10 +364,8 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 				b.vod.infoLoaded = true
 				b.vod.chapters.Set(info.Chapters)
 				b.vod.subtitles.Set(info.Subtitles)
-				if t := preferredSubtitle(info.Subtitles, a.cfg.Peek().Player.SubtitlePref); t.ID != 0 && b.vod.activeSub.Peek() == 0 && b.vod.cancelImport == nil {
-					a.selectSubtitle(b, t)
-				}
 			}
+			a.restoreSubtitles(b, cid, info.Subtitles)
 			if state := b.vod.season; state != nil && state.info.Status.Progress.EpisodeID == v.EpisodeID && info.LastPlayTimeMS <= 0 {
 				info.LastPlayTimeMS = int64(state.info.Status.Progress.Time) * 1000
 				info.LastPlayCID = cid
@@ -383,7 +380,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		if next != nil && next.info != nil {
 			applyInfo(*next.info, nil)
 		} else {
-			fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayerInfo, error) { return client.FetchPlayerInfo(ctx, bvid, cid) }, applyInfo)
+			fetchPlayback(a, ctx, func(ctx context.Context) (bili.PlayerInfo, error) { return client.playerInfo(ctx, bvid, cid) }, applyInfo)
 		}
 	}
 	ready := b.vod.ready
@@ -472,6 +469,7 @@ func (a *App) loadPartWithPrefetch(b *playback, part int, pos float64, qn int, p
 		if a.cfg.Peek().Player.VideoCacheMB > 0 && !s.Preview && cacheable(src) {
 			entry := a.media.entry(b.id, v.ID)
 			entry.ahead = nil
+			delete(entry.saved, cid)
 			src.Buffer = entry.buffer
 		}
 		if next != nil && next.media != nil {
@@ -603,9 +601,18 @@ func (a *App) fetchSegment(b *playback, seg int) {
 	}
 	ctx, cancel := context.WithCancel(b.vod.dmCtx)
 	b.vod.segments[seg] = cancel
-	client, cid := a.bili, b.vod.dmCID
+	client, cid := a.videoClient(), b.vod.dmCID
+	key := segmentKey{cid, seg}
+	var own []bili.DanmakuItem
+	if e := a.media.entries[a.video(b.id).ID]; e != nil {
+		own = slices.Clone(e.posted[key])
+	}
 	fetchPlayback(a, ctx, func(ctx context.Context) ([]bili.DanmakuItem, error) {
-		return client.FetchDanmaku(ctx, cid, seg)
+		items, err := client.segments.get(ctx, key, func(ctx context.Context) ([]bili.DanmakuItem, error) { return client.FetchDanmaku(ctx, cid, seg) })
+		if err == nil && len(own) > 0 {
+			items, _ = mergeSegment(nil, append(own, items...))
+		}
+		return items, err
 	}, func(items []bili.DanmakuItem, err error) {
 		cancel()
 		if err != nil {
@@ -699,13 +706,13 @@ func mergeSegment(old, added []bili.DanmakuItem) ([]bili.DanmakuItem, bool) {
 	return append(out, old...), false
 }
 
-func (a *App) relatedNext(id tabs.TabID, skip int, automatic bool) (tabs.VideoSnapshot, bool) {
+func (a *App) relatedNext(id tabs.TabID, skip int, automatic bool) (media.Video, bool) {
 	if b := a.live.Get(); b.isVOD() && b.id == id {
 		if r := b.vod.related.Get(); r != nil {
 			for _, item := range r.items {
 				v := snapshot(item)
 				// Recommendations must not reopen a tab that auto-advance skipped.
-				if a.blockedIn(filter.ScopeRelated, v) || automatic && a.tabs.HasVideo(v) {
+				if a.blockedIn(filter.ScopeRelated, v, item.HomeLikePct) || automatic && a.tabs.HasVideo(v) {
 					continue
 				}
 				if skip == 0 {
@@ -715,7 +722,7 @@ func (a *App) relatedNext(id tabs.TabID, skip int, automatic bool) (tabs.VideoSn
 			}
 		}
 	}
-	return tabs.VideoSnapshot{}, false
+	return media.Video{}, false
 }
 
 func cloudResume(info bili.PlayerInfo, cid int64, pos float64, duration int) time.Duration {
@@ -739,7 +746,7 @@ func (a *App) heartbeat(b *playback, flush bool) {
 	pos := a.ctrl.Position.Peek()
 	if a.tabs.PlayingID.Peek() == b.id {
 		b.vod.lastBeat = time.Now()
-		a.tabs.UpdateVideo(b.id, func(v *tabs.VideoSnapshot) { v.PositionSec = pos.Seconds() })
+		a.tabs.UpdateVideo(b.id, func(v *media.Video) { v.PositionSec = pos.Seconds() })
 		if a.scheduleSessionSave != nil {
 			a.scheduleSessionSave()
 		}

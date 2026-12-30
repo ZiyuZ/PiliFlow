@@ -43,9 +43,10 @@ func (a *App) fetchRelations(b *playback) {
 	if d == nil || !a.auth.Peek().IsSignedIn() {
 		return
 	}
-	client, bvid := a.bili, onlineID(a.video(b.id))
+	client, bvid := a.bili, a.video(b.id).OnlineID()
 	mid := d.AuthorMID
-	version := a.followVersion[mid]
+	author := a.social.author(mid)
+	version := author.version
 	b.vod.relationGen++
 	gen := b.vod.relationGen
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (bili.VideoRelation, error) {
@@ -58,9 +59,7 @@ func (a *App) fetchRelations(b *playback) {
 			b.vod.relation.Set(r)
 		}
 		// Following and video actions have independent optimistic updates.
-		if mid > 0 && version == a.followVersion[mid] && !a.followPending[mid] {
-			b.followed.Set(r.Followed)
-		}
+		author.acceptFollow(version, r.Followed)
 	})
 }
 
@@ -69,50 +68,39 @@ func (a *App) fetchFollow(b *playback, mid int64) {
 	if mid <= 0 {
 		return
 	}
-	version := a.followVersion[mid]
+	author := a.social.author(mid)
+	version := author.version
 	fetchPlayback(a, b.ctx, func(ctx context.Context) (bool, error) { return client.FetchFollowState(ctx, mid) }, func(f bool, err error) {
-		if err == nil && version == a.followVersion[mid] && !a.followPending[mid] {
-			b.followed.Set(f)
+		if err == nil {
+			author.acceptFollow(version, f)
 		}
 	})
 }
 
-func (a *App) followButton(mid int64, state *ui.Signal[bool]) {
+func (a *App) followButton(mid int64) {
 	if mid <= 0 {
 		return
 	}
+	author := a.social.author(mid)
+	state := author.followed
 	toggle := func() {
-		if !a.requireLogin() || a.followPending[mid] {
+		if !a.requireLogin() || author.pending {
 			return
 		}
 		old := state.Peek()
-		apply := func(v bool) {
-			state.Set(v)
-			if s := a.social.followed[mid]; s != nil {
-				s.Set(v)
-			}
-			for _, u := range a.users {
-				if u.mid == mid {
-					u.followed.Set(v)
-				}
-			}
-			if b := a.live.Peek(); b != nil && (b.isVOD() && b.vod.detail.Peek() != nil && b.vod.detail.Peek().AuthorMID == mid || b.isLive() && b.live.room.Peek().UID == mid) {
-				b.followed.Set(v)
-			}
-		}
-		a.bumpFollowVersion(mid)
-		a.followPending[mid] = true
-		apply(!old)
+		author.version++
+		author.pending = true
+		state.Set(!old)
 		client := a.bili
 		fetchPlayback(a, a.session, func(ctx context.Context) (bool, error) { return !old, client.SetFollow(ctx, mid, !old) }, func(v bool, err error) {
-			delete(a.followPending, mid)
-			a.bumpFollowVersion(mid)
+			author.pending = false
+			author.version++
 			if err != nil {
-				apply(old)
+				state.Set(old)
 				a.writeError(err)
 				return
 			}
-			apply(v)
+			state.Set(v)
 		})
 	}
 	ui.DynamicOn(state.Get, func(on bool) {
@@ -207,13 +195,23 @@ func (a *App) changeRelation(b *playback, write func(context.Context, bili.Video
 }
 
 func (a *App) interactionBar(b *playback, d *bili.VideoDetail, p theme.Palette) {
-	client, bvid := a.bili, ui.Untrack(func() string { return onlineID(a.video(b.id)) })
+	client, bvid := a.bili, ui.Untrack(func() string { return a.video(b.id).OnlineID() })
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(8, 10), s.Radius(theme.RadiusMD), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
-		ui.ButtonBase().Label(d.Author).OnClick(func() { a.openUser(d.AuthorMID, d.Author, d.AuthorFace) }).Style(theme.HoverMotion(), s.Grow(1), s.MinWidth(0), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() {
-			w.Avatar(p, d.AuthorFace, d.Author, 34)
-			ui.Text(d.Author).Style(theme.Body, s.FontWeight(600), s.MinWidth(0), s.MaxLines(1))
+		u := a.social.author(d.AuthorMID)
+		ui.DynamicOn(u.profile.Get, func(profile authorProfile) {
+			if profile.name == "" {
+				profile.name = d.Author
+			}
+			if profile.face == "" {
+				profile.face = d.AuthorFace
+			}
+			ui.ButtonBase().Label(profile.name).OnClick(func() { a.openUser(d.AuthorMID, profile.name, profile.face) }).Style(theme.HoverMotion(), s.Grow(1), s.MinWidth(0), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(p.Accent))).Children(func() {
+				w.Avatar(p, profile.face, profile.name, 34)
+				ui.Text(profile.name).Style(theme.Body, s.FontWeight(600), s.MinWidth(0), s.MaxLines(1))
+			})
+
 		})
-		a.followButton(d.AuthorMID, b.followed)
+		a.followButton(d.AuthorMID)
 	})
 	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(6), s.Padding(4), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(theme.RadiusMD)).Children(func() {
 		button := func(icon *ui.SVG, label, text string, on func(bili.VideoRelation) bool) ui.Element {

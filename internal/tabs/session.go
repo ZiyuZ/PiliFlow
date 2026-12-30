@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 )
 
@@ -36,10 +37,10 @@ func (m *Manager) ExportSessionOptions(incognito bool) store.SessionSnapshot {
 		item := store.SessionTab{ID: string(t.ID), Kind: string(t.Kind), Title: t.Title}
 		if v := t.Video; v != nil {
 			item.AudioOnly = t.AudioOnly
-			item.Video = &store.SessionVideo{SeasonID: v.SeasonID, EpisodeID: v.EpisodeID, ID: v.ID, BVID: v.BVID, CID: v.CID, Author: v.Author, AuthorMID: v.AuthorMID, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: string(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
-			if !strings.Contains(v.LocalPath, "://") {
-				item.Video.LocalPath = v.LocalPath
-			}
+			saved := store.NewSavedVideo(*v)
+			saved.CoverURL = bili.AllowedMediaURL(saved.CoverURL)
+			saved.Title = "" // Already stored by SessionTab.
+			item.Video = &store.SessionVideo{SavedVideo: saved, DrawerOpen: t.Drawer.Open, DrawerTab: string(t.Drawer.Page), IsLive: v.IsLive}
 		}
 		if u := t.User; u != nil {
 			item.User = &store.SessionUser{MID: u.MID, Name: u.Name, Face: u.Face, Sign: u.Sign, Sort: u.Sort}
@@ -71,10 +72,12 @@ func (m *Manager) RestoreSession(s store.SessionSnapshot) {
 			if v == nil {
 				continue
 			}
-			t.Video = &VideoSnapshot{IsPGC: v.EpisodeID > 0 || v.SeasonID > 0, SeasonID: v.SeasonID, EpisodeID: v.EpisodeID, ID: v.ID, BVID: v.BVID, CID: v.CID, Title: item.Title, Author: v.Author, AuthorMID: v.AuthorMID, LocalPath: v.LocalPath, PositionSec: v.PositionSec, PartIndex: v.PartIndex, DrawerOpen: v.DrawerOpen, DrawerTab: DrawerTab(v.DrawerTab), IsLive: v.IsLive, RoomID: v.RoomID}
-			if strings.Contains(t.Video.LocalPath, "://") {
-				t.Video.LocalPath = ""
-			}
+			t.Drawer = DrawerState{Open: v.DrawerOpen, Page: DrawerTab(v.DrawerTab)}
+			video := v.Video()
+			video.Title = item.Title
+			video.IsLive = v.IsLive || video.IsLive
+			video.CoverURL = bili.AllowedMediaURL(video.CoverURL)
+			t.Video = &video
 			if matchingVideo(list, *t.Video) != "" {
 				continue
 			}

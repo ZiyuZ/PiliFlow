@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
@@ -30,23 +30,23 @@ func (a *App) bookmarkVideo(key string) store.SavedVideo {
 	if item, ok := a.bookmarkVideos[key]; ok {
 		return item
 	}
-	_, media, _ := strings.Cut(key, "/")
-	i := strings.LastIndexByte(media, '/')
+	_, target, _ := strings.Cut(key, "/")
+	i := strings.LastIndexByte(target, '/')
 	if i <= 0 {
 		return store.SavedVideo{}
 	}
-	part, _ := strconv.Atoi(media[i+1:])
-	id := media[:i]
+	part, _ := strconv.Atoi(target[i+1:])
+	id := target[:i]
 	if filepath.IsAbs(id) {
-		return savedVideo(localVideo(id))
+		return store.NewSavedVideo(localVideo(id))
 	}
 	if i := queueIndex(a.history, id); i >= 0 && a.history[i].PartIndex == part {
-		return savedVideo(a.history[i])
+		return store.NewSavedVideo(a.history[i])
 	}
 	if t, ok := bili.ParseLink(id); ok && (t.EpisodeID > 0 || t.SeasonID > 0) {
-		return savedVideo(seasonSnapshot(t.SeasonID, t.EpisodeID, id))
+		return store.NewSavedVideo(seasonSnapshot(t.SeasonID, t.EpisodeID, id))
 	}
-	return savedVideo(tabs.VideoSnapshot{ID: id, BVID: id, Title: id, PartIndex: part})
+	return store.NewSavedVideo(media.Video{Identity: media.Identity{ID: id, BVID: id, PartIndex: part}, Metadata: media.Metadata{Title: id}})
 }
 
 func (a *App) bookmarksPage(p theme.Palette, scroll *ui.ScrollState) {
@@ -139,7 +139,7 @@ func (a *App) bookmarksPage(p theme.Palette, scroll *ui.ScrollState) {
 }
 
 func (a *App) bookmarkItem(p theme.Palette, e bookmarkRow) {
-	v, m := savedSnapshot(e.video), e.mark
+	v, m := e.video.Video(), e.mark
 	at := stamp(time.Duration(m.Second) * time.Second)
 	c := card(v)
 	meta := v.Author
@@ -160,7 +160,7 @@ func (a *App) bookmarkItem(p theme.Palette, e bookmarkRow) {
 			if a.playIntent[id] == finished {
 				a.playIntent[id] = stayPaused
 			}
-			a.tabs.UpdateVideo(id, func(x *tabs.VideoSnapshot) { x.PositionSec = float64(m.Second) })
+			a.tabs.UpdateVideo(id, func(x *media.Video) { x.PositionSec = float64(m.Second) })
 			a.focusTab(id, true)
 			if a.tabs.PlayingID.Peek() == id && a.coldID != id {
 				a.seek(time.Duration(m.Second) * time.Second)

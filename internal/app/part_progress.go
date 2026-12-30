@@ -1,17 +1,18 @@
 package app
 
 import (
+	"iter"
+	"time"
+
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"iter"
-	"time"
 )
 
-func (a *App) recordPart(v tabs.VideoSnapshot) {
+func (a *App) recordPart(v media.Video) {
 	b := a.live.Peek()
 	if !b.isVOD() || v.CID <= 0 || v.BVID == "" || v.DurationSec <= 0 || v.IsPGC {
 		return
@@ -25,37 +26,25 @@ func (a *App) recordPart(v tabs.VideoSnapshot) {
 	}
 	a.parts[v.CID] = store.PartProgress{BVID: v.BVID, Position: v.PositionSec, Duration: v.DurationSec, Updated: time.Now().UnixMilli()}
 }
-func (a *App) partResume(cid int64) float64 {
-	if a.cfg.Peek().Player.Incognito || !a.cfg.Peek().Player.AutoResume {
+func (a *App) partResume(v media.Video) float64 {
+	if !a.cfg.Peek().Player.AutoResume {
 		return 0
 	}
-	r := a.parts[cid]
-	if r.Position >= r.Duration-1 {
+	r := a.progressFor(v, a.historyUID, 0, 0)
+	if r.fraction >= 1 {
 		return 0
 	}
-	return r.Position
+	return max(0, r.position)
 }
 
-func (a *App) partBadge(p theme.Palette, v tabs.VideoSnapshot) {
-	bar := a.historyBar(v, 0, 0)
+func (a *App) partBadge(p theme.Palette, v media.Video) {
 	ui.DynamicOn(func() string {
-		if a.cfg.Get().Player.Incognito {
-			return ""
-		}
-		fraction := bar()
-		if r, ok := a.parts[v.CID]; ok {
-			if r.Position >= r.Duration-1 {
-				return "已看完"
-			}
-			if r.Position > 0 {
-				return stamp(seconds(r.Position))
-			}
-		}
-		if fraction >= 1 {
+		r := a.progressFor(v, a.historyUID, 0, 0)
+		if r.fraction >= 1 {
 			return "已看完"
 		}
-		if fraction > 0 {
-			return stamp(seconds(float64(fraction) * v.DurationSec))
+		if r.position > 0 {
+			return stamp(seconds(r.position))
 		}
 		return ""
 	}, func(label string) {

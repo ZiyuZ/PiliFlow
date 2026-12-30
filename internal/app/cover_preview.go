@@ -4,15 +4,15 @@ import (
 	"context"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // The hover owns a silent player, separate from tabs, history and heartbeats.
-func (a *App) coverPreview(v tabs.VideoSnapshot, dynamic bool, action *cardAction) func(*ui.Signal[float32]) {
+func (a *App) coverPreview(v media.Video, dynamic bool, action *cardAction) func(*ui.Signal[float32]) {
 	if a.bili == nil || v.IsLive && v.RoomID <= 0 || !v.IsLive && v.BVID == "" {
 		return nil
 	}
@@ -128,12 +128,12 @@ func playCoverSegments(p *ui.VideoPlayer, pointer *ui.Signal[float32], action *c
 	})
 }
 
-func (a *App) loadCoverClip(ctx context.Context, v tabs.VideoSnapshot, show func(ui.VideoEngine)) {
+func (a *App) loadCoverClip(ctx context.Context, v media.Video, show func(ui.VideoEngine)) {
 	create := a.ctrl.PreviewFactory()
 	if create == nil {
 		return
 	}
-	client, post, routes := a.bili, a.post, a.routes()
+	client, post, routes := a.videoClient(), a.post, a.routes()
 	a.finish(func() {
 		var src player.MediaSource
 		if v.IsLive {
@@ -144,7 +144,7 @@ func (a *App) loadCoverClip(ctx context.Context, v tabs.VideoSnapshot, show func
 			src = player.MediaSource{Kind: player.KindLive, PathOrURL: st.URLs[0], Headers: st.Headers}
 		} else {
 			if v.CID <= 0 {
-				detail, err := client.FetchVideoDetail(ctx, v.BVID)
+				detail, err := client.detail(ctx, v.BVID)
 				if err != nil || detail.CID <= 0 || detail.NoTrial {
 					return
 				}

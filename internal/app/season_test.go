@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 )
 
 type seasonTransport struct{}
@@ -26,7 +26,7 @@ func (seasonTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestSeasonPlaybackAndStaleSession(t *testing.T) {
 	a, b, post := playbackWithClient(t, bili.NewClientWithTransport(seasonTransport{}))
 	v := seasonSnapshot(9, 0, "")
-	a.tabs.UpdateVideo(b.id, func(t *tabs.VideoSnapshot) { *t = v })
+	a.tabs.UpdateVideo(b.id, func(t *media.Video) { *t = v })
 	a.tabs.SetPlaying(b.id)
 	a.startPlayback(b.id, v)
 	stale := awaitDispatch(t, post)

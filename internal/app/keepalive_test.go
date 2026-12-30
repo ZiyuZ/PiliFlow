@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -64,7 +65,7 @@ func testOnlineColdSlotReady(t *testing.T, failFirst bool) {
 	client.SetCookies(bili.AuthCookies{Buvid3: "3", Buvid4: "4", BNut: "1"})
 	a.SetBili(client, func(fn func()) { dispatch <- fn })
 	defer a.stopSession()
-	a.open(tabs.VideoSnapshot{ID: "BV1", BVID: "BV1"}, true)
+	a.open(media.Video{Identity: media.Identity{ID: "BV1", BVID: "BV1"}}, true)
 	wait := func() *playback {
 		t.Helper()
 		b := a.live.Peek()
@@ -105,7 +106,7 @@ func TestColdSlotDiscardAfterTabChange(t *testing.T) {
 	defer a.endLifetime()
 	a.post = func(fn func()) { dispatch <- fn }
 	open := func(name string) func() {
-		a.open(tabs.VideoSnapshot{ID: name, LocalPath: name}, true)
+		a.open(media.Video{Identity: media.Identity{ID: name, LocalPath: name}}, true)
 		select {
 		case f := <-dispatch:
 			return f
@@ -132,7 +133,7 @@ func TestKeepAliveBrowse(t *testing.T) {
 			return player.NewPoolBackend(3, func() player.Backend { return audioSpy{player.NewMockBackend(), &enabled} })
 		})
 		defer a.ctrl.Close()
-		a.open(tabs.VideoSnapshot{ID: "local", LocalPath: "sample", DurationSec: 60}, true)
+		a.open(media.Video{Identity: media.Identity{ID: "local", LocalPath: "sample"}, Metadata: media.Metadata{DurationSec: 60}}, true)
 		id := a.tabs.PlayingID.Peek()
 		a.ctrl.Seek(12 * time.Second)
 		a.jump(tabs.SectionSettings)
@@ -164,7 +165,7 @@ func TestEndedVideoStaysStoppedOnReturn(t *testing.T) {
 		pool := player.NewPoolBackend(slots, nil)
 		a := New(cfg, "", tabs.NewManager(), func() player.Backend { return pool })
 		defer a.ctrl.Close()
-		video := tabs.VideoSnapshot{ID: "finished", LocalPath: "sample", DurationSec: 60}
+		video := media.Video{Identity: media.Identity{ID: "finished", LocalPath: "sample"}, Metadata: media.Metadata{DurationSec: 60}}
 		a.open(video, true)
 		id := a.tabs.PlayingID.Peek()
 		pool.Engine().Play() // No video widget is mounted in this test.
@@ -177,7 +178,7 @@ func TestEndedVideoStaysStoppedOnReturn(t *testing.T) {
 		if a.ctrl.Status.Peek() != player.Ended || a.ctrl.Position.Peek() != time.Minute {
 			t.Fatal("browse return replayed video")
 		}
-		a.open(tabs.VideoSnapshot{ID: "other", LocalPath: "other", DurationSec: 60}, true)
+		a.open(media.Video{Identity: media.Identity{ID: "other", LocalPath: "other"}, Metadata: media.Metadata{DurationSec: 60}}, true)
 		a.activate(id)
 		if st := a.ctrl.Status.Peek(); (st != player.Ended && st != player.Paused) || a.ctrl.Position.Peek() != time.Minute {
 			t.Fatal("tab return replayed video", slots, st, a.ctrl.Position.Peek())

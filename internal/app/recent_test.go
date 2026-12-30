@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/egoist/mygo/ui"
@@ -17,7 +18,7 @@ func TestRecentProgressAfterRestart(t *testing.T) {
 	defer a.ctrl.Close()
 	flush := a.AttachSessionPersistence(path, "home")
 	defer flush()
-	v := tabs.VideoSnapshot{ID: "BV1", BVID: "BV1", CID: 21, PartIndex: 2, Title: "半途", DurationSec: 120, CoverURL: "https://i0.hdslb.com/a.jpg?token=temporary"}
+	v := media.Video{Identity: media.Identity{ID: "BV1", BVID: "BV1", CID: 21, PartIndex: 2}, Metadata: media.Metadata{Title: "半途", DurationSec: 120, CoverURL: "https://i0.hdslb.com/a.jpg?token=temporary"}}
 	a.open(v, true)
 	a.userPause()
 	ui.Flush()
@@ -47,7 +48,7 @@ func TestRecentProgressPrivacyAndRemoval(t *testing.T) {
 	defer flush()
 	a.selectHistoryOwner("22")
 	a.auth.Set(AuthSnapshot{Status: AuthSignedIn, Account: accountInfo{UID: "22"}})
-	v := tabs.VideoSnapshot{ID: "BV1", BVID: "BV1", DurationSec: 120}
+	v := media.Video{Identity: media.Identity{ID: "BV1", BVID: "BV1"}, Metadata: media.Metadata{DurationSec: 120}}
 	a.open(v, true)
 	a.userPause()
 	a.seek(60 * time.Second)
@@ -88,9 +89,9 @@ func TestRecentFinalWriteUsesClosedSnapshot(t *testing.T) {
 	defer a.ctrl.Close()
 	var write func()
 	finish := a.AttachLoadedSession(path, "home", store.SessionSnapshot{}, func(job func()) { write = job })
-	a.recordVideo(tabs.VideoSnapshot{ID: "file", LocalPath: "private.mp4", DurationSec: 90, PositionSec: 60})
-	a.recordVideo(tabs.VideoSnapshot{ID: "room", BVID: "BVlive", IsLive: true, DurationSec: 90, PositionSec: 60})
-	a.open(tabs.VideoSnapshot{ID: "BV1", BVID: "BV1", DurationSec: 90}, true)
+	a.recordVideo(media.Video{Identity: media.Identity{ID: "file", LocalPath: "private.mp4"}, Metadata: media.Metadata{DurationSec: 90}, Progress: media.Progress{PositionSec: 60}})
+	a.recordVideo(media.Video{Identity: media.Identity{ID: "room", BVID: "BVlive", IsLive: true}, Metadata: media.Metadata{DurationSec: 90}, Progress: media.Progress{PositionSec: 60}})
+	a.open(media.Video{Identity: media.Identity{ID: "BV1", BVID: "BV1"}, Metadata: media.Metadata{DurationSec: 90}}, true)
 	a.ctrl.Seek(a.ctrl.Duration.Peek())
 	finish()
 	if write == nil {

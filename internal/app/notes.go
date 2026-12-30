@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -38,7 +39,7 @@ func (a *App) changeBookmark(id tabs.TabID, key string, sec int, note string, re
 	a.writeBookmark(key, a.video(id), sec, note, remove)
 }
 
-func (a *App) writeBookmark(key string, v tabs.VideoSnapshot, sec int, note string, remove bool) {
+func (a *App) writeBookmark(key string, v media.Video, sec int, note string, remove bool) {
 	auth := a.auth.Peek()
 	if a.cfg.Peek().Player.Incognito || auth.IsBooting() || !strings.HasPrefix(key, auth.Account.UID+"/") {
 		return
@@ -66,7 +67,7 @@ func (a *App) writeBookmark(key string, v tabs.VideoSnapshot, sec int, note stri
 		delete(all, key)
 	} else {
 		all[key] = rows
-		videos[key] = savedVideo(v)
+		videos[key] = store.NewSavedVideo(v)
 	}
 	a.bookmarkVideos = videos
 	a.bookmarks.Set(all)
@@ -107,16 +108,14 @@ func (a *App) bookmarkUnavailable(id tabs.TabID) string {
 
 func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 	mode := func() int {
-		if a.video(id).DrawerTab == tabs.DrawerTabTranscript {
+		if a.tabs.Drawer(id).Page == tabs.DrawerTabTranscript {
 			return 1
 		}
 		return 0
 	}
 	if a.video(id).LocalPath == "" {
 		drawerSelector(p, "书签与字幕", []string{"时间书签", "字幕全文"}, mode, func(i int) {
-			a.tabs.UpdateVideo(id, func(v *tabs.VideoSnapshot) {
-				v.DrawerTab = []tabs.DrawerTab{tabs.DrawerTabMarks, tabs.DrawerTabTranscript}[i]
-			})
+			a.tabs.SetDrawer(id, a.tabs.Drawer(id).Open, []tabs.DrawerTab{tabs.DrawerTabMarks, tabs.DrawerTabTranscript}[i])
 		}, nil)
 	}
 	ui.DynamicOn(mode, func(i int) {

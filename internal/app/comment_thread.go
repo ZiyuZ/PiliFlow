@@ -11,7 +11,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
-	"github.com/ZiyuZ/PiliFlow/internal/tabs"
+	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	s "github.com/egoist/mygo/style"
@@ -49,7 +49,7 @@ func (a *App) thread(b *commentState) commentThread {
 	if v.isVOD() && v.vod.commentState == b {
 		seek = func(at time.Duration) { a.seekTab(v.id, at) }
 		duration = a.tabDuration(v)
-		item := ui.Untrack(func() tabs.VideoSnapshot { return a.video(v.id) })
+		item := ui.Untrack(func() media.Video { return a.video(v.id) })
 		if item.BVID != "" && !item.IsPGC {
 			base = videoLink(item, -1)
 		}
