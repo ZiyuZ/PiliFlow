@@ -39,8 +39,7 @@ func (a *App) railSettings(p theme.Palette) {
 			ui.Row().Style(s.Wrap(true), s.Gap(12), s.PaddingTop(6)).Children(func() {
 				for i, name := range messageKinds {
 					enabled := func() bool { return !a.cfg.Get().Navigation.OmitMessages[i] }
-					on := ui.NewSignal(ui.Untrack(enabled))
-					ui.Watch(enabled, func(v, _ bool) { on.Set(v) })
+					on := w.ControlValue(enabled)
 					ui.Checkbox(on, name).OnChange(func() { a.change(func(c *store.Config) { c.Navigation.OmitMessages[i] = !on.Peek() }) })
 				}
 			})
@@ -82,28 +81,25 @@ func (a *App) railEditor(p theme.Palette) {
 				ui.Text(info.title).Style(theme.Body, s.TextColor(p.Text))
 			})
 			column(60, func() {
-				w.IconButton(w.ChevronUp, "上移"+info.title, func() {
-					i := r.Index()
-					move([]int{i}, i-1)
-				}, s.Size(30)).Disabled(func() bool { return r.Index() == 0 })
-				w.IconButton(w.ChevronDown, "下移"+info.title, func() {
-					i := r.Index()
-					move([]int{i}, i+2)
-				}, s.Size(30)).Disabled(func() bool { return r.Index() == len(defaultRail)-1 })
+				w.ReorderButtons("上移"+info.title, "下移"+info.title, r.Index, len(defaultRail), 30, func(from, to int) {
+					// MoveItems expects the insertion point before removal.
+					if to > from {
+						to++
+					}
+					move([]int{from}, to)
+				})
 			})
 			column(76, func() {
 				if field := railBadges[sec]; field != nil {
 					read := func() bool { nav := a.cfg.Get().Navigation; return *field(&nav) }
-					on := ui.NewSignal(ui.Untrack(read))
-					ui.Watch(read, func(value, _ bool) { on.Set(value) })
+					on := w.ControlValue(read)
 					ui.Checkbox(on, "").Label(info.title + "数字角标").Disabled(func() bool { return !visible() }).OnChange(func() {
 						a.change(func(c *store.Config) { *field(&c.Navigation) = on.Peek() })
 					})
 				}
 			})
 			column(52, func() {
-				on := ui.NewSignal(ui.Untrack(visible))
-				ui.Watch(visible, func(value, _ bool) { on.Set(value) })
+				on := w.ControlValue(visible)
 				sw := ui.Switch(on, "").Label("显示" + info.title)
 				if sec == tabs.SectionHome {
 					sw.Disabled(true).Tooltip("首页始终显示")

@@ -112,8 +112,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 					})
 					toggle("性能模式", "关闭玻璃、环境光和复杂动效，减少后台视频占用并降低渲染开销", func(c *store.Config) *bool { return &c.Appearance.LiteMode })
 					managed("减少动效", "减少位移和缩放，只保留短暂淡入淡出", func(disabled bool) {
-						on := ui.NewSignal(disabled || a.cfg.Peek().Appearance.ReduceMotion)
-						ui.Watch(func() bool { return a.cfg.Get().Appearance.ReduceMotion }, func(v, _ bool) { on.Set(disabled || v) })
+						on := w.ControlValue(func() bool { return disabled || a.cfg.Get().Appearance.ReduceMotion })
 						ui.Switch(on, "").Label("减少动效").OnChange(func() {
 							if !disabled {
 								a.change(func(c *store.Config) { c.Appearance.ReduceMotion = on.Peek() })
@@ -164,8 +163,7 @@ func (a *App) settingsContent(p theme.Palette, pages []section) {
 				})
 			case 1:
 				group("启动与会话", func() {
-					restore := ui.NewSignal(a.cfg.Peek().Navigation.StartupPage == "restore")
-					ui.Watch(func() bool { return a.cfg.Get().Navigation.StartupPage == "restore" }, func(v, _ bool) { restore.Set(v) })
+					restore := w.ControlValue(func() bool { return a.cfg.Get().Navigation.StartupPage == "restore" })
 					a.settingRow("启动时恢复上次会话", "恢复标签页和观看进度，视频保持暂停。无痕模式不保存标签页。", func() {
 						ui.Switch(restore, "").Label("启动时恢复上次会话").OnChange(func() {
 							a.change(func(c *store.Config) {
@@ -520,13 +518,7 @@ func settingOptions[T comparable](a *App, p theme.Palette, title string, names [
 		w.SegmentedControl(p, names, index, choose, float32(width)).Label(title)
 		return
 	}
-	selected := ui.NewSignal(names[ui.Untrack(index)])
-	ui.Watch(index, func(i, _ int) { selected.Set(names[i]) })
-	w.Select(selected, names).Label(title).Style(s.Width(158)).OnChange(func() {
-		if i := slices.Index(names, selected.Peek()); i >= 0 {
-			choose(i)
-		}
-	})
+	w.SelectIndex(title, names, index, choose).Style(s.Width(158))
 }
 func intSlider(a *App, p theme.Palette, title, desc string, opts w.SliderInputOptions, field func(*store.Config) *int) {
 	opts.Label = title
@@ -603,9 +595,7 @@ func (a *App) addDanmakuRule(value string, regex bool) error {
 
 func (a *App) settingsToggle(title, desc string, field func(*store.Config) *bool) {
 	a.settingRow(title, desc, func() {
-		cfg := a.cfg.Peek()
-		on := ui.NewSignal(*field(&cfg))
-		ui.Watch(func() bool { c := a.cfg.Get(); return *field(&c) }, func(v, _ bool) { on.Set(v) })
+		on := w.ControlValue(func() bool { cfg := a.cfg.Get(); return *field(&cfg) })
 		ui.Switch(on, "").Label(title).OnChange(func() { a.change(func(c *store.Config) { *field(c) = on.Peek() }) })
 	})
 }

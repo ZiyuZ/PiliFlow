@@ -90,14 +90,25 @@ func DialogTitle(title, closeLabel string, close func(), actions func()) {
 	})
 }
 
+// DialogActions keeps the primary action at the right edge. Optional secondary
+// actions such as resetting a rule stay separate from cancel and submit.
+func DialogActions(cancel func(), leading, primary func()) {
+	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+		if leading != nil {
+			leading()
+		}
+		ui.Spacer()
+		ui.Button("取消").OnClick(cancel)
+		primary()
+	})
+}
+
 func ConfirmDialog(p theme.Palette, title, body string, run func()) func() {
 	open := ui.NewSignal(false)
 	DialogFrame(p, open, title, 370, 16, func(panel ui.Element, p theme.Palette) {
 		ui.Text(title).Style(theme.SectionTitle, s.TextColor(p.Text))
 		ui.Text(body).Style(theme.Body, s.TextColor(p.TextSecondary))
-		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			ui.Spacer()
-			ui.Button("取消").OnClick(func() { open.Set(false) })
+		DialogActions(func() { open.Set(false) }, nil, func() {
 			ui.PrimaryButton(title).Style(s.Background(p.DangerFill), s.TextColor(p.OverlayText), s.Hover(s.Background(p.DangerHover))).OnClick(func() { open.Set(false); run() })
 		})
 	})

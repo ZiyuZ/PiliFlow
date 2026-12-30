@@ -92,10 +92,7 @@ func (a *App) folderRuleDialog(p theme.Palette) func(bili.FavFolder) {
 		ui.TextInput(keywords).Label("标题关键词").Placeholder("标题包含的关键词").Style(s.Width(s.Fill))
 		ui.Text("同一栏用逗号分隔，符合任意一项即可。两栏都填写时，视频须同时符合两栏条件。").Style(theme.Caption, s.TextColor(p.TextMuted), s.Width(s.Fill))
 		ui.Checkbox(triple, "三连时将新收藏的视频自动加入此收藏夹")
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Button("清除规则").OnClick(func() { a.clearFolderRule(folder.ID); close() })
-			ui.Spacer()
-			ui.Button("取消").OnClick(close)
+		w.DialogActions(close, func() { ui.Button("清除规则").OnClick(func() { a.clearFolderRule(folder.ID); close() }) }, func() {
 			ui.PrimaryButton("保存").OnClick(func() {
 				rule.Authors, rule.Keywords, rule.Triple = strings.TrimSpace(authors.Peek()), strings.TrimSpace(keywords.Peek()), triple.Peek()
 				a.setFolderRule(rule)
@@ -130,9 +127,7 @@ func (a *App) organizeFolderDialog(p theme.Palette) func(*feedData) {
 				ui.Text(fmt.Sprintf("%s · %s · %d 条", job.folder.Title, privacy, len(job.aids))).Style(theme.Body, s.Height(32), s.MaxLines(1))
 			}
 		})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Spacer()
-			ui.Button("取消").OnClick(close)
+		w.DialogActions(close, nil, func() {
 			ui.PrimaryButton("确认复制").Disabled(a.libraryBusy.Get).OnClick(func() {
 				if uid != a.auth.Peek().Account.UID {
 					close()

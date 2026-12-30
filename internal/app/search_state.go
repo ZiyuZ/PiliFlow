@@ -211,26 +211,13 @@ func searchFilters(p theme.Palette, options bili.SearchOptions, width func() flo
 			w.SegmentedChoice(p, labels, ui.NewSignal(order), choose, 400)
 			return
 		}
-		sig := ui.NewSignal(labels[order])
-		w.Select(sig, labels).Label("排序方式").Style(s.Width(120)).OnChange(func() { choose(slices.Index(labels, sig.Peek())) })
+		w.SelectIndex("排序方式", labels, func() int { return order }, choose).Style(s.Width(120))
 	})
 	durations := []string{"全部时长", "10 分钟以内", "10–30 分钟", "30–60 分钟", "60 分钟以上"}
-	duration := ui.NewSignal(durations[options.Duration])
-	w.Select(duration, durations).Label("时长筛选").Style(s.Width(136)).OnChange(func() {
-		opts := options
-		opts.Duration = slices.Index(durations, duration.Peek())
-		apply(opts)
-	})
+	w.SelectIndex("时长筛选", durations, func() int { return options.Duration }, func(i int) { opts := options; opts.Duration = i; apply(opts) }).Style(s.Width(136))
 	regions := append([]string{"全部分区"}, slices.Sorted(maps.Keys(bili.RegionIDs))...)
-	current := regions[0]
-	for _, r := range regions {
-		if bili.RegionIDs[r] == options.TID {
-			current = r
-			break
-		}
-	}
-	region := ui.NewSignal(current)
-	w.Select(region, regions).Label("分区筛选").Style(s.Width(118)).OnChange(func() { opts := options; opts.TID = bili.RegionIDs[region.Peek()]; apply(opts) })
+	current := max(0, slices.IndexFunc(regions, func(r string) bool { return bili.RegionIDs[r] == options.TID }))
+	w.SelectIndex("分区筛选", regions, func() int { return current }, func(i int) { opts := options; opts.TID = bili.RegionIDs[regions[i]]; apply(opts) }).Style(s.Width(118))
 }
 
 func (a *App) userResults(p theme.Palette, f *feed, d *feedData, width func() float32, retry func(), layout w.GridLayout) {

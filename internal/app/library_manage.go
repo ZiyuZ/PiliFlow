@@ -331,9 +331,7 @@ func (a *App) folderActions(p theme.Palette, scroll *ui.ScrollState) {
 		ui.TextInput(title).Label("收藏夹名称").Placeholder("收藏夹名称").AutoFocus().Style(s.Width(s.Fill))
 		ui.TextInput(intro).Label("简介").Placeholder("简介（选填）").Style(s.Width(s.Fill))
 		ui.Switch(private, "私密收藏夹")
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Spacer()
-			ui.Button("取消").OnClick(func() { open.Set(false) })
+		w.DialogActions(func() { open.Set(false) }, nil, func() {
 			ui.PrimaryButton(action).OnClick(func() {
 				if strings.TrimSpace(title.Peek()) != "" && !a.libraryBusy.Peek() {
 					open.Set(false)

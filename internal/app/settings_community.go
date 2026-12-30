@@ -62,8 +62,7 @@ func (a *App) communityOptions(p theme.Palette) {
 						ui.Box().Style(s.Size(10), s.Radius(theme.RadiusPill), s.Background(communityKinds[id].color))
 					}
 					ui.Text(label).Style(theme.Body, s.Grow(1), s.TextColor(p.Text))
-					on := ui.NewSignal(ui.Untrack(read))
-					ui.Watch(read, func(v, _ bool) { on.Set(v) })
+					on := w.ControlValue(read)
 					ui.Switch(on, "").Label(label).OnChange(func() { a.change(func(c *store.Config) { write(&c.Player, on.Peek()) }) })
 				})
 			}

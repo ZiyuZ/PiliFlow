@@ -81,8 +81,7 @@ func (a *App) layoutEditor(p theme.Palette, l layoutList) {
 						})
 						if order != nil {
 							ui.Spacer()
-							w.IconButton(w.ChevronUp, "上移"+name, func() { move(i, i-1) }, s.Size(30)).Disabled(func() bool { return i == 0 })
-							w.IconButton(w.ChevronDown, "下移"+name, func() { move(i, i+1) }, s.Size(30)).Disabled(func() bool { return i == len(rows)-1 })
+							w.ReorderButtons("上移"+name, "下移"+name, func() int { return i }, len(rows), 30, move)
 						}
 					})
 				}

@@ -170,9 +170,7 @@ func (a *App) danmakuReport(b *playback, p theme.Palette) func(int64, int64, str
 		reasons := []string{"请选择举报原因", "违法违禁", "色情低俗", "赌博诈骗", "人身攻击", "侵犯隐私", "垃圾广告", "引战", "剧透", "恶意刷屏", "视频无关"}
 		reason := ui.NewSignal(reasons[0])
 		w.Select(reason, reasons).Label("举报原因").Style(s.Width(s.Fill))
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Spacer()
-			ui.Button("取消").OnClick(func() { open.Set(false) })
+		w.DialogActions(func() { open.Set(false) }, nil, func() {
 			ui.PrimaryButton("提交举报").Disabled(func() bool { return reason.Get() == reasons[0] }).OnClick(func() {
 				open.Set(false)
 				if a.live.Peek() != b || b.vod.dmCID != v.cid || !a.requireLogin() {

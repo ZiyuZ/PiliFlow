@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,14 +26,39 @@ func IconButton[V ui.SVGValue](icon V, label string, fn func(), attrs ...s.Attr)
 	return el
 }
 
-func SegmentedControl(p theme.Palette, labels []string, selected func() int, choose func(int), width float32) *ui.ChoiceElement {
-	sig := ui.NewSignal(ui.Untrack(selected))
-	ui.Watch(selected, func(v, _ int) {
+// ReorderButtons uses destination indices, including for lists that reorder in place.
+func ReorderButtons(up, down string, index func() int, count int, size s.Length, move func(int, int)) {
+	button := func(icon *ui.SVG, label string, step int) {
+		IconButton(icon, label, func() { i := index(); move(i, i+step) }, s.Size(size)).Disabled(func() bool { j := index() + step; return j < 0 || j >= count })
+	}
+	button(ChevronUp, up, -1)
+	button(ChevronDown, down, 1)
+}
+
+// ControlValue mirrors external changes into the writable signal MyGo controls
+// need. Only the control's OnChange handler commits edits back to the model.
+func ControlValue[T comparable](read func() T) *ui.Signal[T] {
+	sig := ui.NewSignal(ui.Untrack(read))
+	ui.Watch(read, func(v, _ T) {
 		if sig.Peek() != v {
 			sig.Set(v)
 		}
 	})
-	return SegmentedChoice(p, labels, sig, choose, width)
+	return sig
+}
+
+// SelectIndex shares the selection contract of SegmentedControl.
+func SelectIndex(label string, labels []string, selected func() int, choose func(int)) ui.Element {
+	value := ControlValue(func() string { return labels[selected()] })
+	return Select(value, labels).Label(label).OnChange(func() {
+		if i := slices.Index(labels, value.Peek()); i >= 0 {
+			choose(i)
+		}
+	})
+}
+
+func SegmentedControl(p theme.Palette, labels []string, selected func() int, choose func(int), width float32) *ui.ChoiceElement {
+	return SegmentedChoice(p, labels, ControlValue(selected), choose, width)
 }
 
 // SegmentedChoice binds directly to a selection, including one local to a results page.

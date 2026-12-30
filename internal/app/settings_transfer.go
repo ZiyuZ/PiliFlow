@@ -99,9 +99,7 @@ func (a *App) configTransfer(p theme.Palette) {
 				ui.Text("勾选后会导出昵称、UID 和收藏夹整理规则。登录凭据和第三方令牌不会导出。").Style(theme.Caption, s.Width(s.Fill), s.TextColor(p.TextMuted))
 			}
 		})
-		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(8)).Children(func() {
-			ui.Spacer()
-			ui.Button("取消").OnClick(close)
+		w.DialogActions(close, nil, func() {
 			ui.PrimaryButton(action).OnClick(func() {
 				include := accounts.Peek()
 				if importing {
