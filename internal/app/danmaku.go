@@ -415,6 +415,9 @@ func (a *App) danmaku(id tabs.TabID, right func() float32, hover *bulletHover) {
 				el.Repaint()
 			})
 			el.Draw(func(p *ui.Painter, r ui.Rect) {
+				if tracePlayback {
+					defer a.playLog.finishDanmakuDraw(time.Now())
+				}
 				hover.hits = hover.hits[:0]
 				animating = false
 				wakeAt = math.Inf(1)

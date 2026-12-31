@@ -30,7 +30,7 @@ func (a *App) devSettings(group func(string, func())) {
 		return
 	}
 	group("开发工具", func() {
-		a.settingRow("播放诊断记录", "在内存中保留最近约 2 分钟的播放数据，仅导出时写入文件", func() {
+		a.settingRow("播放诊断记录", "在内存中保留最近约 2 分钟的记录和最近一次卡顿前后的数据，仅导出时写入文件", func() {
 			ui.Button("导出记录").OnClick(a.exportPlaybackLog)
 		})
 		a.settingRow("组件预览", "查看当前主题下的界面组件和交互状态", func() {

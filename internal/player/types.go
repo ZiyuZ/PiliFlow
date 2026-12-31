@@ -96,6 +96,7 @@ const (
 // Diagnostics reports how the active backend is playing, for the
 // developer diagnostics overlay.
 type Diagnostics struct {
+	FrameStats
 	BackendName          string // "mock", "libmpv", ...
 	EngineVersion        string // engine-reported version, when available
 	RenderPath           string // "d3d11-shared", "bgra-fallback", "mock-canvas", ...

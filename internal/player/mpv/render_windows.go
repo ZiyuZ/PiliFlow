@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 )
@@ -108,6 +109,7 @@ func (b *Backend) skipFrame() {
 }
 
 type frameCadence struct {
+	stats       player.FrameStats
 	start, last time.Time
 	frames      int
 	gap         time.Duration
@@ -116,26 +118,30 @@ type frameCadence struct {
 // Called with mu held. Do not count pauses, seeks, or hidden windows as stalls.
 func (b *Backend) resetCadence() {
 	b.cadence = frameCadence{}
+	b.diag.FrameStats = player.FrameStats{}
 	b.diag.RenderFPS, b.diag.MaxFrameGap = 0, 0
 }
 
-func (b *Backend) recordPicture(now time.Time) {
+func (b *Backend) recordPicture(start, now time.Time) {
 	c := &b.cadence
 	if c.start.IsZero() {
 		c.start, c.last = now, now
 		return
 	}
 	c.frames++
+	c.stats.Record(start, now, now.Sub(c.last) > c.gap)
 	c.gap = max(c.gap, now.Sub(c.last))
 	c.last = now
 	if elapsed := now.Sub(c.start); elapsed >= time.Second {
 		b.diag.RenderFPS = float64(c.frames) / elapsed.Seconds()
 		b.diag.MaxFrameGap = c.gap
+		b.diag.FrameStats = c.stats
 		*c = frameCadence{start: now, last: now}
 	}
 }
 
 func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
+	start := player.StartFrameTimer()
 	if !b.enter() {
 		return ui.VideoPicture{}, false, false
 	}
@@ -184,6 +190,9 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 					b.skipFrame()
 				}
 				b.mu.Lock()
+				if due && !b.paused && !b.buffering && !b.ended {
+					b.cadence.stats.SkipTexture()
+				}
 				b.forceRedraw = true
 				b.mu.Unlock()
 				time.AfterFunc(8*time.Millisecond, b.notify)
@@ -205,7 +214,7 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	b.mu.Lock()
 	b.hasFrame = true
 	if due && !b.paused && !b.buffering && !b.ended {
-		b.recordPicture(time.Now())
+		b.recordPicture(start, time.Now())
 	}
 	b.diag.RenderWidth = w
 	b.diag.RenderHeight = h
