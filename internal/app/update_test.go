@@ -1,3 +1,5 @@
+//go:build release
+
 package app
 
 import (
@@ -24,7 +26,6 @@ func updateTestApp(t *testing.T) (*App, func(string)) {
 	t.Helper()
 	old := version.Override
 	version.Override = "1.0.0"
-	t.Setenv("MYGO_DEV", "")
 	t.Cleanup(func() { version.Override = old })
 	a := New(store.DefaultConfig(), "", tabs.NewManager(), nil)
 	t.Cleanup(func() { a.update.stop(); a.ctrl.Close() })

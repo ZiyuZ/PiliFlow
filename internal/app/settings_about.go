@@ -183,10 +183,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 				ui.Column().Style(s.Width(0), s.Grow(1), s.Gap(6)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Text("PiliFlow").Style(theme.PageTitle, s.TextColor(p.Text))
-						pill("v" + info.Version)
-						if info.Commit != "" {
-							pill(info.Commit)
-						}
+						pill(info.Label())
 					})
 					ui.Text("原生多标签页哔哩哔哩桌面客户端").Style(theme.Body, s.TextColor(p.TextSecondary))
 				})
@@ -208,108 +205,106 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 			ui.Button("功能建议").OnClick(open(issue + "feature.yml"))
 		})
 	})
-	group("软件更新", func() {
-		a.settingsToggle("启动时自动检查更新", "发现新版本时，在导航栏的「设置」旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
-		a.settingsToggle("接收预发布版本", "也接收在 GitHub 上标为预发布的版本", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
-		if a.mpvSetup != nil {
-			a.settingsToggle("同时检查播放引擎更新", "检查 PiliFlow 更新时一并查询 libmpv 版本", func(c *store.Config) *bool { return &c.Update.CheckEngine })
-		}
-		ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
-			ui.DynamicOn(func() string { return a.update.state.Get().status }, func(status string) {
-				st := a.update.state.Peek()
-				r := st.release
-				url := version.ReleasesURL
-				if r != nil && strings.HasPrefix(r.HTMLURL, version.ReleasesURL+"/") {
-					url = r.HTMLURL
-				}
-				switch status {
-				case "available":
-					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
-						ui.Text("发现新版本 v"+r.Version).Style(theme.SectionTitle, s.TextColor(p.Text))
-						if r.Prerelease {
-							pill("预发布")
+	if !version.Development {
+		group("软件更新", func() {
+			a.settingsToggle("启动时自动检查更新", "发现新版本时，在导航栏的「设置」旁显示提示", func(c *store.Config) *bool { return &c.Update.AutoCheck })
+			a.settingsToggle("接收预发布版本", "也接收在 GitHub 上标为预发布的版本", func(c *store.Config) *bool { return &c.Update.IncludePrerelease })
+			if a.mpvSetup != nil {
+				a.settingsToggle("同时检查播放引擎更新", "检查 PiliFlow 更新时一并查询 libmpv 版本", func(c *store.Config) *bool { return &c.Update.CheckEngine })
+			}
+			ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Gap(10), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline)).Children(func() {
+				ui.DynamicOn(func() string { return a.update.state.Get().status }, func(status string) {
+					st := a.update.state.Peek()
+					r := st.release
+					url := version.ReleasesURL
+					if r != nil && strings.HasPrefix(r.HTMLURL, version.ReleasesURL+"/") {
+						url = r.HTMLURL
+					}
+					switch status {
+					case "available":
+						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+							ui.Text("发现新版本 v"+r.Version).Style(theme.SectionTitle, s.TextColor(p.Text))
+							if r.Prerelease {
+								pill("预发布")
+							}
+							if !r.PublishedAt.IsZero() {
+								ui.Text(r.PublishedAt.Local().Format("2006-01-02")).Style(theme.Caption, s.TextColor(p.TextMuted))
+							}
+						})
+						if notes := strings.TrimSpace(r.Body); notes != "" {
+							ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(220), s.Padding(10, 12), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
+								w.Markdown(p, notes, openLink)
+							})
 						}
-						if !r.PublishedAt.IsZero() {
-							ui.Text(r.PublishedAt.Local().Format("2006-01-02")).Style(theme.Caption, s.TextColor(p.TextMuted))
+						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+							if r.AssetID <= 0 {
+								ui.PrimaryButton("打开下载页面").OnClick(open(url))
+								ui.Text("请从下载页面手动安装此版本").Style(theme.Caption, s.TextColor(p.TextMuted))
+							} else {
+								ui.PrimaryButton("下载更新").OnClick(a.startUpdateDownload)
+								ui.Button("在浏览器中查看").OnClick(open(url))
+							}
+							ui.Spacer()
+							ui.Button("检查更新").OnClick(func() { a.checkUpdates(true) })
+						})
+					case "downloading":
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+							ui.Text(func() string {
+								state := a.update.state.Get()
+								mb := float64(state.downloaded) / (1 << 20)
+								if state.total <= 0 {
+									return fmt.Sprintf("已下载 %.1f MB", mb)
+								}
+								return fmt.Sprintf("%.1f / %.1f MB · %.0f%%", mb, float64(state.total)/(1<<20), min(100, 100*float64(state.downloaded)/float64(state.total)))
+							}).Style(theme.Body, theme.Tabular)
+							ui.Spacer()
+							ui.Button("取消下载").OnClick(a.cancelUpdateDownload)
+						})
+						ui.ProgressBar(func() float64 {
+							state := a.update.state.Get()
+							if state.total <= 0 {
+								return -1
+							}
+							return float64(state.downloaded) / float64(state.total)
+						}).Style(s.Width(s.Fill), s.TextColor(p.Accent))
+					case "applying", "relaunching":
+						ui.Text("正在保存标签页并更新…").Style(theme.Body, s.TextColor(p.Text))
+					case "ready":
+						ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
+							ui.Text("v"+r.Version+" 已就绪").Style(theme.Body, s.TextColor(p.Text))
+							ui.Spacer()
+							a.restartButton()
+						})
+					default:
+						label := "当前版本 v" + info.Version
+						switch status {
+						case "checking":
+							label = "正在检查更新…"
+						case "latest":
+							label = "已是最新版本"
+						case "error":
+							ui.Text(st.errText).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.Danger))
 						}
-					})
-					if notes := strings.TrimSpace(r.Body); notes != "" {
-						ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(220), s.Padding(10, 12), s.Radius(theme.RadiusSM), s.Background(p.Bg), s.BorderWidth(1), s.BorderColor(p.Hairline)).Children(func() {
-							w.Markdown(p, notes, openLink)
+						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Text(label).Style(theme.Body, s.TextColor(p.TextSecondary))
+							ui.Spacer()
+							if status == "error" {
+								download := "打开下载页面"
+								if st.notWritable {
+									download = "手动下载新版"
+								}
+								ui.Button(download).OnClick(open(url))
+							}
+							ui.Button("检查更新").Disabled(status == "checking").OnClick(func() { a.checkUpdates(true) })
 						})
 					}
-					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-						if info.IsDev || r.AssetID <= 0 {
-							ui.PrimaryButton("打开下载页面").OnClick(open(url))
-							if info.IsDev {
-								ui.Text("开发版不支持自动安装更新").Style(theme.Caption, s.TextColor(p.TextMuted))
-							} else {
-								ui.Text("请从下载页面手动安装此版本").Style(theme.Caption, s.TextColor(p.TextMuted))
-							}
-						} else {
-							ui.PrimaryButton("下载更新").OnClick(a.startUpdateDownload)
-							ui.Button("在浏览器中查看").OnClick(open(url))
-						}
-						ui.Spacer()
-						ui.Button("检查更新").OnClick(func() { a.checkUpdates(true) })
-					})
-				case "downloading":
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-						ui.Text(func() string {
-							state := a.update.state.Get()
-							mb := float64(state.downloaded) / (1 << 20)
-							if state.total <= 0 {
-								return fmt.Sprintf("已下载 %.1f MB", mb)
-							}
-							return fmt.Sprintf("%.1f / %.1f MB · %.0f%%", mb, float64(state.total)/(1<<20), min(100, 100*float64(state.downloaded)/float64(state.total)))
-						}).Style(theme.Body, theme.Tabular)
-						ui.Spacer()
-						ui.Button("取消下载").OnClick(a.cancelUpdateDownload)
-					})
-					ui.ProgressBar(func() float64 {
-						state := a.update.state.Get()
-						if state.total <= 0 {
-							return -1
-						}
-						return float64(state.downloaded) / float64(state.total)
-					}).Style(s.Width(s.Fill), s.TextColor(p.Accent))
-				case "applying", "relaunching":
-					ui.Text("正在保存标签页并更新…").Style(theme.Body, s.TextColor(p.Text))
-				case "ready":
-					ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						ui.Text("v"+r.Version+" 已就绪").Style(theme.Body, s.TextColor(p.Text))
-						ui.Spacer()
-						a.restartButton()
-					})
-				default:
-					label := "当前版本 v" + info.Version
-					switch status {
-					case "checking":
-						label = "正在检查更新…"
-					case "latest":
-						label = "已是最新版本"
-					case "error":
-						ui.Text(st.errText).Style(theme.Body, s.Width(s.Fill), s.TextColor(p.Danger))
-					}
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Text(label).Style(theme.Body, s.TextColor(p.TextSecondary))
-						ui.Spacer()
-						if status == "error" {
-							download := "打开下载页面"
-							if st.notWritable {
-								download = "手动下载新版"
-							}
-							ui.Button(download).OnClick(open(url))
-						}
-						ui.Button("检查更新").Disabled(status == "checking").OnClick(func() { a.checkUpdates(true) })
-					})
-				}
+				})
 			})
+			if a.mpvSetup != nil {
+				a.engineUpdateRow(a.mpvSetup)
+			}
 		})
-		if a.mpvSetup != nil {
-			a.engineUpdateRow(a.mpvSetup)
-		}
-	})
+	}
 	group("许可与致谢", func() {
 		show := ui.NewSignal(false)
 		var selected resources.Credit
@@ -350,7 +345,7 @@ func (a *App) aboutPage(p theme.Palette, group func(string, func())) {
 }
 
 func (a *App) versionDetails(info version.Info) string {
-	name := "PiliFlow v" + info.Version
+	name := "PiliFlow " + info.Label()
 	platform := info.OS
 	if platform == "windows" {
 		platform = "Windows"

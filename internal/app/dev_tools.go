@@ -18,7 +18,7 @@ func (a *App) watchDevTools() {
 	}
 }
 
-func devSettingIndex() []settingGroupIndex {
+func buildSettingIndex() []settingGroupIndex {
 	if !dev.Enabled() {
 		return nil
 	}

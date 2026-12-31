@@ -3,13 +3,9 @@
 package version
 
 import (
-	"os"
 	"runtime"
-	"runtime/debug"
 	"strconv"
 	"strings"
-
-	"github.com/egoist/mygo"
 )
 
 const (
@@ -23,62 +19,25 @@ const (
 // -ldflags "-X github.com/ZiyuZ/PiliFlow/internal/version.Override=v0.2.0".
 var Override string
 
-const devVersion = "0.1.0-dev"
-
 // Info describes the running build.
 type Info struct {
 	Version   string
-	Commit    string
-	BuildTime string
 	GoVersion string
 	OS        string
 	Arch      string
 	IsDev     bool
 }
 
-// Current returns information about the running build. The version is
-// resolved from Override, then mygo.App.Version(), then "0.1.0-dev".
+// Current identifies the build independently of the runtime environment.
 func Current() Info {
-	ver := strings.TrimSpace(Override)
-	if ver == "" {
-		if v := strings.TrimSpace(mygo.App.Version()); v != "" && Normalize(v) != "0.0.0" {
-			ver = v
-		}
-	}
-	ver = Normalize(ver)
-	if ver == "" {
-		ver = devVersion
-	}
-	commit, buildTime := vcsInfo()
-	return Info{
-		Version:   ver,
-		Commit:    commit,
-		BuildTime: buildTime,
-		GoVersion: runtime.Version(),
-		OS:        runtime.GOOS,
-		Arch:      runtime.GOARCH,
-		IsDev:     strings.Contains(strings.ToLower(ver), "dev") || os.Getenv("MYGO_DEV") != "",
-	}
+	return Info{Version: buildVersion(), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH, IsDev: Development}
 }
 
-func vcsInfo() (commit, buildTime string) {
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "", ""
+func (i Info) Label() string {
+	if i.IsDev {
+		return i.Version
 	}
-	for _, s := range bi.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			rev := strings.TrimSpace(s.Value)
-			if len(rev) > 7 {
-				rev = rev[:7]
-			}
-			commit = rev
-		case "vcs.time":
-			buildTime = strings.TrimSpace(s.Value)
-		}
-	}
-	return commit, buildTime
+	return "v" + i.Version
 }
 
 // Normalize trims surrounding spaces and a leading v or V prefix.

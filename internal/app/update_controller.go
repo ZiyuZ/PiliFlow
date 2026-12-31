@@ -55,7 +55,7 @@ func (a *App) hasAvailableUpdate() bool {
 }
 
 func (a *App) scheduleUpdateCheck() {
-	if !a.cfg.Peek().Update.AutoCheck || version.Current().IsDev {
+	if version.Development || !a.cfg.Peek().Update.AutoCheck {
 		return
 	}
 	a.update.startup = time.AfterFunc(4*time.Second, func() {
@@ -82,6 +82,9 @@ func (a *App) checkUpdates(manual bool) {
 }
 
 func (a *App) checkVersions(manual, engineOnly bool) {
+	if version.Development {
+		return
+	}
 	u := &a.update
 	status := u.state.Peek().status
 	if u.stopped || a.restarting() || !engineOnly && (status == "checking" || status == "downloading" || status == "ready") {
@@ -147,11 +150,7 @@ func (a *App) checkVersions(manual, engineOnly bool) {
 func (a *App) startUpdateDownload() {
 	u := &a.update
 	st := u.state.Peek()
-	if u.stopped || st.status != "available" || st.release == nil {
-		return
-	}
-	if version.Current().IsDev {
-		a.toast("开发版不支持自动安装更新，请手动下载新版")
+	if version.Development || u.stopped || st.status != "available" || st.release == nil {
 		return
 	}
 	if st.release.AssetID <= 0 {

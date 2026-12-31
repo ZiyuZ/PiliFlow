@@ -64,9 +64,8 @@ var settingIndex = append([]settingGroupIndex{
 	{8, "应用数据", "导入与导出|配置迁移|导入配置|导出配置|配置导入|配置导出|备份|恢复配置|快捷键导出|快捷键导入|账号信息,应用数据目录"},
 	{8, "播放引擎诊断", "libmpv 版本,播放引擎文件|DLL|下载"},
 	{9, "", "|版本|项目主页,问题与建议|反馈问题|问题反馈|功能建议|复制版本信息|GitHub|Issue|Bug"},
-	{9, "软件更新", "启动时自动检查更新,接收预发布版本|Beta,同时检查播放引擎更新|libmpv"},
 	{9, "许可与致谢", "|开源|查看许可证"},
-}, devSettingIndex()...)
+}, buildSettingIndex()...)
 
 func shortcutTitles() string {
 	var titles []string

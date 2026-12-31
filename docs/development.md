@@ -12,6 +12,8 @@ go run ./scripts/fetch-libmpv
 go tool mygo dev
 ```
 
+未带 `-tags release` 的构建使用独立的 `dev-YYYYMMDD.HHMMSS` 版本号，取自本地可执行文件的修改时间。开发版不检查应用或播放引擎更新，不显示更新入口，也不会修改正式版的更新偏好。
+
 ## 开发工具
 
 使用 `go tool mygo dev` 启动后，可在「设置 → 数据与诊断 → 开发工具」打开组件预览或导出播放诊断。组件预览也可从侧栏进入。开发模式还提供搜索栏的本地视频入口和主题热重载。
