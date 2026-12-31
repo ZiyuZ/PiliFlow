@@ -75,6 +75,16 @@ func (a *App) devMetrics(metric func(string, func(player.Diagnostics) string)) {
 			}
 			return cpu.system + "% / " + cpu.app + "%"
 		})
+		metric("GPU（整卡 / 应用）", func(player.Diagnostics) string {
+			g := a.playLog.latest.Get().gpu
+			if g.busy == "" {
+				return ""
+			}
+			if g.app == "" {
+				return g.busy + "% / —"
+			}
+			return g.busy + "% / " + g.app + "%"
+		})
 		metric("界面响应延迟", func(player.Diagnostics) string {
 			load := a.playLog.latest.Get()
 			if load.delayAt.IsZero() && load.cpu.system == "" {

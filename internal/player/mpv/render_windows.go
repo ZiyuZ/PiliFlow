@@ -189,6 +189,9 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	if b.asyncRender() {
 		changed := b.completed != nil
 		if changed {
+			if !b.paused && !b.buffering && !b.ended && !b.videoHidden {
+				b.cadence.stats.Pickup(b.completedAt)
+			}
 			b.presented, b.completed = b.completed, nil
 			b.picture, b.pendingPicture = b.pendingPicture, ui.VideoPicture{}
 			b.hasFrame = true
@@ -248,8 +251,10 @@ func (b *Backend) renderLoop(draws <-chan struct{}) {
 func (b *Backend) renderFrame(async bool) (ui.VideoPicture, bool, bool) {
 	timer := player.StartFrameTimer()
 	b.frameMu.Lock()
+	timer.FrameLocked()
 	defer b.frameMu.Unlock()
 	b.mu.Lock()
+	timer.StateLocked()
 	epoch := b.frameEpoch
 	var presented *slot
 	if async {
@@ -315,6 +320,7 @@ func (b *Backend) renderFrame(async bool) (ui.VideoPicture, bool, bool) {
 	}
 	if async {
 		b.completed = b.gpu.drawn
+		b.completedAt = timer.ReadyAt()
 		b.pendingPicture = pic
 	} else {
 		if b.gpu != nil {

@@ -2,7 +2,14 @@
 
 package app
 
-import "github.com/egoist/mygo"
+import (
+	"context"
+	"sync/atomic"
+
+	"github.com/egoist/mygo"
+)
+
+func monitorGPU(context.Context, *atomic.Pointer[gpuUsage]) {}
 
 func readCPUTimes() cpuTimes { return cpuTimes{} }
 

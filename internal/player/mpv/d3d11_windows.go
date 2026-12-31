@@ -228,7 +228,9 @@ func (d *device) drawSlot(b *Backend, s *slot, w, h int, timer *player.FrameTime
 	var block int32
 	params := []param{{d3dFBO, unsafe.Pointer(&s.texture)}, {blockForTarget, unsafe.Pointer(&block)}, {}}
 	// Never spend multiple display intervals waiting on the UI compositor.
+	timer.BeginAcquire()
 	acquire := s.mutex.call(8, 0, 1)
+	timer.EndAcquire()
 	if acquire == 0x102 { // WAIT_TIMEOUT. WAIT_ABANDONED is a real failure.
 		if err := hresult("GetDeviceRemovedReason", d.dev.call(39)); err != nil {
 			return ui.VideoPicture{}, err

@@ -76,6 +76,7 @@ type Backend struct {
 	dirty                                  bool
 	pendingPicture                         ui.VideoPicture
 	presented, completed                   *slot
+	completedAt                            time.Time
 	frameEpoch                             uint64
 	diag                                   player.Diagnostics
 	cadence                                frameCadence

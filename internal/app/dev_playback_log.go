@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
@@ -30,7 +31,13 @@ func (c cpuTimes) usage(prev cpuTimes) cpuUsage {
 	return cpuUsage{decimal(100-percent(c.idle-prev.idle), 1), decimal(percent(c.process-prev.process), 1)}
 }
 
+type gpuUsage struct {
+	at                        time.Time
+	busy, app, decode, memory string
+}
 type playbackLoad struct {
+	gpu      gpuUsage
+	probeLag time.Duration
 	cpu      cpuUsage
 	delay    time.Duration
 	delayAt  time.Time
@@ -129,7 +136,7 @@ func (s playbackSample) stalled() bool {
 	fps := d.FPS * s.rate
 	// Slow playback and low frame rates can legitimately space pictures apart.
 	longGap := fps > 0 && s.gap.Seconds() >= max(.075, 2.5/fps)
-	return longGap || s.load.delay >= 60*time.Millisecond || s.frame.TextureSkips > 0 ||
+	return longGap || s.load.delay >= 60*time.Millisecond || s.frame.PickupWait >= 60*time.Millisecond || s.frame.TextureSkips > 0 ||
 		s.frame.MaxWork >= 40*time.Millisecond || s.load.draw >= 32*time.Millisecond || s.load.gc >= 32*time.Millisecond
 }
 
@@ -168,6 +175,10 @@ func (a *App) watchPlaybackLog() {
 		if d.MaxWork > frame.MaxWork {
 			frame.MaxWork, frame.WorkAt = d.MaxWork, d.WorkAt
 			frame.BeforeRender, frame.NativeRender, frame.AfterRender = d.BeforeRender, d.NativeRender, d.AfterRender
+			frame.FrameLock, frame.StateLock, frame.TextureWait = d.FrameLock, d.StateLock, d.TextureWait
+		}
+		if d.PickupWait > frame.PickupWait {
+			frame.PickupWait, frame.PickupAt = d.PickupWait, d.PickupAt
 		}
 		frame.TextureSkips += d.TextureSkips
 	})
@@ -203,6 +214,8 @@ func (a *App) watchPlaybackLog() {
 
 // Keep at most one UI probe outstanding, even if the window stops responding.
 func monitorPlayback(ctx context.Context, post func(func()), record func(playbackLoad)) {
+	var gpu atomic.Pointer[gpuUsage]
+	go monitorGPU(ctx, &gpu)
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	done := make(chan struct{}, 1)
@@ -211,18 +224,29 @@ func monitorPlayback(ctx context.Context, post func(func()), record func(playbac
 	var peak time.Duration // UI thread only
 	var peakAt time.Time
 	gc := newGCPauseReader()
+	var lag time.Duration
+	var available time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case due := <-tick.C:
+			if due.After(available) {
+				lag = max(lag, time.Since(due))
+			}
 		}
 		sample := time.Since(last) >= time.Second-10*time.Millisecond
 		var cpu cpuUsage
+		var loadGPU gpuUsage
+		var probeLag time.Duration
 		var pause time.Duration
 		if sample {
 			now := readCPUTimes()
 			cpu = now.usage(prev)
+			if g := gpu.Load(); g != nil && time.Since(g.at) < 2*time.Second {
+				loadGPU = *g
+			}
+			probeLag, lag = lag, 0
 			pause = gc()
 			prev, last = now, time.Now()
 		}
@@ -236,7 +260,7 @@ func monitorPlayback(ctx context.Context, post func(func()), record func(playbac
 				peak, peakAt = elapsed, sent
 			}
 			if sample {
-				record(playbackLoad{cpu: cpu, delay: peak, delayAt: peakAt, gc: pause})
+				record(playbackLoad{cpu: cpu, gpu: loadGPU, probeLag: probeLag, delay: peak, delayAt: peakAt, gc: pause})
 				peak = 0
 			}
 		})
@@ -244,6 +268,7 @@ func monitorPlayback(ctx context.Context, post func(func()), record func(playbac
 		case <-ctx.Done():
 			return
 		case <-done:
+			available = time.Now()
 		}
 	}
 }
@@ -282,7 +307,7 @@ func savePlaybackCSV(path, appVersion string, samples, incident []playbackSample
 		return err
 	}
 	w := csv.NewWriter(file)
-	w.Write(strings.Split("time,stream,kind,state,event,pos_s,rate,cpu_pct,app_pct,ui_ms,buf_s,Bps,eof,waiting,seek,fps,out_fps,submit_fps,gap_ms,gap_at,work_ms,work_at,pre_ms,mpv_ms,post_ms,tex_skip,dm_ms,dm_at,ui_at,gc_min_ms,recent_drop,drop,dec_drop,audio_only,hidden,app_ver,size,codec,hwdec,path,engine", ","))
+	w.Write(strings.Split("time,stream,kind,state,event,pos_s,rate,cpu_pct,app_pct,gpu_at,gpu_pct,app_gpu_pct,decode_pct,vram_mib,probe_lag_ms,ui_ms,buf_s,Bps,eof,waiting,seek,fps,out_fps,submit_fps,gap_ms,gap_at,work_ms,work_at,pre_ms,frame_lock_ms,state_lock_ms,tex_wait_ms,pickup_ms,ready_at,mpv_ms,post_ms,tex_skip,dm_ms,dm_at,ui_at,gc_min_ms,recent_drop,drop,dec_drop,audio_only,hidden,app_ver,size,codec,hwdec,path,engine", ","))
 	// The retained incident is a contiguous slice of the same sample sequence.
 	// Only prepend the part that has already left the rolling buffer.
 	n := 0
@@ -299,11 +324,11 @@ func savePlaybackCSV(path, appVersion string, samples, incident []playbackSample
 			}
 			row := []string{
 				eventTime(s.at), strconv.Itoa(s.stream), s.kind.String(), s.status.String(), s.event, decimal(s.position.Seconds(), 2), decimal(s.rate, 3),
-				l.cpu.system, l.cpu.app, millis(l.delay), decimal(d.CacheDurationSec, 2), speed,
+				l.cpu.system, l.cpu.app, eventTime(l.gpu.at), l.gpu.busy, l.gpu.app, l.gpu.decode, l.gpu.memory, millis(l.probeLag), millis(l.delay), decimal(d.CacheDurationSec, 2), speed,
 				csvBool(d.CacheEOF), csvBool(d.PausedForCache), csvBool(d.Seeking),
 				decimal(d.FPS, 2), decimal(d.ActualFPS, 2), decimal(d.RenderFPS, 2),
 				millis(s.gap), eventTime(f.GapAt), millis(f.MaxWork), eventTime(f.WorkAt),
-				millis(f.BeforeRender), millis(f.NativeRender), millis(f.AfterRender), strconv.Itoa(f.TextureSkips),
+				millis(f.BeforeRender), millis(f.FrameLock), millis(f.StateLock), millis(f.TextureWait), millis(f.PickupWait), eventTime(f.PickupAt), millis(f.NativeRender), millis(f.AfterRender), strconv.Itoa(f.TextureSkips),
 				millis(l.draw), eventTime(l.drawAt), eventTime(l.delayAt), decimal(l.gc.Seconds()*1000, 3),
 				strconv.Itoa(d.RecentDrops), strconv.Itoa(d.DroppedFrames), strconv.Itoa(d.DecoderDroppedFrames), csvBool(d.AudioOnly), csvBool(d.VideoHidden),
 			}
