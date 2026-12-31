@@ -5,12 +5,13 @@ import (
 	"errors"
 
 	"github.com/ZiyuZ/PiliFlow/internal/credentials"
+	"github.com/ZiyuZ/PiliFlow/internal/version"
 	"github.com/egoist/mygo"
 )
 
-// Empty disables forced sign-in. Use a new ID for each one-time rollout.
+// Only this exact release prompts older sessions. Leave empty for no rollout.
 // Every login method records the same ID, including web-only sessions.
-const forceReloginID = ""
+const forceReloginID = "0.4.1"
 
 type savedLogin struct {
 	ReloginID string `json:"relogin_id,omitempty"`
@@ -21,7 +22,7 @@ var ErrLoginUpgrade = errors.New("bili: sign in again to upgrade saved login")
 
 func SaveAuth(c AuthCookies) error { return SaveProfile("", c) }
 func SaveProfile(uid string, c AuthCookies) error {
-	b, err := json.Marshal(savedLogin{ReloginID: forceReloginID, AuthCookies: c})
+	b, err := json.Marshal(savedLogin{ReloginID: version.Current().Version, AuthCookies: c})
 	if err != nil {
 		return err
 	}
@@ -41,7 +42,7 @@ func LoadProfile(uid string) (AuthCookies, bool, error) {
 	if err = json.Unmarshal(b, &a); err != nil {
 		return AuthCookies{}, false, err
 	}
-	if forceReloginID != "" && a.ReloginID != forceReloginID {
+	if forceReloginID != "" && a.ReloginID != forceReloginID && version.Current().Version == forceReloginID {
 		if uid == "" {
 			return AuthCookies{}, false, ErrLoginUpgrade
 		}

@@ -59,7 +59,7 @@ func (a *App) restoreSession() {
 			} else {
 				a.selectHistoryOwner("")
 				if err == bili.ErrLoginUpgrade {
-					a.auth.Set(AuthSnapshot{Status: AuthExpired, Reason: "应用已更新，请重新登录。"})
+					a.auth.Set(AuthSnapshot{Status: AuthExpired, Reason: "登录方式已升级，请重新扫码登录。"})
 					a.loginOpen.Set(true)
 				} else {
 					a.auth.Set(AuthSnapshot{Status: AuthGuest})
@@ -109,6 +109,7 @@ func (a *App) loadAccount(closeDialog bool) {
 				return
 			}
 			if err != nil {
+				defer a.resumeAccountFeed()
 				if a.expireAuth(err) {
 					// Only clear the persisted login after the account endpoint confirms expiry.
 					a.persistAuth(bili.AuthCookies{})
@@ -129,9 +130,16 @@ func (a *App) loadAccount(closeDialog bool) {
 	}()
 }
 
+func (a *App) resumeAccountFeed() {
+	if a.waitHomeAuth {
+		a.reload(tabs.SectionHome)
+	}
+}
+
 func (a *App) showAccount(v bili.Account) {
 	a.selectHistoryOwner(strconv.FormatInt(v.UID, 10))
 	a.auth.Set(AuthSnapshot{Status: AuthSignedIn, Account: accountInfo{UID: strconv.FormatInt(v.UID, 10), Name: v.Name, AvatarURL: v.AvatarURL, Level: v.Level, VIP: v.VIP, Coins: v.Coins, Following: v.Following, Followers: v.Followers}})
+	a.resumeAccountFeed()
 	if b := a.live.Peek(); b != nil {
 		if b.isLive() {
 			a.fetchFollow(b, b.live.room.Peek().UID)

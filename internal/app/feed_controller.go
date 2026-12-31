@@ -28,6 +28,7 @@ type feedController struct {
 	recommendations   homeBatches
 	homeViewport      ui.Size
 	waitHomeLayout    bool
+	waitHomeAuth      bool
 	dynamicFilter     *ui.Signal[int]
 	liveFollowedStrip *ui.ScrollState
 	dynamicUnread     *ui.Signal[int]
@@ -119,6 +120,13 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 	}
 	rid, idx := bili.RegionIDs[category], 0
 	if sec == tabs.SectionHome {
+		// Wait for account restoration before choosing a feed that requires login.
+		a.waitHomeAuth = rid == 0 && a.cfg.Peek().Navigation.HomeSource == "关注投稿" && a.auth.Peek().IsBooting() && a.bili.IsLoggedIn()
+		if a.waitHomeAuth {
+			f.stopRequest()
+			f.state.Set(&feedData{loading: true})
+			return
+		}
 		data.homeCategory = a.category.Peek()
 		data.seasonType = homeSeasonTypes[category]
 		same := old.hasItems() && old.homeCategory == data.homeCategory
@@ -457,7 +465,7 @@ func (a *App) recommendationSource() string {
 	case "游客推荐", "热门视频":
 		return source
 	case "关注投稿":
-		if a.auth.Peek().IsSignedIn() {
+		if a.auth.Peek().IsSignedIn() && a.bili != nil && a.bili.IsLoggedIn() {
 			return source
 		}
 	}
