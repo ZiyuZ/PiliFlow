@@ -100,7 +100,7 @@ func (a *App) preloadTarget(id tabs.TabID, n nextVideo) (tabs.TabID, media.Video
 	return tab, v, restart
 }
 
-func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
+func (a *App) preloadNext(id tabs.TabID, n nextVideo, counting func() bool) <-chan *nextLoad {
 	tab, v, restart := a.preloadTarget(id, n)
 	prefs := a.cfg.Peek().Player
 	if prefs.VideoPreload == "off" || v.IsLive || v.ID == a.video(id).ID || v.LocalPath == "" && (a.bili == nil || !v.IsOnlineVideo()) {
@@ -119,6 +119,13 @@ func (a *App) preloadNext(id tabs.TabID, n nextVideo) <-chan *nextLoad {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	ui.OnCleanup(cancel)
+	// A press stops the countdown before the play button receives its click.
+	// Keep the prepared player briefly for that click.
+	ui.Watch(counting, func(on, _ bool) {
+		if !on {
+			ui.OnCleanup(ui.Current().After(time.Second, cancel))
+		}
+	})
 	client, signed := a.videoClient(), a.auth.Peek().IsSignedIn()
 	saved, _ := a.savedPlayback(tab, v)
 	var buffer *mediacache.Video

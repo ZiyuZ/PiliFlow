@@ -165,13 +165,12 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 			wake()
 		}
 	})
-	// A negative skip count means there is no end-of-video countdown.
-	nextSkip := ui.NewSignal(-1)
+	counting := ui.NewSignal(false)
 	cancelAdvance := func() bool {
-		if nextSkip.Peek() < 0 {
+		if !counting.Peek() {
 			return false
 		}
-		nextSkip.Set(-1)
+		counting.Set(false)
 		return true
 	}
 	cancelOnPress := func(e ui.PointerEvent) {
@@ -259,6 +258,12 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 	stage := ui.Themed(ui.Untrack(p.Theme)).Label("播放区域").Style(s.Size(s.Fill), s.Overflow(s.Clip),
 		s.Background(p.CinemaBg))
 	w.ContextMenu(stage, a.stageMenu(id, toggle, pictureMenu))
+	stage.OnScroll(func(e ui.ScrollEvent) bool {
+		if e.DX != 0 || e.DY != 0 {
+			cancelAdvance()
+		}
+		return false
+	})
 	size := stage.Size()
 	scale := ctx.Scale()
 	ui.Effect(func() {
@@ -555,7 +560,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 					return size.Get().Width - box.X - box.W
 				}), s.Bottom(func() float32 { return footer.Get().right.Y }))
 			measurePanel(right, rightSize)
-			right.Children(func() { a.upNext(id, p, nextSkip) })
+			right.Children(func() { a.upNext(id, p, counting) })
 		} else {
 			ui.Show(func() bool { return !open() && !hidden() && !a.audioMode.Get() }, func() {
 				ui.Text(func() string {

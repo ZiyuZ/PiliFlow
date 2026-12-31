@@ -73,11 +73,13 @@ func (a *App) autoAdvance(ctx *ui.Context, id tabs.TabID, n nextVideo) {
 	}
 }
 
-func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
+func (a *App) upNext(id tabs.TabID, p theme.Palette, counting *ui.Signal[bool]) {
 	ctx := ui.Current()
+	skip := ui.NewSignal(-1)
 	seconds := ui.NewSignal(3)
 	var preload <-chan *nextLoad
-	cancel := func() { skip.Set(-1) }
+	pause := func() { counting.Set(false) }
+	cancel := func() { pause(); skip.Set(-1) }
 	// Mounting an already ended tab must not restart a cancelled countdown.
 	canAdvance := func() bool {
 		p := a.cfg.Get().Player
@@ -90,6 +92,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 	ui.Watch(a.ctrl.Status.Get, func(status, _ player.BackendStatus) {
 		if status == player.Ended && previous != player.Ended && a.playIntent[id] == resumeOnReturn {
 			if canAdvance() && a.nextAt(id, 0, true) != (nextVideo{}) {
+				counting.Set(true)
 				skip.Set(0)
 			} else if a.full.Peek() && a.cfg.Peek().Player.ExitFullscreen && a.cfg.Peek().Player.LoopMode != "single" && a.tabs.ActiveID.Peek() == id {
 				a.fullscreen()
@@ -124,19 +127,13 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 			a.autoAdvance(ctx, id, n)
 		}
 	}
-	var stopTimer func()
-	stopCountdown := func() {
-		if stopTimer != nil {
-			stopTimer()
-			stopTimer = nil
-		}
-	}
-	ui.OnCleanup(stopCountdown)
 	ui.Watch(candidate.Get, func(n, _ nextVideo) {
-		stopCountdown()
 		preload = nil
 		if n == (nextVideo{}) {
 			cancel()
+			return
+		}
+		if !counting.Peek() {
 			return
 		}
 		if n.leftCount > 0 {
@@ -144,10 +141,11 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 		} else {
 			seconds.Set(3)
 		}
-		preload = a.preloadNext(id, n)
+		preload = a.preloadNext(id, n, counting.Get)
+		var stopTimer func()
 		var tick func()
 		tick = func() {
-			if candidate.Peek() != n {
+			if !counting.Peek() || candidate.Peek() != n {
 				return
 			}
 			if seconds.Peek() == 1 {
@@ -158,13 +156,22 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 			stopTimer = ctx.After(time.Second, tick)
 		}
 		stopTimer = ctx.After(time.Second, tick)
+		ui.OnCleanup(func() { stopTimer() })
 	})
 	ui.DynamicOn(candidate.Get, func(n nextVideo) {
 		if n == (nextVideo{}) {
 			return
 		}
-		ui.Column().Label("即将播放").OnPointer(blockStage).Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, theme.PopupMotion()).MaterialFunc(theme.ControlMaterial).Children(func() {
+		ui.Watch(func() int { return len(ctx.KeysDown()) }, func(down, prev int) {
+			if down > prev {
+				pause()
+			}
+		})
+		ui.Column().Label("即将播放").OnPressInside(pause).OnPressOutside(pause).OnPointer(blockStage).Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Radius(theme.RadiusMD), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow, theme.PopupMotion()).MaterialFunc(theme.ControlMaterial).Children(func() {
 			ui.Text(func() string {
+				if !counting.Get() {
+					return "已取消自动播放"
+				}
 				if n.leftCount > 0 {
 					return fmt.Sprintf("前面还有 %d 个视频未播 · %d 秒后继续", n.leftCount, seconds.Get())
 				}
@@ -178,7 +185,7 @@ func (a *App) upNext(id tabs.TabID, p theme.Palette, skip *ui.Signal[int]) {
 				ui.PrimaryButton("立即播放").OnClick(play).Style(compact, s.Background(p.Accent), s.TextColor(p.OnAccent), s.Hover(s.Background(p.AccentHover)))
 				ui.Button("跳过").OnClick(func() { skip.Set(skip.Peek() + 1) }).Style(secondary)
 				ui.Spacer()
-				ui.Button("取消").OnClick(cancel).Style(secondary)
+				ui.Button("关闭").OnClick(cancel).Style(secondary)
 			})
 		})
 	})

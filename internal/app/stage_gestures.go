@@ -75,6 +75,9 @@ func (a *App) stageGestures(p theme.Palette, surface ui.Element, hoverDM *bullet
 
 	a.bulletActions(p, surface, hoverDM, func() bool { return !menuActive && mode == idle })
 	surface.OnScroll(func(e ui.ScrollEvent) bool {
+		if e.DY != 0 {
+			cancelAdvance()
+		}
 		if mode == idle && e.DY != 0 && a.continuousActive() {
 			if time.Now().After(a.wheelUntil) {
 				a.stepContinuous(int(math.Copysign(1, float64(e.DY))))
