@@ -137,20 +137,22 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 	ctx := ui.Current()
 	recent, hover := ui.NewSignal(true), ui.NewSignal(false)
 	anchor := a.pointer
+	cursorOnly := ui.NewSignal(false)
 	var cancel func()
-	wake := func() {
+	scheduleHide := func() {
 		if cancel != nil {
 			cancel()
 		}
-		recent.Set(true)
 		cancel = nil
 		if sec := a.cfg.Peek().Player.ControlsHideSec; sec > 0 {
 			cancel = ctx.After(time.Duration(sec*float64(time.Second)), func() {
 				anchor = a.pointer
+				cursorOnly.Set(false)
 				recent.Set(false)
 			})
 		}
 	}
+	wake := func() { recent.Set(true); scheduleHide() }
 	ui.OnCleanup(func() {
 		if cancel != nil {
 			cancel()
@@ -311,8 +313,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		}
 		return layoutFooter(size.Get().Width, drawerSpace.Get(), layoutBar.Get(), bar, leftSize.Get(), rightSize.Get())
 	})
-	stage.Style(s.When(hidden, s.Cursor(s.CursorNone)))
-	stage.OnPointerMove(func(x, y float32) {
+	onMove := func(x, y float32) {
 		bounds := stage.Bounds()
 		a.pointer = ui.Point{X: bounds.X + x, Y: bounds.Y + y}
 		// Measure net travel, so slow movements count but jitter doesn't
@@ -322,6 +323,9 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		if dx*dx+dy*dy >= wakeDistance*wakeDistance {
 			anchor = a.pointer
 			wake()
+		} else if !recent.Peek() && (dx != 0 || dy != 0) {
+			cursorOnly.Set(true)
+			scheduleHide()
 		}
 		if !a.cfg.Peek().Player.DrawerHoverReveal || a.tabs.Drawer(id).Open || bounds.W <= 0 {
 			atEdge.Set(false)
@@ -331,7 +335,8 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		if preview.Peek() && x < bounds.W-drawerSpace.Get() && !w.MenuOpen(ctx) && !ctx.PopoverMenuOpen() {
 			preview.Set(false)
 		}
-	}).OnHover(func(in bool) {
+	}
+	stage.OnPointerMove(onMove).OnHover(func(in bool) {
 		if !in {
 			atEdge.Set(false)
 			if !w.MenuOpen(ctx) && !ctx.PopoverMenuOpen() {
@@ -467,7 +472,11 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 				}
 				return frame
 			}, footer.Get)
-			a.stageGestures(p, hoverDM, wake, cancelAdvance, drawerSpace.Get, showWait, func() (func(), bool) {
+			// MyGo dispatches moves only to the innermost listener. Share the
+			// gesture surface with bullet hover so neither can mask the other.
+			surface := ui.Box().Label("视频画面").OnPointerMove(onMove).Style(s.Position(s.Absolute), s.Insets(0), s.Right(drawerSpace.Get),
+				s.When(func() bool { return hidden() && !cursorOnly.Get() }, s.Cursor(s.CursorNone)))
+			a.stageGestures(p, surface, hoverDM, wake, cancelAdvance, showWait, func() (func(), bool) {
 				if _, overlay := layout(); open() && overlay {
 					return dismiss, true
 				}

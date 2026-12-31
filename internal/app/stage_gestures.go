@@ -26,7 +26,7 @@ const (
 	ignored
 )
 
-func (a *App) stageGestures(p theme.Palette, hoverDM *bulletHover, wake func(), cancelAdvance func() bool, right func() float32, showWait func() bool, singleClick func() (action func(), immediate bool)) {
+func (a *App) stageGestures(p theme.Palette, surface ui.Element, hoverDM *bulletHover, wake func(), cancelAdvance func() bool, showWait func() bool, singleClick func() (action func(), immediate bool)) {
 	ctx, c := ui.Current(), a.ctrl
 	hud := ui.NewSignal("")
 	fast := ui.NewSignal(false)
@@ -72,7 +72,7 @@ func (a *App) stageGestures(p theme.Palette, hoverDM *bulletHover, wake func(), 
 			ctx.Post(func() { menuActive = menuOpen() })
 		}
 	})
-	surface := ui.Box().Label("视频画面").Style(s.Position(s.Absolute), s.Insets(0), s.Right(right))
+
 	a.bulletActions(p, surface, hoverDM, func() bool { return !menuActive && mode == idle })
 	surface.OnScroll(func(e ui.ScrollEvent) bool {
 		if mode == idle && e.DY != 0 && a.continuousActive() {
