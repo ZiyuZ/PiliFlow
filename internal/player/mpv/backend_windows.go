@@ -38,8 +38,9 @@ var (
 
 type Backend struct {
 	// mu protects the requested snapshot. Only the tuning worker writes applied.
-	requested, applied player.Tuning
-	tuningBusy         bool
+	requested, applied           player.Tuning
+	pendingHWDec, pendingQuality *string
+	tuningBusy                   bool
 	// opMu pins native resources for each operation. Never re-enter it:
 	// Close may be waiting for the write lock.
 	opMu               sync.RWMutex
@@ -183,7 +184,7 @@ func New(cfg Config) (*Backend, error) {
 			return nil, err
 		}
 	} else {
-		if err := b.SetRenderQuality(cfg.RenderQuality); err != nil {
+		if err := b.applyRenderQuality(cfg.RenderQuality); err != nil {
 			log.Printf("mpv: render quality %q: %v", cfg.RenderQuality, err)
 		}
 	}
@@ -312,10 +313,17 @@ func (b *Backend) property(k, v string) error {
 // SetHWDec switches libmpv's hardware decoding mode at runtime. Auto maps to
 // d3d11va when the D3D11 render context is active and to software otherwise.
 func (b *Backend) SetHWDec(mode string) error {
-	if !b.enter() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closing.Load() {
 		return errClosed
 	}
-	defer b.opMu.RUnlock()
+	b.pendingHWDec = &mode
+	b.scheduleTuning()
+	return nil
+}
+
+func (b *Backend) applyHWDec(mode string) error {
 	b.frameMu.Lock()
 	defer b.frameMu.Unlock()
 
@@ -591,10 +599,17 @@ func (b *Backend) SetVideoHidden(hidden bool) {
 // SetRenderQuality tunes libmpv's local scaling and debanding options.
 // Valid modes are "lite", "standard" (default), and "high".
 func (b *Backend) SetRenderQuality(mode string) error {
-	if !b.enter() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closing.Load() {
 		return errClosed
 	}
-	defer b.opMu.RUnlock()
+	b.pendingQuality = &mode
+	b.scheduleTuning()
+	return nil
+}
+
+func (b *Backend) applyRenderQuality(mode string) error {
 	b.frameMu.Lock()
 	defer b.frameMu.Unlock()
 
@@ -845,7 +860,12 @@ func (b *Backend) SetTuning(t player.Tuning) {
 		return
 	}
 	b.requested = t
-	if b.tuningBusy || b.applied == t {
+	b.scheduleTuning()
+}
+
+// Caller holds mu. A single worker serializes runtime settings for this slot.
+func (b *Backend) scheduleTuning() {
+	if b.tuningBusy || (b.pendingHWDec == nil && b.pendingQuality == nil && b.applied == b.requested) {
 		return
 	}
 	b.tuningBusy = true
@@ -859,11 +879,27 @@ func (b *Backend) applyTuning() {
 	defer b.opMu.RUnlock()
 	b.mu.Lock()
 	for {
-		t := b.requested
+		t, hw, quality := b.requested, b.pendingHWDec, b.pendingQuality
+		b.pendingHWDec, b.pendingQuality = nil, nil
 		b.mu.Unlock()
-		b.setFilters(t)
+		if hw != nil {
+			if err := b.applyHWDec(*hw); err != nil {
+				log.Printf("mpv: hardware decoding %q: %v", *hw, err)
+			}
+		}
+		if quality != nil {
+			if err := b.applyRenderQuality(*quality); err != nil {
+				log.Printf("mpv: render quality %q: %v", *quality, err)
+			}
+		}
+		if hw != nil || quality != nil {
+			b.notify()
+		}
+		if b.applied != t {
+			b.setFilters(t)
+		}
 		b.mu.Lock()
-		if b.requested == t || b.closing.Load() {
+		if (b.requested == t && b.pendingHWDec == nil && b.pendingQuality == nil) || b.closing.Load() {
 			b.tuningBusy = false
 			b.mu.Unlock()
 			return
