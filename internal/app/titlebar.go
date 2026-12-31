@@ -83,7 +83,7 @@ func (a *App) horizontalTabs(p theme.Palette, hidden func() bool) {
 	pill := s.Of(s.Height(30), s.Padding(0, 8), s.Gap(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.AccentSoft)))
 	selected := s.Of(s.Background(p.TabActiveBg), theme.CardShadow)
 	a.browseTab(p, selected)
-	lane := ui.Row().Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(tabGap))
+	lane := w.ContextMenu(ui.Row(), a.tabBarMenu).Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(tabGap))
 	size := lane.Size()
 	lane.Children(func() {
 		available := func() float32 { return max(0, size.Get().Width-newTabSize-dragSpace-2*tabGap) }

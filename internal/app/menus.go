@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/ZiyuZ/PiliFlow/internal/media"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/egoist/mygo"
@@ -16,8 +17,7 @@ func (a *App) feedMenu(sec tabs.BrowseSection, scroll *ui.ScrollState, f *feed) 
 		d := f.state.Get()
 		label := "刷新"
 		if sec == tabs.SectionHome {
-			if id := a.firstUnstartedTab(); id != "" {
-				m.Item("开始播放").Tooltip("从第一个未开始的视频标签页播放").OnClick(func() { a.playTab(id, false) })
+			if a.startPlaybackItem(m) {
 				m.Separator()
 			}
 			if d != nil && d.homeCategory == 0 {
@@ -45,6 +45,35 @@ func (a *App) feedMenu(sec tabs.BrowseSection, scroll *ui.ScrollState, f *feed) 
 	}
 }
 
+func (a *App) startPlaybackItem(m *w.Menu) bool {
+	id := a.firstUnstartedTab()
+	if id == "" {
+		return false
+	}
+	m.Item("开始播放").Tooltip("从第一个未开始的视频标签页播放").OnClick(func() { a.playTab(id, false) })
+	return true
+}
+
+func (a *App) reopenTabItem(m *w.Menu) {
+	m.Item("恢复最近关闭的标签页", ui.ShortcutText(ui.Ctrl|ui.Shift, ui.KeyT)).Disabled(a.tabs.ClosedCount.Get() == 0).OnClick(a.reopenClosed)
+}
+
+// Individual tabs own their context menus. The surrounding strip only
+// offers actions that do not need a target tab.
+func (a *App) tabBarMenu(m *w.Menu) {
+	a.reopenTabItem(m)
+	m.Item("新建标签页", ui.ShortcutText(ui.Ctrl, ui.KeyT)).OnClick(a.newTab)
+	a.startPlaybackItem(m)
+	m.Separator()
+	label, layout := "切换为纵向标签栏", "vertical"
+	if a.verticalTabs() {
+		label, layout = "切换为横向标签栏", "horizontal"
+	}
+	m.Item(label).OnClick(func() {
+		a.change(func(c *store.Config) { c.Appearance.TabLayout = layout })
+	})
+}
+
 func (a *App) tabMenu(id tabs.TabID) func(*w.Menu) {
 	return func(m *w.Menu) {
 		list := a.tabs.Tabs.Get()
@@ -65,7 +94,7 @@ func (a *App) tabMenu(id tabs.TabID) func(*w.Menu) {
 		if playing || queued {
 			m.Separator()
 		}
-		m.Item("恢复最近关闭的标签页", ui.ShortcutText(ui.Ctrl|ui.Shift, ui.KeyT)).Disabled(a.tabs.ClosedCount.Get() == 0).OnClick(a.reopenClosed)
+		a.reopenTabItem(m)
 		if slices.ContainsFunc(list[1:], func(t tabs.Tab) bool { return t.ID != id && !t.Pinned }) {
 			m.Submenu("批量关闭", func(m *w.Menu) { a.batchCloseMenu(m, id) })
 		}

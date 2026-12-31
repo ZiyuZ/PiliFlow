@@ -230,7 +230,7 @@ func (a *App) topNavigation(p theme.Palette) {
 				item(tabs.SectionDevPreview)
 			}
 		})
-		ui.Spacer().DragWindow().Style(s.MinWidth(dragSpace), s.Height(s.Fill))
+		w.ContextMenu(ui.Spacer().DragWindow(), a.tabBarMenu).Style(s.MinWidth(dragSpace), s.Height(s.Fill))
 	})
 	height := func() float32 { return 34 }
 	a.accountActions(p, height)

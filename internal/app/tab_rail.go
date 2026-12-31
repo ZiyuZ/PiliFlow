@@ -73,7 +73,7 @@ func (a *App) tabRail(p theme.Palette, rail tabRailLayout, hidden, hideTop func(
 			return 0
 		}), s.When(concealed, s.Opacity(0)),
 		ui.Animate(transition)).MaterialFunc(theme.FloatingChrome(p.Dark, hidden)).Children(func() {
-		ui.Column().IgnoreInput(concealed).AccessHidden(concealed).Style(s.Size(s.Fill), s.Padding(6, 4), s.Gap(tabGap)).Children(func() {
+		w.ContextMenu(ui.Column(), a.tabBarMenu).IgnoreInput(concealed).AccessHidden(concealed).Style(s.Size(s.Fill), s.Padding(6, 4), s.Gap(tabGap)).Children(func() {
 			a.tabRailHeader(p, rail, compact)
 			pill := s.Of(s.Align(s.Center), s.Justify(s.Start), s.Gap(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.AccentSoft)))
 			a.tabStrip(p, hidden, nil, compact, pill, s.Of(s.Background(p.TabActiveBg), theme.CardShadow))
