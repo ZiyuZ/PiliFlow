@@ -461,7 +461,7 @@ func (a *App) recommendationSource() string {
 			return source
 		}
 	}
-	if a.cfg.Peek().Navigation.HomeProtocol == "app" {
+	if a.cfg.Peek().Navigation.HomeProtocol == "app" && !a.bili.HasAppLogin() {
 		return "游客推荐"
 	}
 	return "默认推荐"

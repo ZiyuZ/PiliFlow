@@ -288,7 +288,10 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 						ui.DynamicOn(func() bool { return a.auth.Get().IsSignedIn() }, func(signed bool) {
 							sources := []string{"默认推荐", "游客推荐", "热门视频", "高赞优先"}
 							if a.cfg.Peek().Navigation.HomeProtocol == "app" {
-								sources = []string{"游客推荐", "热门视频"}
+								sources = []string{"默认推荐", "游客推荐", "热门视频"}
+								if !a.bili.HasAppLogin() {
+									sources = sources[1:]
+								}
 							}
 							if signed {
 								sources = append(sources, "关注投稿")

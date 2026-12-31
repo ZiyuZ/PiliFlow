@@ -45,7 +45,9 @@ func (a *App) restoreSession() {
 			if ctx.Err() != nil {
 				return
 			}
-			if err != nil {
+			if err == bili.ErrLoginUpgrade {
+				a.persistAuth(bili.AuthCookies{})
+			} else if err != nil {
 				a.toast("无法读取登录凭据，请重新登录")
 			}
 			if ok {
@@ -56,7 +58,12 @@ func (a *App) restoreSession() {
 				a.loadAccount(false)
 			} else {
 				a.selectHistoryOwner("")
-				a.auth.Set(AuthSnapshot{Status: AuthGuest})
+				if err == bili.ErrLoginUpgrade {
+					a.auth.Set(AuthSnapshot{Status: AuthExpired, Reason: "登录方式已升级，请重新扫码登录。"})
+					a.loginOpen.Set(true)
+				} else {
+					a.auth.Set(AuthSnapshot{Status: AuthGuest})
+				}
 			}
 		})
 	}()
@@ -352,11 +359,8 @@ func (a *App) liveQR(p theme.Palette) {
 		ctx, cancel := context.WithCancel(a.session)
 		stop = cancel
 
-		// PollQR mutates its client on confirmation. Isolate each attempt until accepted.
+		// Keep the previous account out of QR generation and polling.
 		client := bili.NewClient()
-		if !a.addingAccount.Peek() {
-			client.SetCookies(a.bili.Cookies())
-		}
 		go func() {
 			publish := func(v qrView) {
 				a.post(func() {

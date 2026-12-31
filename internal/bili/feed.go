@@ -300,6 +300,8 @@ func (d historyResult) videos() []VideoItem {
 	return items
 }
 
+var ErrAppLogin = errors.New("App 端登录已失效，请重新扫码或切换推荐来源")
+
 // AppHome keeps the raw cursor even when an ad or non-video card is skipped.
 func (c *Client) AppHome(ctx context.Context, cursor string) ([]VideoItem, string, error) {
 	var page struct {
@@ -323,8 +325,18 @@ func (c *Client) AppHome(ctx context.Context, cursor string) ([]VideoItem, strin
 		}
 	}
 	q := url.Values{"platform": {"android"}, "mobi_app": {"android"}, "build": {"8430300"}, "column": {"2"}, "idx": {first(cursor, "0")}}
+	if auth := c.Cookies(); auth.AccessToken != "" {
+		q.Set("access_key", auth.AccessToken)
+		q.Set("mobi_app", "android_i")
+		signAppRequest(q)
+	}
 	_, err := c.callWithOptions(ctx, "https://app.bilibili.com/x/v2/feed/index", q, nil, &page, requestOptions{})
 	if err != nil {
+		// An invalid App token does not imply that the web session expired.
+		var apiErr *APIError
+		if q.Has("access_key") && errors.As(err, &apiErr) && (apiErr.Code == -101) {
+			return nil, "", ErrAppLogin
+		}
 		return nil, "", err
 	}
 	var rows []VideoItem

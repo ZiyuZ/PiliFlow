@@ -46,6 +46,8 @@ func friendlyError(err error) string {
 		return "当前内容暂不可用"
 	case errors.As(err, &network), strings.Contains(msg, "timeout"), strings.Contains(msg, "network"), strings.Contains(msg, "connection"), strings.Contains(msg, "offline"):
 		return "网络连接异常，请检查网络后重试"
+	case errors.Is(err, bili.ErrAppLogin):
+		return bili.ErrAppLogin.Error()
 	case errors.Is(err, errUnsupportedLink):
 		return errUnsupportedLink.Error()
 	case errors.Is(err, errResolveLink):

@@ -2,11 +2,13 @@ package bili
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 func (a *AuthCookies) set(name, value string) {
@@ -86,13 +88,27 @@ const (
 	QRConfirmed
 )
 
+// QR login and authenticated App recommendations must use the same client key.
+func signAppRequest(q url.Values) {
+	q.Set("appkey", "dfca71928277209b")
+	q.Set("ts", num(time.Now().Unix()))
+	sum := md5.Sum([]byte(encodeQuery(q) + "b5475a8825547a4fc26c7d518eaaa02e"))
+	q.Set("sign", hex.EncodeToString(sum[:]))
+}
+
+func (c *Client) qrRequest(ctx context.Context, action string, form url.Values, out any) error {
+	form.Set("local_id", "0")
+	signAppRequest(form)
+	_, err := c.callWithOptions(ctx, passport+action, nil, form, out, requestOptions{})
+	return err
+}
+
 func (c *Client) GenerateQR(ctx context.Context) (QRCode, error) {
 	var d struct {
 		URL string
-		Key string `json:"qrcode_key"`
+		Key string `json:"auth_code"`
 	}
-	_, err := c.call(ctx, passport+"generate", nil, nil, &d)
-	if err != nil {
+	if err := c.qrRequest(ctx, "auth_code", url.Values{"platform": {"android"}, "mobi_app": {"android_hd"}}, &d); err != nil {
 		return QRCode{}, err
 	}
 	if d.Key == "" || d.URL == "" {
@@ -102,30 +118,40 @@ func (c *Client) GenerateQR(ctx context.Context) (QRCode, error) {
 }
 
 func (c *Client) PollQR(ctx context.Context, key string) (QRStatus, AuthCookies, error) {
-	var d struct{ Code *int }
-	cookies, err := c.call(ctx, passport+"poll", url.Values{"qrcode_key": {key}}, nil, &d)
-	if err != nil {
+	var d struct {
+		Mid      int64
+		Access   string `json:"access_token"`
+		Refresh  string `json:"refresh_token"`
+		Lifetime int64  `json:"expires_in"`
+		Cookies  struct {
+			Cookies []struct{ Name, Value string }
+		} `json:"cookie_info"`
+	}
+	if err := c.qrRequest(ctx, "poll", url.Values{"auth_code": {key}}, &d); err != nil {
+		var api *APIError
+		if errors.As(err, &api) {
+			switch api.Code {
+			case 86039:
+				return QRWaiting, AuthCookies{}, nil
+			case 86090:
+				return QRScanned, AuthCookies{}, nil
+			case 86038:
+				return QRExpired, AuthCookies{}, nil
+			}
+		}
 		return QRWaiting, AuthCookies{}, err
 	}
-	if d.Code == nil {
-		return QRWaiting, AuthCookies{}, errors.New("bili: missing QR status")
+	a := AuthCookies{AccessToken: d.Access, RefreshToken: d.Refresh}
+	if d.Lifetime > 0 {
+		a.ExpiresAt = time.Now().Unix() + d.Lifetime
 	}
-	switch *d.Code {
-	case 86101:
-		return QRWaiting, AuthCookies{}, nil
-	case 86090:
-		return QRScanned, AuthCookies{}, nil
-	case 86038:
-		return QRExpired, AuthCookies{}, nil
-	case 0:
-		a, err := c.acceptLogin(cookies)
-		if err != nil {
-			return QRWaiting, AuthCookies{}, err
-		}
-		return QRConfirmed, a, nil
-	default:
-		return QRWaiting, AuthCookies{}, fmt.Errorf("bili: unknown QR status %d", *d.Code)
+	for _, cookie := range d.Cookies.Cookies {
+		a.set(cookie.Name, cookie.Value)
 	}
+	if a.SESSDATA == "" || a.AccessToken == "" || a.RefreshToken == "" || d.Mid <= 0 || a.DedeUserID != num(d.Mid) {
+		return QRWaiting, AuthCookies{}, errors.New("bili: incomplete QR credentials")
+	}
+	return QRConfirmed, a, nil
 }
 
 type Account struct {

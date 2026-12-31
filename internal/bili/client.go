@@ -21,17 +21,20 @@ import (
 const (
 	site      = "https://www.bilibili.com"
 	api       = "https://api.bilibili.com"
-	passport  = "https://passport.bilibili.com/x/passport-login/web/qrcode/"
+	passport  = "https://passport.bilibili.com/x/passport-tv-login/qrcode/"
 	userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
 )
 
 type AuthCookies struct {
-	SESSDATA   string `json:"SESSDATA"`
-	BiliJCT    string `json:"bili_jct"`
-	DedeUserID string `json:"DedeUserID"`
-	Buvid3     string `json:"buvid3"`
-	Buvid4     string `json:"buvid4"`
-	BNut       string `json:"b_nut"`
+	AccessToken  string `json:"access_token,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	ExpiresAt    int64  `json:"expires_at,omitempty"`
+	SESSDATA     string `json:"SESSDATA"`
+	BiliJCT      string `json:"bili_jct"`
+	DedeUserID   string `json:"DedeUserID"`
+	Buvid3       string `json:"buvid3"`
+	Buvid4       string `json:"buvid4"`
+	BNut         string `json:"b_nut"`
 }
 
 type Client struct {
@@ -145,6 +148,14 @@ func (c *Client) Cookies() AuthCookies { c.mu.RLock(); defer c.mu.RUnlock(); ret
 
 func (c *Client) IsLoggedIn() bool { return c.Cookies().SESSDATA != "" }
 
+func (c *Client) HasAppLogin() bool {
+	if c == nil {
+		return false
+	}
+	a := c.Cookies()
+	return a.AccessToken != "" && (a.ExpiresAt == 0 || time.Now().Unix() < a.ExpiresAt)
+}
+
 func (c *Client) Logout() { c.SetCookies(AuthCookies{}) }
 
 func (c *Client) StreamHeaders() map[string]string {
@@ -157,12 +168,10 @@ func (c *Client) mediaJSON(ctx context.Context, target string, limit int64, out 
 	if err != nil {
 		return err
 	}
-	if req.URL.Hostname() != "app.bilibili.com" {
-		for k, v := range c.StreamHeaders() {
-			req.Header.Set(k, v)
-		}
-		req.Header.Set("Origin", site)
+	for k, v := range c.StreamHeaders() {
+		req.Header.Set(k, v)
 	}
+	req.Header.Set("Origin", site)
 	res, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -261,6 +270,9 @@ func (c *Client) doRequest(ctx context.Context, endpoint string, q, form url.Val
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
+		if u, ok := err.(*url.Error); ok && q.Has("access_key") {
+			return nil, nil, u.Err
+		}
 		return nil, nil, err
 	}
 	defer res.Body.Close()

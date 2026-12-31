@@ -8,9 +8,18 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// Mark the credential format independently of login method. SMS and imported
+// cookies remain valid web-only sessions after the one-time QR upgrade.
+type savedLogin struct {
+	Version int `json:"version"`
+	AuthCookies
+}
+
+var ErrLoginUpgrade = errors.New("bili: sign in again to upgrade saved login")
+
 func SaveAuth(c AuthCookies) error { return SaveProfile("", c) }
 func SaveProfile(uid string, c AuthCookies) error {
-	b, err := json.Marshal(c)
+	b, err := json.Marshal(savedLogin{Version: 1, AuthCookies: c})
 	if err != nil {
 		return err
 	}
@@ -26,11 +35,18 @@ func LoadProfile(uid string) (AuthCookies, bool, error) {
 	if err != nil {
 		return AuthCookies{}, false, err
 	}
-	var a AuthCookies
+	var a savedLogin
 	if err = json.Unmarshal(b, &a); err != nil {
 		return AuthCookies{}, false, err
 	}
-	return a, true, nil
+	if a.Version == 0 {
+		if uid == "" {
+			return AuthCookies{}, false, ErrLoginUpgrade
+		}
+		// Saved profiles without usable credentials enter the existing sign-in flow.
+		return AuthCookies{}, false, nil
+	}
+	return a.AuthCookies, true, nil
 }
 
 func ClearAuth() error { return ClearProfile("") }
