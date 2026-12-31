@@ -288,7 +288,7 @@ func (a *App) quickDialog(p theme.Palette) {
 		}
 		panel.Style(s.MaxHeight(s.Percent(90)))
 		w.DialogTitle("快捷搜索与跳转", "关闭快捷搜索", func() { a.quick.Set(false) }, nil)
-		w.SearchBar(p, input, ui.NewSignal(true), func() int { return len(options.Peek()) }, selected, submit, func() { a.quick.Set(false) }, nil, keyword, nil, nil)
+		w.SearchBar(p, input, ui.NewSignal(true), func() int { return len(options.Peek()) }, selected, submit, func() { a.quick.Set(false) }, keyword, nil, nil)
 		window := ui.Current().Size()
 		scroll := ui.NewScrollState()
 		ui.Watch(input.Get, func(_, _ string) { scroll.ScrollTo(0, 0) })

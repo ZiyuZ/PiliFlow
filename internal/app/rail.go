@@ -3,7 +3,6 @@ package app
 import (
 	"slices"
 
-	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
@@ -89,9 +88,6 @@ func (a *App) railItems(p theme.Palette, available func() float32) {
 	// Keep the account, appearance and settings reachable at every zoom level.
 	height := func() float32 {
 		n := len(visible.Get())
-		if dev.Enabled() {
-			n++
-		}
 		// Three fixed actions share the same spacing and target height.
 		return min(38, max(26, (available()-12+3)/float32(n+3)-3))
 	}
@@ -127,9 +123,6 @@ func (a *App) railItems(p theme.Palette, available func() float32) {
 	}
 	navList.Children(func() {
 		ui.For(visible.Get, func(sec tabs.BrowseSection) tabs.BrowseSection { return sec }, item)
-		if dev.Enabled() {
-			item(tabs.SectionDevPreview)
-		}
 	})
 	a.accountActions(p, height)
 	item(tabs.SectionSettings)
@@ -139,10 +132,13 @@ func (a *App) navigationPages() *ui.Memo[[]tabs.BrowseSection] {
 	return ui.NewMemoFunc(func() []tabs.BrowseSection {
 		nav := a.cfg.Get().Navigation
 		order := railOrder(nav)
-		if len(nav.HiddenRailItems) == 0 {
-			return order
+		if len(nav.HiddenRailItems) > 0 {
+			order = slices.DeleteFunc(slices.Clone(order), func(sec tabs.BrowseSection) bool { return !railVisible(nav, sec) })
 		}
-		return slices.DeleteFunc(slices.Clone(order), func(sec tabs.BrowseSection) bool { return !railVisible(nav, sec) })
+		if a.developerMode() {
+			order = append(slices.Clip(order), tabs.SectionDevPreview)
+		}
+		return order
 	}, slices.Equal[[]tabs.BrowseSection])
 }
 
@@ -175,13 +171,7 @@ func (a *App) topNavigation(p theme.Palette) {
 	room := lane.Size()
 	lane.Children(func() {
 		available := func() float32 { return max(0, room.Get().Width-dragSpace) }
-		count := func() int {
-			n := len(pages.Get())
-			if dev.Enabled() {
-				n++
-			}
-			return n
-		}
+		count := func() int { return len(pages.Get()) }
 		labels := ui.NewMemo(func() bool { return available() >= float32(count()*90+32) })
 		slot := func() float32 {
 			return min(40, max(30, available()/float32(count())))
@@ -226,9 +216,6 @@ func (a *App) topNavigation(p theme.Palette) {
 		}
 		items.Children(func() {
 			ui.For(pages.Get, func(sec tabs.BrowseSection) tabs.BrowseSection { return sec }, item)
-			if dev.Enabled() {
-				item(tabs.SectionDevPreview)
-			}
 		})
 		w.ContextMenu(ui.Spacer().DragWindow(), a.tabBarMenu).Style(s.MinWidth(dragSpace), s.Height(s.Fill))
 	})

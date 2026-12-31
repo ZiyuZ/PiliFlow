@@ -1,60 +1,77 @@
-//go:build !release
-
 package app
 
 import (
 	"fmt"
 
-	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
+	"github.com/ZiyuZ/PiliFlow/internal/version"
 	"github.com/egoist/mygo/ui"
 )
 
+func (a *App) developerMode() bool { return a.cfg.Get().DeveloperMode }
+
+func (a *App) recordingEnabled() bool {
+	c := a.cfg.Get()
+	return c.DeveloperMode && c.RecordPlayback
+}
+
 func (a *App) watchDevTools() {
-	if dev.Enabled() {
-		a.watchPlaybackLog()
-	}
+	a.playLog.latest = ui.NewSignal(playbackLoad{})
+	ui.Watch(a.developerMode, func(on, _ bool) {
+		if !on {
+			a.playLog = playbackLog{latest: a.playLog.latest}
+			a.playLog.latest.Set(playbackLoad{})
+			return
+		}
+		ui.Watch(func() bool { return a.cfg.Get().RecordPlayback }, func(record, _ bool) {
+			a.playLog.latest.Set(playbackLoad{})
+			if record {
+				a.watchPlaybackLog()
+			}
+		})
+	})
 }
 
 func buildSettingIndex() []settingGroupIndex {
-	if !dev.Enabled() {
+	if version.Development {
 		return nil
 	}
-	return []settingGroupIndex{{8, "开发工具", "播放诊断记录|卡顿|日志|掉帧|CPU,组件预览"}}
+	return []settingGroupIndex{{9, "软件更新", "启动时自动检查更新,接收预发布版本|Beta,同时检查播放引擎更新|libmpv"}}
 }
 
 func (a *App) devSettings(group func(string, func())) {
-	if !dev.Enabled() {
-		return
-	}
 	group("开发工具", func() {
-		a.settingRow("播放诊断记录", "在内存中保留最近约 2 分钟的记录和最近一次卡顿前后的数据，仅导出时写入文件", func() {
-			ui.Button("导出记录").OnClick(a.exportPlaybackLog)
-		})
-		a.settingRow("组件预览", "查看当前主题下的界面组件和交互状态", func() {
-			ui.Button("打开预览").OnClick(func() { a.selectPage(tabs.SectionDevPreview) })
+		a.settingsToggle("开发者模式", "启用播放诊断、组件预览和本地视频入口。关闭后清空未导出的诊断记录", func(c *store.Config) *bool { return &c.DeveloperMode })
+		conditionalSettings(a.developerMode, func() {
+			a.settingsToggle("记录播放诊断", "保留最近约 2 分钟的播放记录和最近一次卡顿前后的数据。停止记录后仍可导出", func(c *store.Config) *bool { return &c.RecordPlayback })
+			a.settingRow("导出播放诊断", "仅保存到本地文件，不含视频标题、链接或账号凭据", func() {
+				ui.Button("导出记录").OnClick(a.exportPlaybackLog)
+			})
+			a.settingRow("组件预览", "查看当前主题下的界面组件和交互状态", func() {
+				ui.Button("打开预览").OnClick(func() { a.selectPage(tabs.SectionDevPreview) })
+			})
 		})
 	})
 }
 
 func (a *App) devMenu(m *w.Menu) {
-	if dev.Enabled() {
+	if a.cfg.Peek().DeveloperMode {
 		m.Item("导出播放诊断…").OnClick(a.exportPlaybackLog)
 	}
 }
 
 func (a *App) devMetrics(metric func(string, func(player.Diagnostics) string)) {
-	if !dev.Enabled() {
-		return
-	}
-	metric("CPU（整机 / 应用）", func(player.Diagnostics) string { return a.playLog.latest.Get().cpu })
-	metric("界面响应延迟", func(player.Diagnostics) string {
-		load := a.playLog.latest.Get()
-		if load.cpu == "" {
-			return ""
-		}
-		return fmt.Sprintf("%d ms", load.delay.Milliseconds())
+	ui.Show(a.recordingEnabled, func() {
+		metric("CPU（整机 / 应用）", func(player.Diagnostics) string { return a.playLog.latest.Get().cpu })
+		metric("界面响应延迟", func(player.Diagnostics) string {
+			load := a.playLog.latest.Get()
+			if load.cpu == "" {
+				return ""
+			}
+			return fmt.Sprintf("%d ms", load.delay.Milliseconds())
+		})
 	})
 }

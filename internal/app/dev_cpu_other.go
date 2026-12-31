@@ -1,4 +1,4 @@
-//go:build !release && !windows
+//go:build !windows
 
 package app
 

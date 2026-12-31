@@ -147,7 +147,7 @@ func (a *App) refreshBrowse(sec tabs.BrowseSection) {
 }
 
 func (a *App) browse(p theme.Palette, sec tabs.BrowseSection) {
-	if sec == tabs.SectionDevPreview && dev.Enabled() {
+	if sec == tabs.SectionDevPreview && a.cfg.Peek().DeveloperMode {
 		dev.PreviewView(func() theme.Palette { return p })
 		return
 	}

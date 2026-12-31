@@ -1,16 +1,13 @@
-//go:build !release
-
 package dev
 
 import (
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
+	"github.com/ZiyuZ/PiliFlow/internal/version"
 	"github.com/egoist/mygo"
 )
 
-func Enabled() bool { return mygo.IsDev() }
-
 func WatchTokens(path string, dispatch func(func())) func() {
-	if !Enabled() {
+	if !version.Development || !mygo.IsDev() {
 		return func() {}
 	}
 	if path == "" {

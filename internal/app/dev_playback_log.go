@@ -1,5 +1,3 @@
-//go:build !release
-
 package app
 
 import (
@@ -16,8 +14,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
-
-const tracePlayback = true
 
 type cpuTimes struct{ total, idle, process uint64 }
 
@@ -52,7 +48,9 @@ type playbackSample struct {
 }
 
 type playbackLog struct {
-	samples   [120]playbackSample
+	recording bool
+	stream    int
+	samples   []playbackSample
 	count     int
 	latest    *ui.Signal[playbackLoad]
 	peakDraw  time.Duration
@@ -122,12 +120,19 @@ func (s playbackSample) trigger() string {
 
 func (a *App) watchPlaybackLog() {
 	log := &a.playLog
-	log.latest = ui.NewSignal(playbackLoad{})
+	if log.samples == nil {
+		log.samples = make([]playbackSample, 120)
+	}
+	log.recording = true
+	player.EnableFrameTiming(true)
+	ui.OnCleanup(func() {
+		log.recording = false
+		player.EnableFrameTiming(false)
+	})
 	c := a.ctrl
-	stream := 0
 	var frame player.FrameStats
 	var gap time.Duration
-	ui.Watch(func() string { return c.Source.Get().ID }, func(_, _ string) { stream++; frame = player.FrameStats{}; gap = 0; log.remaining = 0 })
+	ui.Watch(func() string { return c.Source.Get().ID }, func(_, _ string) { log.stream++; frame = player.FrameStats{}; gap = 0; log.remaining = 0 })
 	// The renderer publishes at frame boundaries, independently of the CPU ticker.
 	ui.Watch(func() time.Time { return c.Diag.Get().GapAt }, func(at, _ time.Time) {
 		if at.IsZero() {
@@ -161,7 +166,7 @@ func (a *App) watchPlaybackLog() {
 		go monitorPlayback(ctx, a.post, func(load playbackLoad) {
 			load.draw, load.drawAt = log.peakDraw, log.drawAt
 			log.peakDraw, log.drawAt = 0, time.Time{}
-			log.add(playbackSample{time.Now(), stream, c.Source.Peek().Kind, c.Status.Peek(), c.Position.Peek(), c.Rate.Peek(), load, c.Diag.Peek(), frame, gap})
+			log.add(playbackSample{time.Now(), log.stream, c.Source.Peek().Kind, c.Status.Peek(), c.Position.Peek(), c.Rate.Peek(), load, c.Diag.Peek(), frame, gap})
 			frame, gap = player.FrameStats{}, 0
 			log.latest.Set(load)
 		})

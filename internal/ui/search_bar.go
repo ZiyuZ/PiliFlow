@@ -82,7 +82,7 @@ func SearchToolbar(active func() bool, query *ui.Signal[string], label string, d
 
 const searchBarWidth = 760
 
-func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[bool], optionCount func() int, selected *ui.Signal[int], submit, dismiss, openFile func(), keyword func(string) bool, extra func(focus func()), quick func()) ui.Element {
+func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[bool], optionCount func() int, selected *ui.Signal[int], submit, dismiss func(), keyword func(string) bool, extra func(focus func()), quick func()) ui.Element {
 	progress := theme.LayoutProgress(compact.Get, theme.TransitionTabOpen)
 	dim := func(from, to float32) func() float32 {
 		return func() float32 { return from + (to-from)*progress() }
@@ -144,9 +144,6 @@ func SearchBar(p theme.Palette, input *ui.Signal[string], compact *ui.Signal[boo
 			})
 			if extra != nil {
 				extra(func() { field.Focus() })
-			}
-			if openFile != nil {
-				IconButton(FolderOpen, "打开本地视频…", openFile, s.Size(30), s.TextColor(p.TextMuted))
 			}
 			ui.ButtonBase().OnClick(submit).Style(s.Width(dim(92, 78)), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center),
 				theme.TapMotion(), s.Cursor(s.CursorPointer), s.Radius(dim(12, 10)), s.Background(p.Accent), s.Hover(s.Background(p.AccentHover))).Children(func() {

@@ -26,16 +26,18 @@ type FavoriteRule struct {
 }
 
 type Config struct {
-	ImageCacheMB  int               `toml:"image_cache_mb"`
-	FavoriteRules []FavoriteRule    `toml:"favorite_rules,omitempty"`
-	Profiles      []Profile         `toml:"profiles,omitempty"`
-	Bangumi       BangumiConfig     `toml:"bangumi"`
-	Appearance    AppearanceConfig  `toml:"appearance"`
-	Navigation    NavigationConfig  `toml:"navigation"`
-	Player        PlayerConfig      `toml:"player"`
-	Filter        FilterConfig      `toml:"filter"`
-	Shortcuts     map[string]string `toml:"shortcuts"`
-	Update        UpdateConfig      `toml:"update"`
+	DeveloperMode  bool              `toml:"developer_mode"`
+	RecordPlayback bool              `toml:"record_playback_diagnostics"`
+	ImageCacheMB   int               `toml:"image_cache_mb"`
+	FavoriteRules  []FavoriteRule    `toml:"favorite_rules,omitempty"`
+	Profiles       []Profile         `toml:"profiles,omitempty"`
+	Bangumi        BangumiConfig     `toml:"bangumi"`
+	Appearance     AppearanceConfig  `toml:"appearance"`
+	Navigation     NavigationConfig  `toml:"navigation"`
+	Player         PlayerConfig      `toml:"player"`
+	Filter         FilterConfig      `toml:"filter"`
+	Shortcuts      map[string]string `toml:"shortcuts"`
+	Update         UpdateConfig      `toml:"update"`
 }
 
 type BangumiConfig struct {
@@ -412,8 +414,9 @@ var ImageCacheLimitsMB = []int{128, 256, 512, 1024, 2048, 4096, 0}
 
 func DefaultConfig() Config {
 	return Config{
-		ImageCacheMB: 512,
-		Appearance:   AppearanceConfig{TabLayout: "horizontal", ShowTabProgress: true, TabRailWidth: 248, UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
+		ImageCacheMB:   512,
+		RecordPlayback: true,
+		Appearance:     AppearanceConfig{TabLayout: "horizontal", ShowTabProgress: true, TabRailWidth: 248, UIScale: 1, Theme: "system", AccentColor: "pink", CardSize: "normal", CardWidthPx: 300, ContentWidth: "standard", ContentWidthPx: 1560, ArticleFontSize: 17, DynamicLayout: "auto", DynamicCardStyle: "flush"},
 		Navigation: NavigationConfig{HomeProtocol: "web",
 			ClickOpensInBackground: true, BackgroundFeedback: "auto",
 			StartupPage: "restore", NewTabPosition: "end", CloseFocus: "right", CloseBehavior: "quit",

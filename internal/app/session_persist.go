@@ -4,7 +4,6 @@ import (
 	"log"
 	"time"
 
-	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -37,7 +36,7 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 		startupPage = "home"
 	}
 	mgr := a.tabs
-	if initial.BrowseSection == string(tabs.SectionDevPreview) && !dev.Enabled() {
+	if initial.BrowseSection == string(tabs.SectionDevPreview) && !a.cfg.Peek().DeveloperMode {
 		initial.BrowseSection = string(tabs.SectionHome)
 	}
 	a.workingRoutes = routePreference{video: max(0, initial.VideoRoute), audio: max(0, initial.AudioRoute)}

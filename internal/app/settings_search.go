@@ -63,6 +63,7 @@ var settingIndex = append([]settingGroupIndex{
 	{8, "图片缓存", "图片查看器缓存上限|图片缓存上限|内存上限|内存缓存|不限,图片缓存占用|封面图片缓存|清理缓存|清理图片缓存|清空缓存|磁盘缓存"},
 	{8, "应用数据", "导入与导出|配置迁移|导入配置|导出配置|配置导入|配置导出|备份|恢复配置|快捷键导出|快捷键导入|账号信息,应用数据目录"},
 	{8, "播放引擎诊断", "libmpv 版本,播放引擎文件|DLL|下载"},
+	{8, "开发工具", "开发者模式|开发模式|本地视频,记录播放诊断|卡顿|掉帧|CPU,导出播放诊断|日志,组件预览"},
 	{9, "", "|版本|项目主页,问题与建议|反馈问题|问题反馈|功能建议|复制版本信息|GitHub|Issue|Bug"},
 	{9, "许可与致谢", "|开源|查看许可证"},
 }, buildSettingIndex()...)
@@ -132,6 +133,8 @@ func (a *App) settingHint(title string) string {
 
 	case title == "显示纵向标签页缩略图" && c.Appearance.TabLayout != "vertical":
 		return "将标签栏方向设为纵向后可调"
+	case (title == "记录播放诊断" || title == "导出播放诊断" || title == "组件预览") && !c.DeveloperMode:
+		return "请先开启「开发者模式」"
 	case (title == "抽屉背景不透明度" || title == "抽屉主题") && theme.Liquid():
 		return "切换为磨砂或纯净材质后可调"
 	case title == "效果强度" && !theme.Liquid():
@@ -170,6 +173,9 @@ func (a *App) settingsSearch(p theme.Palette, pages func()) {
 			return
 		}
 		a.settingsPage.Set(hit.page)
+		if hit.group == "开发工具" && !a.cfg.Peek().DeveloperMode {
+			hit.target = "开发者模式"
+		}
 		a.settingTarget.Set(hit)
 		if hint := a.settingHint(hit.target); hint != "" {
 			a.toast(hint)

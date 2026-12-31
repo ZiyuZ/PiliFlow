@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
-	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -191,11 +190,10 @@ func (a *App) newTabView(p theme.Palette, id tabs.TabID) {
 	}
 	width := func() float32 { return a.effectiveContentWidth(size.Get().Width - 2*theme.PagePadX) }
 	page.Children(func() {
-		var openFile func()
-		if dev.Enabled() {
-			openFile = a.openFile
-		}
-		bar := w.SearchBar(p, input, compact, func() int { return len(suggestions.Peek()) }, selected, submit, dismiss, openFile, keyword, func(focus func()) {
+		bar := w.SearchBar(p, input, compact, func() int { return len(suggestions.Peek()) }, selected, submit, dismiss, keyword, func(focus func()) {
+			ui.Show(a.developerMode, func() {
+				w.IconButton(w.FolderOpen, "打开本地视频…", a.openFile, s.Size(30), s.TextColor(p.TextMuted))
+			})
 			guest := ui.NewSignal(results.guestSearch)
 			w.IconButton(w.EyeOff, "游客搜索", func() {
 				guest.Set(!guest.Peek())
@@ -282,7 +280,7 @@ func (a *App) recentSearchVideos() []media.Video {
 	}
 	items := make([]media.Video, 0, 6)
 	for _, v := range a.history {
-		if v.LocalPath != "" && !dev.Enabled() {
+		if v.LocalPath != "" && !a.developerMode() {
 			continue
 		}
 		items = append(items, v)
@@ -348,7 +346,7 @@ func (a *App) search(id tabs.TabID, f *feed, q string) {
 	}
 	if localSearchPath(input) {
 		f.reset()
-		if !dev.Enabled() {
+		if !a.cfg.Peek().DeveloperMode {
 			a.toast(errUnsupportedLink.Error())
 			return
 		}

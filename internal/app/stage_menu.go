@@ -158,7 +158,7 @@ func (a *App) stageShare(m *w.Menu, v media.Video, audio bool) {
 func (a *App) stageDiagnostics(m *w.Menu, id tabs.TabID, v media.Video) {
 	info := func(m *w.Menu) {
 		label := "显示播放信息"
-		if a.diag.Get() {
+		if a.diag.Peek() {
 			label = "隐藏播放信息"
 		}
 		m.Item(label).OnClick(func() { a.diag.Set(!a.diag.Peek()) })

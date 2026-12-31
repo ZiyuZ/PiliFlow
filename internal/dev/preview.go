@@ -1,5 +1,3 @@
-//go:build !release
-
 package dev
 
 import (
@@ -12,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// PreviewView is PiliFlow's development-only component and motion playground.
+// PreviewView is the developer mode component and motion playground.
 // Mount it as the content of tabs.SectionDevPreview. The palette provider is
 // read inside style bindings, so theme switches and token hot reloads repaint
 // live. MyGo's built-in F12 Inspector complements this page.
