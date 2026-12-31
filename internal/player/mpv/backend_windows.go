@@ -37,8 +37,9 @@ var (
 )
 
 type Backend struct {
-	tuning     [7]int
-	normalized bool
+	// mu protects the requested snapshot. Only the tuning worker writes applied.
+	requested, applied player.Tuning
+	tuningBusy         bool
 	// opMu pins native resources for each operation. Never re-enter it:
 	// Close may be waiting for the write lock.
 	opMu               sync.RWMutex
@@ -835,20 +836,45 @@ func (b *Backend) StepFrame(back bool) error {
 	return b.command("frame-step")
 }
 
-// Update audio only when the EQ bands or the loudness setting changes.
+// Applying a filter chain can wait on mpv. Keep just the latest slider
+// values, without making the UI or renderer wait for an audio reconfigure.
 func (b *Backend) SetTuning(t player.Tuning) {
-	values := t.Bands
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closing.Load() {
+		return
+	}
+	b.requested = t
+	if b.tuningBusy || b.applied == t {
+		return
+	}
+	b.tuningBusy = true
+	go b.applyTuning()
+}
+
+func (b *Backend) applyTuning() {
 	if !b.enter() {
 		return
 	}
 	defer b.opMu.RUnlock()
-	b.frameMu.Lock()
-	defer b.frameMu.Unlock()
-	if b.tuning == values && b.normalized == t.NormalizeAudio {
-		return
+	b.mu.Lock()
+	for {
+		t := b.requested
+		b.mu.Unlock()
+		b.setFilters(t)
+		b.mu.Lock()
+		if b.requested == t || b.closing.Load() {
+			b.tuningBusy = false
+			b.mu.Unlock()
+			return
+		}
 	}
+}
+
+func (b *Backend) setFilters(t player.Tuning) {
+	values := t.Bands
 	for i, name := range []string{"brightness", "contrast", "saturation", "sharpen"} {
-		if values[i] == b.tuning[i] {
+		if values[i] == b.applied.Bands[i] {
 			continue
 		}
 		v := float64(max(-100, min(100, values[i])))
@@ -859,9 +885,9 @@ func (b *Backend) SetTuning(t player.Tuning) {
 			log.Print(err)
 			continue
 		}
-		b.tuning[i] = values[i]
+		b.applied.Bands[i] = values[i]
 	}
-	if b.normalized == t.NormalizeAudio && b.tuning[4] == values[4] && b.tuning[5] == values[5] && b.tuning[6] == values[6] {
+	if b.applied.NormalizeAudio == t.NormalizeAudio && b.applied.Bands[4] == values[4] && b.applied.Bands[5] == values[5] && b.applied.Bands[6] == values[6] {
 		return
 	}
 	var filters []string
@@ -883,6 +909,6 @@ func (b *Backend) SetTuning(t player.Tuning) {
 		log.Print(err)
 		return
 	}
-	b.normalized = t.NormalizeAudio
-	copy(b.tuning[4:], values[4:])
+	b.applied.NormalizeAudio = t.NormalizeAudio
+	copy(b.applied.Bands[4:], values[4:])
 }
