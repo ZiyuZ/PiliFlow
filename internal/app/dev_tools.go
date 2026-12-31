@@ -6,7 +6,6 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
-	w "github.com/ZiyuZ/PiliFlow/internal/ui"
 	"github.com/ZiyuZ/PiliFlow/internal/version"
 	"github.com/egoist/mygo/ui"
 )
@@ -58,12 +57,6 @@ func (a *App) devSettings(group func(string, func())) {
 			})
 		})
 	})
-}
-
-func (a *App) devMenu(m *w.Menu) {
-	if a.cfg.Peek().DeveloperMode {
-		m.Item("导出播放诊断…").OnClick(a.exportPlaybackLog)
-	}
 }
 
 func (a *App) devMetrics(metric func(string, func(player.Diagnostics) string)) {

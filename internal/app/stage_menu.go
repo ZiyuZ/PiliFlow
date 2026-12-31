@@ -162,7 +162,6 @@ func (a *App) stageDiagnostics(m *w.Menu, id tabs.TabID, v media.Video) {
 			label = "隐藏播放信息"
 		}
 		m.Item(label).OnClick(func() { a.diag.Set(!a.diag.Peek()) })
-		a.devMenu(m)
 	}
 	if !v.IsLive && !v.IsOnlineVideo() {
 		info(m)
