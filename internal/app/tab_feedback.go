@@ -70,7 +70,9 @@ func (c *cardAction) background() *tabCue {
 
 func (c *cardAction) open(front bool) {
 	v := c.video
-	if c.previewTime != nil {
+	// Scrubbing a cover selects a start time only for immediate playback.
+	// A queued tab must keep its own checkpoint, including an unwatched zero.
+	if front && c.previewTime != nil {
 		v.PositionSec = c.previewTime().Seconds()
 	}
 	c.app.openFrom(v, front, c.key)
