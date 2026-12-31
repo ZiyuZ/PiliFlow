@@ -150,6 +150,7 @@ func (a *App) installMPV(local string) {
 				return
 			}
 			if err != nil {
+				a.captureFailure("engine_install", err)
 				m.failure.Set(err.Error())
 				m.open.Set(true)
 				return

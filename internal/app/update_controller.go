@@ -120,6 +120,9 @@ func (a *App) checkVersions(manual, engineOnly bool) {
 			if u.stopped {
 				return
 			}
+			if manual && err != nil {
+				a.captureFailure("update_check", err)
+			}
 			if engine && a.mpvSetup == m {
 				if err != nil || latest.Version == "" {
 					m.update.Set(engineUpdate{latest: m.update.Peek().latest, failed: manual})
@@ -190,6 +193,7 @@ func (a *App) startUpdateDownload() {
 			}
 			cancel()
 			if err != nil {
+				a.captureFailure("update_download", err)
 				u.downloadError(st.release, err)
 				return
 			}
@@ -275,6 +279,7 @@ func (a *App) applyUpdateAndRelaunch() {
 				return
 			}
 			if err != nil {
+				a.captureFailure("update_apply", err)
 				a.update.state.Set(updateState{status: "error", release: st.release, errText: "更新失败 · " + err.Error()})
 				return
 			}

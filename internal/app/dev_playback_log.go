@@ -49,18 +49,22 @@ type playbackSample struct {
 	diag     player.Diagnostics
 	frame    player.FrameStats
 	gap      time.Duration
+	event    string
 }
 
 type playbackLog struct {
-	recording bool
-	stream    int
-	samples   []playbackSample
-	count     int
-	latest    *ui.Signal[playbackLoad]
-	peakDraw  time.Duration
-	drawAt    time.Time
-	incident  []playbackSample
-	remaining int
+	recording               bool
+	stream                  int
+	samples                 []playbackSample
+	count                   int
+	latest                  *ui.Signal[playbackLoad]
+	peakDraw                time.Duration
+	drawAt                  time.Time
+	incident                []playbackSample
+	remaining               int
+	pending                 string
+	triggered, waitingSince time.Time
+	saved                   map[string]time.Time
 }
 
 func (log *playbackLog) finishDanmakuDraw(start time.Time) {
@@ -79,6 +83,27 @@ func (log *playbackLog) recent(limit int) []playbackSample {
 }
 
 func (log *playbackLog) add(s playbackSample) {
+	if s.event == "" {
+		switch {
+		case s.status == player.Loading || s.status == player.Buffering || s.diag.PausedForCache || s.diag.Seeking:
+			if log.waitingSince.IsZero() {
+				log.waitingSince = s.at
+			}
+			if s.at.Sub(log.waitingSince) >= 5*time.Second {
+				s.event = "buffer"
+				if s.diag.Seeking {
+					s.event = "seek"
+				} else if s.status == player.Loading {
+					s.event = "load"
+				}
+			}
+		default:
+			log.waitingSince = time.Time{}
+			if s.stalled() {
+				s.event = "stall"
+			}
+		}
+	}
 	log.samples[log.count%len(log.samples)] = s
 	log.count++
 	if log.remaining > 0 {
@@ -86,9 +111,13 @@ func (log *playbackLog) add(s playbackSample) {
 		log.remaining--
 		return
 	}
-	if s.stalled() {
+	if s.event != "" {
+		log.pending, log.triggered = s.event, s.at
 		log.incident = log.recent(7)
 		log.remaining = 5
+		if s.status == player.Error {
+			log.remaining = 0
+		}
 	}
 }
 
@@ -112,13 +141,21 @@ func (a *App) watchPlaybackLog() {
 	log.recording = true
 	player.EnableFrameTiming(true)
 	ui.OnCleanup(func() {
+		a.finishIncident()
 		log.recording = false
 		player.EnableFrameTiming(false)
 	})
 	c := a.ctrl
 	var frame player.FrameStats
 	var gap time.Duration
-	ui.Watch(func() string { return c.Source.Get().ID }, func(_, _ string) { log.stream++; frame = player.FrameStats{}; gap = 0; log.remaining = 0 })
+	ui.Watch(func() string { return c.Source.Get().ID }, func(_, _ string) {
+		a.finishIncident()
+		log.stream++
+		frame = player.FrameStats{}
+		gap = 0
+		log.waitingSince = time.Time{}
+	})
+	a.watchPlaybackFailures()
 	// The renderer publishes at frame boundaries, independently of the CPU ticker.
 	ui.Watch(func() time.Time { return c.Diag.Get().GapAt }, func(at, _ time.Time) {
 		if at.IsZero() {
@@ -145,6 +182,8 @@ func (a *App) watchPlaybackLog() {
 		log.peakDraw, log.drawAt = 0, time.Time{}
 		frame, gap = player.FrameStats{}, 0
 		if !active {
+			a.finishIncident()
+			log.waitingSince = time.Time{}
 			return
 		}
 		ctx, cancel := context.WithCancel(a.lifetime)
@@ -152,7 +191,10 @@ func (a *App) watchPlaybackLog() {
 		go monitorPlayback(ctx, a.post, func(load playbackLoad) {
 			load.draw, load.drawAt = log.peakDraw, log.drawAt
 			log.peakDraw, log.drawAt = 0, time.Time{}
-			log.add(playbackSample{time.Now(), log.stream, c.Source.Peek().Kind, c.Status.Peek(), c.Position.Peek(), c.Rate.Peek(), load, c.Diag.Peek(), frame, gap})
+			log.add(playbackSample{time.Now(), log.stream, c.Source.Peek().Kind, c.Status.Peek(), c.Position.Peek(), c.Rate.Peek(), load, c.Diag.Peek(), frame, gap, ""})
+			if log.remaining == 0 {
+				a.finishIncident()
+			}
 			frame, gap = player.FrameStats{}, 0
 			log.latest.Set(load)
 		})
@@ -217,7 +259,10 @@ func (a *App) exportPlaybackLog() {
 	name := time.Now().Format("PiliFlow-20060102-150405.000.csv")
 	appVersion := version.Current().Version
 	a.finish(func() {
-		err := savePlaybackCSV(name, appVersion, samples, incident)
+		dir, err := downloadsDir()
+		if err == nil {
+			err = savePlaybackCSV(filepath.Join(dir, name), appVersion, samples, incident)
+		}
 		a.post(func() {
 			if a.lifetime.Err() != nil {
 				return
@@ -231,17 +276,13 @@ func (a *App) exportPlaybackLog() {
 	})
 }
 
-func savePlaybackCSV(name, appVersion string, samples, incident []playbackSample) error {
-	dir, err := downloadsDir()
-	if err != nil {
-		return err
-	}
-	file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+func savePlaybackCSV(path, appVersion string, samples, incident []playbackSample) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
 	w := csv.NewWriter(file)
-	w.Write(strings.Split("time,stream,kind,state,pos_s,rate,cpu_pct,app_pct,ui_ms,buf_s,Bps,eof,waiting,seek,fps,out_fps,submit_fps,gap_ms,gap_at,work_ms,work_at,pre_ms,mpv_ms,post_ms,tex_skip,dm_ms,dm_at,ui_at,gc_min_ms,recent_drop,drop,dec_drop,audio_only,hidden,app_ver,size,codec,hwdec,path,engine", ","))
+	w.Write(strings.Split("time,stream,kind,state,event,pos_s,rate,cpu_pct,app_pct,ui_ms,buf_s,Bps,eof,waiting,seek,fps,out_fps,submit_fps,gap_ms,gap_at,work_ms,work_at,pre_ms,mpv_ms,post_ms,tex_skip,dm_ms,dm_at,ui_at,gc_min_ms,recent_drop,drop,dec_drop,audio_only,hidden,app_ver,size,codec,hwdec,path,engine", ","))
 	// The retained incident is a contiguous slice of the same sample sequence.
 	// Only prepend the part that has already left the rolling buffer.
 	n := 0
@@ -257,7 +298,7 @@ func savePlaybackCSV(name, appVersion string, samples, incident []playbackSample
 				speed = strconv.FormatInt(d.CacheSpeedBps, 10)
 			}
 			row := []string{
-				eventTime(s.at), strconv.Itoa(s.stream), s.kind.String(), s.status.String(), decimal(s.position.Seconds(), 2), decimal(s.rate, 3),
+				eventTime(s.at), strconv.Itoa(s.stream), s.kind.String(), s.status.String(), s.event, decimal(s.position.Seconds(), 2), decimal(s.rate, 3),
 				l.cpu.system, l.cpu.app, millis(l.delay), decimal(d.CacheDurationSec, 2), speed,
 				csvBool(d.CacheEOF), csvBool(d.PausedForCache), csvBool(d.Seeking),
 				decimal(d.FPS, 2), decimal(d.ActualFPS, 2), decimal(d.RenderFPS, 2),

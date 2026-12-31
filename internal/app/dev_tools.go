@@ -44,9 +44,12 @@ func buildSettingIndex() []settingGroupIndex {
 
 func (a *App) devSettings(group func(string, func())) {
 	group("开发工具", func() {
-		a.settingsToggle("开发者模式", "启用播放诊断、组件预览和本地视频入口。关闭后清空未导出的诊断记录", func(c *store.Config) *bool { return &c.DeveloperMode })
+		a.settingsToggle("开发者模式", "启用运行诊断、组件预览和本地视频入口。关闭后清空内存记录，保留已保存的文件", func(c *store.Config) *bool { return &c.DeveloperMode })
 		conditionalSettings(a.developerMode, func() {
-			a.settingsToggle("记录播放诊断", "保留最近约 2 分钟的播放记录和最近一次卡顿前后的数据。停止记录后仍可导出", func(c *store.Config) *bool { return &c.RecordPlayback })
+			a.settingsToggle("记录运行诊断", "保留最近约 2 分钟的播放数据，遇到卡顿、长时间等待、播放或更新失败时自动保存到本地", func(c *store.Config) *bool { return &c.RecordPlayback })
+			a.settingRow("异常记录", "保留最近 10 份 CSV 文件，不会自动上传。反馈时可手动附上对应时间的文件", func() {
+				ui.Button("打开目录").Disabled(a.path == "").OnClick(a.openIncidents)
+			})
 			a.settingRow("导出播放诊断", "CSV 文件直接保存到系统下载目录，不含视频标题、链接或账号凭据", func() {
 				ui.Button("导出 CSV").OnClick(a.exportPlaybackLog)
 			})
