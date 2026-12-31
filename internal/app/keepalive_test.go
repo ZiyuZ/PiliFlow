@@ -180,7 +180,11 @@ func TestEndedVideoStaysStoppedOnReturn(t *testing.T) {
 		}
 		a.open(media.Video{Identity: media.Identity{ID: "other", LocalPath: "other"}, Metadata: media.Metadata{DurationSec: 60}}, true)
 		a.activate(id)
-		if st := a.ctrl.Status.Peek(); (st != player.Ended && st != player.Paused) || a.ctrl.Position.Peek() != time.Minute {
+		if slots == 1 {
+			if !a.readingTab(id) || a.ctrl.HasWarmSlot(string(id)) || !a.playbackEnded(id) {
+				t.Fatal("evicted video loaded before replay")
+			}
+		} else if st := a.ctrl.Status.Peek(); (st != player.Ended && st != player.Paused) || a.ctrl.Position.Peek() != time.Minute {
 			t.Fatal("tab return replayed video", slots, st, a.ctrl.Position.Peek())
 		}
 		a.pressPlayButton(id)

@@ -358,6 +358,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		})
 	}
 	resumeCover := func() {
+		ended := reading && a.playIntent[id] == finished
 		play := func() {
 			if a.tabs.PlayingID.Peek() != id {
 				a.playTab(id, false)
@@ -365,19 +366,24 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		}
 		coverBackdrop(p, func() string { return a.video(id).CoverURL })
 		area := ui.Column().Style(s.Position(s.Absolute), s.Insets(0), s.Right(drawerSpace.Get), s.Align(s.Center), s.Justify(s.Center), s.Padding(16))
-		if reading && a.cfg.Peek().Player.ClickTogglePlay {
+		if reading && !ended && a.cfg.Peek().Player.ClickTogglePlay {
 			area.OnClick(play).Style(s.Cursor(s.CursorPointer))
 		}
 		area.Children(func() {
 			ui.Column().Style(theme.FadeMotion(), s.MaxWidth(func() float32 { return max(100, min(420, size.Get().Width-drawerSpace.Get()-32)) }), s.Padding(22, 28), s.Gap(12), s.Align(s.Center), s.Background(p.OverlaySurface), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), theme.OverlayShadow).MaterialFunc(theme.ControlMaterial).Children(func() {
 				v := ui.Untrack(func() media.Video { return a.video(id) })
 				label := "播放"
-				if !reading || v.PositionSec >= 1 {
+				if ended {
+					label = "重播"
+					ui.Text("播放结束").Style(theme.Caption, s.TextColor(p.TextSecondary))
+				} else if !reading || v.PositionSec >= 1 {
 					label = "继续播放"
 					ui.Text("继续观看").Style(theme.Caption, s.TextColor(p.TextSecondary))
 				}
 				ui.Text(func() string { return a.video(id).Title }).Style(theme.HUDTitle, s.MaxWidth(s.Percent(100)), s.MaxLines(2)).TooltipTruncated()
-				if v.PositionSec >= 1 {
+				if ended && v.DurationSec > 0 {
+					a.finishedSeek(id, p, v.DurationSec)
+				} else if !ended && v.PositionSec >= 1 {
 					ui.Text("上次看到 "+stamp(seconds(v.PositionSec))).Style(theme.Body, theme.Tabular, s.TextColor(p.TextSecondary))
 				}
 				ui.PrimaryButton(label).OnClick(play)
@@ -696,7 +702,29 @@ func (a *App) playControl(id tabs.TabID) playControl {
 	return playControl{w.Play, "播放"}
 }
 
+// Scrub a saved duration without touching the clock of a background video.
+func (a *App) finishedSeek(id tabs.TabID, p theme.Palette, duration float64) {
+	value := ui.NewSignal(1.0)
+	ui.Row().Style(s.Width(312), s.MaxWidth(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+		bar := track(value, p, nil, func() bool { return false }).Label("选择重播位置").Style(s.Width(0), s.Grow(1))
+		bar.OnPointer(func(e ui.PointerEvent) {
+			if e.Kind == ui.PointerCancel {
+				value.Set(1)
+				return
+			}
+			if e.Kind == ui.PointerRelease && e.Button == 0 && value.Peek() < 1 {
+				a.seekTab(id, seconds(value.Peek()*duration))
+			}
+		})
+		ui.Text(func() string { return stamp(seconds(value.Get()*duration)) + " / " + stamp(seconds(duration)) }).Style(theme.Caption, theme.Tabular, s.NoShrink(true))
+	})
+}
+
 func (a *App) pressPlayButton(id tabs.TabID) {
+	if a.readingTab(id) {
+		a.playTab(id, false)
+		return
+	}
 	if a.playbackEnded(id) {
 		a.seek(0)
 		a.userPlay()
@@ -706,6 +734,9 @@ func (a *App) pressPlayButton(id tabs.TabID) {
 }
 
 func (a *App) toggleVideo(id tabs.TabID) {
+	if a.readingTab(id) && a.playIntent[id] == finished {
+		return
+	}
 	if a.tabs.PlayingID.Peek() != id {
 		a.playTab(id, false)
 		return

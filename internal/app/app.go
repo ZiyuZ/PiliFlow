@@ -451,9 +451,15 @@ func (a *App) focusTab(id tabs.TabID, play bool) {
 	}
 	a.saveBrowseScroll(t.Kind == tabs.KindVideo)
 	a.recordNav(navEntry{tabID: id})
-	read := t.Video != nil && !play && a.keepPlayingWhileReading(id)
+	// A finished tab without a resident player needs only its cover and drawer.
+	// Explicit playback and timestamp links still acquire a slot immediately.
+	ended := !play && id != a.tabs.PlayingID.Peek() && a.tabFinished(t)
+	if ended {
+		a.playIntent[id] = finished
+	}
+	read := t.Video != nil && !play && (a.keepPlayingWhileReading(id) || ended && !a.ctrl.HasWarmSlot(string(id)))
 	if read || t.Kind == tabs.KindNewTab || t.Kind == tabs.KindUser {
-		if a.full.Peek() {
+		if !ended && a.full.Peek() {
 			a.fullscreen()
 		}
 		if a.tabs.ActiveID.Peek() == a.tabs.PlayingID.Peek() {

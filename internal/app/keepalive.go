@@ -290,8 +290,11 @@ func (a *App) userPause() {
 	a.ctrl.Pause()
 }
 
-// A tab restored after its player was released can be paused at EOF.
+// A finished tab can show its end state without owning a player.
 func (a *App) playbackEnded(id tabs.TabID) bool {
+	if id != "" && a.readingTab(id) {
+		return a.playIntent[id] == finished
+	}
 	return id != "" && id == a.tabs.PlayingID.Get() && (a.ctrl.Status.Get() == player.Ended || a.playIntent[id] == finished) && a.ctrl.Source.Get().Kind != player.KindLive
 }
 
