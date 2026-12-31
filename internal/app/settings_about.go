@@ -35,9 +35,6 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 		})
 	})
 	group("播放引擎诊断", func() {
-		a.settingRow("播放诊断记录", "在内存中保留最近约 2 分钟的播放数据，仅导出时写入文件", func() {
-			ui.Button("导出记录").OnClick(a.exportPlaybackLog)
-		})
 		if m := a.mpvSetup; m != nil {
 			ui.DynamicOn(m.installedPath.Get, func(path string) {
 				label := "管理引擎"
@@ -74,6 +71,7 @@ func (a *App) dataSettings(p theme.Palette, group func(string, func())) {
 			return "自动"
 		})
 	})
+	a.devSettings(group)
 }
 
 func (a *App) engineVersion() string {

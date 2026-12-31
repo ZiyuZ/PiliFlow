@@ -67,14 +67,7 @@ func (a *App) diagnosticsPanel(p theme.Palette, material func() ui.Material, clo
 				}).Style(theme.Mono, s.TextColor(p.Text), s.MaxLines(1))
 			})
 		}
-		metric("CPU（整机 / 应用）", func(player.Diagnostics) string { return a.playLog.latest.Get().cpu })
-		metric("界面响应延迟", func(player.Diagnostics) string {
-			load := a.playLog.latest.Get()
-			if load.cpu == "" {
-				return ""
-			}
-			return fmt.Sprintf("%d ms", load.delay.Milliseconds())
-		})
+		a.devMetrics(metric)
 		metric("播放引擎", func(d player.Diagnostics) string { return d.BackendName })
 		metric("渲染路径", func(d player.Diagnostics) string { return d.RenderPath })
 		metric("硬件解码", func(d player.Diagnostics) string { return d.HWDec })

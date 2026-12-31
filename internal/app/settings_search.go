@@ -19,10 +19,12 @@ type settingHit struct {
 
 // Titles match the rendered rows. Aliases after | make common search terms
 // discoverable without mounting inactive pages or starting their requests.
-var settingIndex = []struct {
+type settingGroupIndex struct {
 	page        int
 	group, rows string
-}{
+}
+
+var settingIndex = append([]settingGroupIndex{
 	{0, "主题与显示", "主题|深色|浅色,主题强调色|主题色,界面缩放,性能模式,减少动效"},
 	{0, "界面材质", "材质|玻璃|磨砂|纯净,效果强度|玻璃强度"},
 	{0, "导航与页面", "导航栏|侧边栏|自定义排序|消息角标|数字气泡|未读消息|数字角标,首页分区,首页视频卡片"},
@@ -60,11 +62,11 @@ var settingIndex = []struct {
 	{8, "视频预加载", "视频预加载|视频缓存|视频预载|预加载|预载|智能预加载|全部标签页|续播预载"},
 	{8, "图片缓存", "图片查看器缓存上限|图片缓存上限|内存上限|内存缓存|不限,图片缓存占用|封面图片缓存|清理缓存|清理图片缓存|清空缓存|磁盘缓存"},
 	{8, "应用数据", "导入与导出|配置迁移|导入配置|导出配置|配置导入|配置导出|备份|恢复配置|快捷键导出|快捷键导入|账号信息,应用数据目录"},
-	{8, "播放引擎诊断", "播放诊断记录|卡顿|日志|掉帧|CPU,libmpv 版本,播放引擎文件|DLL|下载"},
+	{8, "播放引擎诊断", "libmpv 版本,播放引擎文件|DLL|下载"},
 	{9, "", "|版本|项目主页,问题与建议|反馈问题|问题反馈|功能建议|复制版本信息|GitHub|Issue|Bug"},
 	{9, "软件更新", "启动时自动检查更新,接收预发布版本|Beta,同时检查播放引擎更新|libmpv"},
 	{9, "许可与致谢", "|开源|查看许可证"},
-}
+}, devSettingIndex()...)
 
 func shortcutTitles() string {
 	var titles []string

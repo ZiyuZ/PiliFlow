@@ -156,7 +156,6 @@ func New(cfg store.Config, path string, m *tabs.Manager, factory func() player.B
 	a.savingImage = ui.NewSignal(false)
 	a.imageClient = mediaClient
 	a.post = mygo.RunOnMain
-	a.playLog.latest = ui.NewSignal(playbackLoad{})
 	a.toast = func(string) {}
 	a.cfgSaver = store.NewConfigSaver(path, 0, func(err error) { a.post(func() { a.toast("保存配置失败 · " + err.Error()) }) })
 	a.audioMode = ui.NewMemo(func() bool {
@@ -623,7 +622,7 @@ func (a *App) View() {
 			a.playbackStarted()
 		}
 	})
-	a.watchPlaybackLog()
+	a.watchDevTools()
 	if a.bili != nil {
 		a.watchSlowRoutes()
 		a.watchMediaPreload()

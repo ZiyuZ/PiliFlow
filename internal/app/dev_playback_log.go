@@ -1,3 +1,5 @@
+//go:build !release
+
 package app
 
 import (
@@ -48,6 +50,7 @@ type playbackLog struct {
 
 func (a *App) watchPlaybackLog() {
 	log := &a.playLog
+	log.latest = ui.NewSignal(playbackLoad{})
 	c := a.ctrl
 	stream := 0
 	ui.Watch(func() string { return c.Source.Get().ID }, func(_, _ string) { stream++ })
