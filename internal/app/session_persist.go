@@ -71,9 +71,9 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 		}
 	}
 
-	snapshot := func() store.SessionSnapshot {
+	snapshot := func() tabs.SessionDraft {
 		private := a.cfg.Peek().Player.Incognito
-		snap := mgr.ExportSessionOptions(private)
+		snap := mgr.CaptureSession(private)
 		snap.VideoRoute, snap.AudioRoute = a.workingRoutes.video, a.workingRoutes.audio
 		snap.OpenedVideos = a.opened.Peek()
 		snap.Bookmarks = a.bookmarks.Peek()
@@ -86,7 +86,7 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 		snap.OtherHistories = a.otherHistories
 		return snap
 	}
-	saver := store.NewSaver(sessionPath, store.SaveSession, func(err error) { log.Print(err) })
+	saver := store.NewSaver(sessionPath, func(path string, d tabs.SessionDraft) error { return store.SaveSession(path, d.Snapshot()) }, func(err error) { log.Print(err) })
 	closed := false
 	schedule := func() {
 		if !closed {
@@ -137,7 +137,7 @@ func (a *App) AttachLoadedSession(sessionPath, startupPage string, initial store
 	}
 }
 
-func (a *App) captureSession(snap *store.SessionSnapshot) {
+func (a *App) captureSession(snap *tabs.SessionDraft) {
 	snap.SettingsPage = a.settingsPage.Peek()
 	sec := a.tabs.BrowseSec.Peek()
 	if a.bili != nil {
@@ -146,23 +146,28 @@ func (a *App) captureSession(snap *store.SessionSnapshot) {
 	if scroll := a.scroll[sec]; (sec != tabs.SectionDynamic || a.bili == nil) && a.tabs.ActiveID.Peek() == tabs.BrowseTabID && scroll != nil && ui.Untrack(scroll.MaxY) > 0 {
 		snap.BrowseScroll[string(sec)] = ui.Untrack(scroll.Y)
 	}
-	for i := range snap.Tabs {
-		t := &snap.Tabs[i]
-		if tab := a.searches[tabs.TabID(t.ID)]; tab != nil {
+	if len(a.searches) > 0 {
+		snap.Queries = make(map[tabs.TabID]string, len(a.searches))
+		for id, tab := range a.searches {
 			if d := tab.state.Peek(); d != nil && keyword(d.query) {
-				t.Query = d.query
+				snap.Queries[id] = d.query
 			} else {
-				t.Query = tab.restoreQuery
+				snap.Queries[id] = tab.restoreQuery
 			}
 		}
-		if t.Video == nil || t.Video.IsLive || t.ID != string(a.tabs.PlayingID.Peek()) || a.live.Peek().isPreview() {
-			continue
+	}
+	id := a.tabs.PlayingID.Peek()
+	if id == "" || a.live.Peek().isPreview() {
+		return
+	}
+	switch a.ctrl.Status.Peek() {
+	case player.Playing, player.Paused, player.Ended, player.Buffering:
+		t, ok := a.tabs.TabByID(id)
+		if !ok || t.Video == nil || t.Video.IsLive {
+			return
 		}
-		switch a.ctrl.Status.Peek() {
-		case player.Playing, player.Paused, player.Ended, player.Buffering:
-			v := a.checkpoint(a.video(tabs.TabID(t.ID)))
-			t.Video.PositionSec, t.Video.DurationSec = v.PositionSec, v.DurationSec
-			a.updateHistory(v)
-		}
+		v := a.checkpoint(*t.Video)
+		snap.Playing, snap.Position, snap.Duration = id, v.PositionSec, v.DurationSec
+		a.updateHistory(v)
 	}
 }

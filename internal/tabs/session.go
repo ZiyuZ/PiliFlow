@@ -19,26 +19,51 @@ func (m *Manager) ExportSession() store.SessionSnapshot {
 // reset to browse, so no titles, BVIDs, local paths, or playback positions are
 // persisted.
 func (m *Manager) ExportSessionOptions(incognito bool) store.SessionSnapshot {
+	return m.CaptureSession(incognito).Snapshot()
+}
+
+// SessionDraft holds the manager's copy-on-write tab list. Converting it to
+// storage records only happens for a save that survives the debounce.
+type SessionDraft struct {
+	store.SessionSnapshot
+	list               []Tab
+	Queries            map[TabID]string
+	Playing            TabID
+	Position, Duration float64
+}
+
+func (m *Manager) CaptureSession(incognito bool) SessionDraft {
 	if incognito {
-		return store.SessionSnapshot{
+		return SessionDraft{SessionSnapshot: store.SessionSnapshot{
 			ActiveID:      string(BrowseTabID),
 			BrowseSection: string(m.BrowseSec.Peek()),
 			BrowseScroll:  make(map[string]float32),
-		}
+		}}
 	}
 	s := store.SessionSnapshot{ActiveID: string(m.ActiveID.Peek()), BrowseSection: string(m.BrowseSec.Peek()), BrowseScroll: make(map[string]float32)}
 	for sec, y := range m.BrowseScroll {
 		s.BrowseScroll[string(sec)] = y
 	}
-	for _, t := range m.Tabs.Peek() {
+	return SessionDraft{SessionSnapshot: s, list: m.Tabs.Peek()}
+}
+
+func (d SessionDraft) Snapshot() store.SessionSnapshot {
+	s := d.SessionSnapshot
+	if len(d.list) > 1 {
+		s.Tabs = make([]store.SessionTab, 0, len(d.list)-1)
+	}
+	for _, t := range d.list {
 		if t.Kind == KindBrowse {
 			continue
 		}
-		item := store.SessionTab{ID: string(t.ID), Kind: string(t.Kind), Title: t.Title}
+		item := store.SessionTab{Query: d.Queries[t.ID], ID: string(t.ID), Kind: string(t.Kind), Title: t.Title}
 		if v := t.Video; v != nil {
 			item.AudioOnly = t.AudioOnly
 			saved := store.NewSavedVideo(*v)
 			saved.CoverURL = bili.AllowedMediaURL(saved.CoverURL)
+			if t.ID == d.Playing {
+				saved.PositionSec, saved.DurationSec = d.Position, d.Duration
+			}
 			saved.Title = "" // Already stored by SessionTab.
 			item.Video = &store.SessionVideo{SavedVideo: saved, DrawerOpen: t.Drawer.Open, DrawerTab: string(t.Drawer.Page), IsLive: v.IsLive}
 		}
