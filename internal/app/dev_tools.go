@@ -47,8 +47,8 @@ func (a *App) devSettings(group func(string, func())) {
 		a.settingsToggle("开发者模式", "启用播放诊断、组件预览和本地视频入口。关闭后清空未导出的诊断记录", func(c *store.Config) *bool { return &c.DeveloperMode })
 		conditionalSettings(a.developerMode, func() {
 			a.settingsToggle("记录播放诊断", "保留最近约 2 分钟的播放记录和最近一次卡顿前后的数据。停止记录后仍可导出", func(c *store.Config) *bool { return &c.RecordPlayback })
-			a.settingRow("导出播放诊断", "仅保存到本地文件，不含视频标题、链接或账号凭据", func() {
-				ui.Button("导出记录").OnClick(a.exportPlaybackLog)
+			a.settingRow("导出播放诊断", "CSV 文件直接保存到系统下载目录，不含视频标题、链接或账号凭据", func() {
+				ui.Button("导出 CSV").OnClick(a.exportPlaybackLog)
 			})
 			a.settingRow("组件预览", "查看当前主题下的界面组件和交互状态", func() {
 				ui.Button("打开预览").OnClick(func() { a.selectPage(tabs.SectionDevPreview) })
@@ -65,10 +65,16 @@ func (a *App) devMenu(m *w.Menu) {
 
 func (a *App) devMetrics(metric func(string, func(player.Diagnostics) string)) {
 	ui.Show(a.recordingEnabled, func() {
-		metric("CPU（整机 / 应用）", func(player.Diagnostics) string { return a.playLog.latest.Get().cpu })
+		metric("CPU（整机 / 应用）", func(player.Diagnostics) string {
+			cpu := a.playLog.latest.Get().cpu
+			if cpu.system == "" {
+				return ""
+			}
+			return cpu.system + "% / " + cpu.app + "%"
+		})
 		metric("界面响应延迟", func(player.Diagnostics) string {
 			load := a.playLog.latest.Get()
-			if load.cpu == "" {
+			if load.delayAt.IsZero() && load.cpu.system == "" {
 				return ""
 			}
 			return fmt.Sprintf("%d ms", load.delay.Milliseconds())

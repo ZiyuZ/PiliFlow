@@ -2,32 +2,36 @@ package app
 
 import (
 	"context"
+	"encoding/csv"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime/metrics"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/ZiyuZ/PiliFlow/internal/version"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 type cpuTimes struct{ total, idle, process uint64 }
 
-func (c cpuTimes) usage(prev cpuTimes) string {
+type cpuUsage struct{ system, app string }
+
+func (c cpuTimes) usage(prev cpuTimes) cpuUsage {
 	if prev.total == 0 || c.total <= prev.total || c.idle < prev.idle || c.process < prev.process {
-		return "—"
+		return cpuUsage{}
 	}
 	total := c.total - prev.total
 	percent := func(t uint64) float64 { return 100 * float64(min(t, total)) / float64(total) }
-	return fmt.Sprintf("%.1f%% / %.1f%%", 100-percent(c.idle-prev.idle), percent(c.process-prev.process))
+	return cpuUsage{decimal(100-percent(c.idle-prev.idle), 1), decimal(percent(c.process-prev.process), 1)}
 }
 
 type playbackLoad struct {
-	cpu      string
+	cpu      cpuUsage
 	delay    time.Duration
 	delayAt  time.Time
 	gc, draw time.Duration
@@ -82,40 +86,22 @@ func (log *playbackLog) add(s playbackSample) {
 		log.remaining--
 		return
 	}
-	if s.trigger() != "" {
+	if s.stalled() {
 		log.incident = log.recent(7)
 		log.remaining = 5
 	}
 }
 
-func (s playbackSample) trigger() string {
+func (s playbackSample) stalled() bool {
 	d := s.diag
 	if s.status != player.Playing || d.Seeking || d.VideoHidden || d.AudioOnly || d.PausedForCache {
-		return ""
+		return false
 	}
 	fps := d.FPS * s.rate
 	// Slow playback and low frame rates can legitimately space pictures apart.
 	longGap := fps > 0 && s.gap.Seconds() >= max(.075, 2.5/fps)
-	var reasons []string
-	if longGap {
-		reasons = append(reasons, "提交间隔过长")
-	}
-	if s.load.delay >= 60*time.Millisecond {
-		reasons = append(reasons, "界面排队")
-	}
-	if s.frame.TextureSkips > 0 {
-		reasons = append(reasons, "纹理不可用")
-	}
-	if s.frame.MaxWork >= 40*time.Millisecond {
-		reasons = append(reasons, "取帧耗时较长")
-	}
-	if s.load.draw >= 32*time.Millisecond {
-		reasons = append(reasons, "弹幕绘制耗时较长")
-	}
-	if s.load.gc >= 32*time.Millisecond {
-		reasons = append(reasons, "GC 暂停较长")
-	}
-	return strings.Join(reasons, "、")
+	return longGap || s.load.delay >= 60*time.Millisecond || s.frame.TextureSkips > 0 ||
+		s.frame.MaxWork >= 40*time.Millisecond || s.load.draw >= 32*time.Millisecond || s.load.gc >= 32*time.Millisecond
 }
 
 func (a *App) watchPlaybackLog() {
@@ -190,7 +176,7 @@ func monitorPlayback(ctx context.Context, post func(func()), record func(playbac
 		case <-tick.C:
 		}
 		sample := time.Since(last) >= time.Second-10*time.Millisecond
-		var cpu string
+		var cpu cpuUsage
 		var pause time.Duration
 		if sample {
 			now := readCPUTimes()
@@ -228,16 +214,10 @@ func (a *App) exportPlaybackLog() {
 	}
 	samples := log.recent(len(log.samples))
 	incident := slices.Clone(log.incident)
-	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.win, Title: "导出播放诊断", DefaultPath: time.Now().Format("PiliFlow-20060102-150405.txt"), Filters: []mygo.FileFilter{{Name: "文本文件", Extensions: []string{"txt"}}}})
-	if err != nil {
-		a.toast("无法打开保存窗口")
-		return
-	}
-	if path == "" {
-		return
-	}
+	name := time.Now().Format("PiliFlow-20060102-150405.000.csv")
+	appVersion := version.Current().Version
 	a.finish(func() {
-		err := os.WriteFile(path, formatPlaybackLog(samples, incident), 0600)
+		err := savePlaybackCSV(name, appVersion, samples, incident)
 		a.post(func() {
 			if a.lifetime.Err() != nil {
 				return
@@ -246,46 +226,83 @@ func (a *App) exportPlaybackLog() {
 				a.toast("播放诊断保存失败 · " + err.Error())
 				return
 			}
-			a.toast("播放诊断已导出")
+			a.toast("已保存到下载目录 · " + name)
 		})
 	})
 }
 
-func formatPlaybackLog(samples, incident []playbackSample) []byte {
-	var b strings.Builder
-	fmt.Fprintf(&b, "PiliFlow %s · 播放诊断 · %d 条记录\n", version.Current().Version, len(samples))
-	b.WriteString("CPU 为整机 / PiliFlow 占整机的比例。界面延迟为本次采样间隔内探测到的最大排队时间。\n缓冲耗尽时优先排查数据读取和线路。缓冲充足但持续掉帧时关注解码、渲染与系统负载。未采集 GPU，单项指标不能确定原因。\n\n")
-	b.WriteString("耗时为采样间隔内的峰值。帧统计在约一秒的渲染窗口结束后发布，请按事件时间对照。GC 暂停为直方图区间下界。时间为本地时间，— 表示无数据。\n")
-	if len(incident) > 0 {
-		b.WriteString("\n最近一次异常附近的记录（可能与下方重叠）\n")
-		for _, v := range incident {
-			if why := v.trigger(); why != "" {
-				fmt.Fprintf(&b, "%s · 进度 %.1f 秒 · %s\n", eventTime(v.at), v.position.Seconds(), why)
-			}
-		}
-		writeSamples(&b, incident)
+func savePlaybackCSV(name, appVersion string, samples, incident []playbackSample) error {
+	dir, err := downloadsDir()
+	if err != nil {
+		return err
 	}
-	b.WriteString("\n最近播放记录\n")
-	writeSamples(&b, samples)
-	return []byte(b.String())
+	file, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	w := csv.NewWriter(file)
+	w.Write(strings.Split("time,stream,kind,state,pos_s,rate,cpu_pct,app_pct,ui_ms,buf_s,Bps,eof,waiting,seek,fps,out_fps,submit_fps,gap_ms,gap_at,work_ms,work_at,pre_ms,mpv_ms,post_ms,tex_skip,dm_ms,dm_at,ui_at,gc_min_ms,recent_drop,drop,dec_drop,audio_only,hidden,app_ver,size,codec,hwdec,path,engine", ","))
+	// The retained incident is a contiguous slice of the same sample sequence.
+	// Only prepend the part that has already left the rolling buffer.
+	n := 0
+	for n < len(incident) && incident[n].at.Before(samples[0].at) {
+		n++
+	}
+	var prev [6]string
+	for _, batch := range [][]playbackSample{incident[:n], samples} {
+		for _, s := range batch {
+			d, f, l := s.diag, s.frame, s.load
+			speed := ""
+			if d.CacheSpeedBps > 0 || d.CacheSpeedBps == 0 && d.CacheSpeedKnown {
+				speed = strconv.FormatInt(d.CacheSpeedBps, 10)
+			}
+			row := []string{
+				eventTime(s.at), strconv.Itoa(s.stream), s.kind.String(), s.status.String(), decimal(s.position.Seconds(), 2), decimal(s.rate, 3),
+				l.cpu.system, l.cpu.app, millis(l.delay), decimal(d.CacheDurationSec, 2), speed,
+				csvBool(d.CacheEOF), csvBool(d.PausedForCache), csvBool(d.Seeking),
+				decimal(d.FPS, 2), decimal(d.ActualFPS, 2), decimal(d.RenderFPS, 2),
+				millis(s.gap), eventTime(f.GapAt), millis(f.MaxWork), eventTime(f.WorkAt),
+				millis(f.BeforeRender), millis(f.NativeRender), millis(f.AfterRender), strconv.Itoa(f.TextureSkips),
+				millis(l.draw), eventTime(l.drawAt), eventTime(l.delayAt), decimal(l.gc.Seconds()*1000, 3),
+				strconv.Itoa(d.RecentDrops), strconv.Itoa(d.DroppedFrames), strconv.Itoa(d.DecoderDroppedFrames), csvBool(d.AudioOnly), csvBool(d.VideoHidden),
+			}
+			// Empty metadata cells inherit the previous value. A dash clears it.
+			meta := [6]string{appVersion, fmt.Sprintf("%dx%d", d.Width, d.Height), d.VideoCodec, d.HWDec, d.RenderPath, strings.TrimSpace(d.BackendName + " " + d.EngineVersion)}
+			for i, v := range meta {
+				if prev[i] == v {
+					v = ""
+				} else if v == "" {
+					v = "-"
+				}
+				row = append(row, v)
+			}
+			prev = meta
+			w.Write(row)
+		}
+	}
+	w.Flush()
+	closeErr := file.Close()
+	if err := w.Error(); err != nil {
+		return err
+	}
+	return closeErr
 }
 
+func csvBool(v bool) string {
+	if v {
+		return "1"
+	}
+	return "0"
+}
+func decimal(v float64, places int) string {
+	return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(v, 'f', places, 64), "0"), ".")
+}
+func millis(d time.Duration) string { return decimal(d.Seconds()*1000, 2) }
 func eventTime(t time.Time) string {
 	if t.IsZero() {
-		return "—"
+		return ""
 	}
 	return t.Format("15:04:05.000")
-}
-
-func writeSamples(b *strings.Builder, samples []playbackSample) {
-	b.WriteString("本地时间\t片段\t类型\t状态\t进度秒\t倍速\t诊断\tCPU 整机 / 应用\t界面延迟ms\t缓冲秒\t读取速度\t缓存到尾\t等待缓存\t跳转中\t帧率 片源/输出/提交\t最长帧间隔ms\t间隔结束\t取帧耗时ms\t取帧结束\t该帧渲染前ms\tlibmpv绘制ms\t绘制后提交ms\t纹理跳帧次数\t弹幕绘制ms\t弹幕绘制开始\t界面探测发出\tGC暂停ms≥\t近期掉帧\t累计掉帧 渲染/解码\t片源尺寸\t编码\t硬解\t渲染路径\t仅音频\t隐藏画面\t引擎\n")
-	for _, s := range samples {
-		d := s.diag
-		d.MaxFrameGap = s.gap
-		_, hint := d.StutterDiagnosis(s.kind == player.KindLive, s.status, s.rate)
-		fmt.Fprintf(b, "%s\t%d\t%s\t%s\t%.2f\t%.2f\t%s\t%s\t%d\t%.2f\t%s\t%t\t%t\t%t\t%.1f/%.1f/%.1f\t%d\t%s\t%.2f\t%s\t%.2f\t%.2f\t%.2f\t%d\t%.2f\t%s\t%s\t%.3f\t%d\t%d/%d\t%dx%d\t%s\t%s\t%s\t%t\t%t\t%s %s\n",
-			s.at.Format("2006-01-02 15:04:05.000"), s.stream, s.kind, s.status, s.position.Seconds(), s.rate, hint, s.load.cpu, s.load.delay.Milliseconds(), d.CacheDurationSec, cacheSpeed(d), d.CacheEOF, d.PausedForCache, d.Seeking, d.FPS, d.ActualFPS, d.RenderFPS, s.gap.Milliseconds(), eventTime(s.frame.GapAt), s.frame.MaxWork.Seconds()*1000, eventTime(s.frame.WorkAt), s.frame.BeforeRender.Seconds()*1000, s.frame.NativeRender.Seconds()*1000, s.frame.AfterRender.Seconds()*1000, s.frame.TextureSkips, s.load.draw.Seconds()*1000, eventTime(s.load.drawAt), eventTime(s.load.delayAt), s.load.gc.Seconds()*1000, d.RecentDrops, d.DroppedFrames, d.DecoderDroppedFrames, d.Width, d.Height, d.VideoCodec, d.HWDec, d.RenderPath, d.AudioOnly, d.VideoHidden, d.BackendName, d.EngineVersion)
-	}
 }
 
 // Read the runtime histogram without forcing a stop-the-world memory snapshot.

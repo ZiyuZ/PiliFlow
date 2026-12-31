@@ -19,3 +19,5 @@ func readCPUTimes() cpuTimes {
 	// Windows includes idle time in kernel time.
 	return cpuTimes{kernel + user, idle, ticks(k) + ticks(u)}
 }
+
+func downloadsDir() (string, error) { return windows.KnownFolderPath(windows.FOLDERID_Downloads, 0) }
