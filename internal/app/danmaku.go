@@ -228,13 +228,19 @@ func bulletFont(cfg store.PlayerConfig) ui.Font {
 }
 
 func shapeBullet(text string, color uint32, font ui.Font) bullet {
+	t := shapeGeometry(text, font)
+	t.ink = newBulletInk(color, font.Size)
+	return t
+}
+
+func shapeGeometry(text string, font ui.Font) bullet {
 	glyphs := ui.Shape(text, font)
 	if len(glyphs) == 0 {
 		return bullet{}
 	}
 	tail := glyphs[len(glyphs)-1]
 	metrics := font.Metrics()
-	return bullet{glyphs: glyphs, width: tail.X + tail.Advance, ascent: metrics.Ascent, lineHeight: metrics.Ascent + metrics.Descent, ink: newBulletInk(color, font.Size)}
+	return bullet{glyphs: glyphs, width: tail.X + tail.Advance, ascent: metrics.Ascent, lineHeight: metrics.Ascent + metrics.Descent}
 }
 
 var (
@@ -406,12 +412,24 @@ func (a *App) danmaku(id tabs.TabID, right func() float32, hover *bulletHover) {
 				}
 				sample, previousStatus, wasWaiting = pos, status, wait
 			})
+			var layouts bulletLayouts
+			batch := ui.NewMemo(func() *bulletCache { return a.processedBullets(b) })
+			if b.isVOD() {
+				ui.Watch(func() bulletWindow {
+					cfg := a.cfg.Get().Player
+					if !cfg.DanmakuEnabled || c.AudioOnly.Get() {
+						return bulletWindow{}
+					}
+					return bulletWindow{batch.Get(), font.Get(), int(c.Progress.Get() / time.Second), cfg.DanmakuEnlargeMerged}
+				}, func(w, _ bulletWindow) { layouts.warm(b.ctx, w) })
+			}
 			var inset float32
 			ui.Effect(func() {
 				if b.isVOD() {
 					inset = b.vod.subtitleInset.Get()
 				}
-				incoming = a.processedBullets(b)
+				_ = a.cfg.Get() // Style changes must repaint even while paused.
+				incoming = batch.Get()
 				el.Repaint()
 			})
 			el.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -499,11 +517,10 @@ func (a *App) danmaku(id tabs.TabID, right func() float32, hover *bulletHover) {
 					if lane < 0 {
 						continue
 					}
-					face := settings.font
-					if cfg.DanmakuEnlargeMerged {
-						face.Size *= item.Scale
-					}
-					t := shapeBullet(item.DisplayText, item.Color, face)
+					key := bulletKey(item, settings.font, cfg.DanmakuEnlargeMerged)
+					face := key.font
+					t := layouts.layout(key)
+					t.ink = newBulletInk(item.Color, face.Size)
 					if len(t.glyphs) == 0 {
 						continue
 					}
