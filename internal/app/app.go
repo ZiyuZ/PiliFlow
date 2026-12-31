@@ -588,6 +588,7 @@ func (a *App) SetStartupNotices(notices ...string) {
 
 func (a *App) View() {
 	ctx := ui.Current()
+	a.ctrl.BindFrameUpdates(ctx)
 	a.toast = ctx.Toast
 	a.readEngineVersion()
 	for i, msg := range a.startupNotices {

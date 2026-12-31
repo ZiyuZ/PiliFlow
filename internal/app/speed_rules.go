@@ -53,8 +53,8 @@ func (a *App) toggleOriginalRate() {
 }
 
 func (a *App) speedMenu(m *w.Menu) {
-	cur := a.ctrl.Rate.Get()
-	rates := slices.Clone(a.cfg.Get().Player.PlaybackRates)
+	cur := a.ctrl.Rate.Peek()
+	rates := slices.Clone(a.cfg.Peek().Player.PlaybackRates)
 	for _, n := range []float64{1, cur} {
 		if !slices.Contains(rates, n) {
 			rates = append(rates, n)

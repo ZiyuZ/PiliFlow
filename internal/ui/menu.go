@@ -27,11 +27,16 @@ func MenuOpen(ctx *ui.Context) bool {
 
 func trackPopup(open *ui.Signal[bool]) {
 	p := popupState{ui.Current(), open}
-	activePopup.Set(p)
-	ui.OnCleanup(func() {
-		if activePopup.Peek() == p {
-			activePopup.Set(popupState{})
+	ui.Watch(open.Get, func(show, _ bool) {
+		if !show {
+			return
 		}
+		activePopup.Set(p)
+		ui.OnCleanup(func() {
+			if activePopup.Peek() == p {
+				activePopup.Set(popupState{})
+			}
+		})
 	})
 }
 

@@ -25,9 +25,7 @@ func mediaSourceEqual(a, b MediaSource) bool {
 // Controller is the single reactive playback controller the UI talks to.
 // It owns one Backend and its ui.VideoPlayer, including pooled playback.
 //
-// Methods run on the main (UI) thread. Signals are refreshed synchronously
-// after every command and, while frames tick, from the engine's Frame
-// callback on the main thread.
+// Methods run on the UI thread. Commands refresh signals synchronously.
 type Controller struct {
 	attenuation float64
 	backend     Backend
@@ -88,6 +86,27 @@ func NewController(backend Backend) *Controller {
 		obs.SetOnFrame(c.sync)
 	}
 	return c
+}
+
+// BindFrameUpdates keeps frame notifications out of MyGo's read-only
+// window visibility effect. Sample the current engine once per pending
+// batch, even if the active tab changed before the callback runs.
+func (c *Controller) BindFrameUpdates(ctx *ui.Context) {
+	obs, ok := c.backend.Engine().(frameObserver)
+	if !ok {
+		return
+	}
+	pending := false
+	flush := func() {
+		pending = false
+		c.sync()
+	}
+	obs.SetOnFrame(func() {
+		if !pending && !c.closed {
+			pending = true
+			ctx.Post(flush)
+		}
+	})
 }
 
 // VideoPlayer returns the MyGo player to pass to ui.Video.

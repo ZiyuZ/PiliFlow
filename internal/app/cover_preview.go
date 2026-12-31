@@ -65,8 +65,7 @@ func playCoverSegments(p *ui.VideoPlayer, pointer *ui.Signal[float32], action *c
 	manual := ui.NewSignal(false)
 	target := ui.NewSignal(time.Duration(-1))
 	anchor := pointer.Peek()
-	ui.Effect(func() {
-		x := pointer.Get()
+	ui.Watch(pointer.Get, func(x, _ float32) {
 		dur := ui.Untrack(p.Duration)
 		if !ui.Untrack(p.Ready) || dur <= 0 || anchor < 0 {
 			anchor = x
@@ -96,14 +95,20 @@ func playCoverSegments(p *ui.VideoPlayer, pointer *ui.Signal[float32], action *c
 		ui.Text(func() string { return stamp(at()) }).IgnoreInput(true).Style(theme.Micro, theme.Tabular, s.Position(s.Absolute), s.Left(10), s.Top(10), s.Padding(3, 6), s.Radius(theme.RadiusXS), s.TextColor(theme.OnDark.Text), s.Background(theme.OnDark.BadgeBg))
 		ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Bottom(0), s.Left(0), s.Height(3), s.Background(s.Palette.Accent), s.Width(func() s.Length { return s.Percent(100 * min(1, float32(at())/float32(max(1, p.Duration())))) }))
 	})
-	ui.Effect(func() {
-		if p.Ended() || p.Err() != nil {
+	type previewState struct {
+		finished, manual, seeking bool
+		pos, duration             time.Duration
+	}
+	ui.Watch(func() previewState {
+		return previewState{p.Ended() || p.Err() != nil, manual.Get(), target.Get() >= 0, p.Position(), p.Duration()}
+	}, func(state, _ previewState) {
+		if state.finished {
 			done()
 			return
 		}
-		pos, duration := p.Position(), p.Duration()
-		if manual.Get() {
-			if target.Get() < 0 && pos >= start+length {
+		pos, duration := state.pos, state.duration
+		if state.manual {
+			if !state.seeking && pos >= start+length {
 				done()
 			}
 			return
