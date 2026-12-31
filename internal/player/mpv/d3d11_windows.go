@@ -202,9 +202,9 @@ func (d *device) target(w, h int) (*slot, error) {
 	return s, nil
 }
 
-func (d *device) draw(b *Backend, w, h int, presented *slot, timer *player.FrameTimer) (ui.VideoPicture, error) {
+func (d *device) draw(b *Backend, w, h int, presented, pending *slot, timer *player.FrameTimer) (ui.VideoPicture, error) {
 	for range d.ring {
-		if &d.ring[d.next] == presented {
+		if target := &d.ring[d.next]; target == presented || target == pending {
 			d.next = (d.next + 1) % len(d.ring)
 			continue
 		}

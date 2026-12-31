@@ -297,7 +297,8 @@ func (b *Backend) State() (ui.VideoState, error) {
 		return ui.VideoEnded, nil
 	case b.buffering:
 		return ui.VideoBuffering, nil
-	case b.loaded && (b.hasFrame || b.diag.AudioOnly):
+	// Hidden surfaces intentionally release their picture while playback continues.
+	case b.loaded && (b.hasFrame || b.diag.AudioOnly || b.videoHidden):
 		return ui.VideoReady, nil
 	default:
 		return ui.VideoLoading, nil

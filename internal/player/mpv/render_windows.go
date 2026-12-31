@@ -52,6 +52,7 @@ func (b *Backend) fallback(cause error) error {
 	log.Printf("mpv: switching to software BGRA: %v", cause)
 	disableErr := b.property("vid", "no")
 	b.mu.Lock()
+	b.invalidateFrame()
 	b.picture = ui.VideoPicture{}
 	b.hasFrame = false
 	b.diag.RenderPath = ""
@@ -158,12 +159,8 @@ func (b *Backend) asyncRender() bool {
 // worker. The UI only needs a wake when a picture is ready or state changes.
 func (b *Backend) requestFrame() {
 	b.mu.Lock()
-	if b.draws != nil && b.wake != nil && b.asyncRender() && !b.videoHidden && !b.diag.AudioOnly {
-		if b.completed != nil {
-			b.dirty = true
-		} else {
-			b.queueDraw()
-		}
+	if b.draws != nil && b.wake != nil && b.asyncRender() && !b.diag.AudioOnly {
+		b.queueDraw()
 		b.mu.Unlock()
 		return
 	}
@@ -217,15 +214,15 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	return b.renderFrame(false)
 }
 
-// One worker per active D3D engine. Never render over an unconsumed
-// result. A queued tick is coalesced until Frame takes the result.
+// One worker per active D3D engine. Publish only the newest ready frame,
+// even when the window misses a tick. Never queue a backlog of pictures.
 func (b *Backend) renderLoop(draws <-chan struct{}) {
 	for range draws {
 		if !b.enter() {
 			return
 		}
 		b.mu.Lock()
-		if b.completed != nil || !b.asyncRender() {
+		if !b.asyncRender() {
 			b.dirty = true
 			b.mu.Unlock()
 			b.opMu.RUnlock()
@@ -256,11 +253,12 @@ func (b *Backend) renderFrame(async bool) (ui.VideoPicture, bool, bool) {
 	b.mu.Lock()
 	timer.StateLocked()
 	epoch := b.frameEpoch
-	var presented *slot
+	var presented, pending *slot
 	if async {
-		presented = b.presented
+		// Frame can promote pending to presented while the GPU is drawing.
+		presented, pending = b.presented, b.completed
 	}
-	hasFrame := b.hasFrame
+	current, hasFrame := b.picture, b.hasFrame
 	hidden := b.videoHidden
 	force := b.forceRedraw
 	b.forceRedraw = false
@@ -275,15 +273,15 @@ func (b *Backend) renderFrame(async bool) (ui.VideoPicture, bool, bool) {
 		if due {
 			b.skipFrame()
 		}
-		return b.picture, false, hasFrame
+		return current, false, hasFrame
 	}
 	if !due && !force {
-		return b.picture, false, hasFrame
+		return current, false, hasFrame
 	}
 	var pic ui.VideoPicture
 	var err error
 	if b.gpu != nil {
-		pic, err = b.gpu.draw(b, w, h, presented, &timer)
+		pic, err = b.gpu.draw(b, w, h, presented, pending, &timer)
 		if err != nil {
 			if errors.Is(err, errAcquireTimeout) {
 				b.acquireTimeouts++
@@ -299,7 +297,7 @@ func (b *Backend) renderFrame(async bool) (ui.VideoPicture, bool, bool) {
 				b.forceRedraw = true
 				b.mu.Unlock()
 				time.AfterFunc(8*time.Millisecond, b.notify)
-				return b.picture, false, hasFrame
+				return current, false, hasFrame
 			}
 			b.fail(b.fallback(err))
 			return ui.VideoPicture{}, false, false
@@ -319,8 +317,13 @@ func (b *Backend) renderFrame(async bool) (ui.VideoPicture, bool, bool) {
 		return ui.VideoPicture{}, false, false
 	}
 	if async {
+		// Measure from the first missed pickup, not the last replacement.
+		if b.completed == nil {
+			b.completedAt = timer.ReadyAt()
+		} else {
+			b.cadence.stats.Superseded++
+		}
 		b.completed = b.gpu.drawn
-		b.completedAt = timer.ReadyAt()
 		b.pendingPicture = pic
 	} else {
 		if b.gpu != nil {

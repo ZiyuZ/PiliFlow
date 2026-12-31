@@ -18,6 +18,7 @@ type FrameStats struct {
 	WorkAt                                  time.Time
 	TextureSkips                            int
 	TextureBypasses                         int
+	Superseded                              int
 	BeforeRender, NativeRender, AfterRender time.Duration
 	FrameLock, StateLock, TextureWait       time.Duration
 	PickupWait                              time.Duration
