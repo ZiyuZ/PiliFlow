@@ -33,7 +33,7 @@ func accountAvatar(p theme.Palette, auth AuthSnapshot, size s.Length) {
 }
 
 func (a *App) logoutButton(p theme.Palette) {
-	w.ActionButton(ui.Button(""), w.LogOut, "退出登录").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OverlayText))).OnClick(w.ConfirmDialog(p, "退出登录", "将删除本机保存的当前账号登录凭据。下次登录需要重新验证。", a.logout))
+	w.ActionButton(ui.Button(""), w.LogOut, "退出登录").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger), s.Hover(s.Background(p.DangerHover), s.TextColor(p.OverlayText))).OnClick(w.ConfirmDialog(p, "退出登录", "将注销本次登录并删除本机凭据。共用此 Cookie 的浏览器也可能退出。", a.logout))
 }
 
 func (a *App) accountSettings(p theme.Palette) {

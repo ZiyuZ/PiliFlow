@@ -43,11 +43,8 @@ func LoadProfile(uid string) (AuthCookies, bool, error) {
 		return AuthCookies{}, false, err
 	}
 	if forceReloginID != "" && a.ReloginID != forceReloginID && version.Current().Version == forceReloginID {
-		if uid == "" {
-			return AuthCookies{}, false, ErrLoginUpgrade
-		}
-		// Saved profiles without usable credentials enter the existing sign-in flow.
-		return AuthCookies{}, false, nil
+		// Return the old session only for revocation, never for sign-in.
+		return a.AuthCookies, false, ErrLoginUpgrade
 	}
 	return a.AuthCookies, true, nil
 }

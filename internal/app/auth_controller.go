@@ -46,6 +46,7 @@ func (a *App) restoreSession() {
 				return
 			}
 			if err == bili.ErrLoginUpgrade {
+				a.revokeLogin(cookies)
 				a.persistAuth(bili.AuthCookies{})
 			} else if err != nil {
 				a.toast("无法读取登录凭据，请重新登录")
@@ -270,10 +271,27 @@ func (a *App) changeSession(cookies bili.AuthCookies) {
 	}
 }
 
+// Revocation outlives the session being closed, but cannot alter a later login.
+func (a *App) revokeLogin(cookies bili.AuthCookies) {
+	if cookies.SESSDATA == "" && cookies.AccessToken == "" {
+		return
+	}
+	a.finish(func() {
+		if bili.RevokeLogin(cookies) != nil {
+			a.post(func() {
+				if a.lifetime.Err() == nil {
+					a.toast("未能确认哔哩哔哩已注销旧会话，可在设备管理中查看")
+				}
+			})
+		}
+	})
+}
+
 func (a *App) logout() {
 	a.removeProfile(a.auth.Peek().Account.UID)
 	a.loginOpen.Set(false)
 	if a.bili != nil {
+		a.revokeLogin(a.bili.Cookies())
 		a.changeSession(bili.AuthCookies{})
 	}
 	a.auth.Set(AuthSnapshot{Status: AuthGuest})

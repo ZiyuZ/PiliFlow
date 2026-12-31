@@ -154,6 +154,36 @@ func (c *Client) PollQR(ctx context.Context, key string) (QRStatus, AuthCookies,
 	return QRConfirmed, a, nil
 }
 
+// RevokeLogin uses an isolated client so account switches cannot change the
+// cookies sent in either request. Never attach a web cookie to the App call.
+func RevokeLogin(a AuthCookies) error {
+	c := NewClient()
+	c.SetCookies(a)
+	post := func(path string, form url.Values, web bool) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_, err := c.callWithOptions(ctx, "https://passport.bilibili.com"+path, nil, form, nil, requestOptions{cookies: web})
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Code == -101 {
+			return nil
+		}
+		return err
+	}
+	var appErr error
+	if a.AccessToken != "" {
+		form := url.Values{"access_token": {a.AccessToken}, "mid": {a.DedeUserID}, "session": {a.SESSDATA}, "local_id": {"0"}, "device_platform": {"android"}}
+		signAppRequest(form)
+		appErr = post("/x/passport-login/revoke", form, false)
+	}
+	if a.SESSDATA == "" {
+		return appErr
+	}
+	if a.BiliJCT == "" {
+		return errors.New("bili: cannot revoke a web session without bili_jct")
+	}
+	return errors.Join(appErr, post("/login/exit/v2", url.Values{"biliCSRF": {a.BiliJCT}}, true))
+}
+
 type Account struct {
 	UID                                int64
 	Name, AvatarURL                    string

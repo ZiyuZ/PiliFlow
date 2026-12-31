@@ -26,7 +26,7 @@ func (a *App) accountSwitcher(p theme.Palette, auth AuthSnapshot) {
 			}
 			a.settingRow(profile.Name, "UID "+profile.UID, func() {
 				ui.Button("切换").Disabled(a.profileBusy.Get).OnClick(func() { a.switchProfile(profile.UID) })
-				ui.Button("移除").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger)).OnClick(w.ConfirmDialog(p, "移除账号", "将移除「"+profile.Name+"」在本机保存的登录凭据。", func() { a.removeProfile(profile.UID) }))
+				ui.Button("移除").Disabled(a.profileBusy.Get).Style(s.TextColor(p.Danger)).OnClick(w.ConfirmDialog(p, "移除账号", "将退出「"+profile.Name+"」并移除本机凭据。共用此 Cookie 的浏览器也可能退出。", func() { a.removeProfile(profile.UID) }))
 			})
 		}
 	})
@@ -37,13 +37,26 @@ func (a *App) removeProfile(uid string) {
 	if uid == "" || !slices.ContainsFunc(profiles, func(p store.Profile) bool { return p.UID == uid }) {
 		return
 	}
+	// logout handles the active session. A saved profile can be a copy of it.
+	active := a.auth.Peek().Account.UID == uid
 	a.profileBusy.Set(true)
 	a.finish(func() {
+		var saved bili.AuthCookies
+		var readErr error
+		if !active {
+			saved, _, readErr = bili.LoadProfile(uid)
+		}
+		// A damaged credential must still be removable.
 		err := bili.ClearProfile(uid)
 		a.post(func() {
 			a.profileBusy.Set(false)
 			if a.lifetime.Err() != nil {
 				return
+			}
+			if readErr != nil && readErr != bili.ErrLoginUpgrade {
+				a.toast("无法读取旧凭据，未能通知哔哩哔哩退出登录")
+			} else if !active {
+				a.revokeLogin(saved)
 			}
 			if err != nil {
 				a.toast("未能删除本机保存的登录凭据，请重试")
@@ -63,12 +76,16 @@ func (a *App) switchProfile(uid string) {
 	current, ctx, cookies := a.auth.Peek(), a.session, a.bili.Cookies()
 	a.profileBusy.Set(true)
 	go func() {
-		var next bili.AuthCookies
+		var next, expired bili.AuthCookies
 		var info bili.Account
 		var err error
 		if uid != "" {
 			var ok bool
 			next, ok, err = bili.LoadProfile(uid)
+			if err == bili.ErrLoginUpgrade {
+				expired = next
+				err = bili.ClearProfile(uid)
+			}
 			if err == nil && !ok {
 				// Imported profiles carry a display name and UID only.
 				uid = ""
@@ -87,6 +104,9 @@ func (a *App) switchProfile(uid string) {
 		}
 		a.post(func() {
 			a.profileBusy.Set(false)
+			if expired.SESSDATA != "" {
+				a.revokeLogin(expired)
+			}
 			if ctx.Err() != nil || a.auth.Peek().Account.UID != current.Account.UID {
 				return
 			}
