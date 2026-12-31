@@ -24,7 +24,11 @@ func cacheSpeed(d player.Diagnostics) string {
 	return fmt.Sprintf("%.0f KB/s", float64(bps)/1024)
 }
 
-func diagnosticsPanel(p theme.Palette, c *player.Controller, material func() ui.Material, closePanel func()) {
+func (a *App) diagnosticsPanel(p theme.Palette, material func() ui.Material, closePanel func()) {
+	c := a.ctrl
+	diagnose := func() (player.StutterKind, string) {
+		return c.Diag.Get().StutterDiagnosis(c.Source.Get().Kind == player.KindLive, c.Status.Get(), c.Rate.Get())
+	}
 	ui.Column().OnPointer(blockStage).Style(s.Position(s.Absolute), s.Left(18), s.Top(18), s.Width(312), s.Padding(12, 16, 16), s.Gap(8), s.Background(p.OverlaySurface), s.BorderWidth(1), s.BorderColor(p.OverlayBorder), s.Radius(theme.RadiusMD), theme.OverlayShadow, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(ui.Untrack(theme.TransitionOverlay))).MaterialFunc(material).Children(func() {
 		ui.Row().Children(func() {
 			ui.Text("播放信息").Style(theme.HUDTitle, s.TextColor(p.Text))
@@ -36,10 +40,10 @@ func diagnosticsPanel(p theme.Palette, c *player.Controller, material func() ui.
 			ui.Text("状态诊断").Style(theme.Caption, s.TextColor(p.TextMuted))
 			ui.Spacer()
 			ui.Text(func() string {
-				_, text := c.Diag.Get().StutterDiagnosis(c.Source.Get().Kind == player.KindLive)
+				_, text := diagnose()
 				return text
 			}).Style(theme.Mono, s.FontWeight(600), s.MaxLines(1), s.TextColor(func() s.Color {
-				kind, _ := c.Diag.Get().StutterDiagnosis(c.Source.Get().Kind == player.KindLive)
+				kind, _ := diagnose()
 				switch kind {
 				case player.StutterNetwork:
 					return s.Hex("#FBBF24")
@@ -63,6 +67,14 @@ func diagnosticsPanel(p theme.Palette, c *player.Controller, material func() ui.
 				}).Style(theme.Mono, s.TextColor(p.Text), s.MaxLines(1))
 			})
 		}
+		metric("CPU（整机 / 应用）", func(player.Diagnostics) string { return a.playLog.latest.Get().cpu })
+		metric("界面响应延迟", func(player.Diagnostics) string {
+			load := a.playLog.latest.Get()
+			if load.cpu == "" {
+				return ""
+			}
+			return fmt.Sprintf("%d ms", load.delay.Milliseconds())
+		})
 		metric("播放引擎", func(d player.Diagnostics) string { return d.BackendName })
 		metric("渲染路径", func(d player.Diagnostics) string { return d.RenderPath })
 		metric("硬件解码", func(d player.Diagnostics) string { return d.HWDec })

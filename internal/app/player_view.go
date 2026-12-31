@@ -501,7 +501,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 			ui.Text(func() string { return "无法播放视频 · " + c.ErrText.Get() }).Style(s.Position(s.Absolute), s.Top(80), s.Left(24), s.TextColor(p.Text))
 		})
 		ui.Show(a.diag.Get, func() {
-			diagnosticsPanel(p, a.ctrl, theme.ControlMaterial, func() { a.diag.Set(false) })
+			a.diagnosticsPanel(p, theme.ControlMaterial, func() { a.diag.Set(false) })
 		})
 		ui.Show(func() bool { return !a.audioMode.Get() }, func() {
 			drawerTrigger()

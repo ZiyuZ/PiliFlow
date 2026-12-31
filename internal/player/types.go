@@ -126,15 +126,25 @@ type Diagnostics struct {
 }
 
 // StutterDiagnosis separates network starvation from local decode/render drops.
-func (d Diagnostics) StutterDiagnosis(live bool) (StutterKind, string) {
+func (d Diagnostics) StutterDiagnosis(live bool, status BackendStatus, rate float64) (StutterKind, string) {
+	switch status {
+	case Paused:
+		return StutterNone, "已暂停"
+	case Ended:
+		return StutterNone, "播放结束"
+	case Idle:
+		return StutterNone, "未播放"
+	case Error:
+		return StutterNone, "播放出错"
+	}
+	if d.Seeking {
+		return StutterNone, "正在跳转，等待恢复播放"
+	}
 	if d.PausedForCache {
 		if d.BufferingPct > 0 && d.BufferingPct < 100 {
 			return StutterNetwork, fmt.Sprintf("网络缓冲不足（%d%%）", d.BufferingPct)
 		}
 		return StutterNetwork, "网络缓冲不足"
-	}
-	if d.Seeking {
-		return StutterNone, "正在跳转，等待恢复播放"
 	}
 	if d.BufferingPct > 0 && d.BufferingPct < 100 {
 		return StutterNetwork, fmt.Sprintf("网络缓冲中（%d%%）", d.BufferingPct)
@@ -142,10 +152,19 @@ func (d Diagnostics) StutterDiagnosis(live bool) (StutterKind, string) {
 	if live && d.CacheDurationSec > 0 && d.CacheDurationSec < 0.6 && d.CacheSpeedBps > 0 && d.VideoBitrateBps > 0 && float64(d.CacheSpeedBps*8) < d.VideoBitrateBps*0.75 {
 		return StutterNetwork, "视频下载速度较慢"
 	}
+	if status == Loading || status == Buffering {
+		return StutterNone, "正在加载"
+	}
+	if d.AudioOnly || d.VideoHidden {
+		return StutterNone, "仅音频播放"
+	}
+	if rate > 0 && rate < 1 {
+		d.FPS *= rate
+	}
 	if d.RecentDrops >= 3 {
 		return StutterLocal, "解码或渲染时出现掉帧"
 	}
-	if d.MaxFrameGap >= 100*time.Millisecond && d.FPS >= 20 && d.CacheDurationSec >= 1 && !d.VideoHidden && !d.AudioOnly {
+	if d.MaxFrameGap >= 100*time.Millisecond && d.FPS >= 20 && d.CacheDurationSec >= 1 {
 		return StutterLocal, "画面更新间隔过长"
 	}
 	if d.FPS >= 15 && d.ActualFPS > 0 && d.ActualFPS < d.FPS*0.80 && (!live || d.CacheDurationSec >= 1.0) {
