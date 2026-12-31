@@ -16,6 +16,7 @@ type SearchOptions struct {
 	Enter       func()
 	Applied     func() string
 	Busy        func() bool
+	Dismiss     func()
 }
 
 func SearchField(input *ui.Signal[string], label string, opts SearchOptions, attrs ...s.Attr) ui.Element {
@@ -24,6 +25,10 @@ func SearchField(input *ui.Signal[string], label string, opts SearchOptions, att
 		hint = label
 	}
 	entry := ui.TextInput(input).Placeholder(hint)
+	if opts.Dismiss != nil {
+		entry.AutoFocus(ui.FocusOptions{PreventScroll: true})
+		entry.OnTextKey(DismissOnEscape(opts.Dismiss))
+	}
 	field := entry.Label(label).Style(s.Width(0), s.MinWidth(0), s.Grow(1)).Style(attrs...)
 	busy := func() bool { return opts.Busy != nil && opts.Busy() }
 	if opts.Enter != nil {
@@ -48,6 +53,31 @@ func SearchField(input *ui.Signal[string], label string, opts SearchOptions, att
 		}, s.Size(28)).Disabled(busy)
 	})
 	return field
+}
+
+func DismissOnEscape(dismiss func()) func(ui.TextKey) bool {
+	return func(k ui.TextKey) bool {
+		if k.Mods != 0 || k.Key != ui.KeyEscape {
+			return false
+		}
+		dismiss()
+		return true
+	}
+}
+
+// SearchToolbar swaps the normal actions for a focused, local search field.
+func SearchToolbar(active func() bool, query *ui.Signal[string], label string, dismiss, normal func()) {
+	ui.DynamicOn(active, func(searching bool) {
+		if !searching {
+			normal()
+			return
+		}
+		closeSearch := func() { query.Set(""); dismiss() }
+		ui.Row().Style(theme.FadeMotion(), s.Align(s.Center), s.Width(s.Fill), s.Gap(4), s.NoShrink(true)).Children(func() {
+			IconButton(ChevronLeft, "退出搜索", closeSearch, s.Size(30))
+			SearchField(query, label, SearchOptions{Dismiss: closeSearch})
+		})
+	})
 }
 
 const searchBarWidth = 760

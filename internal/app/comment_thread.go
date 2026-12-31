@@ -79,59 +79,21 @@ func (a *App) thread(b *commentState) commentThread {
 	}
 }
 
-func (a commentThread) render(p theme.Palette, scroll *ui.ScrollState) {
+func (a commentThread) render(p theme.Palette, intro func(), closeDialog func()) {
 	divider := s.Of(s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Hairline))
 	b := a.state
-	modes := []string{"全部"}
-	if b.upMID > 0 {
-		modes = append(modes, "只看 UP 主")
-	}
-	if a.seek != nil {
-		modes = append(modes, "带时间点")
-	}
-	toolbar := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.NoShrink(true))
-	size := toolbar.Size()
-	compact := func() bool { return len(modes) > 1 && size.Get().Width < 412 }
-	toolbar.Style(s.When(compact, s.Direction(s.Vertical))).Children(func() {
-		ui.Row().Style(s.Width(0), s.Grow(1), s.Align(s.Center), s.Gap(4),
-			s.When(compact, s.Width(s.Fill), s.Grow(0))).Children(func() {
-			w.SearchField(b.search, "搜索已加载的评论", w.SearchOptions{})
-		})
-		ui.Row().Style(s.Gap(6), s.NoShrink(true), s.When(compact, s.Width(s.Fill))).Children(func() {
-			flex := s.When(compact, s.Width(0), s.Grow(1))
-			w.Select(b.localOrder, []string{"默认顺序", "点赞最多", "回复最多", "最早发布"}).Label("对已加载的评论排序").Style(s.Width(106), flex)
-			if len(modes) > 1 {
-				w.Select(b.filter, modes).Label("评论筛选").Style(s.Width(114), flex)
-			}
-		})
-	})
-	if scroll == nil {
-		scroll = b.scroll
-		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
-			ui.DynamicOn(b.comments.Get, func(list *commentList) {
-				if list == nil {
-					w.CommentSkeleton(p)
-					return
-				}
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-					ui.Text("评论").Style(theme.SectionTitle, s.TextColor(p.Text))
-					ui.Text(fmt.Sprint(list.total)).Style(theme.Caption, theme.Tabular, s.TextColor(p.TextMuted))
-					ui.Spacer()
-					w.SegmentedChoice(p, []string{"最热", "最新"}, ui.NewSignal(list.order), func(i int) {
-						if i != list.order {
-							b.scroll.ScrollTo(0, 0)
-							a.load(commentList{order: i, total: list.total})
-						}
-					}, 116).Label("评论排序")
-				})
-			})
-		})
+	scroll := b.scroll
+	a.toolbar(p, closeDialog)
+	if intro != nil {
+		intro()
 	}
 	viewport := ui.ScrollView().TrackScroll(scroll).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0))
 	viewport.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), w.ViewportMinHeight(viewport)).Children(func() { a.commentRows(p) })
 	})
-	ui.Column().Style(divider, s.Width(s.Fill), s.NoShrink(true), s.PaddingTop(8), s.Gap(6)).Children(func() { a.compose(p) })
+	ui.Show(func() bool { return b.mode.Get() == commentWrite }, func() {
+		ui.Column().Style(theme.PaneMotion(), divider, s.Width(s.Fill), s.NoShrink(true), s.PaddingTop(8), s.Gap(6)).Children(func() { a.compose(p) })
+	})
 }
 
 // Render emotes inline so a single selection can span text, links and images.
@@ -293,6 +255,8 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 							b.replyRoot = c.RPID
 						}
 						b.replying.Set(&c)
+						b.search.Set("")
+						b.mode.Set(commentWrite)
 					}
 				})
 				ui.Show(func() bool { return a.owns(c) }, func() {

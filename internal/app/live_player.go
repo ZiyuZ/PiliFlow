@@ -260,10 +260,31 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 	scroll := ui.NewScrollState()
 	ui.Column().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Padding(12, 14, 18), s.Gap(8)).Children(func() {
 		ui.Show(b.live.chatError.Get, func() { ui.Button("重新连接弹幕").OnClick(func() { a.connectLiveChat(b) }) })
-		ui.DynamicOn(func() bool { return len(b.live.chat.Get()) == 0 }, func(empty bool) {
+		query := ui.NewSignal("")
+		// Keep sequence numbers with messages so search results retain stable row keys.
+		type row struct {
+			seq          int64
+			author, text string
+		}
+		messages := ui.NewMemoFunc(func() []row {
+			messages := b.live.chat.Get()
+			rows := make([]row, len(messages))
+			for i, m := range messages {
+				rows[i] = row{b.live.chatSequence - int64(len(messages)-i), m.Author, m.Text}
+			}
+			return rows
+		}, nil)
+		rows := drawerMatches(a, query, messages.Get, func(m row, q string) bool {
+			return strings.Contains(strings.ToLower(m.text), q) || strings.Contains(strings.ToLower(m.author), q)
+		})
+		ui.DynamicOn(func() bool { return len(rows()) == 0 }, func(empty bool) {
 			if empty {
-				ui.DynamicOn(b.live.chatError.Get, func(failed bool) {
-					if failed {
+				ui.Dynamic(func() {
+					if strings.TrimSpace(query.Get()) != "" {
+						w.EmptyState(p, w.Search, "没有匹配的弹幕")
+						return
+					}
+					if b.live.chatError.Get() {
 						ui.Spacer()
 						return
 					}
@@ -272,19 +293,7 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 				return
 			}
 			ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Gap(1)).Children(func() {
-				// A sequence keeps identical messages distinct as the 200-row window slides.
-				type row struct {
-					seq          int64
-					author, text string
-				}
-				ui.For(func() []row {
-					messages := b.live.chat.Get()
-					rows := make([]row, len(messages))
-					for i, m := range messages {
-						rows[i] = row{b.live.chatSequence - int64(len(messages)-i), m.Author, m.Text}
-					}
-					return rows
-				}, func(m row) int64 { return m.seq }, func(m row) {
+				ui.For(rows, func(m row) int64 { return m.seq }, func(m row) {
 					w.ContextMenu(ui.Row(), func(menu *w.Menu) {
 						menu.CopyText("复制弹幕", m.text)
 					}).Label(m.author+"  "+m.text).Style(theme.HoverMotion(), s.Padding(4, 8), s.Gap(6), s.Align(s.Start), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover))).Children(func() {
@@ -303,6 +312,6 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 				scroll.ScrollTo(0, y)
 			}
 		})
-		a.danmakuComposer(b, p)
+		a.danmakuComposer(b, p, query)
 	})
 }

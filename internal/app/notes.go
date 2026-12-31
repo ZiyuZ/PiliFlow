@@ -142,9 +142,37 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 					input.Set("")
 				}
 			}
-			ui.Row().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-				ui.TextInput(input).Placeholder("当前位置的备注（可选）").OnSubmit(add).Label("时间书签备注").Style(s.Width(0), s.Grow(1))
-				ui.Button("添加书签").OnClick(add)
+			editing := ui.NewSignal((*store.Bookmark)(nil))
+			note := ui.NewSignal("")
+			cancel := func() { editing.Set(nil) }
+			save := func() {
+				if m := editing.Peek(); m != nil {
+					if text := strings.TrimSpace(note.Peek()); text != m.Note {
+						a.changeBookmark(id, key, m.Second, text, false)
+					}
+					cancel()
+				}
+			}
+			edit := func(m store.Bookmark) {
+				if prev := editing.Peek(); prev != nil && prev.Second == m.Second {
+					return
+				}
+				save()
+				note.Set(m.Note)
+				editing.Set(&m)
+			}
+			ui.DynamicOn(editing.Get, func(m *store.Bookmark) {
+				ui.Row().Style(s.Gap(6), s.Width(s.Fill), s.Align(s.Center), theme.FadeMotion()).Children(func() {
+					if m == nil {
+						ui.TextInput(input).Placeholder("当前位置的备注（可选）").OnSubmit(add).Label("时间书签备注").Style(s.Width(0), s.Grow(1))
+						ui.Button("添加书签").OnClick(add)
+						return
+					}
+					ui.Text(stamp(time.Duration(m.Second)*time.Second)).Style(theme.Tabular, theme.Caption)
+					ui.TextInput(note).Placeholder("添加备注").OnSubmit(save).OnTextKey(w.DismissOnEscape(cancel)).AutoFocus().Label("编辑书签备注").Style(s.Width(0), s.Grow(1))
+					ui.Button("保存").OnClick(save)
+					w.IconButton(w.X, "取消编辑", cancel, s.Size(28))
+				})
 			})
 			ui.Dynamic(func() {
 				rows := a.bookmarks.Get()[key]
@@ -155,20 +183,25 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 				ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.Gap(6)).Children(func() {
 					for _, m := range rows {
 						at := time.Duration(m.Second) * time.Second
-						note := ui.NewSignal(m.Note)
-						save := func() {
-							if text := strings.TrimSpace(note.Peek()); text != m.Note {
-								a.changeBookmark(id, key, m.Second, text, false)
-							}
-						}
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
 							ui.Button(stamp(at)).OnClick(func() { a.seekTab(id, at) }).Style(theme.Tabular)
-							ui.TextInput(note).Placeholder("添加备注").OnSubmit(save).OnFocusLeave(save).Label("编辑书签备注").Style(s.Width(0), s.Grow(1))
-							ui.Show(func() bool { return m.Note != note.Get() }, func() { ui.Button("保存").OnClick(save) })
+							ui.ButtonBase().Label("编辑书签备注").OnClick(func() { edit(m) }).Style(theme.HoverMotion(), s.Width(0), s.Grow(1), s.Align(s.Center), s.Gap(4), s.Padding(6), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover)), s.Focused(s.Background(p.SurfaceHover)), s.When(func() bool { v := editing.Get(); return v != nil && v.Second == m.Second }, s.Background(p.AccentSoft))).Children(func() {
+								label := m.Note
+								if label == "" {
+									label = "添加备注"
+								}
+								ui.Text(label).TooltipTruncated().Style(theme.Body, s.Width(0), s.Grow(1), s.MaxLines(1), s.TextColor(p.Text), s.When(m.Note == "", s.TextColor(p.TextMuted)))
+								ui.Icon(w.Pencil).Style(s.Size(14), s.TextColor(p.TextMuted))
+							})
 							if v := a.video(id); v.IsPGC || v.BVID != "" {
 								w.IconButton(w.Share, "复制时间链接", func() { mygo.Clipboard.WriteText(videoLink(v, m.Second)); a.toast("已复制书签链接") })
 							}
-							w.IconButton(w.Trash2, "删除书签", w.ConfirmDialog(p, "删除书签", "将删除 "+stamp(at)+" 处的书签和备注。", func() { a.changeBookmark(id, key, m.Second, "", true) }))
+							w.IconButton(w.Trash2, "删除书签", w.ConfirmDialog(p, "删除书签", "将删除 "+stamp(at)+" 处的书签和备注。", func() {
+								if v := editing.Peek(); v != nil && v.Second == m.Second {
+									cancel()
+								}
+								a.changeBookmark(id, key, m.Second, "", true)
+							}))
 						})
 					}
 				})

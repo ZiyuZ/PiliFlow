@@ -10,7 +10,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type commentMode uint8
+
+const (
+	commentRead commentMode = iota
+	commentSearch
+	commentWrite
+)
+
 type commentState struct {
+	mode                       *ui.Signal[commentMode]
 	search, filter, localOrder *ui.Signal[string]
 	scroll                     *ui.ScrollState
 	focus                      *ui.Signal[int64]
@@ -30,6 +39,7 @@ type commentState struct {
 
 func newCommentState(ctx context.Context, oid int64, typ int) *commentState {
 	return &commentState{ctx: ctx, oid: oid, typ: typ, search: ui.NewSignal(""), filter: ui.NewSignal("全部"), localOrder: ui.NewSignal("默认顺序"), scroll: ui.NewScrollState(), focus: ui.NewSignal(int64(0)),
+		mode:     ui.NewSignal(commentRead),
 		threads:  make(map[int64]*replyThread),
 		comments: ui.NewSignal((*commentList)(nil)),
 		comment:  ui.NewSignal(""),
@@ -196,7 +206,6 @@ func (a *App) loadComments(b *commentState, list commentList) {
 	}
 	if list.next.Empty() {
 		clear(b.threads)
-		b.replying.Set(nil)
 	}
 	if b.cancelComments != nil {
 		b.cancelComments()
@@ -254,6 +263,7 @@ func (a *App) openVideoComments(p *playback) {
 	delete(a.pendingComment, p.id)
 	if target.id != 0 {
 		b.filter.Set("全部")
+		b.mode.Set(commentRead)
 		b.search.Set("")
 		b.focus.Set(0)
 		if focusComment(b, target) {

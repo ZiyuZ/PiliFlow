@@ -7,6 +7,8 @@ func glyph(path string) *ui.SVG {
 }
 
 var (
+	Pencil            = glyph("M15 5l4 4M4 16L17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1Z")
+	Filter            = glyph("M3 5h18l-7 8v6l-4 2v-8Z")
 	TabPlus           = glyph("M2 14V5a2 2 0 0 1 2-2h12M8 7h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM11 14h6M14 11v6")
 	TabCheck          = glyph("M2 14V5a2 2 0 0 1 2-2h12M8 7h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM10 14l3 3 5-6")
 	ArrowDownToLine   = glyph("M5 20H19 M12 4V16 M6 10L12 16L18 10")

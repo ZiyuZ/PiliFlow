@@ -147,7 +147,8 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 			}
 		case tabs.DrawerTabDanmaku:
 			a.airdropChips(b, p)
-			a.danmakuComposer(b, p)
+			query := ui.NewSignal("")
+			a.danmakuComposer(b, p, query)
 			ui.Show(b.vod.dmFailed.Get, func() {
 				ui.Button("弹幕加载失败，点击重试").OnClick(func() { a.retryDanmaku(b) })
 			})
@@ -167,36 +168,46 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					})
 					return
 				}
-				header := s.Of(theme.Micro, s.TextColor(p.TextMuted))
-				ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline)).Children(func() {
-					ui.Text("时间").Style(header, s.Width(46))
-					ui.Text("弹幕内容").Style(header)
-					ui.Spacer()
-					ui.Text(fmt.Sprintf("共 %d 条", len(r.items))).Style(header, theme.Tabular)
+				matches := drawerMatches(a, query, func() []danmaku.Bullet { return r.items }, func(item danmaku.Bullet, q string) bool {
+					return strings.Contains(strings.ToLower(item.DisplayText), q)
 				})
-				ui.List(r.items, func(item danmaku.Bullet) int64 { return item.ID }, func(item danmaku.Bullet, _ ui.ListRow) {
-					at := seconds(item.TimeSec)
-					w.ContextMenu(ui.Row().Style(row, s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(10), s.Align(s.Center)), func(m *w.Menu) {
-						m.Item("跳转到此处").OnClick(func() { a.seek(at) })
-						m.CopyText("复制弹幕", item.RawText)
-						if item.ID > 0 && !item.Own {
-							cid := b.vod.dmCID
-							sig := b.vod.likeSignal(item.ID)
-							label := "点赞弹幕"
-							if sig.Get().on {
-								label = "取消点赞"
-							}
-							m.Item(label).Disabled(sig.Get().busy).OnClick(func() { a.likeDanmaku(b, cid, item.ID) })
-							m.Item("举报弹幕…").OnClick(func() { report(cid, item.ID, item.RawText) })
-						}
-						m.Separator()
-						m.Danger("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })
-						m.Danger("将整条弹幕设为屏蔽关键词").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
-					}).OnClick(func() { a.seek(at) }).Children(func() {
-						ui.Text(stamp(at)).Style(theme.Mono, theme.Micro, theme.Tabular, s.Width(60), s.Shrink(0), s.TextColor(p.TextMuted), s.MaxLines(1))
-						ui.Text(item.DisplayText).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill), s.MaxLines(1))
+				ui.Dynamic(func() {
+					items := matches()
+					if len(items) == 0 {
+						w.EmptyState(p, w.Search, "没有匹配的弹幕")
+						return
+					}
+					header := s.Of(theme.Micro, s.TextColor(p.TextMuted))
+					ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Hairline)).Children(func() {
+						ui.Text("时间").Style(header, s.Width(60))
+						ui.Text("弹幕内容").Style(header)
+						ui.Spacer()
+						ui.Text(fmt.Sprintf("共 %d 条", len(items))).Style(header, theme.Tabular)
 					})
-				}).RowHeight(28).Style(s.Size(s.Fill))
+					ui.List(items, func(item danmaku.Bullet) int64 { return item.ID }, func(item danmaku.Bullet, _ ui.ListRow) {
+						at := seconds(item.TimeSec)
+						w.ContextMenu(ui.Row().Style(row, s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(10), s.Align(s.Center)), func(m *w.Menu) {
+							m.Item("跳转到此处").OnClick(func() { a.seek(at) })
+							m.CopyText("复制弹幕", item.RawText)
+							if item.ID > 0 && !item.Own {
+								cid := b.vod.dmCID
+								sig := b.vod.likeSignal(item.ID)
+								label := "点赞弹幕"
+								if sig.Get().on {
+									label = "取消点赞"
+								}
+								m.Item(label).Disabled(sig.Get().busy).OnClick(func() { a.likeDanmaku(b, cid, item.ID) })
+								m.Item("举报弹幕…").OnClick(func() { report(cid, item.ID, item.RawText) })
+							}
+							m.Separator()
+							m.Danger("屏蔽该发送者").Disabled(item.MidHash == "").OnClick(func() { a.blockSender(item.MidHash) })
+							m.Danger("将整条弹幕设为屏蔽关键词").OnClick(func() { a.addDanmakuRule(item.RawText, false) })
+						}).OnClick(func() { a.seek(at) }).Children(func() {
+							ui.Text(stamp(at)).Style(theme.Mono, theme.Micro, theme.Tabular, s.Width(60), s.Shrink(0), s.TextColor(p.TextMuted), s.MaxLines(1))
+							ui.Text(item.DisplayText).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill), s.MaxLines(1))
+						})
+					}).RowHeight(28).Style(s.Size(s.Fill))
+				})
 			})
 		case tabs.DrawerTabComments:
 			if d.AID == 0 {
@@ -210,7 +221,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 					}
 				}))
 			}
-			a.thread(b.vod.commentState).render(p, nil)
+			a.thread(b.vod.commentState).render(p, nil, nil)
 		}
 	})
 }
