@@ -30,6 +30,10 @@ go tool mygo dev
 
 Windows 下的独立音轨启动测试默认使用 mpv 空音频输出，便于在没有声卡的环境中运行。要验证系统音频设备，可在 PowerShell 中设置 `$env:PILIFLOW_TEST_AUDIO_DEVICE = "1"`，再运行 `go test ./internal/player/mpv -run '^TestWindowsSeparateAudioStartup$' -count=1 -v`。
 
+## 升级后重新登录
+
+默认保留登录状态。只有需要让已有账号重新登录时，才将 internal/bili/secrets.go 中的 forceReloginID 从空字符串改为本次唯一的标记（例如目标版本号）。同一标记下，每个账号重新登录一次即可。清空标记后不再要求重新登录，跳过该批次的用户也不会收到提示。
+
 ## 构建发布版
 
 在项目根目录执行以下命令，生成与 [Release 工作流](../.github/workflows/release.yml) 相同的 `build/release/PiliFlow.exe`。

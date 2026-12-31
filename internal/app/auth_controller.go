@@ -59,7 +59,7 @@ func (a *App) restoreSession() {
 			} else {
 				a.selectHistoryOwner("")
 				if err == bili.ErrLoginUpgrade {
-					a.auth.Set(AuthSnapshot{Status: AuthExpired, Reason: "登录方式已升级，请重新扫码登录。"})
+					a.auth.Set(AuthSnapshot{Status: AuthExpired, Reason: "应用已更新，请重新登录。"})
 					a.loginOpen.Set(true)
 				} else {
 					a.auth.Set(AuthSnapshot{Status: AuthGuest})

@@ -8,10 +8,12 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// Mark the credential format independently of login method. SMS and imported
-// cookies remain valid web-only sessions after the one-time QR upgrade.
+// Empty disables forced sign-in. Use a new ID for each one-time rollout.
+// Every login method records the same ID, including web-only sessions.
+const forceReloginID = ""
+
 type savedLogin struct {
-	Version int `json:"version"`
+	ReloginID string `json:"relogin_id,omitempty"`
 	AuthCookies
 }
 
@@ -19,7 +21,7 @@ var ErrLoginUpgrade = errors.New("bili: sign in again to upgrade saved login")
 
 func SaveAuth(c AuthCookies) error { return SaveProfile("", c) }
 func SaveProfile(uid string, c AuthCookies) error {
-	b, err := json.Marshal(savedLogin{Version: 1, AuthCookies: c})
+	b, err := json.Marshal(savedLogin{ReloginID: forceReloginID, AuthCookies: c})
 	if err != nil {
 		return err
 	}
@@ -39,7 +41,7 @@ func LoadProfile(uid string) (AuthCookies, bool, error) {
 	if err = json.Unmarshal(b, &a); err != nil {
 		return AuthCookies{}, false, err
 	}
-	if a.Version == 0 {
+	if forceReloginID != "" && a.ReloginID != forceReloginID {
 		if uid == "" {
 			return AuthCookies{}, false, ErrLoginUpgrade
 		}
