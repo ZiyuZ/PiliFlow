@@ -196,8 +196,8 @@ func (a *App) loadThread(api commentAPI, b *commentState, c bili.Comment) {
 	})
 }
 
-func (a *App) blockedComment(c bili.Comment) bool {
-	return a.filterEngine().MatchComment(filter.CommentInput{Author: c.Author, AuthorMID: c.AuthorMID, AuthorLevel: c.AuthorLevel, Content: c.Content, HasPictures: len(c.Pictures) > 0})
+func blockedComment(engine *filter.Engine, c bili.Comment) bool {
+	return engine.MatchComment(filter.CommentInput{Author: c.Author, AuthorMID: c.AuthorMID, AuthorLevel: c.AuthorLevel, Content: c.Content, HasPictures: len(c.Pictures) > 0})
 }
 
 func (a *App) loadComments(b *commentState, list commentList) {

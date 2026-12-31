@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/danmaku"
+	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/media"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -28,7 +30,7 @@ type commentThread struct {
 	state            *commentState
 	compose          func(theme.Palette)
 	openLightbox     func([]string, int)
-	blockedComment   func(bili.Comment) bool
+	engine           func() *filter.Engine
 	openAuthor       func(bili.Comment)
 	blockCommentUser func(int64, string)
 	change           func(bili.Comment, int64, bool)
@@ -60,10 +62,10 @@ func (a *App) thread(b *commentState) commentThread {
 		}
 		a.openContentLink(raw)
 	}, threaded: func() bool { return a.cfg.Get().Navigation.ThreadedReplies }, seek: seek, duration: duration,
-		state:          b,
-		compose:        func(p theme.Palette) { a.commentComposer(b, p) },
-		openLightbox:   a.openLightbox,
-		blockedComment: a.blockedComment,
+		state:        b,
+		compose:      func(p theme.Palette) { a.commentComposer(b, p) },
+		openLightbox: a.openLightbox,
+		engine:       a.filterEngine,
 		openAuthor: func(c bili.Comment) {
 			if d := a.dynamicComments.Peek(); c.AuthorMID > 0 && d != nil && d.state == b && !a.cfg.Peek().Navigation.OpenUserInBackground {
 				a.closeDynamicComments()
@@ -141,18 +143,75 @@ func (a commentThread) commentContent(c bili.Comment, p theme.Palette, menu func
 	w.PhotoGrid(len(c.Pictures), true, func(i int) { a.openLightbox(c.Pictures, i) }, func(i, side int) { w.RemoteImageContain(fullImageURL(c.Pictures[i]), side) })
 }
 
-func (a commentThread) matchesThread(c bili.Comment) bool {
-	if a.blockedComment(c) {
-		return a.fold() && a.matches(c)
+type commentQuery struct {
+	list                *commentList
+	engine              *filter.Engine
+	order, mode, search string
+	fold                bool
+	upMID               int64
+	duration            float64
+}
+
+func (a commentThread) query() commentQuery {
+	b := a.state
+	return commentQuery{
+		engine: a.engine(), mode: b.filter.Get(), fold: a.fold(),
+		search: strings.ToLower(strings.TrimSpace(b.search.Get())),
+		upMID:  b.upMID, duration: a.duration,
 	}
-	return a.matches(c) || slices.ContainsFunc(c.Replies, func(r bili.Comment) bool {
-		return (a.fold() || !a.blockedComment(r)) && a.matches(r)
-	})
+}
+
+func (q commentQuery) matchesThread(c bili.Comment) bool {
+	if blockedComment(q.engine, c) {
+		return q.fold && q.matches(c)
+	}
+	return q.matches(c) || slices.ContainsFunc(c.Replies, q.matchesReply)
+}
+
+func (q commentQuery) matchesReply(r bili.Comment) bool {
+	return (q.fold || !blockedComment(q.engine, r)) && q.matches(r)
+}
+
+// Published comment lists and their reply slices are copy-on-write.
+// Only the UI reads mutable expansion state and reconciles row identities.
+func selectComments(ctx context.Context, q commentQuery) ([]*bili.Comment, error) {
+	if q.list == nil {
+		return nil, nil
+	}
+	rows := make([]*bili.Comment, 0, len(q.list.items))
+	for i := range q.list.items {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		c := &q.list.items[i]
+		if q.matchesThread(*c) {
+			rows = append(rows, c)
+		}
+	}
+	if order := q.order; order != "默认顺序" {
+		slices.SortStableFunc(rows, func(l, r *bili.Comment) int {
+			if l.Pinned != r.Pinned {
+				if l.Pinned {
+					return -1
+				}
+				return 1
+			}
+			switch order {
+			case "点赞最多":
+				return cmp.Compare(r.Likes, l.Likes)
+			case "回复最多":
+				return cmp.Compare(r.ReplyCount, l.ReplyCount)
+			}
+			return cmp.Compare(l.TimeUnix, r.TimeUnix)
+		})
+	}
+
+	return rows, nil
 }
 
 func (a commentThread) visibleComment(c bili.Comment, root int64, depth int, p theme.Palette) {
 	reveal := ui.NewSignal(false)
-	ui.DynamicOn(func() bool { return !reveal.Get() && a.blockedComment(c) }, func(blocked bool) {
+	ui.DynamicOn(func() bool { return !reveal.Get() && blockedComment(a.engine(), c) }, func(blocked bool) {
 		if blocked {
 			ui.ButtonBase().Label("展开已屏蔽评论").OnClick(func() { reveal.Set(true) }).Style(theme.TapMotion(), s.Padding(8, 4), s.Cursor(s.CursorPointer), s.TextColor(p.TextMuted)).Children(func() { ui.Text("已屏蔽一条评论 · 点击展开").Style(theme.Caption) })
 			return
@@ -272,9 +331,13 @@ func (a commentThread) expandedComment(c bili.Comment, root int64, depth int, p 
 				if thread != nil && !thread.expanded && b.search.Get() == "" && b.filter.Get() == "全部" {
 					rows = rows[:min(len(rows), thread.preview)]
 				}
+				if len(rows) == 0 {
+					return
+				}
+				query := a.query()
 				visible := make([]bili.Comment, 0, len(rows))
 				for _, r := range rows {
-					if (a.fold() || !a.blockedComment(r)) && a.matches(r) {
+					if query.matchesReply(r) {
 						visible = append(visible, r)
 					}
 				}
@@ -381,18 +444,18 @@ func (a commentThread) commentRows(p theme.Palette) {
 		comment *bili.Comment
 		thread  replyThread
 	}
+	selected := ui.NewAsync(func() commentQuery {
+		q := a.query()
+		q.list, q.order = b.comments.Get(), b.localOrder.Get()
+		return q
+	}, selectComments)
 	var previous map[int64]*bili.Comment
 	visible := ui.NewMemoFunc(func() []row {
-		list := b.comments.Get()
-		if list == nil {
-			return nil
-		}
-		next := make(map[int64]*bili.Comment, len(list.items))
-		rows := make([]row, 0, len(list.items))
-		for _, c := range list.items {
-			if !a.matchesThread(c) {
-				continue
-			}
+		items := selected.Get()
+		next := make(map[int64]*bili.Comment, len(items))
+		rows := make([]row, 0, len(items))
+		for _, item := range items {
+			c := *item
 			ptr := previous[c.RPID]
 			if ptr == nil || !sameComment(*ptr, c) {
 				ptr = &c
@@ -405,24 +468,6 @@ func (a commentThread) commentRows(p theme.Palette) {
 			rows = append(rows, r)
 		}
 		previous = next
-		if order := b.localOrder.Get(); order != "默认顺序" {
-			slices.SortStableFunc(rows, func(x, y row) int {
-				l, r := x.comment, y.comment
-				if l.Pinned != r.Pinned {
-					if l.Pinned {
-						return -1
-					}
-					return 1
-				}
-				switch order {
-				case "点赞最多":
-					return cmp.Compare(r.Likes, l.Likes)
-				case "回复最多":
-					return cmp.Compare(r.ReplyCount, l.ReplyCount)
-				}
-				return cmp.Compare(l.TimeUnix, r.TimeUnix)
-			})
-		}
 		return rows
 	}, slices.Equal[[]row])
 	ui.For(visible.Get, func(r row) int64 { return r.comment.RPID }, func(r row) {
@@ -457,20 +502,18 @@ func (a commentThread) commentRows(p theme.Palette) {
 	})
 }
 
-func (a commentThread) matches(c bili.Comment) bool {
-	b := a.state
-	switch b.filter.Get() {
+func (b commentQuery) matches(c bili.Comment) bool {
+	switch b.mode {
 	case "只看 UP 主":
 		if c.AuthorMID != b.upMID {
 			return false
 		}
 	case "带时间点":
-		if len(danmaku.CommentTimes(c.Content, a.duration)) == 0 {
+		if len(danmaku.CommentTimes(c.Content, b.duration)) == 0 {
 			return false
 		}
 	}
-	q := strings.TrimSpace(b.search.Get())
-	return q == "" || strings.Contains(strings.ToLower(c.Author+" "+c.Content), strings.ToLower(q))
+	return b.search == "" || strings.Contains(strings.ToLower(c.Author+" "+c.Content), b.search)
 }
 
 func timeLinks(text string, duration float64, seek func(time.Duration), p theme.Palette) {
