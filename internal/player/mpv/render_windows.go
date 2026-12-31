@@ -399,7 +399,7 @@ func (b *Backend) trimHidden(generation uint64) {
 	if d := b.gpu; d != nil {
 		old.ring, old.retired = d.ring, d.retired
 		d.drawn = nil
-		d.ring, d.retired, d.next = [3]slot{}, [3]slot{}, 0
+		d.ring, d.retired, d.next = [textureSlots]slot{}, [textureSlots]slot{}, 0
 	}
 	b.frameMu.Unlock()
 	for i := range old.ring {

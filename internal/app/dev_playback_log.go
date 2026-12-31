@@ -181,6 +181,7 @@ func (a *App) watchPlaybackLog() {
 			frame.PickupWait, frame.PickupAt = d.PickupWait, d.PickupAt
 		}
 		frame.TextureSkips += d.TextureSkips
+		frame.TextureBypasses += d.TextureBypasses
 	})
 	ui.Watch(func() bool {
 		switch c.Status.Get() {
@@ -307,7 +308,7 @@ func savePlaybackCSV(path, appVersion string, samples, incident []playbackSample
 		return err
 	}
 	w := csv.NewWriter(file)
-	w.Write(strings.Split("time,stream,kind,state,event,pos_s,rate,cpu_pct,app_pct,gpu_at,gpu_pct,app_gpu_pct,decode_pct,vram_mib,probe_lag_ms,ui_ms,buf_s,Bps,eof,waiting,seek,fps,out_fps,submit_fps,gap_ms,gap_at,work_ms,work_at,pre_ms,frame_lock_ms,state_lock_ms,tex_wait_ms,pickup_ms,ready_at,mpv_ms,post_ms,tex_skip,dm_ms,dm_at,ui_at,gc_min_ms,recent_drop,drop,dec_drop,audio_only,hidden,app_ver,size,codec,hwdec,path,engine", ","))
+	w.Write(strings.Split("time,stream,kind,state,event,pos_s,rate,cpu_pct,app_pct,gpu_at,gpu_pct,app_gpu_pct,decode_pct,vram_mib,probe_lag_ms,ui_ms,buf_s,Bps,eof,waiting,seek,fps,out_fps,submit_fps,gap_ms,gap_at,work_ms,work_at,pre_ms,frame_lock_ms,state_lock_ms,tex_wait_ms,pickup_ms,ready_at,mpv_ms,post_ms,tex_bypass,tex_skip,dm_ms,dm_at,ui_at,gc_min_ms,recent_drop,drop,dec_drop,audio_only,hidden,app_ver,size,codec,hwdec,path,engine", ","))
 	// The retained incident is a contiguous slice of the same sample sequence.
 	// Only prepend the part that has already left the rolling buffer.
 	n := 0
@@ -328,7 +329,7 @@ func savePlaybackCSV(path, appVersion string, samples, incident []playbackSample
 				csvBool(d.CacheEOF), csvBool(d.PausedForCache), csvBool(d.Seeking),
 				decimal(d.FPS, 2), decimal(d.ActualFPS, 2), decimal(d.RenderFPS, 2),
 				millis(s.gap), eventTime(f.GapAt), millis(f.MaxWork), eventTime(f.WorkAt),
-				millis(f.BeforeRender), millis(f.FrameLock), millis(f.StateLock), millis(f.TextureWait), millis(f.PickupWait), eventTime(f.PickupAt), millis(f.NativeRender), millis(f.AfterRender), strconv.Itoa(f.TextureSkips),
+				millis(f.BeforeRender), millis(f.FrameLock), millis(f.StateLock), millis(f.TextureWait), millis(f.PickupWait), eventTime(f.PickupAt), millis(f.NativeRender), millis(f.AfterRender), strconv.Itoa(f.TextureBypasses), strconv.Itoa(f.TextureSkips),
 				millis(l.draw), eventTime(l.drawAt), eventTime(l.delayAt), decimal(l.gc.Seconds()*1000, 3),
 				strconv.Itoa(d.RecentDrops), strconv.Itoa(d.DroppedFrames), strconv.Itoa(d.DecoderDroppedFrames), csvBool(d.AudioOnly), csvBool(d.VideoHidden),
 			}

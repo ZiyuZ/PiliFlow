@@ -338,7 +338,7 @@ func TestWindowsPlayback(t *testing.T) {
 	}
 	if b.gpu != nil {
 		d := b.gpu
-		wait(func() bool { return d.ring[2].shared != nil && b.Position() > 0 })
+		wait(func() bool { return d.ring[len(d.ring)-1].shared != nil && b.Position() > 0 })
 		for _, s := range d.ring {
 			if s.handle == 0 || s.mutex == nil || s.w != 64 || s.h != 48 {
 				t.Fatal("invalid shared texture")
@@ -347,7 +347,7 @@ func TestWindowsPlayback(t *testing.T) {
 				t.Fatal("keyed mutex still held")
 			}
 		}
-		t.Logf("three shared NT textures rendered: %+v", b.Diagnostics())
+		t.Logf("%d shared NT textures rendered: %+v", len(d.ring), b.Diagnostics())
 		if err = b.fallback(errors.New("test device loss")); err != nil {
 			t.Fatal(err)
 		}

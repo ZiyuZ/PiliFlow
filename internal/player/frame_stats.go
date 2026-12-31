@@ -17,6 +17,7 @@ type FrameStats struct {
 	MaxWork                                 time.Duration
 	WorkAt                                  time.Time
 	TextureSkips                            int
+	TextureBypasses                         int
 	BeforeRender, NativeRender, AfterRender time.Duration
 	FrameLock, StateLock, TextureWait       time.Duration
 	PickupWait                              time.Duration
@@ -26,7 +27,10 @@ type FrameStats struct {
 type FrameTimer struct {
 	start, render, submit, locked, state, acquire time.Time
 	textureWait                                   time.Duration
+	busyTextures                                  int
 }
+
+func (t *FrameTimer) BusyTexture() { t.busyTextures++ }
 
 func (t *FrameTimer) FrameLocked() {
 	if !t.start.IsZero() {
@@ -86,6 +90,7 @@ func (s *FrameStats) Record(t FrameTimer, now time.Time, longestGap bool) {
 	if t.start.IsZero() {
 		return
 	}
+	s.TextureBypasses += t.busyTextures
 	if longestGap {
 		s.GapAt = now
 	}

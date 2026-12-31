@@ -57,11 +57,15 @@ func hresult(op string, hr uint32) error {
 	return nil
 }
 
+// The renderer still publishes just one completed picture. Extra slots
+// let the worker rotate away from textures held by the compositor.
+const textureSlots = 4
+
 type device struct {
 	dev, ctx *comObject
-	ring     [3]slot
+	ring     [textureSlots]slot
 	drawn    *slot
-	retired  [3]slot
+	retired  [textureSlots]slot
 	next     int
 }
 
@@ -139,6 +143,19 @@ func (d *device) target(w, h int) (*slot, error) {
 	if s.w == w && s.h == h {
 		return s, nil
 	}
+	// Probe the previous generation before allocating its replacement.
+	// During resize a busy retired slot should cost only one poll.
+	old := &d.retired[d.next]
+	if old.mutex != nil {
+		if hr := old.mutex.call(8, 0, 0); hr != 0 {
+			if hr == 0x102 {
+				return nil, errAcquireTimeout
+			}
+			return nil, hresult("retire texture", hr)
+		}
+		_ = old.mutex.call(9, 0)
+		old.close()
+	}
 	var next slot
 	const (
 		bgra8          = 87
@@ -178,20 +195,7 @@ func (d *device) target(w, h int) (*slot, error) {
 	next.shared = video.ShareTexture(uintptr(next.handle))
 	next.w, next.h = w, h
 	if s.texture != nil {
-		// Keep the previous generation alive for another ring cycle. Only
-		// retire it after the compositor has released the shared mutex.
-		old := &d.retired[d.next]
-		if old.mutex != nil {
-			if hr := old.mutex.call(8, 0, 0); hr != 0 {
-				next.close()
-				if hr == 0x102 {
-					return nil, errAcquireTimeout
-				}
-				return nil, hresult("retire texture", hr)
-			}
-			_ = old.mutex.call(9, 0)
-			old.close()
-		}
+		// Keep the previous generation alive for another ring cycle.
 		*old = *s
 	}
 	*s = next
@@ -219,6 +223,10 @@ func (d *device) draw(b *Backend, w, h int, presented *slot, timer *player.Frame
 		if !errors.Is(err, errAcquireTimeout) {
 			return pic, err
 		}
+		timer.BusyTexture()
+	}
+	if err := hresult("GetDeviceRemovedReason", d.dev.call(39)); err != nil {
+		return ui.VideoPicture{}, err
 	}
 	return ui.VideoPicture{}, errAcquireTimeout
 }
@@ -227,14 +235,11 @@ func (d *device) drawSlot(b *Backend, s *slot, w, h int, timer *player.FrameTime
 	// mpv_d3d11_fbo contains one ID3D11Texture2D*.
 	var block int32
 	params := []param{{d3dFBO, unsafe.Pointer(&s.texture)}, {blockForTarget, unsafe.Pointer(&block)}, {}}
-	// Never spend multiple display intervals waiting on the UI compositor.
+	// Poll once. A busy surface must not delay trying the next one.
 	timer.BeginAcquire()
-	acquire := s.mutex.call(8, 0, 1)
+	acquire := s.mutex.call(8, 0, 0)
 	timer.EndAcquire()
 	if acquire == 0x102 { // WAIT_TIMEOUT. WAIT_ABANDONED is a real failure.
-		if err := hresult("GetDeviceRemovedReason", d.dev.call(39)); err != nil {
-			return ui.VideoPicture{}, err
-		}
 		return ui.VideoPicture{}, errAcquireTimeout
 	}
 	if err := hresult("AcquireSync", acquire); err != nil {
