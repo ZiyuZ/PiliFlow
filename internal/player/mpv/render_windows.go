@@ -51,8 +51,8 @@ func (b *Backend) freeRenderer() {
 func (b *Backend) fallback(cause error) error {
 	log.Printf("mpv: switching to software BGRA: %v", cause)
 	disableErr := b.property("vid", "no")
-	b.picture = ui.VideoPicture{}
 	b.mu.Lock()
+	b.picture = ui.VideoPicture{}
 	b.hasFrame = false
 	b.diag.RenderPath = ""
 	b.mu.Unlock()
@@ -122,14 +122,14 @@ func (b *Backend) resetCadence() {
 	b.diag.RenderFPS, b.diag.MaxFrameGap = 0, 0
 }
 
-func (b *Backend) recordPicture(start, now time.Time) {
+func (b *Backend) recordPicture(timer player.FrameTimer, now time.Time) {
 	c := &b.cadence
 	if c.start.IsZero() {
 		c.start, c.last = now, now
 		return
 	}
 	c.frames++
-	c.stats.Record(start, now, now.Sub(c.last) > c.gap)
+	c.stats.Record(timer, now, now.Sub(c.last) > c.gap)
 	c.gap = max(c.gap, now.Sub(c.last))
 	c.last = now
 	if elapsed := now.Sub(c.start); elapsed >= time.Second {
@@ -140,23 +140,121 @@ func (b *Backend) recordPicture(start, now time.Time) {
 	}
 }
 
+// invalidateFrame runs under mu. A draw that crossed a source, seek or
+// visibility change may finish, but cannot replace the displayed picture.
+func (b *Backend) invalidateFrame() {
+	b.frameEpoch++
+	b.completed = nil
+	b.pendingPicture = ui.VideoPicture{}
+}
+
+// Preloaders already run off-thread. Software pictures borrow a mutable
+// pixel slice and must stay synchronous with their consumer. Called under mu.
+func (b *Backend) asyncRender() bool {
+	return b.onFrame != nil && b.diag.RenderPath == "d3d11-shared"
+}
+
+// Once the window is attached, route mpv notifications straight to the
+// worker. The UI only needs a wake when a picture is ready or state changes.
+func (b *Backend) requestFrame() {
+	b.mu.Lock()
+	if b.draws != nil && b.wake != nil && b.asyncRender() && !b.videoHidden && !b.diag.AudioOnly {
+		if b.completed != nil {
+			b.dirty = true
+		} else {
+			b.queueDraw()
+		}
+		b.mu.Unlock()
+		return
+	}
+	b.mu.Unlock()
+	b.notify()
+}
+
+// Called with mu held. One outstanding request covers all newer frames.
+func (b *Backend) queueDraw() {
+	select {
+	case b.draws <- struct{}{}:
+	default:
+	}
+}
+
 func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
-	start := player.StartFrameTimer()
 	if !b.enter() {
 		return ui.VideoPicture{}, false, false
 	}
 	b.mu.Lock()
 	b.wakePending = false
 	observer := b.onFrame
+	if b.asyncRender() {
+		changed := b.completed != nil
+		if changed {
+			b.presented, b.completed = b.completed, nil
+			b.picture, b.pendingPicture = b.pendingPicture, ui.VideoPicture{}
+			b.hasFrame = true
+		}
+		pic, ok := b.picture, b.hasFrame
+		if b.dirty || !changed {
+			if b.draws == nil {
+				b.draws = make(chan struct{}, 1)
+				go b.renderLoop(b.draws)
+			}
+			b.queueDraw()
+		}
+		b.mu.Unlock()
+		b.opMu.RUnlock()
+		observer()
+		return pic, changed, ok
+	}
 	b.mu.Unlock()
-	// An observer may itself close the player. Release both locks first.
 	if observer != nil {
 		defer observer()
 	}
 	defer b.opMu.RUnlock()
+	return b.renderFrame(false)
+}
+
+// One worker per active D3D engine. Never render over an unconsumed
+// result. A queued tick is coalesced until Frame takes the result.
+func (b *Backend) renderLoop(draws <-chan struct{}) {
+	for range draws {
+		if !b.enter() {
+			return
+		}
+		b.mu.Lock()
+		if b.completed != nil || !b.asyncRender() {
+			b.dirty = true
+			b.mu.Unlock()
+			b.opMu.RUnlock()
+			continue
+		}
+		b.dirty = false
+		b.mu.Unlock()
+		_, changed, _ := b.renderFrame(true)
+		b.mu.Lock()
+		wake := b.wake
+		notify := changed && b.completed != nil && wake != nil && !b.wakePending
+		if notify {
+			b.wakePending = true
+		}
+		b.mu.Unlock()
+		b.opMu.RUnlock()
+		if notify {
+			wake()
+		}
+	}
+}
+
+func (b *Backend) renderFrame(async bool) (ui.VideoPicture, bool, bool) {
+	timer := player.StartFrameTimer()
 	b.frameMu.Lock()
 	defer b.frameMu.Unlock()
 	b.mu.Lock()
+	epoch := b.frameEpoch
+	var presented *slot
+	if async {
+		presented = b.presented
+	}
 	hasFrame := b.hasFrame
 	hidden := b.videoHidden
 	force := b.forceRedraw
@@ -180,7 +278,7 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	var pic ui.VideoPicture
 	var err error
 	if b.gpu != nil {
-		pic, err = b.gpu.draw(b, w, h)
+		pic, err = b.gpu.draw(b, w, h, presented, &timer)
 		if err != nil {
 			if errors.Is(err, errAcquireTimeout) {
 				b.acquireTimeouts++
@@ -202,7 +300,7 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 			return ui.VideoPicture{}, false, false
 		}
 	} else {
-		pic, err = b.drawSoftware(w, h)
+		pic, err = b.drawSoftware(w, h, &timer)
 		if err != nil {
 			b.fail(err)
 			return ui.VideoPicture{}, false, false
@@ -210,11 +308,23 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	}
 	b.lib.swap(b.render)
 	b.acquireTimeouts = 0
-	b.picture = pic
 	b.mu.Lock()
-	b.hasFrame = true
+	if epoch != b.frameEpoch {
+		b.mu.Unlock()
+		return ui.VideoPicture{}, false, false
+	}
+	if async {
+		b.completed = b.gpu.drawn
+		b.pendingPicture = pic
+	} else {
+		if b.gpu != nil {
+			b.presented = b.gpu.drawn
+		}
+		b.picture = pic
+		b.hasFrame = true
+	}
 	if due && !b.paused && !b.buffering && !b.ended {
-		b.recordPicture(start, time.Now())
+		b.recordPicture(timer, time.Now())
 	}
 	b.diag.RenderWidth = w
 	b.diag.RenderHeight = h
@@ -222,7 +332,7 @@ func (b *Backend) Frame(time.Time) (ui.VideoPicture, bool, bool) {
 	return pic, true, true
 }
 
-func (b *Backend) drawSoftware(w, h int) (ui.VideoPicture, error) {
+func (b *Backend) drawSoftware(w, h int, timer *player.FrameTimer) (ui.VideoPicture, error) {
 	// Align both pointer and stride for libswscale's SIMD paths.
 	stride := uintptr((4*w + 63) &^ 63)
 	n := int(stride) * h
@@ -239,7 +349,9 @@ func (b *Backend) drawSoftware(w, h int) (ui.VideoPicture, error) {
 		{swStride, unsafe.Pointer(&stride)}, {swPointer, unsafe.Pointer(&pix[0])},
 		{blockForTarget, unsafe.Pointer(&block)}, {},
 	}
+	timer.BeginRender()
 	code := b.lib.render(b.render, &params[0])
+	timer.EndRender()
 	runtime.KeepAlive(params)
 	runtime.KeepAlive(pix)
 	runtime.KeepAlive(b.pixels)
@@ -272,6 +384,7 @@ func (b *Backend) trimHidden(generation uint64) {
 		return
 	}
 	b.picture = ui.VideoPicture{}
+	b.completed, b.presented = nil, nil
 	b.hasFrame = false
 	b.pixels = nil
 	b.diag.RenderWidth, b.diag.RenderHeight = 0, 0
@@ -279,6 +392,7 @@ func (b *Backend) trimHidden(generation uint64) {
 	var old device
 	if d := b.gpu; d != nil {
 		old.ring, old.retired = d.ring, d.retired
+		d.drawn = nil
 		d.ring, d.retired, d.next = [3]slot{}, [3]slot{}, 0
 	}
 	b.frameMu.Unlock()

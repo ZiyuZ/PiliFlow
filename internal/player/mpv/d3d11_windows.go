@@ -10,6 +10,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/ZiyuZ/PiliFlow/internal/player"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 	"golang.org/x/sys/windows"
@@ -59,6 +60,7 @@ func hresult(op string, hr uint32) error {
 type device struct {
 	dev, ctx *comObject
 	ring     [3]slot
+	drawn    *slot
 	retired  [3]slot
 	next     int
 }
@@ -196,8 +198,12 @@ func (d *device) target(w, h int) (*slot, error) {
 	return s, nil
 }
 
-func (d *device) draw(b *Backend, w, h int) (ui.VideoPicture, error) {
+func (d *device) draw(b *Backend, w, h int, presented *slot, timer *player.FrameTimer) (ui.VideoPicture, error) {
 	for range d.ring {
+		if &d.ring[d.next] == presented {
+			d.next = (d.next + 1) % len(d.ring)
+			continue
+		}
 		s, err := d.target(w, h)
 		d.next = (d.next + 1) % len(d.ring)
 		if errors.Is(err, errAcquireTimeout) {
@@ -206,7 +212,10 @@ func (d *device) draw(b *Backend, w, h int) (ui.VideoPicture, error) {
 		if err != nil {
 			return ui.VideoPicture{}, err
 		}
-		pic, err := d.drawSlot(b, s, w, h)
+		pic, err := d.drawSlot(b, s, w, h, timer)
+		if err == nil {
+			d.drawn = s
+		}
 		if !errors.Is(err, errAcquireTimeout) {
 			return pic, err
 		}
@@ -214,7 +223,7 @@ func (d *device) draw(b *Backend, w, h int) (ui.VideoPicture, error) {
 	return ui.VideoPicture{}, errAcquireTimeout
 }
 
-func (d *device) drawSlot(b *Backend, s *slot, w, h int) (ui.VideoPicture, error) {
+func (d *device) drawSlot(b *Backend, s *slot, w, h int, timer *player.FrameTimer) (ui.VideoPicture, error) {
 	// mpv_d3d11_fbo contains one ID3D11Texture2D*.
 	var block int32
 	params := []param{{d3dFBO, unsafe.Pointer(&s.texture)}, {blockForTarget, unsafe.Pointer(&block)}, {}}
@@ -229,7 +238,9 @@ func (d *device) drawSlot(b *Backend, s *slot, w, h int) (ui.VideoPicture, error
 	if err := hresult("AcquireSync", acquire); err != nil {
 		return ui.VideoPicture{}, err
 	}
+	timer.BeginRender()
 	code := b.lib.render(b.render, &params[0])
+	timer.EndRender()
 	runtime.KeepAlive(params)
 	runtime.KeepAlive(&block)
 	runtime.KeepAlive(&s.texture)

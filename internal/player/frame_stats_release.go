@@ -6,6 +6,10 @@ import "time"
 
 type FrameStats struct{}
 
-func StartFrameTimer() time.Time                      { return time.Time{} }
-func (*FrameStats) Record(time.Time, time.Time, bool) {}
-func (*FrameStats) SkipTexture()                      {}
+type FrameTimer struct{}
+
+func StartFrameTimer() FrameTimer                      { return FrameTimer{} }
+func (*FrameTimer) BeginRender()                       {}
+func (*FrameTimer) EndRender()                         {}
+func (*FrameStats) Record(FrameTimer, time.Time, bool) {}
+func (*FrameStats) SkipTexture()                       {}

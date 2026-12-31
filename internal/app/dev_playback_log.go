@@ -139,6 +139,7 @@ func (a *App) watchPlaybackLog() {
 		}
 		if d.MaxWork > frame.MaxWork {
 			frame.MaxWork, frame.WorkAt = d.MaxWork, d.WorkAt
+			frame.BeforeRender, frame.NativeRender, frame.AfterRender = d.BeforeRender, d.NativeRender, d.AfterRender
 		}
 		frame.TextureSkips += d.TextureSkips
 	})
@@ -272,13 +273,13 @@ func eventTime(t time.Time) string {
 }
 
 func writeSamples(b *strings.Builder, samples []playbackSample) {
-	b.WriteString("本地时间\t片段\t类型\t状态\t进度秒\t倍速\t诊断\tCPU 整机 / 应用\t界面延迟ms\t缓冲秒\t读取速度\t缓存到尾\t等待缓存\t跳转中\t帧率 片源/输出/提交\t最长帧间隔ms\t间隔结束\t取帧耗时ms\t取帧结束\t纹理跳帧次数\t弹幕绘制ms\t弹幕绘制开始\t界面探测发出\tGC暂停ms≥\t近期掉帧\t累计掉帧 渲染/解码\t片源尺寸\t编码\t硬解\t渲染路径\t仅音频\t隐藏画面\t引擎\n")
+	b.WriteString("本地时间\t片段\t类型\t状态\t进度秒\t倍速\t诊断\tCPU 整机 / 应用\t界面延迟ms\t缓冲秒\t读取速度\t缓存到尾\t等待缓存\t跳转中\t帧率 片源/输出/提交\t最长帧间隔ms\t间隔结束\t取帧耗时ms\t取帧结束\t该帧渲染前ms\tlibmpv绘制ms\t绘制后提交ms\t纹理跳帧次数\t弹幕绘制ms\t弹幕绘制开始\t界面探测发出\tGC暂停ms≥\t近期掉帧\t累计掉帧 渲染/解码\t片源尺寸\t编码\t硬解\t渲染路径\t仅音频\t隐藏画面\t引擎\n")
 	for _, s := range samples {
 		d := s.diag
 		d.MaxFrameGap = s.gap
 		_, hint := d.StutterDiagnosis(s.kind == player.KindLive, s.status, s.rate)
-		fmt.Fprintf(b, "%s\t%d\t%s\t%s\t%.2f\t%.2f\t%s\t%s\t%d\t%.2f\t%s\t%t\t%t\t%t\t%.1f/%.1f/%.1f\t%d\t%s\t%.2f\t%s\t%d\t%.2f\t%s\t%s\t%.3f\t%d\t%d/%d\t%dx%d\t%s\t%s\t%s\t%t\t%t\t%s %s\n",
-			s.at.Format("2006-01-02 15:04:05.000"), s.stream, s.kind, s.status, s.position.Seconds(), s.rate, hint, s.load.cpu, s.load.delay.Milliseconds(), d.CacheDurationSec, cacheSpeed(d), d.CacheEOF, d.PausedForCache, d.Seeking, d.FPS, d.ActualFPS, d.RenderFPS, s.gap.Milliseconds(), eventTime(s.frame.GapAt), s.frame.MaxWork.Seconds()*1000, eventTime(s.frame.WorkAt), s.frame.TextureSkips, s.load.draw.Seconds()*1000, eventTime(s.load.drawAt), eventTime(s.load.delayAt), s.load.gc.Seconds()*1000, d.RecentDrops, d.DroppedFrames, d.DecoderDroppedFrames, d.Width, d.Height, d.VideoCodec, d.HWDec, d.RenderPath, d.AudioOnly, d.VideoHidden, d.BackendName, d.EngineVersion)
+		fmt.Fprintf(b, "%s\t%d\t%s\t%s\t%.2f\t%.2f\t%s\t%s\t%d\t%.2f\t%s\t%t\t%t\t%t\t%.1f/%.1f/%.1f\t%d\t%s\t%.2f\t%s\t%.2f\t%.2f\t%.2f\t%d\t%.2f\t%s\t%s\t%.3f\t%d\t%d/%d\t%dx%d\t%s\t%s\t%s\t%t\t%t\t%s %s\n",
+			s.at.Format("2006-01-02 15:04:05.000"), s.stream, s.kind, s.status, s.position.Seconds(), s.rate, hint, s.load.cpu, s.load.delay.Milliseconds(), d.CacheDurationSec, cacheSpeed(d), d.CacheEOF, d.PausedForCache, d.Seeking, d.FPS, d.ActualFPS, d.RenderFPS, s.gap.Milliseconds(), eventTime(s.frame.GapAt), s.frame.MaxWork.Seconds()*1000, eventTime(s.frame.WorkAt), s.frame.BeforeRender.Seconds()*1000, s.frame.NativeRender.Seconds()*1000, s.frame.AfterRender.Seconds()*1000, s.frame.TextureSkips, s.load.draw.Seconds()*1000, eventTime(s.load.drawAt), eventTime(s.load.delayAt), s.load.gc.Seconds()*1000, d.RecentDrops, d.DroppedFrames, d.DecoderDroppedFrames, d.Width, d.Height, d.VideoCodec, d.HWDec, d.RenderPath, d.AudioOnly, d.VideoHidden, d.BackendName, d.EngineVersion)
 	}
 }
 

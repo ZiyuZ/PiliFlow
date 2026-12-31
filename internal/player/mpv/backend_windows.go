@@ -30,7 +30,7 @@ var (
 	serial         atomic.Uint64
 	updateCallback = windows.NewCallback(func(id uintptr) uintptr {
 		if v, ok := callbacks.Load(id); ok {
-			v.(*Backend).notify()
+			v.(*Backend).requestFrame()
 		}
 		return 0
 	})
@@ -66,9 +66,15 @@ type Backend struct {
 	defaultAgent       string
 	preview            bool
 
-	mu                                     sync.Mutex
-	wake                                   func()
-	wakePending                            bool
+	mu          sync.Mutex
+	wake        func()
+	wakePending bool
+	// mu guards the single pending request and the completed picture.
+	draws                                  chan struct{}
+	dirty                                  bool
+	pendingPicture                         ui.VideoPicture
+	presented, completed                   *slot
+	frameEpoch                             uint64
 	diag                                   player.Diagnostics
 	cadence                                frameCadence
 	pos, duration                          time.Duration
@@ -228,6 +234,7 @@ func (b *Backend) SetWake(f func()) {
 		f = nil
 	}
 	b.wake = f
+	b.dirty = true
 	b.wakePending = false
 	active := b.active
 	b.mu.Unlock()
@@ -239,6 +246,7 @@ func (b *Backend) SetWake(f func()) {
 
 func (b *Backend) notify() {
 	b.mu.Lock()
+	b.dirty = true
 	wake := b.wake
 	// MyGo posts a main-thread tick for every wake. Merge property changes
 	// and render callbacks until that tick samples the latest state.
@@ -434,6 +442,7 @@ func (b *Backend) Seek(t time.Duration) {
 		b.mu.Unlock()
 		return
 	}
+	b.invalidateFrame()
 	b.pos = max(0, t)
 	b.resetCadence()
 	b.diag.CacheDurationSec = 0
@@ -499,6 +508,7 @@ func (b *Backend) SetAudioOnly(v bool) {
 		return
 	}
 	b.mu.Lock()
+	b.invalidateFrame()
 	b.diag.AudioOnly = v
 	src, pos, paused, ended := b.deferredVideo, b.pos, b.paused, b.ended
 	b.forceRedraw = !v
@@ -559,6 +569,7 @@ func (b *Backend) SetVideoHidden(hidden bool) {
 		b.mu.Unlock()
 		return
 	}
+	b.invalidateFrame()
 	b.videoHidden = hidden
 	b.hiddenGen++
 	generation := b.hiddenGen
@@ -756,6 +767,7 @@ func (b *Backend) Stop() {
 
 func (b *Backend) stop() {
 	b.mu.Lock()
+	b.invalidateFrame()
 	active := b.active
 	b.deferredVideo = nil
 	b.tracks = nil
@@ -784,6 +796,12 @@ func (b *Backend) Close() error {
 		b.opMu.Lock()
 		defer b.opMu.Unlock()
 		b.closed = true
+		b.mu.Lock()
+		if b.draws != nil {
+			close(b.draws)
+			b.draws = nil
+		}
+		b.mu.Unlock()
 		b.freeRenderer()
 		if b.handle != 0 {
 			b.lib.terminate(b.handle)
