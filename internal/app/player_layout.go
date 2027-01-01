@@ -25,7 +25,8 @@ func drawerInset(overlay bool, drawer float32) float32 {
 // as far left as needed before squeezing.
 func drawerLayout(size ui.Size, ratio, drawer float32, mode, fallback string) (s.Transform, bool) {
 	width, height := size.Width, size.Height
-	if width <= drawer || height <= 0 || ratio <= 0 || mode == "overlay" {
+	// Keep enough picture area for the compact playback controls.
+	if width-drawer < 400+2*barMargin || height <= 0 || ratio <= 0 || mode == "overlay" {
 		return s.Transform{Scale: 1}, true
 	}
 	fitted := min(width, height*ratio)

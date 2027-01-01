@@ -17,6 +17,7 @@ func (a *App) verticalTabs() bool { return a.cfg.Get().Appearance.TabLayout == "
 // Only the pinned width reserves space. A hover preview overlays the current
 // page, so the grid and the video do not reflow as the pointer passes by.
 type tabRailLayout struct {
+	open           *ui.Signal[bool]
 	width          func() float32
 	folded, narrow func() bool
 	drag           *ui.Signal[float32]
@@ -26,14 +27,17 @@ func (a *App) newTabRail() tabRailLayout {
 	const minPageWidth = 620
 	window := ui.Current().Size()
 	drag := ui.NewSignal(float32(0))
-	narrow := func() bool { return window.Get().Width < minPageWidth+store.MinTabRailWidth }
+	narrow := ui.NewMemo(func() bool { return window.Get().Width < 960 }).Get
 	return tabRailLayout{
-		drag: drag, narrow: narrow,
+		drag: drag, narrow: narrow, open: ui.NewSignal(false),
 		folded: func() bool { return narrow() || a.cfg.Get().Appearance.TabRailCollapsed },
 		width: func() float32 {
 			width := drag.Get()
 			if width == 0 {
 				width = float32(a.cfg.Get().Appearance.TabRailWidth)
+			}
+			if narrow() {
+				return min(width, window.Get().Width*0.55)
 			}
 			return min(width, max(store.MinTabRailWidth, window.Get().Width-minPageWidth))
 		},
@@ -46,12 +50,34 @@ func (a *App) tabRail(p theme.Palette, rail tabRailLayout, hidden, hideTop func(
 	// Folding the panel under the pointer must not immediately reopen it.
 	ui.Watch(a.edge.Get, func(over, _ bool) {
 		preview.Set(false)
+		if rail.narrow() {
+			if !over {
+				rail.open.Set(false)
+			} else if !rail.open.Peek() {
+				ui.OnCleanup(ctx.After(200*time.Millisecond, func() {
+					if rail.narrow() && a.edge.Peek() {
+						rail.open.Set(true)
+					}
+				}))
+			}
+			return
+		}
 		if over && rail.folded() && !hidden() {
 			ui.OnCleanup(ctx.After(200*time.Millisecond, func() { preview.Set(true) }))
 		}
 	})
 	compact := func() bool { return rail.folded() && !hidden() && !preview.Get() }
-	concealed := func() bool { return hidden() && !a.edge.Get() }
+	ui.Watch(rail.narrow, func(_, _ bool) { rail.open.Set(false); a.edge.Set(false) })
+	ui.Watch(a.tabs.ActiveID.Get, func(_, _ tabs.TabID) { rail.open.Set(false) })
+	concealed := func() bool {
+		if rail.narrow() {
+			return !rail.open.Get()
+		}
+		return hidden() && !a.edge.Get()
+	}
+	ui.Show(func() bool { return rail.narrow() && rail.open.Get() && !a.edge.Get() }, func() {
+		ui.ButtonBase().Label("收起标签列表").OnClick(func() { rail.open.Set(false) }).Style(s.Position(s.Absolute), s.Insets(0), s.ZIndex(1))
+	})
 	width := func() float32 {
 		if compact() {
 			return theme.RailWidth
@@ -87,9 +113,7 @@ func (a *App) tabRailHeader(p theme.Palette, rail tabRailLayout, compact func() 
 	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.Align(s.Center), s.Padding(0, 6), s.Gap(4)).Children(func() {
 		ui.DynamicOn(rail.narrow, func(narrow bool) {
 			if narrow {
-				ui.Show(compact, func() {
-					w.IconButton(w.Compass, "返回浏览页", func() { a.jump(a.tabs.BrowseSec.Peek()) }, s.TextColor(p.TextSecondary))
-				})
+				w.IconButton(w.PanelLeft, "收起标签列表", func() { rail.open.Set(false) }, s.TextColor(p.TextSecondary))
 				return
 			}
 			ui.DynamicOn(collapsed, func(folded bool) {

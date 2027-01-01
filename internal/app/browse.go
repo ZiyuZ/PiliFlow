@@ -283,21 +283,34 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 				a.categoryStrip(p, scroll)
 				empty := ui.NewMemo(func() bool { return len(a.visibleHomeVideos(1)) == 0 })
 				ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(10), s.When(compactHome, s.Gap(6)), s.When(wrapHome, s.Width(s.Fill), s.Justify(s.End))).Children(func() {
-					ui.Show(func() bool { return a.category.Get() == 0 }, func() {
-						ui.Show(func() bool { return a.cfg.Get().Navigation.ContinuousHome }, func() {
-							toolbarAction(w.Play, "连续观看", "在独立标签页依次播放当前推荐，滚轮或上下键切换", compactHome).Disabled(empty.Get).OnClick(a.startContinuous)
-						})
-					})
-					a.topButton(p, scroll)
-					a.homeBatchButtons(p, scroll)
-					a.feedRefreshButton(p, sec, "换一换", compactHome)
-					toolbarAction(w.ListVideo, "批量打开", "在后台打开前 15 个视频", compactHome).Label("在后台打开前 15 个视频").Disabled(empty.Get).OnClick(func() {
+					small := func() bool { return size.Get().Width < 760 }
+					continuous := func() bool { return a.category.Get() == 0 && a.cfg.Get().Navigation.ContinuousHome }
+					batch := func() {
 						before := len(a.tabs.Tabs.Peek())
 						var last tabs.TabID
 						for _, v := range a.visibleHomeVideos(15) {
 							last = a.openVideoTab(v)
 						}
 						a.noteBackground(last, before, "")
+					}
+					ui.Show(func() bool { return !small() && continuous() }, func() {
+						toolbarAction(w.Play, "连续观看", "在独立标签页依次播放当前推荐，滚轮或上下键切换", compactHome).Disabled(empty.Get).OnClick(a.startContinuous)
+					})
+					a.topButton(p, scroll)
+					a.homeBatchButtons(p, scroll)
+					a.feedRefreshButton(p, sec, "换一换", compactHome)
+					ui.DynamicOn(small, func(compact bool) {
+						if compact {
+							w.MenuButton(ui.ButtonBase().Label("更多首页操作").Tooltip("更多首页操作"), func(m *w.Menu) {
+								if continuous() {
+									m.Item("连续观看").Disabled(empty.Get).OnClick(a.startContinuous)
+								}
+								m.Item("在后台打开前 15 个视频").Disabled(empty.Get).OnClick(batch)
+							}).Style(s.Size(32), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg))).Children(func() { ui.Text("•••").Style(s.TextColor(p.TextSecondary)) })
+							return
+						}
+						toolbarAction(w.ListVideo, "批量打开", "在后台打开前 15 个视频", compactHome).Label("在后台打开前 15 个视频").Disabled(empty.Get).OnClick(batch)
+
 					})
 				})
 			} else if sec == tabs.SectionWatchLater {

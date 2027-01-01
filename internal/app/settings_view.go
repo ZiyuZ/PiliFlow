@@ -42,7 +42,7 @@ func (a *App) settings(p theme.Palette) {
 				}
 			})
 		})
-		ui.ScrollView().TrackScroll(a.scroll[tabs.SectionSettings]).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(24, 32), s.When(compact, s.Padding(20, 16))).Children(func() {
+		ui.ScrollView().TrackScroll(a.scroll[tabs.SectionSettings]).Style(s.Grow(1), s.Width(0), s.MinWidth(0), s.Height(s.Fill), s.Padding(24, 32), s.When(compact, s.Padding(20, 16))).Children(func() {
 			a.settingsContent(p, pages)
 		})
 	})

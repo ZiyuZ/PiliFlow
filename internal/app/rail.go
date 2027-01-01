@@ -253,14 +253,7 @@ func (a *App) accountActions(p theme.Palette, height func() float32) {
 		})
 	})
 	ui.DynamicOn(func() string { return a.cfg.Get().Appearance.Theme }, func(mode string) {
-		icon, tip, next := w.Monitor, "当前跟随系统，点击切换为浅色", "light"
-		switch mode {
-		case "light":
-			icon, tip, next = w.Sun, "当前为浅色，点击切换为深色", "dark"
-		case "dark":
-			icon, tip, next = w.Moon, "当前为深色，点击改为跟随系统", "system"
-		}
-		change := func() { a.change(func(c *store.Config) { c.Appearance.Theme = next }) }
+		icon, tip, change := a.themeAction(mode)
 		w.IconButton(icon, tip, change, s.Width(38), s.Height(height), s.Radius(theme.RadiusMD), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
 	})
 }
@@ -299,4 +292,16 @@ func (a *App) badgeCount(sec tabs.BrowseSection) int {
 		}
 	}
 	return 0
+}
+
+func (a *App) themeAction(mode string) (*ui.SVG, string, func()) {
+	icon, tip, next := w.Monitor, "当前跟随系统，点击切换为浅色", "light"
+	switch mode {
+	case "light":
+		icon, tip, next = w.Sun, "当前为浅色，点击切换为深色", "dark"
+	case "dark":
+		icon, tip, next = w.Moon, "当前为深色，点击改为跟随系统", "system"
+	}
+	change := func() { a.change(func(c *store.Config) { c.Appearance.Theme = next }) }
+	return icon, tip, change
 }

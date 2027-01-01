@@ -36,13 +36,14 @@ func (a *App) diagnosticsPanel(p theme.Palette, material func() ui.Material, clo
 			w.IconButton(w.X, "关闭播放信息", closePanel, s.Size(24))
 		})
 		ui.Box().Style(s.Height(1), s.Background(p.Hairline))
-		ui.Row().Children(func() {
-			ui.Text("状态诊断").Style(theme.Caption, s.TextColor(p.TextMuted))
-			ui.Spacer()
+		labelStyle := s.Of(theme.Caption, s.TextColor(p.TextMuted), s.NoShrink(true), s.SingleLine(true))
+		valueStyle := s.Of(theme.Mono, s.Width(0), s.MinWidth(0), s.Grow(1), s.TextAlign(s.End), s.MaxLines(2))
+		ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
+			ui.Text("状态诊断").Style(labelStyle)
 			ui.Text(func() string {
 				_, text := diagnose()
 				return text
-			}).Style(theme.Mono, s.FontWeight(600), s.MaxLines(1), s.TextColor(func() s.Color {
+			}).Style(valueStyle, s.FontWeight(600), s.TextColor(func() s.Color {
 				kind, _ := diagnose()
 				switch kind {
 				case player.StutterNetwork:
@@ -52,19 +53,18 @@ func (a *App) diagnosticsPanel(p theme.Palette, material func() ui.Material, clo
 				default:
 					return s.Hex("#34D399")
 				}
-			}))
+			})).TooltipTruncated()
 		})
 		metric := func(label string, value func(player.Diagnostics) string) {
-			ui.Row().Children(func() {
-				ui.Text(label).Style(theme.Caption, s.TextColor(p.TextMuted))
-				ui.Spacer()
+			ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
+				ui.Text(label).Style(labelStyle)
 				ui.Text(func() string {
 					v := value(c.Diag.Get())
 					if v == "" {
 						return "—"
 					}
 					return v
-				}).Style(theme.Mono, s.TextColor(p.Text), s.MaxLines(1))
+				}).Style(valueStyle, s.TextColor(p.Text)).TooltipTruncated()
 			})
 		}
 		a.devMetrics(metric)

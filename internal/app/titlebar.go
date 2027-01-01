@@ -3,6 +3,7 @@ package app
 import (
 	"log"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
@@ -42,7 +43,12 @@ func tabWidth(width float32) float32 {
 	return min(theme.TabMaxWidth, max(theme.TabMinWidth, (width-float32(full)*tabGap)/(float32(full)+.5)))
 }
 
-func (a *App) titlebar(p theme.Palette, hidden func() bool) {
+func tabPill(p theme.Palette) s.Attr {
+	return s.Of(s.Height(30), s.Padding(0, 8), s.Gap(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.AccentSoft)))
+}
+
+func (a *App) titlebar(p theme.Palette, hidden func() bool, rail tabRailLayout) {
+	narrow := rail.narrow
 	concealed := func() bool { return hidden() && !a.top.Get() }
 	ui.Row().OnHover(a.top.Set).Style(s.ZIndex(2), s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(theme.TitleBarHeight), s.PaddingLeft(8),
 		s.Gap(4),
@@ -52,13 +58,19 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 		s.When(concealed, s.Y(-theme.TitleBarHeight+12),
 			s.Opacity(0)), chromeMotion()).MaterialFunc(theme.FloatingChrome(p.Dark, hidden)).Children(func() {
 		ui.Row().IgnoreInput(concealed).AccessHidden(concealed).Style(s.Size(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.Show(func() bool { return narrow() && a.verticalTabs() }, func() {
+				ui.ButtonBase().Label("垂直标签列表").Tooltip("展开或收起标签列表").OnClick(func() { rail.open.Set(!rail.open.Peek()) }).Style(tabPill(p), s.NoShrink(true), s.When(rail.open.Get, s.Background(p.AccentSoft))).Children(func() {
+					ui.Icon(w.PanelLeft).Style(s.Size(16))
+					ui.Text(func() string { return strconv.Itoa(len(a.tabs.Tabs.Get()) - 1) }).Style(theme.Caption, theme.Tabular)
+				})
+			})
 			w.NavButton(p, w.ChevronLeft, "后退（Alt+←）", a.canGoBack, a.goBack)
 			w.NavButton(p, w.ChevronRight, "前进（Alt+→）", a.canGoForward, a.goForward)
-			ui.DynamicOn(a.verticalTabs, func(vertical bool) {
+			ui.DynamicOn(func() bool { return !narrow() && a.verticalTabs() }, func(vertical bool) {
 				if vertical {
 					a.topNavigation(p)
 				} else {
-					a.horizontalTabs(p, hidden)
+					a.topTabs(p, hidden, rail)
 				}
 			})
 			a.windowButtons(p)
@@ -66,9 +78,9 @@ func (a *App) titlebar(p theme.Palette, hidden func() bool) {
 	})
 }
 
-func (a *App) browseTab(p theme.Palette, selected s.Attr) {
+func (a *App) browseTab(p theme.Palette, selected s.Attr) ui.Element {
 	m := a.tabs
-	ui.ButtonBase().Label("返回浏览页").OnClick(func() { a.jump(m.BrowseSec.Peek()) }).Style(s.Height(30), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.AccentSoft)),
+	return ui.ButtonBase().Label("返回浏览页").OnClick(func() { a.jump(m.BrowseSec.Peek()) }).Style(s.Height(30), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.AccentSoft)),
 		ui.Animate(ui.Untrack(theme.TransitionHover)), s.Padding(0, 10), s.Gap(6), s.NoShrink(true),
 		s.Justify(s.Center),
 		s.When(func() bool { return m.ActiveID.Get() == tabs.BrowseTabID }, selected)).Children(func() {
@@ -79,17 +91,66 @@ func (a *App) browseTab(p theme.Palette, selected s.Attr) {
 	})
 }
 
-func (a *App) horizontalTabs(p theme.Palette, hidden func() bool) {
-	pill := s.Of(s.Height(30), s.Padding(0, 8), s.Gap(7), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer), s.Hover(s.Background(p.TabHoverBg)), s.Focused(s.Background(p.AccentSoft)))
+func (a *App) topTabs(p theme.Palette, hidden func() bool, rail tabRailLayout) {
+	narrow := rail.narrow
+	pill := tabPill(p)
 	selected := s.Of(s.Background(p.TabActiveBg), theme.CardShadow)
-	a.browseTab(p, selected)
-	lane := w.ContextMenu(ui.Row(), a.tabBarMenu).Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(tabGap))
-	size := lane.Size()
-	lane.Children(func() {
-		available := func() float32 { return max(0, size.Get().Width-newTabSize-dragSpace-2*tabGap) }
-		a.tabStrip(p, hidden, available, nil, pill, selected)
-		w.IconButton(w.Plus, "新标签页（Ctrl+T）", a.newTab, s.Size(newTabSize), s.NoShrink(true), s.TextColor(p.TextMuted), s.Hover(s.Background(p.TabHoverBg)))
-		ui.Spacer().DragWindow().Style(s.MinWidth(dragSpace), s.Height(s.Fill))
+	ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Height(30), s.Radius(theme.RadiusSM),
+		s.When(func() bool { return a.tabs.ActiveID.Get() == tabs.BrowseTabID }, selected)).Children(func() {
+		const navWidth, arrowWidth = 120, 26
+		a.browseTab(p, s.Of()).Style(s.When(narrow, s.Width(navWidth-arrowWidth-1), s.Padding(0, 6)))
+		ui.Show(narrow, func() {
+			ui.Box().Style(s.Size(1, 14), s.Background(p.HairlineStrong))
+			pages := a.navigationPages()
+			window := ui.Current().Size()
+			w.PlacedMenuButton(ui.ButtonBase().Label("切换导航分区").Tooltip("切换导航分区"), ui.Placement{Align: s.End, Offset: 4}, func(menu *w.Menu) {
+				for _, sec := range pages.Get() {
+					hint := ""
+					if n := a.badgeCount(sec); n > 99 {
+						hint = "99+"
+					} else if n > 0 {
+						hint = strconv.Itoa(n)
+					}
+					menu.IconItem(sections[sec].icon, sections[sec].title, hint).Style(s.When(sec == a.tabs.BrowseSec.Get(), s.Background(p.AccentSoft), s.TextColor(p.AccentText))).OnClick(func() { a.selectPage(sec) })
+				}
+				menu.Separator()
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceAround), s.Align(s.Center)).Children(func() {
+					menu.IconAction(w.User, "账号管理").OnClick(func() { a.loginOpen.Set(true) })
+					icon, tip, change := a.themeAction(a.cfg.Get().Appearance.Theme)
+					menu.IconAction(icon, tip).OnClick(change)
+					menu.IconAction(w.Settings, "设置").OnClick(func() { a.selectPage(tabs.SectionSettings) })
+				})
+			}, s.MinWidth(navWidth), s.Width(navWidth), s.Padding(3), s.MaxHeight(func() float32 { return max(100, window.Get().Height-theme.TitleBarHeight-16) })).Style(s.Size(arrowWidth, 30), s.Cursor(s.CursorPointer), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.TabHoverBg))).Children(func() {
+				ui.Icon(w.ChevronDown).Style(s.Size(14), s.TextColor(p.Text))
+				a.updateDot(p, 2, 2)
+			})
+		})
+	})
+	newTabButton := func() {
+		w.IconButton(w.Plus, "新标签页（Ctrl+T）", a.newTab, s.Size(newTabSize), s.NoShrink(true), s.TextColor(p.TextSecondary), s.Hover(s.Background(p.TabHoverBg)))
+	}
+	ui.DynamicOn(a.verticalTabs, func(vertical bool) {
+		if vertical {
+			newTabButton()
+			w.ContextMenu(ui.Row(), a.tabBarMenu).DragWindow().Style(s.Width(0), s.MinWidth(0), s.Grow(1), s.Height(s.Fill), s.Align(s.Center), s.Padding(0, 8)).Children(func() {
+				ui.Text(func() string {
+					t, ok := a.tabs.ActiveTab()
+					if !ok || t.ID == tabs.BrowseTabID {
+						return ""
+					}
+					return t.Title
+				}).Style(s.MinWidth(0), s.Grow(1), s.MaxLines(1), theme.Caption, s.TextColor(p.TextMuted)).TooltipTruncated()
+			})
+			return
+		}
+		lane := w.ContextMenu(ui.Row(), a.tabBarMenu).Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(tabGap))
+		size := lane.Size()
+		lane.Children(func() {
+			available := func() float32 { return max(0, size.Get().Width-newTabSize-dragSpace-2*tabGap) }
+			a.tabStrip(p, hidden, available, nil, pill, selected)
+			newTabButton()
+			ui.Spacer().DragWindow().Style(s.MinWidth(dragSpace), s.Height(s.Fill))
+		})
 	})
 }
 

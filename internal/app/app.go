@@ -286,7 +286,7 @@ func (a *App) Run() {
 	if a.bili != nil {
 		a.restoreSession()
 	}
-	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "PiliFlow", Width: 1320, Height: 820, MinWidth: 920, MinHeight: 580, StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.View)})
+	a.win = mygo.NewWindow(mygo.WindowOptions{Title: "PiliFlow", Width: 1320, Height: 820, MinWidth: 640, MinHeight: 400, StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true, Content: ui.View(a.View)})
 	a.win.OnResize(func() { a.full.Set(a.win.IsFullScreen()) })
 	shutdown := a.attachDesktop()
 	a.scheduleUpdateCheck()
@@ -718,19 +718,24 @@ func (a *App) View() {
 				}
 			}
 			rail := a.newTabRail()
-			ui.DynamicOn(chromePalette(hideRail), func(ink theme.Palette) {
-				ui.DynamicOn(a.verticalTabs, func(vertical bool) {
-					if vertical {
-						a.tabRail(ink, rail, hideRail, hideTop)
-					} else {
-						a.rail(ink, hideRail, hideTop)
-					}
+			narrow := rail.narrow
+			floating := func() bool { return hideRail() || narrow() && a.verticalTabs() }
+			ui.DynamicOn(a.verticalTabs, func(vertical bool) {
+				ui.OnCleanup(func() { a.edge.Set(false); rail.open.Set(false) })
+				ui.Show(func() bool { return vertical || !narrow() }, func() {
+					ui.DynamicOn(chromePalette(floating), func(ink theme.Palette) {
+						if vertical {
+							a.tabRail(ink, rail, floating, hideTop)
+						} else {
+							a.rail(ink, hideRail, hideTop)
+						}
+					})
 				})
 			})
 			ui.Row().Style(s.Size(s.Fill),
 				s.When(func() bool { return !hideTop() }, s.PaddingTop(theme.TitleBarHeight)),
 				s.PaddingLeft(func() float32 {
-					if hideRail() {
+					if narrow() || hideRail() {
 						return 0
 					}
 					if a.verticalTabs() && !rail.folded() {
@@ -754,9 +759,9 @@ func (a *App) View() {
 					}
 				})
 			})
-			ui.DynamicOn(chromePalette(hideTop), func(ink theme.Palette) { a.titlebar(ink, hideTop) })
+			ui.DynamicOn(chromePalette(hideTop), func(ink theme.Palette) { a.titlebar(ink, hideTop, rail) })
 			a.backgroundCue(p, func() bool {
-				if a.verticalTabs() {
+				if !narrow() && a.verticalTabs() {
 					return hideRail() && !a.edge.Get()
 				}
 				return hideTop() && !a.top.Get()

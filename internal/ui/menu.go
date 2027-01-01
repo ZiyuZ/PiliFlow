@@ -85,12 +85,15 @@ func ContextMenu(target ui.Element, build func(*Menu)) ui.Element {
 }
 
 func MenuButton(target ui.Element, build func(*Menu), panelStyle ...s.Attr) ui.Element {
+	return PlacedMenuButton(target, ui.Placement{Offset: 4}, build, panelStyle...)
+}
+func PlacedMenuButton(target ui.Element, place ui.Placement, build func(*Menu), panelStyle ...s.Attr) ui.Element {
 	open := ui.NewSignal(false)
-	attachMenu(target.MenuBase(open), open, build, panelStyle...)
+	attachMenu(target.MenuBase(open), open, build, panelStyle, place)
 	return target
 }
 
-func attachMenu(parts *ui.MenuParts, open *ui.Signal[bool], build func(*Menu), panelStyle ...s.Attr) {
+func attachMenu(parts *ui.MenuParts, open *ui.Signal[bool], build func(*Menu), panelStyle []s.Attr, place ...ui.Placement) {
 	parts.Popup(func(panel ui.Element) {
 		m := &Menu{parts: parts}
 		if open != nil {
@@ -107,7 +110,7 @@ func attachMenu(parts *ui.MenuParts, open *ui.Signal[bool], build func(*Menu), p
 		menuPanel(panel)
 		panel.Style(panelStyle...)
 		build(m)
-	})
+	}, place...)
 }
 
 func menuPanel(panel ui.Element) {
@@ -131,11 +134,30 @@ func MenuPreview() {
 }
 
 func menuRow(el ui.Element, label string, trailing func()) ui.Element {
+	return menuRowIcon(el, label, nil, trailing)
+}
+
+func (m *Menu) IconItem(icon *ui.SVG, label, hint string) ui.Element {
+	return menuRowIcon(m.parts.Item(), label, icon, func() {
+		if hint != "" {
+			menuHint(hint)
+		}
+	}).Style(s.MinHeight(25), s.FontSize(13), s.Padding(2, 4), s.Gap(5))
+}
+
+func (m *Menu) IconAction(icon *ui.SVG, label string) ui.Element {
+	return m.parts.Item().Label(label).Tooltip(label).Style(s.Size(32, 26), s.Cursor(s.CursorPointer), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Focused(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).Children(func() { ui.Icon(icon).Style(s.Size(16)) })
+}
+
+func menuRowIcon(el ui.Element, label string, icon *ui.SVG, trailing func()) ui.Element {
 	return el.Label(label).Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(12),
 		s.MinHeight(30), s.Padding(5, 10), s.Radius(7), s.Cursor(s.CursorPointer),
 		s.Focused(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)),
 		s.When(theme.Liquid, s.Focused(s.Background(theme.Dark.Text.Alpha(.10))), s.Pressed(s.Background(theme.Dark.Text.Alpha(.17)))),
 		s.Disabled(s.Cursor(s.CursorDefault))).Children(func() {
+		if icon != nil {
+			ui.Icon(icon).Style(s.Size(15), s.NoShrink(true))
+		}
 		ui.Text(label).Style(s.Grow(1), s.SingleLine(true), s.MinWidth(0))
 		if trailing != nil {
 			trailing()
@@ -206,7 +228,7 @@ func (m *Menu) Submenu(label string, build func(*Menu), hint ...func() string) {
 		}
 		arrow()
 	})
-	attachMenu(sub, nil, build)
+	attachMenu(sub, nil, build, nil)
 }
 
 // Select keeps the framework's selection, focus and change events.
