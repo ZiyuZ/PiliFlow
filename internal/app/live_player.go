@@ -241,7 +241,7 @@ func (a *App) liveBar(id tabs.TabID, p theme.Palette) {
 
 func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 	if !chat {
-		ui.ScrollView().Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(10)).Children(func() {
+		drawerScroll(ui.ScrollView(), nil, p).Style(s.Size(s.Fill), s.Padding(12, 14, 18), s.Gap(10)).Children(func() {
 			ui.DynamicOn(b.live.room.Get, func(r bili.LiveRoom) {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Row().Label("查看主播空间").OnClick(func() { a.openUser(r.UID, r.Uname, r.Face) }).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
@@ -292,7 +292,7 @@ func (a *App) liveRoomDrawer(b *playback, chat bool, p theme.Palette) {
 				})
 				return
 			}
-			ui.ScrollView().TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Gap(1)).Children(func() {
+			drawerScroll(ui.ScrollView(), scroll, p).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0), s.Gap(1)).Children(func() {
 				ui.For(rows, func(m row) int64 { return m.seq }, func(m row) {
 					w.ContextMenu(ui.Row(), func(menu *w.Menu) {
 						menu.CopyText("复制弹幕", m.text)

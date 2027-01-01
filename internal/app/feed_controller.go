@@ -1,10 +1,8 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"slices"
 	"strconv"
 	"time"
 
@@ -28,7 +26,6 @@ type feedController struct {
 	recommendations   homeBatches
 	homeViewport      ui.Size
 	waitHomeLayout    bool
-	waitHomeAuth      bool
 	dynamicFilter     *ui.Signal[int]
 	liveFollowedStrip *ui.ScrollState
 	dynamicUnread     *ui.Signal[int]
@@ -120,13 +117,6 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 	}
 	rid, idx := bili.RegionIDs[category], 0
 	if sec == tabs.SectionHome {
-		// Wait for account restoration before choosing a feed that requires login.
-		a.waitHomeAuth = rid == 0 && a.cfg.Peek().Navigation.HomeSource == "关注投稿" && a.auth.Peek().IsBooting() && a.bili.IsLoggedIn()
-		if a.waitHomeAuth {
-			f.stopRequest()
-			f.state.Set(&feedData{loading: true})
-			return
-		}
 		data.homeCategory = a.category.Peek()
 		data.seasonType = homeSeasonTypes[category]
 		same := old.hasItems() && old.homeCategory == data.homeCategory
@@ -144,7 +134,6 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 	uid, _ := strconv.ParseInt(a.auth.Peek().Account.UID, 10, 64)
 	source := a.social.source.Peek()
 	c := a.bili
-	homeSource := a.recommendationSource()
 	layout := bili.HomeRequest{Protocol: a.cfg.Peek().Navigation.HomeProtocol}
 	if sec == tabs.SectionHome && rid == 0 && layout.Protocol == "desktop" {
 		if a.homeViewport.Width <= 0 {
@@ -154,7 +143,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 		layout.Columns, layout.Rows = a.homeGridSize()
 	}
 	rules := a.cfg.Peek().Filter
-	if sec == tabs.SectionHome && rid == 0 && homeSource == "游客推荐" {
+	if sec == tabs.SectionHome && rid == 0 && layout.Protocol == "app" && !c.HasAppLogin() {
 		c = a.guest
 		data.options.Guest = true
 	}
@@ -171,7 +160,7 @@ func (a *App) loadPage(sec tabs.BrowseSection, folder int64, more bool, filter *
 				}
 				return err
 			}
-			rows, d.more, err = loadHome(ctx, c, d, category, rid, idx, homeSource, layout, more)
+			rows, d.more, err = loadHome(ctx, c, d, category, rid, idx, layout, more)
 			if err == nil && rules.Scopes.Home {
 				if len(rules.HomeRegions) > 0 {
 					c.FillHomeRegions(ctx, rows)
@@ -295,29 +284,8 @@ func (a *App) checkDynamicUpdates(ctx context.Context) {
 	}()
 }
 
-func loadHome(ctx context.Context, c *bili.Client, d *feedData, category string, rid, idx int, source string, layout bili.HomeRequest, more bool) ([]bili.VideoItem, bool, error) {
+func loadHome(ctx context.Context, c *bili.Client, d *feedData, category string, rid, idx int, layout bili.HomeRequest, more bool) ([]bili.VideoItem, bool, error) {
 	if rid == 0 {
-		switch source {
-		case "热门视频":
-			rows, err := c.Popular(ctx, idx+1)
-			return rows, len(rows) > 0, err
-		case "关注投稿":
-			page, err := c.VideoFeed(ctx, d.offset)
-			if err != nil {
-				return nil, false, err
-			}
-			var rows []bili.VideoItem
-			for _, p := range page.Posts {
-				if p.Video != nil && p.Type != "forward" {
-					item := *p.Video
-					item.Followed = true
-					rows = append(rows, item)
-				}
-			}
-			more := page.HasMore && page.Offset != "" && page.Offset != d.offset
-			d.offset = page.Offset
-			return rows, more, nil
-		}
 		var rows []bili.VideoItem
 		var err error
 		hasNext := true
@@ -328,15 +296,6 @@ func loadHome(ctx context.Context, c *bili.Client, d *feedData, category string,
 			d.offset = next
 		} else {
 			rows, err = c.HomeFeed(ctx, idx, layout, more)
-		}
-		if source == "高赞优先" {
-			rate := func(v bili.VideoItem) float64 {
-				if v.HomeLikePct == nil {
-					return -1
-				}
-				return *v.HomeLikePct
-			}
-			slices.SortStableFunc(rows, func(a, b bili.VideoItem) int { return cmp.Compare(rate(b), rate(a)) })
 		}
 		return rows, hasNext && len(rows) > 0, err
 	}
@@ -453,24 +412,4 @@ func (a *App) loadBadgeCounts() {
 			a.countFavorites(rows)
 		}
 	})
-}
-
-func (a *App) recommendationSource() string {
-	source := a.cfg.Peek().Navigation.HomeSource
-	switch source {
-	case "高赞优先":
-		if a.cfg.Peek().Navigation.HomeProtocol != "app" {
-			return source
-		}
-	case "游客推荐", "热门视频":
-		return source
-	case "关注投稿":
-		if a.auth.Peek().IsSignedIn() && a.bili != nil && a.bili.IsLoggedIn() {
-			return source
-		}
-	}
-	if a.cfg.Peek().Navigation.HomeProtocol == "app" && !a.bili.HasAppLogin() {
-		return "游客推荐"
-	}
-	return "默认推荐"
 }

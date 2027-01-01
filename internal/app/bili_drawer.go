@@ -184,7 +184,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 						ui.Spacer()
 						ui.Text(fmt.Sprintf("共 %d 条", len(items))).Style(header, theme.Tabular)
 					})
-					ui.List(items, func(item danmaku.Bullet) int64 { return item.ID }, func(item danmaku.Bullet, _ ui.ListRow) {
+					drawerScroll(ui.List(items, func(item danmaku.Bullet) int64 { return item.ID }, func(item danmaku.Bullet, _ ui.ListRow) {
 						at := seconds(item.TimeSec)
 						w.ContextMenu(ui.Row().Style(row, s.Width(s.Fill), s.Height(28), s.Padding(0, 8), s.Gap(10), s.Align(s.Center)), func(m *w.Menu) {
 							m.Item("跳转到此处").OnClick(func() { a.seek(at) })
@@ -206,7 +206,7 @@ func (a *App) liveDrawer(b *playback, tab tabs.DrawerTab, p theme.Palette) {
 							ui.Text(stamp(at)).Style(theme.Mono, theme.Micro, theme.Tabular, s.Width(60), s.Shrink(0), s.TextColor(p.TextMuted), s.MaxLines(1))
 							ui.Text(item.DisplayText).Style(s.FontSize(13), s.TextColor(p.Text), s.Width(s.Fill), s.MaxLines(1))
 						})
-					}).RowHeight(28).Style(s.Size(s.Fill))
+					}).RowHeight(28).Element, nil, p).Style(s.Size(s.Fill))
 				})
 			})
 		case tabs.DrawerTabComments:

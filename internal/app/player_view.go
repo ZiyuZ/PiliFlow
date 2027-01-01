@@ -285,6 +285,17 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 			c.SetRenderViewport(wPx, hPx)
 		}
 	})
+	dragWidth := ui.NewSignal(float32(0))
+	drawerWidth := ui.NewMemo(func() float32 {
+		w := dragWidth.Get()
+		if w == 0 {
+			w = float32(a.cfg.Get().Appearance.DrawerWidth)
+		}
+		if w == 0 {
+			w = theme.Current.Get().DrawerWidth
+		}
+		return min(max(320, min(720, w)), max(0, size.Get().Width-2*drawerMargin))
+	})
 	layout := func() (s.Transform, bool) {
 		if reading || preview.Get() && !a.tabs.Drawer(id).Open {
 			return s.Transform{Scale: 1}, true
@@ -294,14 +305,14 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		if d := c.VideoSize.Get(); d.Width > 0 && d.Height > 0 {
 			ratio = float32(d.Width) / float32(d.Height)
 		}
-		return drawerLayout(size.Get(), ratio, cfg.DrawerMode, cfg.AdaptiveFallback)
+		return drawerLayout(size.Get(), ratio, drawerWidth.Get(), cfg.DrawerMode, cfg.AdaptiveFallback)
 	}
 	drawerSpace := ui.NewMemo(func() float32 {
 		if !open() {
 			return 0
 		}
 		_, overlay := layout()
-		return drawerInset(overlay)
+		return drawerInset(overlay, drawerWidth.Get())
 	})
 	layoutBar := ui.NewMemo(func() controlLayout {
 		return controlsLayout(size.Get().Width, drawerSpace.Get(), a.cfg.Get().Player.ControlLayout == "docked")
@@ -399,7 +410,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 		if reading {
 			resumeCover()
 			drawerTrigger()
-			a.drawer(id, open, dismiss, appDark, func() bool { return true }, func() float32 { return 0 })
+			a.drawer(drawerWidth.Get, dragWidth, id, open, dismiss, appDark, func() bool { return true }, func() float32 { return 0 })
 			return
 		}
 		showWait := a.streamWait(id)
@@ -537,7 +548,7 @@ func (a *App) readyPlayerView(id tabs.TabID, appDark, reading bool) {
 			})
 		})
 		a.watchAirdrops(id)
-		a.drawer(id, open, dismiss, appDark, func() bool { _, overlay := layout(); return overlay }, func() float32 {
+		a.drawer(drawerWidth.Get, dragWidth, id, open, dismiss, appDark, func() bool { _, overlay := layout(); return overlay }, func() float32 {
 			if !a.audioMode.Get() && layoutBar.Get().stacked {
 				return layoutBar.Get().bottom + controlsSize.Get().Height + panelGap
 			}

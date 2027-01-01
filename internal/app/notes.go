@@ -180,7 +180,7 @@ func (a *App) notesPanel(id tabs.TabID, p theme.Palette) {
 					w.EmptyState(p, w.Bookmark, "播放时按 "+a.binding("bookmark")+" 即可标记当前时间")
 					return
 				}
-				ui.ScrollView().Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.Gap(6)).Children(func() {
+				drawerScroll(ui.ScrollView(), nil, p).Style(s.Width(s.Fill), s.Height(0), s.Grow(1), s.Gap(6)).Children(func() {
 					for _, m := range rows {
 						at := time.Duration(m.Second) * time.Second
 						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
@@ -269,11 +269,11 @@ func (a *App) transcript(b *playback, p theme.Palette) {
 			}
 			return fmt.Sprintf("%d 条字幕 · 点击跳转", count)
 		}).Style(theme.Caption, s.TextColor(p.TextMuted))
-		ui.List(rows, func(l line) line { return l }, func(l line, _ ui.ListRow) {
+		drawerScroll(ui.List(rows, func(l line) line { return l }, func(l line, _ ui.ListRow) {
 			ui.ButtonBase().Label("跳转到 "+l.Content).OnClick(func() { a.seek(seconds(l.From)) }).Style(theme.HoverMotion(), s.Width(s.Fill), s.Padding(8, 6), s.Gap(8), s.Radius(theme.RadiusSM), s.Hover(s.Background(p.OverlayHover)), s.Cursor(s.CursorPointer), s.When(func() bool { pos := a.ctrl.Progress.Get().Seconds(); return pos >= l.From && pos < l.To }, s.Background(p.AccentSoft))).Children(func() {
 				ui.Text(stamp(seconds(l.From))).Style(theme.Caption, theme.Tabular, s.TextColor(p.AccentText))
 				ui.Text(l.Content).Style(theme.Body, s.Width(0), s.Grow(1), s.TextColor(p.Text))
 			})
-		}).EstimatedRowHeight(44).TrackScroll(scroll).Style(s.Width(s.Fill), s.Height(0), s.Grow(1))
+		}).EstimatedRowHeight(44).Element, scroll, p).Style(s.Width(s.Fill), s.Height(0), s.Grow(1))
 	})
 }

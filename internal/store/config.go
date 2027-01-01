@@ -107,6 +107,7 @@ type AppearanceConfig struct {
 	ShowTabThumbnails bool    `toml:"show_tab_thumbnails"`
 	ShowTabProgress   bool    `toml:"show_tab_progress"`
 	TabLayout         string  `toml:"tab_layout"`
+	DrawerWidth       int     `toml:"drawer_width"`
 	TabRailWidth      int     `toml:"tab_rail_width"`
 	TabRailCollapsed  bool    `toml:"tab_rail_collapsed"`
 	AmbientLight      bool    `toml:"ambient_light"`
@@ -124,7 +125,6 @@ type AppearanceConfig struct {
 	DynamicCardStyle  string  `toml:"dynamic_card_style"`
 }
 type NavigationConfig struct {
-	HomeSource              string   `toml:"home_source,omitempty"`
 	HomeProtocol            string   `toml:"home_protocol,omitempty"`
 	OmitMessages            [4]bool  `toml:"omit_messages"`
 	ContinuousHome          bool     `toml:"continuous_home"`

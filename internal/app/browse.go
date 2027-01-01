@@ -8,7 +8,6 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/dev"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/media"
-	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -285,24 +284,8 @@ func (a *App) browseBody(p theme.Palette, sec tabs.BrowseSection, scroll *ui.Scr
 				empty := ui.NewMemo(func() bool { return len(a.visibleHomeVideos(1)) == 0 })
 				ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(10), s.When(compactHome, s.Gap(6)), s.When(wrapHome, s.Width(s.Fill), s.Justify(s.End))).Children(func() {
 					ui.Show(func() bool { return a.category.Get() == 0 }, func() {
-						ui.DynamicOn(func() bool { return a.auth.Get().IsSignedIn() }, func(signed bool) {
-							sources := []string{"默认推荐", "游客推荐", "热门视频", "高赞优先"}
-							if a.cfg.Peek().Navigation.HomeProtocol == "app" {
-								sources = []string{"默认推荐", "游客推荐", "热门视频"}
-								if !a.bili.HasAppLogin() {
-									sources = sources[1:]
-								}
-							}
-							if signed {
-								sources = append(sources, "关注投稿")
-							}
-							source := ui.NewSignal(a.recommendationSource())
-							w.Select(source, sources).Label("推荐来源").Style(s.Width(118)).OnChange(func() {
-								a.change(func(c *store.Config) { c.Navigation.HomeSource = source.Peek() })
-							})
-						})
 						ui.Show(func() bool { return a.cfg.Get().Navigation.ContinuousHome }, func() {
-							toolbarAction(w.Play, "连续观看", "", compactHome).Disabled(empty.Get).OnClick(a.startContinuous)
+							toolbarAction(w.Play, "连续观看", "在独立标签页依次播放当前推荐，滚轮或上下键切换", compactHome).Disabled(empty.Get).OnClick(a.startContinuous)
 						})
 					})
 					a.topButton(p, scroll)

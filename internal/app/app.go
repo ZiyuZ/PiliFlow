@@ -244,7 +244,7 @@ func (a *App) change(fn func(*store.Config)) {
 	oldFilter := a.cfg.Peek().Filter
 	needHomeMetadata := c.Filter.Scopes.Home && (c.Filter.HomeExemptFollowing && (!oldFilter.Scopes.Home || !oldFilter.HomeExemptFollowing) || len(c.Filter.HomeRegions) > 0 && (!oldFilter.Scopes.Home || len(oldFilter.HomeRegions) == 0))
 	a.cfg.Set(c)
-	if nav.HomeSource != c.Navigation.HomeSource || nav.HomeProtocol != c.Navigation.HomeProtocol || needHomeMetadata {
+	if nav.HomeProtocol != c.Navigation.HomeProtocol || needHomeMetadata {
 		a.recommendations = homeBatches{}
 		if f := a.feeds[tabs.SectionHome]; f != nil {
 			f.reset()

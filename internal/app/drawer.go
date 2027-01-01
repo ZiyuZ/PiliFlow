@@ -7,6 +7,7 @@ import (
 	"github.com/ZiyuZ/PiliFlow/internal/bili"
 	"github.com/ZiyuZ/PiliFlow/internal/filter"
 	"github.com/ZiyuZ/PiliFlow/internal/media"
+	"github.com/ZiyuZ/PiliFlow/internal/store"
 	"github.com/ZiyuZ/PiliFlow/internal/tabs"
 	"github.com/ZiyuZ/PiliFlow/internal/theme"
 	w "github.com/ZiyuZ/PiliFlow/internal/ui"
@@ -27,7 +28,7 @@ func drawerTabs(v media.Video) ([]tabs.DrawerTab, []string) {
 	return []tabs.DrawerTab{tabs.DrawerTabOverview, tabs.DrawerTabComments, tabs.DrawerTabEpisodes, tabs.DrawerTabRelated, tabs.DrawerTabAuthor, tabs.DrawerTabDanmaku, tabs.DrawerTabMarks, tabs.DrawerTabQueue}, []string{"简介", "评论", "选集", "推荐", "投稿", "弹幕", "书签", "队列"}
 }
 
-func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), appDark bool, overlay func() bool, bottom func() float32) {
+func (a *App) drawer(width func() float32, drag *ui.Signal[float32], id tabs.TabID, open func() bool, dismiss func(), appDark bool, overlay func() bool, bottom func() float32) {
 	ui.DynamicOn(func() theme.Palette {
 		p := theme.ResolveDrawer(a.cfg.Get().Player.DrawerTheme, appDark)
 		if theme.Liquid() {
@@ -54,7 +55,7 @@ func (a *App) drawer(id tabs.TabID, open func() bool, dismiss func(), appDark bo
 			}
 			return ""
 		}, func(extra tabs.DrawerTab) {
-			a.drawerPanel(id, open, dismiss, p, overlay, bottom, extra)
+			a.drawerPanel(width, drag, id, open, dismiss, p, overlay, bottom, extra)
 		})
 	})
 }
@@ -97,8 +98,36 @@ func drawerReflectionLens() {
 		MaterialFunc(theme.ControlMaterial)
 }
 
-// App.View rebuilds the shell when the development theme tokens change.
-func drawerWidth() float32 { return theme.Current.Peek().DrawerWidth }
+func (a *App) drawerGrip(p theme.Palette, width func() float32, drag *ui.Signal[float32]) {
+	var anchor, initial float32
+	ui.OnCleanup(func() { drag.Set(0) })
+	ui.Box().Label("拖动调整详情栏宽度").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(6), s.Cursor(s.CursorResizeEW), s.Hover(s.Background(p.Accent.Alpha(.4))), s.Pressed(s.Background(p.Accent))).OnPointer(func(e ui.PointerEvent) {
+		if e.Button != 0 && e.Kind != ui.PointerCancel {
+			return
+		}
+		switch e.Kind {
+		case ui.PointerPress:
+			w := ui.Untrack(width)
+			initial = w
+			anchor = e.Window.X + w
+			drag.Set(w)
+		case ui.PointerMove:
+			if drag.Peek() > 0 {
+				drag.Set(max(320, min(720, anchor-e.Window.X)))
+			}
+		case ui.PointerRelease:
+			if drag.Peek() > 0 {
+				w := int(ui.Untrack(width) + .5)
+				if w >= 320 && w != int(initial+.5) {
+					a.change(func(c *store.Config) { c.Appearance.DrawerWidth = w })
+				}
+			}
+			drag.Set(0)
+		case ui.PointerCancel:
+			drag.Set(0)
+		}
+	})
+}
 
 func drawerSelector(p theme.Palette, name string, labels []string, selected func() int, choose func(int), dismiss func()) ui.Element {
 	return ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
@@ -115,7 +144,7 @@ func drawerSelector(p theme.Palette, name string, labels []string, selected func
 	})
 }
 
-func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p theme.Palette, overlay func() bool, bottom func() float32, extra tabs.DrawerTab) {
+func (a *App) drawerPanel(width func() float32, drag *ui.Signal[float32], id tabs.TabID, open func() bool, dismiss func(), p theme.Palette, overlay func() bool, bottom func() float32, extra tabs.DrawerTab) {
 	border := s.RGBA(255, 255, 255, .12)
 	if !p.Dark {
 		border = s.RGBA(15, 23, 42, .12)
@@ -163,13 +192,23 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 		}
 		return 0
 	}),
-		s.Width(drawerWidth()),
+		s.Width(func() float32 {
+			if dockedGlass() {
+				return max(0, width()-20)
+			}
+			return width()
+		}),
 		s.Background(func() s.Color { return a.drawerBackground(p.Dark) }),
 		s.BorderWidth(0, 0, 0, 1), s.BorderColor(border),
 		s.When(func() bool { return overlay() || theme.Liquid() }, s.Top(drawerMargin), s.Right(drawerMargin), s.Radius(theme.RadiusLG), s.Overflow(s.Clip), s.BorderWidth(1)),
-		s.When(dockedGlass, s.Width(drawerWidth()-20)), theme.OverlayShadow,
-		s.When(func() bool { return !open() }, s.Pose(s.Transform{X: drawerWidth() + drawerMargin}),
-			s.Opacity(0)),
+		theme.OverlayShadow,
+		s.Pose(func() s.Transform {
+			if open() {
+				return s.Transform{Scale: 1}
+			}
+			return s.Transform{X: width() + drawerMargin, Scale: 1}
+		}),
+		s.When(func() bool { return !open() }, s.Opacity(0)),
 		ui.Animate(motion)).MaterialFunc(func() ui.Material {
 		if !overlay() {
 			return nil
@@ -215,10 +254,10 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 			if tab == tabs.DrawerTabOverview {
 				gap = 10
 			}
-			viewport := ui.ScrollView().Style(theme.PaneMotion(), s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0))
+			scroll := ui.NewScrollState()
+			viewport := drawerScroll(ui.ScrollView(), scroll, p).Style(theme.PaneMotion(), s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0))
 			if tab == tabs.DrawerTabEpisodes {
-				scroll := ui.NewScrollState()
-				viewport.TrackScroll(scroll)
+
 				ui.Show(func() bool { return scroll.MaxY() > 0 }, func() {
 					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(18), s.Padding(5, 10), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(border)).Children(func() {
 						w.ActionButton(ui.Button(""), w.ArrowUpToLine, "回到顶部").Disabled(func() bool { return scroll.Y() <= 0 }).OnClick(func() { a.scrollTop(scroll) })
@@ -232,6 +271,7 @@ func (a *App) drawerPanel(id tabs.TabID, open func() bool, dismiss func(), p the
 				})
 			})
 		})
+		a.drawerGrip(p, width, drag)
 	})
 }
 
@@ -325,9 +365,9 @@ func (a *App) drawerVideos(items func() []bili.VideoItem, label string, scroll *
 			w.EmptyState(p, w.EyeOff, "视频已全部过滤")
 			return
 		}
-		ui.List(visible, func(item bili.VideoItem) string { return item.BVID }, func(item bili.VideoItem, _ ui.ListRow) {
+		drawerScroll(ui.List(visible, func(item bili.VideoItem) string { return item.BVID }, func(item bili.VideoItem, _ ui.ListRow) {
 			a.drawerVideoCard(snapshot(item), a.videoItemCard(item), item.Danmaku, label, isCurrent(item), p)
-		}).EstimatedRowHeight(88).Style(s.Width(s.Fill), s.Height(0), s.MinHeight(0), s.Grow(1)).TrackScroll(scroll)
+		}).EstimatedRowHeight(88).Style(s.Width(s.Fill), s.Height(0), s.MinHeight(0), s.Grow(1)).Element, scroll, p)
 	})
 }
 

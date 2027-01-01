@@ -89,7 +89,7 @@ func (a commentThread) render(p theme.Palette, intro func(), closeDialog func())
 	if intro != nil {
 		intro()
 	}
-	viewport := ui.ScrollView().TrackScroll(scroll).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0))
+	viewport := drawerScroll(ui.ScrollView(), scroll, p).Style(divider, s.Width(s.Fill), s.Height(0), s.Grow(1), s.MinHeight(0))
 	viewport.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), w.ViewportMinHeight(viewport)).Children(func() { a.commentRows(p) })
 	})

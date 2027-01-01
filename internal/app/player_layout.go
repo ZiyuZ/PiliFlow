@@ -12,36 +12,36 @@ const (
 	drawerMargin = 12
 )
 
-func drawerInset(overlay bool) float32 {
+func drawerInset(overlay bool, drawer float32) float32 {
 	if overlay {
-		return drawerWidth() + drawerMargin
+		return drawer + drawerMargin
 	}
-	return drawerWidth()
+	return drawer
 }
 
 // Resolve geometry and glass treatment together, including adaptive fallback.
 // When the right pillarbox alone already clears the drawer, keep the video
 // centered in place instead of shifting it unnecessarily; otherwise nudge only
 // as far left as needed before squeezing.
-func drawerLayout(size ui.Size, ratio float32, mode, fallback string) (s.Transform, bool) {
+func drawerLayout(size ui.Size, ratio, drawer float32, mode, fallback string) (s.Transform, bool) {
 	width, height := size.Width, size.Height
-	if width <= drawerWidth() || height <= 0 || ratio <= 0 || mode == "overlay" {
+	if width <= drawer || height <= 0 || ratio <= 0 || mode == "overlay" {
 		return s.Transform{Scale: 1}, true
 	}
 	fitted := min(width, height*ratio)
 	rightMargin := (width - fitted) / 2
-	if rightMargin >= drawerWidth() {
+	if rightMargin >= drawer {
 		return s.Transform{Scale: 1}, false
 	}
-	if width-fitted >= drawerWidth() {
-		return s.Transform{X: -(drawerWidth() - rightMargin), Scale: 1}, false
+	if width-fitted >= drawer {
+		return s.Transform{X: -(drawer - rightMargin), Scale: 1}, false
 	}
 	if mode == "adaptive" && fallback == "overlay" {
 		return s.Transform{Scale: 1}, true
 	}
 	return s.Transform{
-		X:     -drawerWidth() / 2,
-		Scale: min(1, (width-drawerWidth())/fitted),
+		X:     -drawer / 2,
+		Scale: min(1, (width-drawer)/fitted),
 	}, false
 }
 
